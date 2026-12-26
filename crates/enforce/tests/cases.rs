@@ -752,8 +752,26 @@ fn no_answer_after_a_tree() {
     assert!(desk.bind(&Ask::new(ANN, file(1))).is_ok());
 }
 
-/// The same when the paths are known to be changed, and only the question
-/// itself gets no answer.
+/// Everything about the trees is known, and only the question itself gets no
+/// answer, tree after tree.
+#[test]
+fn no_answer_while_trees_come() {
+    let (town, mut desk) = desk();
+    let ann = desk.bind(&Ask::new(ANN, file(1))).unwrap();
+    let begun = town.borrow().now;
+    town.borrow_mut().undecided = Some(Away::Overloaded(SECOND / 2));
+    for _ in 0..4 {
+        assert!(desk.is_open(&ann));
+        town.borrow_mut().tree(|t| t.put(path(100)));
+        assert!(matches!(desk.call(&ann), GoesOn::NotNow(_)));
+        desk.idle(15);
+    }
+    desk.idle(2);
+    assert_eq!(desk.why(&ann), Some(SessionEnd::EXPIRED));
+    assert!(town.borrow().now <= begun + 63 * HZ);
+}
+
+/// A question in several batches goes on where it stopped.
 #[test]
 fn no_answer_to_the_question() {
     let (town, mut desk) = desk();
@@ -935,6 +953,10 @@ fn a_method_gives_a_session() {
     desk.idle(400);
     let ends = desk.renew(&ask, &ann).unwrap();
     assert_eq!(ends, (1_000 + 905) * HZ);
+    // The new token may allow less, so it is asked about with that.
+    calls(&town);
+    assert_eq!(desk.call(&own), GoesOn::Yes);
+    assert_eq!(calls(&town), ["evaluations"]);
     desk.idle(200);
     assert_eq!(desk.call(&own), GoesOn::Yes);
     // It goes on without that one, and ends with Ann.

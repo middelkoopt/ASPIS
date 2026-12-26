@@ -308,6 +308,7 @@ dependencies = [
  "aspis-authzen",
  "aspis-call",
  "aspis-crypto",
+ "aspis-enforce",
  "aspis-interfaces",
  "aspis-object-id",
  "aspis-policy",

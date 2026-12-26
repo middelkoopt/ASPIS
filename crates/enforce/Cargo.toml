@@ -48,6 +48,10 @@ aspis-session = { workspace = true, optional = true }
 aspis-time = { workspace = true, optional = true }
 
 [dev-dependencies]
+# tests/client.rs is about the feature.
+aspis-enforce = { path = ".", features = ["client"] }
+# The fake kernel under it.
+aspis-session = { workspace = true, features = ["testing"] }
 # The capability space under a server's registry.
 aspis-call = { workspace = true, features = ["testing"] }
 # The reader of the policy decision point's requests, for the tests' own.
@@ -60,3 +64,7 @@ path = "tests/cases.rs"
 [[test]]
 name = "model"
 path = "tests/model.rs"
+
+[[test]]
+name = "client"
+path = "tests/client.rs"

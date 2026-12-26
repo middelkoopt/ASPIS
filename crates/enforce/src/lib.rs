@@ -47,6 +47,8 @@
 extern crate alloc;
 
 mod ask;
+#[cfg(feature = "client")]
+pub mod client;
 mod enforcer;
 pub mod limits;
 mod paths;

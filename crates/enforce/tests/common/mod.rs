@@ -331,6 +331,8 @@ pub struct Town {
     pub batch: usize,
     /// Every answer to a question can't be read.
     pub garbles: bool,
+    /// It answers all but questions about what somebody may do.
+    pub undecided: Option<Away>,
     /// How often it did.
     pub garbled: u64,
     pub calls: Vec<&'static str>,
@@ -393,6 +395,7 @@ impl Town {
             remembers: 0,
             batch: usize::MAX,
             garbles: false,
+            undecided: None,
             garbled: 0,
             calls: Vec::new(),
             told: Vec::new(),
@@ -617,6 +620,9 @@ impl Town {
 
     fn evaluate(&mut self, text: &str) -> Result<String, Away> {
         self.call("evaluations")?;
+        if let Some(away) = self.undecided {
+            return Err(away);
+        }
         let asked = request::evaluations(text).expect("the request can be read");
         assert_eq!(asked.semantic, Semantic::DenyOnFirstDeny);
         if asked.questions.len() > self.batch {

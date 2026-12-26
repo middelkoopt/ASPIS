@@ -4233,7 +4233,7 @@ fn lint() {
             .args(["-p", "aspis-network-server"])
             .args([
                 "--features",
-                "aspis-interfaces/alloc,aspis-crypto/alloc,aspis-core-dump/reader,aspis-entropy/hook,aspis-time/hook",
+                "aspis-interfaces/alloc,aspis-crypto/alloc,aspis-core-dump/reader,aspis-entropy/hook,aspis-time/hook,aspis-enforce/client",
             ])
             .env("CARGO_TARGET_DIR", build_dir().join("target-nostd")),
     );
