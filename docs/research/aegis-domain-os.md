@@ -3,7 +3,7 @@
 
 # Apollo AEGIS / Domain/OS: research notes for ASPIS
 
-*Compiled 2026-11-24 as input to the ASPIS design discussion, updated 2026-12-25 (the Aegis shell, section 2.9). Each fact carries a source tag; see [Sources](#sources). Text marked **Analysis** is our interpretation, not something a source states.*
+*Compiled 2026-11-24 as input to the ASPIS design discussion, updated 2026-12-26 (the Aegis shell and the Display Manager's windows, section 2.9). Each fact carries a source tag; see [Sources](#sources). Text marked **Analysis** is our interpretation, not something a source states.*
 
 1. [History in brief](#1-history-in-brief)
 2. [Architecture](#2-architecture)
@@ -110,6 +110,14 @@
 - The Display Manager integrated window management with "pads": transcripts kept from process birth, a built-in editor, and editing available everywhere. [W-DOS]
 - The DM was the system console: by default, root could log in only on a DM pad. [FAQ 2.5]
 - Pads weren't terminals. [FAQ 2.1] The DM was written mainly with GPR, Apollo's graphics library, and `pad_$` calls could place GPR graphics in a pad, so text and graphics shared a window. [FAQ 3.11]
+
+The DM's windows and its cursor:
+
+- The DM had three windows of its own: the input window, with the prompt `Command:`, the alarm window and the output window. A small pair of bells in the alarm window meant that a process had written into a window that others covered or that was hidden. [DM-START 2-7], [DM-USER 4-26] `aa` accepted the alarm, and `ap` also brought the window to the top. [DM-USER 4-26]
+- Commands about a window went to the one that the cursor stood in, and `wp` brought it to the top, or put it to the bottom if nothing covered it. [DM-USER 3-6, 4-21]
+- The cursor was an arrow while the mouse moved, and a blinking box when it rested. [DM-START 2-2]
+- A window's legend showed its name and letters for its modes, among them `I` where typing inserted and `S` where the output scrolled by itself. [DM-START 2-7]
+- On a color node, windows had four pairs of a pale and a dark color, from slots 8 to 15 of a color map that the DM loaded from a file. Slot 0, black, was the text and the screen where no window lay, and slot 1, pure red, the cursor. [GPR87 6-9]
 
 The Aegis shell and its commands, as of SR10:
 
@@ -278,3 +286,6 @@ Proposals from the discussion. The ones accepted on 2026-11-24 are recorded as d
 - [LIBRS-VH] vello_hybrid on lib.rs: https://lib.rs/crates/vello_hybrid
 - [AEGIS-ENV] *Using Your Aegis Environment*, 011021-A00, July 1988, by its page numbers: https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/apollo/SR10/011021-A00_Using_Your_Aegis_Environment_Jul88.pdf. Read 2026-12-25 as the scan's text.
 - [DM-REF] *Domain/OS Display Manager Command Reference*, 011418-A00, July 1988, by its page numbers: https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/apollo/SR10/011418-A00_Domain_OS_Display_Manager_Command_Reference_Jul88.pdf. Read 2026-12-25 as the scan's text.
+- [DM-START] *Getting Started With Domain/OS*, 002348-A00, May 1988, by its page numbers: https://bitsavers.trailing-edge.com/pdf/apollo/SR10/002348-A00_Getting_Started_With_Domain_OS_May88.pdf. Read 2026-12-26 as the scan's text.
+- [DM-USER] *DOMAIN System User's Guide*, 005488-02, January 1987, by its page numbers: https://bitsavers.trailing-edge.com/pdf/apollo/005488-02_DOMAIN_System_Users_Guide_Jan87.pdf. Read 2026-12-26 as the scan's text.
+- [GPR87] *Programming With Domain Graphics Primitives*, 005808-01, February 1987, by its page numbers: https://bitsavers.trailing-edge.com/pdf/apollo/005808-01_Programming_With_Domain_Graphics_Primitives_Feb87.pdf. Read 2026-12-26 as the scan's text.
