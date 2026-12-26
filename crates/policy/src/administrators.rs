@@ -22,7 +22,7 @@ use crate::{
     Denial, No,
     principals::{Depends, People},
     records::{After, At, Change, Place, Records, read},
-    shipped::{ADMINISTRATORS_CHANGE, Same},
+    shipped::ADMINISTRATORS_CHANGE,
 };
 
 /// The number of the tree of principals and groups (ADR 0084, rule 1).
@@ -37,7 +37,9 @@ const PRINCIPALS: u8 = 2;
 pub fn group(records: &dyn Records) -> Result<ObjectId, No> {
     let shipped = &ADMINISTRATORS_CHANGE;
     if let At::Entry(Entry::Policy(policy)) = read(records, &Key::policy(shipped.name))?
-        && let Some(Same::For(group)) = shipped.same(&policy.text)
+        && let Some(group) = shipped
+            .same(&policy.text)
+            .and_then(|same| same.administrators)
     {
         return Ok(group);
     }

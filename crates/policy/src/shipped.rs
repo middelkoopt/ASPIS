@@ -12,10 +12,39 @@ use alloc::string::{String, ToString};
 
 use aspis_object_id::{Class, ObjectId, well_known};
 
-/// Where a text names the administrators' group.
-const PLACEHOLDER: &str = "{{administrators}}";
-/// Where a text names the founding node's root directory, after the group.
-const ROOT: &str = "{{root}}";
+/// What a shipped text may name, one row each: its placeholder, where
+/// [`Names`] has its ID, and which IDs it can be. **Only an object ID ever
+/// takes a placeholder's place.**
+const PLACEHOLDERS: [Placeholder; 2] = [
+    Placeholder {
+        text: "{{administrators}}",
+        of: |names| names.administrators,
+        put: |same, id| same.administrators.replace(id),
+        can_be: |id| id.class() == Class::GROUP,
+    },
+    Placeholder {
+        text: "{{root_directory}}",
+        of: |names| names.root_directory,
+        put: |same, id| same.root_directory.replace(id),
+        can_be: |id| well_known::root_directory(id.authority()) == Some(*id),
+    },
+];
+
+struct Placeholder {
+    text: &'static str,
+    of: fn(&Names) -> ObjectId,
+    put: fn(&mut Same, ObjectId) -> Option<ObjectId>,
+    can_be: fn(&ObjectId) -> bool,
+}
+
+/// The objects of one realm that its shipped policies name.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Names {
+    /// The administrators' group.
+    pub administrators: ObjectId,
+    /// The root directory of the node that founded the realm.
+    pub root_directory: ObjectId,
+}
 
 /// Whether a policy that ships may be taken away. **Under its name there is
 /// never another text than the one that ships,** whichever of the two it is.
@@ -33,8 +62,7 @@ pub enum Kept {
 pub struct Shipped {
     /// Its name in the tree.
     pub name: &'static str,
-    /// Its text, with a placeholder where it names the administrators, and with
-    /// one more behind that where it names the root directory.
+    /// Its text, with a placeholder where it names an object.
     text: &'static str,
     /// Whether it may be taken away.
     pub kept: Kept,
@@ -92,16 +120,33 @@ pub const PEOPLE_LOOK: Shipped = Shipped {
     kept: Kept::Needed,
 };
 
-/// Lets administrators use the founding node's directories (C39a). A realm that
-/// wants to share that out among others takes it away.
+/// Lets administrators find, read and change the founding node's root
+/// directory and what is below it. After a restore the node's directories
+/// have other IDs, and this one lets nobody at them until somebody writes it
+/// again. A realm that wants to share that out among others takes it away.
 pub const ADMINISTRATORS_DIRECTORIES: Shipped = Shipped {
     name: "administrators-directories",
     text: include_str!("../../ceremony/policies/administrators-directories.cedar"),
     kept: Kept::Needed,
 };
 
-/// All of them.
-pub const SHIPPED: [Shipped; 8] = [
+/// Lets administrators see the realm's people and who is logged in.
+pub const ADMINISTRATORS_PEOPLE: Shipped = Shipped {
+    name: "administrators-people",
+    text: include_str!("../../ceremony/policies/administrators-people.cedar"),
+    kept: Kept::Needed,
+};
+
+/// Lets every person of the realm ask about themselves.
+pub const PEOPLE_ME: Shipped = Shipped {
+    name: "people-me",
+    text: include_str!("../../ceremony/policies/people-me.cedar"),
+    kept: Kept::Needed,
+};
+
+/// All of them, in the order of the ceremony's list (`POLICIES` in
+/// `crates/ceremony/src/genesis.rs`).
+pub const SHIPPED: [Shipped; 10] = [
     TOKEN_CEILING,
     EXTERNAL_PRINCIPALS,
     ADMINISTRATORS_ASK,
@@ -110,28 +155,24 @@ pub const SHIPPED: [Shipped; 8] = [
     ADMINISTRATORS_OPERATE,
     PEOPLE_LOOK,
     ADMINISTRATORS_DIRECTORIES,
+    ADMINISTRATORS_PEOPLE,
+    PEOPLE_ME,
 ];
 
-/// What a text is that is the one that ships.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Same {
-    /// It names nobody.
-    Alone,
-    /// It names this group as the administrators.
-    For(ObjectId),
-    /// It names this group, and a node's root directory.
-    At {
-        /// The administrators.
-        administrators: ObjectId,
-        /// The directory.
-        root: ObjectId,
-    },
+/// Whom and what a text names that is the one that ships. Nothing is in it if
+/// the text names nobody.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Same {
+    /// The group that it names as the administrators.
+    pub administrators: Option<ObjectId>,
+    /// The node's root directory that it names.
+    pub root_directory: Option<ObjectId>,
 }
 
 impl Shipped {
     /// One that isn't in [`SHIPPED`], for the tests of the policy service. The
-    /// text may name the administrators once, as `{{administrators}}`, and behind
-    /// that a root directory, as `{{root}}`.
+    /// text may name what [`Names`] has, each by its placeholder, such as
+    /// `{{administrators}}`.
     pub const fn new(name: &'static str, text: &'static str, kept: Kept) -> Self {
         Self { name, text, kept }
     }
@@ -147,40 +188,43 @@ impl Shipped {
         self.text
     }
 
-    /// Its text in a realm with these administrators, whose founding node has
-    /// this root directory.
-    pub fn text(&self, administrators: &ObjectId, root: &ObjectId) -> String {
-        self.text
-            .replace(PLACEHOLDER, &administrators.to_string())
-            .replace(ROOT, &root.to_string())
+    /// Its text in a realm with these objects.
+    pub fn text(&self, names: &Names) -> String {
+        PLACEHOLDERS
+            .iter()
+            .fold(String::from(self.text), |text, placeholder| {
+                text.replace(placeholder.text, &(placeholder.of)(names).to_string())
+            })
     }
 
-    /// Whether `text` is its text, octet for octet, and for whom. Each ID is in
-    /// its one written form: the group's is a group's, and the directory's a
-    /// node's root.
+    /// Whether `text` is its text, octet for octet, and which objects it
+    /// names. Each ID is in its one written form, and is one of the kind that
+    /// belongs there: a group, or a node's root directory. An object that is
+    /// named twice is the same one both times.
     pub fn same(&self, text: &str) -> Option<Same> {
-        // Each placeholder is there once. A test holds that.
-        let Some((before, after)) = self.text.split_once(PLACEHOLDER) else {
-            return (text == self.text).then_some(Same::Alone);
-        };
-        let id = |text: &str| ObjectId::parse_text(text.as_bytes()).ok();
-        let rest = text.strip_prefix(before)?;
-        let (group, root) = match after.split_once(ROOT) {
-            None => (rest.strip_suffix(after)?, None),
-            Some((between, after)) => {
-                let (group, rest) = rest.split_once(between)?;
-                let root = id(rest.strip_suffix(after)?)?;
-                let is_root = well_known::root_directory(root.authority()) == Some(root);
-                (group, Some(is_root.then_some(root)?))
+        let (mut own, mut rest) = (self.text, text);
+        let mut same = Same::default();
+        while let Some((before, placeholder)) = next(own) {
+            let id = rest.strip_prefix(before)?.get(..ObjectId::TEXT_LEN)?;
+            let object = ObjectId::parse_text(id.as_bytes()).ok()?;
+            if !(placeholder.can_be)(&object) {
+                return None;
             }
-        };
-        let administrators = id(group).filter(|id| id.class() == Class::GROUP)?;
-        Some(match root {
-            None => Same::For(administrators),
-            Some(root) => Same::At {
-                administrators,
-                root,
-            },
-        })
+            let other = (placeholder.put)(&mut same, object);
+            if other.is_some_and(|other| other != object) {
+                return None;
+            }
+            own = own.strip_prefix(before)?.strip_prefix(placeholder.text)?;
+            rest = rest.strip_prefix(before)?.strip_prefix(id)?;
+        }
+        (own == rest).then_some(same)
     }
+}
+
+/// The first placeholder in a text, and what is before it.
+fn next(text: &'static str) -> Option<(&'static str, &'static Placeholder)> {
+    PLACEHOLDERS
+        .iter()
+        .filter_map(|placeholder| Some((text.split_once(placeholder.text)?.0, placeholder)))
+        .min_by_key(|(before, _)| before.len())
 }

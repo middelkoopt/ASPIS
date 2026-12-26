@@ -295,10 +295,10 @@ fn the_other_records_are_what_another_program_computes() {
         .collect();
     let octets = own.iter().map(|(_, record)| *record).collect::<Vec<_>>();
     let octets = octets.concat();
-    assert_eq!((own.len(), octets.len()), (21, 9_787));
-    let records = "30436553a5c2731b8de0b34e6229966cb38972f45f17e0d84a919613e1c4abbb";
+    assert_eq!((own.len(), octets.len()), (21, 9_746));
+    let records = "ff218555d78206b3e3054c74b7b6bd0fa4d7578ca3a3b12f9a1341d6e9842f9c";
     assert_eq!(hex(&sha3_256(&octets)), records);
-    let top = "0c8101e7a92b18d504258600e16f0761e74aa0e1d2297f8e1b25841dba32fcaa";
+    let top = "10fb79da131de39582eb73a56ecd2229696644f0f8aec850877d9c8ccc3ec10c";
     assert_eq!(built(&own).to_string(), top);
 }
 

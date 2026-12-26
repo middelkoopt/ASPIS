@@ -1043,9 +1043,10 @@ fn templates() {
     }
 }
 
-/// As many policies as there is room for, that take the whole limits together, over the largest token, each
-/// with the first condition that the policy service asks of it. **An
-/// administrator's question stops there,** and anybody else's goes on.
+/// As many policies as there may be beside those that ship. They take the
+/// whole limits together, over the largest token, each with the first
+/// condition that the policy service asks of it. **An administrator's question
+/// stops there,** and anybody else's goes on.
 fn administrator() {
     let administrators = group(1);
     let mut tree = Flat::default();

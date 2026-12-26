@@ -35,15 +35,16 @@ pub const TEXTS: usize = 24;
 /// The date of the realms that have one, with nanoseconds.
 pub const DATE: (i64, u32) = (1_000_000, 500);
 
-/// The policies that ship and name no administrators. Whoever adds one to those
-/// that ship says here whether it is another.
+/// Those that ship and name no administrators, but for the one about the realm's
+/// people, which no question here is about. Whoever adds one to those that ship
+/// says here whether it is another.
 const PLAIN: [Shipped; 4] = [
     TOKEN_CEILING,
     EXTERNAL_PRINCIPALS,
     NODES_CERTIFY,
     PEOPLE_LOOK,
 ];
-const _: () = assert!(SHIPPED.len() == PLAIN.len() + 4);
+const _: () = assert!(SHIPPED.len() == PLAIN.len() + 6);
 
 const BIG: &str = "org.example.kinds/1/big";
 /// What a policy sees of an owner that was revoked, as ADR 0085, rule 13 has

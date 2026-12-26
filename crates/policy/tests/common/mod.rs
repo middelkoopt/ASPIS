@@ -11,7 +11,7 @@ use aspis_object_id::{Class, ObjectId, Random, Uuid, authority, well_known};
 use aspis_policy::{
     Change, Records,
     records::{Each, Place},
-    shipped::Shipped,
+    shipped::{Names, Shipped},
 };
 use aspis_tree::{
     Hash, Key, Path, Prefix, hash,
@@ -228,17 +228,23 @@ pub fn policy(name: &str, text: &str) -> (Path, Vec<u8>) {
     (Key::policy(name).path(), octets(&record))
 }
 
-/// The root directory of the node that all these IDs are of.
-pub fn root_directory() -> ObjectId {
-    well_known::root_directory(person(0).authority()).unwrap()
+/// What the shipped policies name in these tests: these administrators, and
+/// the root directory of node 1.
+pub fn names(administrators: ObjectId) -> Names {
+    Names {
+        administrators,
+        root_directory: root_directory(1),
+    }
+}
+
+/// A node's root directory.
+pub fn root_directory(n: u8) -> ObjectId {
+    well_known::root_directory(node(n).authority()).unwrap()
 }
 
 /// A shipped policy for these administrators.
 pub fn shipped(policy_of: &Shipped, administrators: ObjectId) -> (Path, Vec<u8>) {
-    policy(
-        policy_of.name,
-        &policy_of.text(&administrators, &root_directory()),
-    )
+    policy(policy_of.name, &policy_of.text(&names(administrators)))
 }
 
 /// The type of every object of these tests that doesn't say another.

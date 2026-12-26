@@ -75,7 +75,7 @@ pub const ADMINISTRATORS_DIRECTORIES: &str = "administrators-directories";
 /// Where a policy's text names the administrators' group.
 const PLACEHOLDER: &str = "{{administrators}}";
 /// Where one names the founding node's root directory.
-const ROOT: &str = "{{root}}";
+const ROOT: &str = "{{root_directory}}";
 
 /// [`TOKEN_CEILING`]'s text (ADR 0085, rule 9).
 pub const fn token_ceiling() -> &'static str {

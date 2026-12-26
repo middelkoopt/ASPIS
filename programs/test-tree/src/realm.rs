@@ -17,8 +17,8 @@ use aspis_interfaces::aspis::audit::v1::{
     MINOR as AUDIT,
     types::{ChangeSet, What, u1 as logged},
 };
-use aspis_object_id::ObjectId;
-use aspis_policy::shipped::{EXTERNAL_PRINCIPALS, TOKEN_CEILING};
+use aspis_object_id::{ObjectId, well_known};
+use aspis_policy::shipped::{EXTERNAL_PRINCIPALS, Names, TOKEN_CEILING};
 use aspis_tree::{
     Addr, Builder, Hash, Item, Key, Link, Node, Nodes, Path, Prefix, ReadNodes, RecordRef, hash,
     key::{Levels, ObjectKey},
@@ -107,6 +107,16 @@ pub(crate) fn group(id: ObjectId, name: &str, groups: &[ObjectId]) -> Result<Cha
         unknown_: Unknown::default(),
     });
     record(Key::Principal(id).path(), &entry)
+}
+
+/// What the shipped policies name: these administrators, and the root
+/// directory of the node that made their group.
+pub(crate) fn names(administrators: ObjectId) -> Result<Names, Failed> {
+    let directory = well_known::root_directory(administrators.authority());
+    Ok(Names {
+        administrators,
+        root_directory: directory.ok_or(Failed("a root directory"))?,
+    })
 }
 
 pub(crate) fn policy(name: &str, text: &str) -> Result<Change, Failed> {

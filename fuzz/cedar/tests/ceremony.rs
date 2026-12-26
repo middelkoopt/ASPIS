@@ -162,7 +162,7 @@ fn strict_validation_takes_every_policy() {
     assert_eq!(people_look(), LOOK);
     let whole = |text: &str| {
         let text = text.replace("{{administrators}}", &group().to_string());
-        text.replace("{{root}}", &root().to_string())
+        text.replace("{{root_directory}}", &root().to_string())
     };
     assert_eq!(ask_text(), whole(ASK));
     assert_eq!(change_text(), whole(CHANGE));

@@ -6,18 +6,14 @@
 
 mod common;
 
-use aspis_object_id::{Class, ObjectId, well_known};
+use aspis_object_id::{Class, ObjectId};
 use aspis_policy::{
     Change, Denial, No, People,
     administrators::{active as administrators, group as administrators_group},
     keeps_an_administrator,
     limits::DEPENDS,
     records::Nothing,
-    shipped::{
-        ADMINISTRATORS_ASK, ADMINISTRATORS_CHANGE, ADMINISTRATORS_DIRECTORIES,
-        ADMINISTRATORS_OPERATE, EXTERNAL_PRINCIPALS, Kept, NODES_CERTIFY, PEOPLE_LOOK, SHIPPED,
-        Same, Shipped, TOKEN_CEILING,
-    },
+    shipped::{ADMINISTRATORS_ASK, ADMINISTRATORS_CHANGE, Kept, Names, SHIPPED, Same, Shipped},
 };
 use aspis_tree::{
     Key, Path, Prefix,
@@ -61,65 +57,83 @@ fn keeps_with(
 
 #[test]
 fn the_shipped_texts_are_known_again() {
-    let names: Vec<_> = SHIPPED.iter().map(|s| s.name).collect();
-    assert_eq!(
-        names,
-        [
-            "token-ceiling",
-            "external-principals",
-            "administrators-ask",
-            "administrators-change",
-            "nodes-certify",
-            "administrators-operate",
-            "people-look",
-            "administrators-directories"
-        ]
-    );
-    // None of them may ever be taken away, but the one that lets nodes come
-    // back and the three about using a node.
-    for shipped in SHIPPED {
-        let kept = match shipped {
-            NODES_CERTIFY | ADMINISTRATORS_OPERATE | PEOPLE_LOOK | ADMINISTRATORS_DIRECTORIES => {
-                Kept::Needed
-            }
-            _ => Kept::Protected,
-        };
+    let names_of = SHIPPED.map(|s| s.name);
+    // What a text names, and whether it may be taken away: none that keeps the
+    // realm safe, and the others by somebody who insists.
+    let table = [
+        ("token-ceiling", "", Kept::Protected),
+        ("external-principals", "", Kept::Protected),
+        ("administrators-ask", "group", Kept::Protected),
+        ("administrators-change", "group", Kept::Protected),
+        ("nodes-certify", "", Kept::Needed),
+        ("administrators-operate", "group", Kept::Needed),
+        ("people-look", "", Kept::Needed),
+        ("administrators-directories", "both", Kept::Needed),
+        ("administrators-people", "group", Kept::Needed),
+        ("people-me", "", Kept::Needed),
+    ];
+    assert_eq!(names_of, table.map(|(name, ..)| name));
+    let realm = names(admins());
+    for (shipped, (_, whom, kept)) in SHIPPED.into_iter().zip(table) {
         assert_eq!(shipped.kept, kept, "{}", shipped.name);
-    }
-    for (shipped, names_somebody) in [
-        (TOKEN_CEILING, false),
-        (EXTERNAL_PRINCIPALS, false),
-        (ADMINISTRATORS_ASK, true),
-        (ADMINISTRATORS_CHANGE, true),
-        (NODES_CERTIFY, false),
-        (ADMINISTRATORS_OPERATE, true),
-        (PEOPLE_LOOK, false),
-        (ADMINISTRATORS_DIRECTORIES, true),
-    ] {
         assert_eq!(Shipped::named(shipped.name), Some(shipped));
-        let text = shipped.text(&admins(), &root_directory());
+        let text = shipped.text(&realm);
         assert!(text.starts_with("// SPDX-FileCopyrightText:"));
         assert!(!text.contains("{{") && text.ends_with("\n"), "{text}");
-        let names_the_root = shipped == ADMINISTRATORS_DIRECTORIES;
-        let same = if names_the_root {
-            Same::At {
-                administrators: admins(),
-                root: root_directory(),
-            }
-        } else if names_somebody {
-            Same::For(admins())
-        } else {
-            Same::Alone
+        let same = Same {
+            administrators: (!whom.is_empty()).then_some(realm.administrators),
+            root_directory: (whom == "both").then_some(realm.root_directory),
         };
         assert_eq!(shipped.same(&text), Some(same));
-        assert_eq!(shipped.written() == text, !names_somebody);
-        // Once, or the text of one group could be taken for another's.
-        let id = admins().to_string();
-        assert_eq!(text.matches(&id).count(), usize::from(names_somebody));
-        assert_eq!(
-            text.matches("aspis::group::").count(),
-            text.matches(&id).count()
-        );
+        assert_eq!(shipped.written() == text, whom.is_empty());
+        // Another realm's is known too, by whom it names.
+        let other = Names {
+            administrators: group(7),
+            root_directory: root_directory(3),
+        };
+        let same = Same {
+            administrators: same.administrators.map(|_| other.administrators),
+            root_directory: same.root_directory.map(|_| other.root_directory),
+        };
+        assert_eq!(shipped.same(&shipped.text(&other)), Some(same));
+        for (kind, id, there) in [
+            ("group", realm.administrators, same.administrators),
+            ("directory", realm.root_directory, same.root_directory),
+        ] {
+            let id = id.to_string();
+            let named = format!("aspis::{kind}::\"{id}\"");
+            assert_eq!(text.matches(&id).count(), usize::from(there.is_some()));
+            assert_eq!(text.matches(&named).count(), text.matches(&id).count());
+            assert_eq!(
+                text.matches(&format!("aspis::{kind}::")).count(),
+                text.matches(&id).count()
+            );
+            if there.is_none() {
+                continue;
+            }
+            for no_such in [
+                person(1).to_string(),
+                // The one in the other's place.
+                other.administrators.to_string(),
+                other.root_directory.to_string(),
+                // A directory of a node that isn't its root.
+                id_of_a_directory().to_string(),
+                id.to_uppercase(),
+                format!("{id}\", aspis::{kind}::\"{id}"),
+                id[..id.len() - 1].to_string(),
+                String::new(),
+                "é".repeat(36),
+                "{{administrators}}".into(),
+                "{{root_directory}}".into(),
+            ] {
+                let fits = match kind {
+                    "group" => no_such == other.administrators.to_string(),
+                    _ => no_such == other.root_directory.to_string(),
+                };
+                let found = shipped.same(&text.replace(&id, &no_such));
+                assert_eq!(found.is_some(), fits, "{no_such}");
+            }
+        }
         // Any other text isn't it.
         for other in [
             text.replacen("principal", "principal ", 1),
@@ -130,39 +144,31 @@ fn the_shipped_texts_are_known_again() {
         ] {
             assert_eq!(shipped.same(&other), None);
         }
-        if names_somebody {
-            for no_group in [
-                person(1).to_string(),
-                id.to_uppercase(),
-                format!("{id}\", aspis::group::\"{id}"),
-                String::new(),
-                "{{administrators}}".into(),
-            ] {
-                assert_eq!(shipped.same(&text.replace(&id, &no_group)), None);
-            }
-        }
-        assert_eq!(
-            text.matches(&root_directory().to_string()).count(),
-            usize::from(names_the_root)
-        );
-        if names_the_root {
-            let root = root_directory().to_string();
-            for no_root in [
-                object(1).to_string(),
-                well_known::directory_type().to_string(),
-                root.to_uppercase(),
-                format!("{root}\" || resource in aspis::directory::\"{root}"),
-                String::new(),
-                "{{root}}".into(),
-            ] {
-                assert_eq!(shipped.same(&text.replace(&root, &no_root)), None);
-            }
-        }
         for other in SHIPPED {
             assert_eq!(other.same(&text).is_some(), other == shipped);
         }
     }
     assert_eq!(Shipped::named("administrators"), None);
+}
+
+fn id_of_a_directory() -> ObjectId {
+    id(0x50_0000, Class::DIRECTORY)
+}
+
+/// A text may name one object twice, and no two in its place.
+#[test]
+fn an_object_that_is_named_twice_is_the_same_one() {
+    let text = "a {{administrators}} b {{root_directory}} c {{administrators}}";
+    let twice = Shipped::new("twice", text, Kept::Needed);
+    let realm = names(admins());
+    let text = twice.text(&realm);
+    let same = Same {
+        administrators: Some(realm.administrators),
+        root_directory: Some(realm.root_directory),
+    };
+    assert_eq!(twice.same(&text), Some(same));
+    let one = text.replacen(&admins().to_string(), &group(7).to_string(), 1);
+    assert_eq!(twice.same(&one), None);
 }
 
 /// `administrators-change` does, and no other policy. A text that isn't the
@@ -181,11 +187,11 @@ fn one_policy_names_the_administrators() {
 
     // It is there and says nothing clear, whatever the other one says.
     let (path, _) = shipped(&ADMINISTRATORS_CHANGE, admins());
-    let changed = ADMINISTRATORS_CHANGE.text(&admins(), &root_directory()) + " ";
+    let changed = ADMINISTRATORS_CHANGE.text(&names(admins())) + " ";
     tree.put(policy(ADMINISTRATORS_CHANGE.name, &changed));
     assert_eq!(administrators_group(&tree), no);
     // The text of the other one under this name.
-    let other = ADMINISTRATORS_ASK.text(&admins(), &root_directory());
+    let other = ADMINISTRATORS_ASK.text(&names(admins()));
     tree.put(policy(ADMINISTRATORS_CHANGE.name, &other));
     assert_eq!(administrators_group(&tree), no);
     tree.put((path, vec![1]));
@@ -240,7 +246,7 @@ fn the_last_administrator_stays() {
     }
     // None, or a text of somebody's own.
     let unclear = Err(No::Denied(Denial::Administrators));
-    let own = ADMINISTRATORS_CHANGE.text(&admins(), &root_directory()) + " ";
+    let own = ADMINISTRATORS_CHANGE.text(&names(admins())) + " ";
     let own = [policy(ADMINISTRATORS_CHANGE.name, &own)];
     assert_eq!(keeps_with(&tree, &own, &[]), unclear);
     let path = Key::policy(ADMINISTRATORS_CHANGE.name).path();

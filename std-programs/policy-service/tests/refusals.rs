@@ -314,7 +314,9 @@ const TABLE: &[(&str, Case)] = &[
             }
             put.make(s).unwrap();
         }
-        (put_policy(&last, &many(400)), then(put_policy(&last, &dave(""))))
+        // How much room is left depends on the policies that ship. One of the
+        // large ones becomes a small one, for which there always is.
+        (put_policy(&last, &many(400)), then(put_again(s, "p0", &dave(""))))
     }),
     ("not_loaded 3", |s| {
         for n in SHIPPED.len()..STATICS {
@@ -323,7 +325,7 @@ const TABLE: &[(&str, Case)] = &[
         }
         let model = s.outside_mut();
         model.seen.clone_from(&model.there);
-        (put_policy("one more", &dave("")), then(put_again(s, "p9", &dave("when { resource.open }"))))
+        (put_policy("one more", &dave("")), then(put_again(s, "p20", &dave("when { resource.open }"))))
     }),
     ("not_loaded 4", |_| (
         put_policy("p", &dave("when {")), then(put_policy("p", &dave("when { true }"))),
@@ -514,7 +516,7 @@ fn realm_text(name: &str) -> String {
 
 fn shipped_text(name: &str, admins: u64) -> String {
     let shipped = aspis_policy::shipped::Shipped::named(name).unwrap();
-    shipped.text(&group(admins), &realm::root_directory())
+    shipped.text(&realm::names(group(admins)))
 }
 
 /// A stored fragment that has this action.

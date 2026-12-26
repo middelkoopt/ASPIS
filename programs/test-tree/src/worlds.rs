@@ -11,14 +11,14 @@
 
 use alloc::{format, string::String, vec, vec::Vec};
 
-use aspis_object_id::{ObjectId, well_known};
+use aspis_object_id::ObjectId;
 use aspis_policy::{limits::GROUP_LEVELS, shipped::SHIPPED};
 
 use crate::{
     largest::{ASKED, LARGEST, LOOK, PEOPLE, Question, SMALL, folder},
     papers::Failed,
     realm::{
-        Change, FRAGMENTS, Records, fragment, grant, group, head, policy, principal, realm,
+        Change, FRAGMENTS, Records, fragment, grant, group, head, names, policy, principal, realm,
         template,
     },
     texts::{self, Fill},
@@ -168,14 +168,12 @@ impl World {
             Self::Chain => all.at_its_limits(Fill::Many)?,
             Self::Administrator | Self::Stranger => {
                 let administrators = who::group(1);
-                let root = well_known::root_directory(administrators.authority())
-                    .ok_or(Failed("the root directory"))?;
                 all.fragments(&FRAGMENTS)?;
                 all.put(principal(person(1), &[administrators])?);
                 all.put(principal(person(2), &[])?);
                 all.put(group(administrators, "administrators", &[])?);
                 for one in &SHIPPED {
-                    all.put(policy(one.name, &one.text(&administrators, &root))?);
+                    all.put(policy(one.name, &one.text(&names(administrators)?))?);
                 }
                 let slow = texts::beside(&administrators);
                 for n in 0..texts::BESIDE {

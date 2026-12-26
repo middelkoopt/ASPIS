@@ -20,10 +20,16 @@ use aspis_policy::{
     shipped::SHIPPED,
 };
 use aspis_tree::record::{PrincipalKind, PrincipalState};
-use common::{shared::realm::shipped, *};
+use common::{
+    shared::realm::{names, shipped},
+    *,
+};
 use serde_json::json;
 
 const ENROLL: &str = "aspis.ca/1/enroll";
+/// What every active person may ask about themselves, with a token
+/// (`people-me`).
+const ME: &str = "aspis.people/1/me";
 const RENEW: &str = "aspis.ca/1/renew";
 
 /// What every person may do with a node, by `people-look`.
@@ -140,12 +146,7 @@ fn compare(
 /// asks.
 fn first_realm() -> Realm {
     let admins = group(5);
-    let texts = SHIPPED.map(|policy| {
-        (
-            policy.name,
-            policy.text(&admins, &shared::realm::root_directory()),
-        )
-    });
+    let texts = SHIPPED.map(|policy| (policy.name, policy.text(&names(admins))));
     let texts: Vec<_> = texts.iter().map(|(name, text)| (*name, &**text)).collect();
     let mut realm = Realm::new(&texts);
     realm.tree.put(group_record(admins, &[]));
@@ -158,7 +159,8 @@ fn first_realm() -> Realm {
 }
 
 /// **An approved node gets through for `enroll` and for nothing else, an
-/// active one for `renew` too.** No other kind and no other state does.
+/// active one for `renew` too.** No other kind and no other state does. A
+/// person needs a token for everything, for `me` too.
 #[test]
 fn nodes_get_their_certificates_and_nothing_else() {
     let mut realm = first_realm();
@@ -173,21 +175,21 @@ fn nodes_get_their_certificates_and_nothing_else() {
 }
 
 /// With a token that covers it, a node gets as far as without one, and a person
-/// as far as `people-look` says. One that covers something else lets nobody
-/// through, though none at all would.
+/// as far as `people-look` and `people-me` say. One that covers something else
+/// lets nobody through, though a node would get through with none at all.
 #[test]
-fn a_token_opens_no_more() {
+fn a_token_opens_what_it_covers() {
     let mut realm = first_realm();
     let covers = |action: &str| vec![action.to_string()];
     let want = |state, kind, action: &str, of: &str| {
         let permitted = match kind {
             PrincipalKind::NODE => matches!(action, ENROLL | RENEW),
-            PrincipalKind::PERSON => of == "aspis.node" && LOOKS.contains(&action),
+            PrincipalKind::PERSON => action == ME || of == "aspis.node" && LOOKS.contains(&action),
             _ => false,
         };
         permitted && may_ask(state, kind, action)
     };
-    assert_eq!(compare(&mut realm, Some(&covers), want), 3 + LOOKS.len());
+    assert_eq!(compare(&mut realm, Some(&covers), want), 4 + LOOKS.len());
     let other = |_: &str| vec!["org.example.box/1/look".to_string()];
     assert_eq!(compare(&mut realm, Some(&other), |_, _, _, _| false), 0);
 }

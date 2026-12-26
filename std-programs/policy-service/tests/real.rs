@@ -31,7 +31,7 @@ use aspis_policy::{
     Records, administrators,
     grants::Moment,
     records::Place,
-    shipped::{ADMINISTRATORS_CHANGE, SHIPPED, Same},
+    shipped::{ADMINISTRATORS_CHANGE, SHIPPED, Shipped},
 };
 use aspis_policy_load::tree::{BOUNDS, STATICS};
 use aspis_policy_service::{
@@ -578,10 +578,7 @@ fn emergency(tree: &dyn Records, new_group: ObjectId, new_person: ObjectId) -> V
         Ok(Entry::Policy(policy)) => ADMINISTRATORS_CHANGE.same(&policy.text),
         _ => None,
     });
-    let group = match group {
-        Some(Same::For(group)) => Some(group),
-        _ => None,
-    };
+    let group = group.and_then(|same| same.administrators);
     let is_there = |group: &ObjectId| {
         let path = Key::Principal(*group).path();
         matches!(tree.get(&path), Ok(Held::Record(_)))
@@ -647,9 +644,13 @@ fn locked_and_repaired(seed: u64, more: usize, group_is_revoked: bool) {
     let set = Asks::new(changes.iter().map(ask));
     let octets: usize = set.records().len();
     assert!(set.changes.len() <= 64 && octets <= 65_536);
-    // The new person, the forbid, and what more there is. A new group comes
-    // with the four shipped policies that name it.
-    let new = if group_is_revoked { 5 } else { 0 };
+    // The new person, the forbid, and what more there is. With a new group
+    // that is its record and the policies that name it.
+    let names_them =
+        |s: &&Shipped| s.text(&makers::names(new_group)) != s.text(&makers::names(group(ADMINS)));
+    let naming = SHIPPED.iter().filter(names_them).count();
+    assert_eq!(naming, 5);
+    let new = if group_is_revoked { 1 + naming } else { 0 };
     assert_eq!(set.changes.len(), 2 + more + new);
     {
         let mut life = s.outside().life.0.borrow_mut();

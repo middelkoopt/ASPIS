@@ -16,7 +16,7 @@ use aspis_policy::{
     grants::{Asked, count, counting},
     keeps_an_administrator,
     records::Place,
-    shipped::{ADMINISTRATORS_CHANGE, SHIPPED},
+    shipped::{ADMINISTRATORS_CHANGE, Names, SHIPPED},
 };
 use aspis_tree::{
     Key, Path, Prefix,
@@ -39,12 +39,17 @@ use idl_rt::view::{Seq, Unknown};
 
 const VIEW: &str = "org.example.photos/1.view";
 
-fn root_directory() -> ObjectId {
-    well_known::root_directory(administrators().authority()).unwrap()
-}
-
 fn administrators() -> ObjectId {
     id(0x30_0000, aspis_object_id::Class::GROUP)
+}
+
+/// What the shipped policies name here.
+fn names() -> Names {
+    let administrators = administrators();
+    Names {
+        administrators,
+        root_directory: well_known::root_directory(administrators.authority()).unwrap(),
+    }
 }
 
 fn group_record(of: ObjectId) -> (Path, Vec<u8>) {
@@ -99,7 +104,7 @@ fn plain(records: &dyn Records) -> Plain {
 #[test]
 fn a_replicas_tree_answers_too() {
     let model = Model::new(Papers::first());
-    let text = ADMINISTRATORS_CHANGE.text(&administrators(), &root_directory());
+    let text = ADMINISTRATORS_CHANGE.text(&names());
     let change = Entry::Policy(StaticPolicy {
         name: ADMINISTRATORS_CHANGE.name.into(),
         text: (&*text).into(),
@@ -195,8 +200,10 @@ fn the_shipped_texts_are_the_ceremonys() {
     let files = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../ceremony/policies");
     for shipped in SHIPPED {
         let file = std::fs::read_to_string(files.join(format!("{}.cedar", shipped.name))).unwrap();
-        let text = file.replace("{{administrators}}", &administrators().to_string());
-        let text = text.replace("{{root}}", &root_directory().to_string());
-        assert_eq!(shipped.text(&administrators(), &root_directory()), text);
+        let names = names();
+        let text = file
+            .replace("{{administrators}}", &names.administrators.to_string())
+            .replace("{{root_directory}}", &names.root_directory.to_string());
+        assert_eq!(shipped.text(&names), text);
     }
 }

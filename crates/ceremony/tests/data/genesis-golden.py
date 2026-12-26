@@ -152,7 +152,7 @@ def records(m: dict[str, bytes]) -> dict[bytes, bytes]:
     for name in POLICIES:
         policy = (ROOT / f"crates/ceremony/policies/{name}.cedar").read_bytes()
         policy = policy.replace(b"{{administrators}}", m["administrators.text"])
-        policy = policy.replace(b"{{root}}", m["root.text"])
+        policy = policy.replace(b"{{root_directory}}", m["root.text"])
         put(at("policy", name.encode()), entry(7, text(name.encode()) + text(policy) + tail([])))
     for issuer in (realm, node, m["rpc_ca"]):
         put(at("issuer", issuer), entry(9, issuer + tail([])))
