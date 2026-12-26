@@ -205,7 +205,7 @@ fn an_administrator_has_to_be_left() {
 fn the_administrators_become_others() {
     let mut s = service();
     s.outside_mut().put(other_node());
-    let text = |shipped: Shipped| shipped.text(&group(OUTER));
+    let text = |shipped: Shipped| shipped.text(&group(OUTER), &realm::root_directory());
     let ours = format!(
         "forbid (principal, action, resource) {} when {{ context has node }};",
         way(ADMINS)
@@ -261,7 +261,7 @@ fn taking_a_policy_away_is_checked_too() {
     assert_eq!(refused(&mut s, &change), Refusal::Protected);
     // And under a name that ships there is never another text.
     let other = ADMINISTRATORS_ASK
-        .text(&group(ADMINS))
+        .text(&group(ADMINS), &realm::root_directory())
         .replace("@search", "@decide");
     let change = put_policy("administrators-ask", &other);
     assert_eq!(refused(&mut s, &change), Refusal::Protected);
@@ -310,7 +310,7 @@ fn a_release_that_would_lock_everybody_out() {
 fn the_nodes_policy_can_be_taken_away() {
     let mut s = service();
     let name = NODES_CERTIFY.name;
-    let text = NODES_CERTIFY.text(&group(ADMINS));
+    let text = NODES_CERTIFY.text(&group(ADMINS), &realm::root_directory());
     let other = text.replace("node\"", "person\"");
     let change = remove_policy(&s, name, false);
     assert_eq!(refused(&mut s, &change), Refusal::Needed);

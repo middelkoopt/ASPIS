@@ -47,8 +47,13 @@ pub const REGISTRY: u32 = 3;
 /// accounts.
 pub const PROVIDER: u32 = 4;
 
+/// The name service (C39a), which asks before it tells a person of a directory
+/// or changes one. **It says where its directories are,** and no other role that
+/// ships does: a right on a node's root holds for all that is below it.
+pub const NAME_SERVICE: u32 = 5;
+
 /// The node manager (C39a), which asks before it tells a person something of
-/// the node, or does it. 5 is kept for the name service.
+/// the node, or does it.
 pub const NODE_MANAGER: u32 = 6;
 
 /// An object type whose objects a role's holder manages.
@@ -127,6 +132,15 @@ pub const SHIPPED: Roles<'static> = Roles(&[
         }],
         may_search: false,
         may_place: false,
+    },
+    Role {
+        number: NAME_SERVICE,
+        types: &[Managed {
+            name: "aspis.directory",
+            id: Some(well_known::directory_type()),
+        }],
+        may_search: false,
+        may_place: true,
     },
     Role {
         number: NODE_MANAGER,

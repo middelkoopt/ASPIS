@@ -14,6 +14,7 @@ use alloc::{format, string::String, vec, vec::Vec};
 use core::fmt::Write as _;
 
 use aspis_object_id::ObjectId;
+use aspis_policy::shipped::SHIPPED;
 
 use crate::largest::{DEEP, LOOK};
 
@@ -182,8 +183,8 @@ pub fn slowest_properties() -> String {
 
 // ---- An administrator beside slow policies ----------------------------------
 
-/// The most static policies that a realm can have beside the five that ship.
-pub const BESIDE: usize = 43;
+/// The most static policies that a realm can have beside those that ship.
+pub const BESIDE: usize = 48 - SHIPPED.len();
 /// The octets of each one's pattern, less the star and the last.
 const BESIDE_PATTERN: usize = 166;
 /// The octets of the token's issuer.

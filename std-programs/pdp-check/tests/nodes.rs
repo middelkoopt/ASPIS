@@ -58,7 +58,7 @@ const fn of(name: &'static str) -> Managed<'static> {
 /// The types that no role manages yet.
 static OTHERS: Role<'static> = Role {
     number: 9,
-    types: &[of("aspis.directory"), of("aspis.pdp")],
+    types: &[of("aspis.pdp")],
     may_search: false,
     may_place: false,
 };
@@ -140,7 +140,7 @@ fn compare(
 /// asks.
 fn first_realm() -> Realm {
     let admins = group(5);
-    let texts = SHIPPED.map(|policy| (policy.name, policy.text(&admins)));
+    let texts = SHIPPED.map(|policy| (policy.name, policy.text(&admins, &shared::realm::root_directory())));
     let texts: Vec<_> = texts.iter().map(|(name, text)| (*name, &**text)).collect();
     let mut realm = Realm::new(&texts);
     realm.tree.put(group_record(admins, &[]));

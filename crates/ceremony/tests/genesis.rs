@@ -10,11 +10,11 @@ mod common;
 use std::{collections::BTreeMap, path::Path as FilePath};
 
 use aspis_ceremony::genesis::{
-    ADMINISTRATORS_ASK, ADMINISTRATORS_CHANGE, ADMINISTRATORS_OPERATE, EXTERNAL_PRINCIPALS, Error,
-    FRAGMENTS, FileKind, Genesis, MAX_CERTIFICATE, MAX_CHANGES, MAX_CRL, MAX_FILE_OCTETS,
-    MAX_FILES, MAX_RECORDS, NODES_CERTIFY, PEOPLE_LOOK, TOKEN_CEILING, administrators_ask,
-    administrators_change, administrators_operate, build, external_principals, nodes_certify,
-    people_look, profile, token_ceiling,
+    ADMINISTRATORS_ASK, ADMINISTRATORS_CHANGE, ADMINISTRATORS_DIRECTORIES, ADMINISTRATORS_OPERATE,
+    EXTERNAL_PRINCIPALS, Error, FRAGMENTS, FileKind, Genesis, MAX_CERTIFICATE, MAX_CHANGES,
+    MAX_CRL, MAX_FILE_OCTETS, MAX_FILES, MAX_RECORDS, NODES_CERTIFY, PEOPLE_LOOK, TOKEN_CEILING,
+    administrators_ask, administrators_change, administrators_directories, administrators_operate,
+    build, external_principals, nodes_certify, people_look, profile, token_ceiling,
 };
 use aspis_crypto::hash::sha3_256;
 use aspis_object_id::{ObjectId, well_known};
@@ -25,7 +25,7 @@ use aspis_tree::{
 };
 use aspis_x509::{Certificate, Crl, Request};
 use common::{
-    ids, longest_name,
+    ids, longest_name, node,
     realm::{ADMINISTRATOR, Made},
 };
 
@@ -132,8 +132,8 @@ fn a_whole_genesis_with_real_keys() {
     let made = Made::new(REALM);
     let genesis = build(&made.material()).unwrap();
     let entries = entries(&genesis);
-    // 20 of its own, and one for each of the 51 schema fragments.
-    assert_eq!(entries.len(), 71);
+    // 21 of its own, and one for each of the 51 schema fragments.
+    assert_eq!(entries.len(), 72);
     assert!(entries.windows(2).all(|pair| pair[0].0 < pair[1].0));
     for (path, record) in &entries {
         record::check(path, record).unwrap();
@@ -213,6 +213,8 @@ fn the_records_are_the_plans() {
     let operate = administrators_operate(&ids.administrators);
     assert_eq!(policy(ADMINISTRATORS_OPERATE), operate);
     assert_eq!(policy(PEOPLE_LOOK), people_look());
+    let directories = administrators_directories(&ids.administrators, &root_directory());
+    assert_eq!(policy(ADMINISTRATORS_DIRECTORIES), directories);
 
     for (issuer, principal, certificate, number) in [
         (ids.realm, ids.rpc_ca, &made.rpc_ca, profile::RPC_CA),
@@ -293,10 +295,10 @@ fn the_other_records_are_what_another_program_computes() {
         .collect();
     let octets = own.iter().map(|(_, record)| *record).collect::<Vec<_>>();
     let octets = octets.concat();
-    assert_eq!((own.len(), octets.len()), (20, 8_904));
-    let records = "05b159a111046c2c3e2e83bb114cf162e62fcde89ec1547a2bb13f326651e944";
+    assert_eq!((own.len(), octets.len()), (21, 9_706));
+    let records = "85e48ad06e09c5c08c4957e608152b8f72eced2578aaf8dfd38db267d86bdba6";
     assert_eq!(hex(&sha3_256(&octets)), records);
-    let top = "8d283a55f7d93b4f2cb2eb170705b78bb784a97f9d928f6b29d9b4d9275ff7bd";
+    let top = "f62fb1e45cea6aa559a98cd31a0395fab583e0e3a5597d2c4fbb4c68248fa6ac";
     assert_eq!(built(&own).to_string(), top);
 }
 
@@ -319,6 +321,7 @@ fn write_the_material() {
             "administrators.text",
             ids.administrators.to_string().into_bytes(),
         ),
+        ("root.text", root_directory().to_string().into_bytes()),
         ("service", of(ids.service)),
         ("registry", of(ids.registry)),
         ("emergency_key", made.emergency_key.clone()),
@@ -474,7 +477,12 @@ fn the_ceiling_is_adr_0085s() {
     assert!(record.contains(&plain(token_ceiling())), "rule 9's text");
 }
 
-/// The policies, word for word. The realm's first signed root grants what three
+/// The founding node's.
+fn root_directory() -> ObjectId {
+    well_known::root_directory(node()).unwrap()
+}
+
+/// The policies, word for word. The realm's first signed root grants what four
 /// of them say to every administrator, so a change of one must be made here
 /// too, by hand.
 #[test]
@@ -528,6 +536,22 @@ fn the_policies_grant_this_and_nothing_else() {
         on_a_node(&["time", "network", "servers"])
     );
     assert_eq!(plain(people_look()), look);
+    // Of the root and all below it, and not `mount`.
+    let root = root_directory();
+    let groups = [
+        "directory/1/@lookup",
+        "directory/1/@list",
+        "directory/1/@change",
+        "collection/1/@read",
+        "base/1/@describe",
+    ]
+    .map(|group| format!("aspis::Action::\"aspis.{group}\""));
+    let directories = format!(
+        "permit ( principal in aspis::group::\"{id}\", action in [{}], \
+         resource in aspis::directory::\"{root}\" );",
+        groups.join(", ")
+    );
+    assert_eq!(plain(&administrators_directories(&id, &root)), directories);
 }
 
 #[test]
@@ -546,6 +570,7 @@ fn only_an_object_id_is_put_into_a_policy() {
         administrators_ask(&id),
         administrators_change(&id),
         administrators_operate(&id),
+        administrators_directories(&id, &root_directory()),
     ] {
         assert!(!text.contains("{{"));
         assert_eq!(text.matches(&quoted).count(), 1);

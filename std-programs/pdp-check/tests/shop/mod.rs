@@ -134,7 +134,7 @@ pub fn people() -> Realm {
         .put(realm_record(object(1)))
         .put(token_key(&key))
         .put(active(person(SHELL), &[]))
-        .put(policy(TOKEN_CEILING.name, &TOKEN_CEILING.text(&group(9))));
+        .put(policy(TOKEN_CEILING.name, TOKEN_CEILING.written()));
     realm
 }
 

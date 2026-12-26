@@ -9,7 +9,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use aspis_object_id::ObjectId;
-use aspis_policy::shipped::{EXTERNAL_PRINCIPALS, NODES_CERTIFY, SHIPPED, TOKEN_CEILING};
+use aspis_policy::shipped::{
+    EXTERNAL_PRINCIPALS, NODES_CERTIFY, PEOPLE_LOOK, SHIPPED, Shipped, TOKEN_CEILING,
+};
 use aspis_tree::{
     Hash, Key, Path, Prefix, hash,
     record::{Entry, PrincipalKind, PrincipalState, encode},
@@ -32,6 +34,16 @@ pub const NODES: usize = 3;
 pub const TEXTS: usize = 24;
 /// The date of the realms that have one, with nanoseconds.
 pub const DATE: (i64, u32) = (1_000_000, 500);
+
+/// The policies that ship and name no administrators. Whoever adds one to those
+/// that ship says here whether it is another.
+const PLAIN: [Shipped; 4] = [
+    TOKEN_CEILING,
+    EXTERNAL_PRINCIPALS,
+    NODES_CERTIFY,
+    PEOPLE_LOOK,
+];
+const _: () = assert!(SHIPPED.len() == PLAIN.len() + 4);
 
 const BIG: &str = "org.example.kinds/1/big";
 /// What a policy sees of an owner that was revoked, as ADR 0085, rule 13 has
@@ -462,16 +474,15 @@ impl World {
     }
 
     fn policies(&mut self, rng: &mut Rng) {
-        // Three that ship, as they ship. The others name administrators.
-        for shipped in [TOKEN_CEILING, EXTERNAL_PRINCIPALS, NODES_CERTIFY] {
+        // Those that ship and name no administrators, as they ship.
+        for shipped in PLAIN {
             if chance(rng, 30) {
                 self.statics.push(Static {
                     name: shipped.name.into(),
-                    text: shipped.text(&self.group(0)),
+                    text: shipped.written().into(),
                 });
             }
         }
-        assert!(SHIPPED.len() == 5);
         for n in 0..rng.below(5) {
             let text = self.static_text(rng);
             let name = format!("policy-{n}");

@@ -9,7 +9,7 @@ mod common;
 
 use std::ops::ControlFlow;
 
-use aspis_object_id::ObjectId;
+use aspis_object_id::{ObjectId, well_known};
 use aspis_policy::{
     After, Change, Denial, No, People, Records,
     administrators::group,
@@ -38,6 +38,10 @@ use common::{
 use idl_rt::view::{Seq, Unknown};
 
 const VIEW: &str = "org.example.photos/1.view";
+
+fn root_directory() -> ObjectId {
+    well_known::root_directory(administrators().authority()).unwrap()
+}
 
 fn administrators() -> ObjectId {
     id(0x30_0000, aspis_object_id::Class::GROUP)
@@ -95,7 +99,7 @@ fn plain(records: &dyn Records) -> Plain {
 #[test]
 fn a_replicas_tree_answers_too() {
     let model = Model::new(Papers::first());
-    let text = ADMINISTRATORS_CHANGE.text(&administrators());
+    let text = ADMINISTRATORS_CHANGE.text(&administrators(), &root_directory());
     let change = Entry::Policy(StaticPolicy {
         name: ADMINISTRATORS_CHANGE.name.into(),
         text: (&*text).into(),
@@ -192,6 +196,7 @@ fn the_shipped_texts_are_the_ceremonys() {
     for shipped in SHIPPED {
         let file = std::fs::read_to_string(files.join(format!("{}.cedar", shipped.name))).unwrap();
         let text = file.replace("{{administrators}}", &administrators().to_string());
-        assert_eq!(shipped.text(&administrators()), text);
+        let text = text.replace("{{root}}", &root_directory().to_string());
+        assert_eq!(shipped.text(&administrators(), &root_directory()), text);
     }
 }

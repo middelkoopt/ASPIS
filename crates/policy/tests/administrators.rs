@@ -6,7 +6,7 @@
 
 mod common;
 
-use aspis_object_id::{Class, ObjectId};
+use aspis_object_id::{Class, ObjectId, well_known};
 use aspis_policy::{
     Change, Denial, No, People,
     administrators::{active as administrators, group as administrators_group},
@@ -14,8 +14,9 @@ use aspis_policy::{
     limits::DEPENDS,
     records::Nothing,
     shipped::{
-        ADMINISTRATORS_ASK, ADMINISTRATORS_CHANGE, ADMINISTRATORS_OPERATE, EXTERNAL_PRINCIPALS,
-        Kept, NODES_CERTIFY, PEOPLE_LOOK, SHIPPED, Same, Shipped, TOKEN_CEILING,
+        ADMINISTRATORS_ASK, ADMINISTRATORS_CHANGE, ADMINISTRATORS_DIRECTORIES,
+        ADMINISTRATORS_OPERATE, EXTERNAL_PRINCIPALS, Kept, NODES_CERTIFY, PEOPLE_LOOK, SHIPPED,
+        Same, Shipped, TOKEN_CEILING,
     },
 };
 use aspis_tree::{
@@ -70,14 +71,17 @@ fn the_shipped_texts_are_known_again() {
             "administrators-change",
             "nodes-certify",
             "administrators-operate",
-            "people-look"
+            "people-look",
+            "administrators-directories"
         ]
     );
     // None of them may ever be taken away, but the one that lets nodes come
-    // back and the two about using a node.
+    // back and the three about using a node.
     for shipped in SHIPPED {
         let kept = match shipped {
-            NODES_CERTIFY | ADMINISTRATORS_OPERATE | PEOPLE_LOOK => Kept::Needed,
+            NODES_CERTIFY | ADMINISTRATORS_OPERATE | PEOPLE_LOOK | ADMINISTRATORS_DIRECTORIES => {
+                Kept::Needed
+            }
             _ => Kept::Protected,
         };
         assert_eq!(shipped.kept, kept, "{}", shipped.name);
@@ -90,17 +94,25 @@ fn the_shipped_texts_are_known_again() {
         (NODES_CERTIFY, false),
         (ADMINISTRATORS_OPERATE, true),
         (PEOPLE_LOOK, false),
+        (ADMINISTRATORS_DIRECTORIES, true),
     ] {
         assert_eq!(Shipped::named(shipped.name), Some(shipped));
-        let text = shipped.text(&admins());
+        let text = shipped.text(&admins(), &root_directory());
         assert!(text.starts_with("// SPDX-FileCopyrightText:"));
         assert!(!text.contains("{{") && text.ends_with("\n"), "{text}");
-        let same = if names_somebody {
+        let names_the_root = shipped == ADMINISTRATORS_DIRECTORIES;
+        let same = if names_the_root {
+            Same::At {
+                administrators: admins(),
+                root: root_directory(),
+            }
+        } else if names_somebody {
             Same::For(admins())
         } else {
             Same::Alone
         };
         assert_eq!(shipped.same(&text), Some(same));
+        assert_eq!(shipped.written() == text, !names_somebody);
         // Once, or the text of one group could be taken for another's.
         let id = admins().to_string();
         assert_eq!(text.matches(&id).count(), usize::from(names_somebody));
@@ -129,6 +141,23 @@ fn the_shipped_texts_are_known_again() {
                 assert_eq!(shipped.same(&text.replace(&id, &no_group)), None);
             }
         }
+        assert_eq!(
+            text.matches(&root_directory().to_string()).count(),
+            usize::from(names_the_root)
+        );
+        if names_the_root {
+            let root = root_directory().to_string();
+            for no_root in [
+                object(1).to_string(),
+                well_known::directory_type().to_string(),
+                root.to_uppercase(),
+                format!("{root}\" || resource in aspis::directory::\"{root}"),
+                String::new(),
+                "{{root}}".into(),
+            ] {
+                assert_eq!(shipped.same(&text.replace(&root, &no_root)), None);
+            }
+        }
         for other in SHIPPED {
             assert_eq!(other.same(&text).is_some(), other == shipped);
         }
@@ -152,11 +181,11 @@ fn one_policy_names_the_administrators() {
 
     // It is there and says nothing clear, whatever the other one says.
     let (path, _) = shipped(&ADMINISTRATORS_CHANGE, admins());
-    let changed = ADMINISTRATORS_CHANGE.text(&admins()) + " ";
+    let changed = ADMINISTRATORS_CHANGE.text(&admins(), &root_directory()) + " ";
     tree.put(policy(ADMINISTRATORS_CHANGE.name, &changed));
     assert_eq!(administrators_group(&tree), no);
     // The text of the other one under this name.
-    let other = ADMINISTRATORS_ASK.text(&admins());
+    let other = ADMINISTRATORS_ASK.text(&admins(), &root_directory());
     tree.put(policy(ADMINISTRATORS_CHANGE.name, &other));
     assert_eq!(administrators_group(&tree), no);
     tree.put((path, vec![1]));
@@ -211,7 +240,7 @@ fn the_last_administrator_stays() {
     }
     // None, or a text of somebody's own.
     let unclear = Err(No::Denied(Denial::Administrators));
-    let own = ADMINISTRATORS_CHANGE.text(&admins()) + " ";
+    let own = ADMINISTRATORS_CHANGE.text(&admins(), &root_directory()) + " ";
     let own = [policy(ADMINISTRATORS_CHANGE.name, &own)];
     assert_eq!(keeps_with(&tree, &own, &[]), unclear);
     let path = Key::policy(ADMINISTRATORS_CHANGE.name).path();

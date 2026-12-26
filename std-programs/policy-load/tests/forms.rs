@@ -848,7 +848,7 @@ fn what_ships_has_good_forms() {
     use aspis_policy::shipped::{NODES_CERTIFY, PEOPLE_LOOK};
     let mut stop = Vec::new();
     for shipped in aspis_policy::shipped::SHIPPED {
-        let text = shipped.text(&common::realm::group(1));
+        let text = shipped.text(&common::realm::group(1), &common::realm::root_directory());
         SCHEMAS.validate(Kind::Policy, &text).unwrap();
         assert_eq!(SCHEMAS.misuse(Kind::Policy, &text), Ok(()), "{text}");
         let forgets = SCHEMAS.forgets_the_revoked(Kind::Policy, &text);

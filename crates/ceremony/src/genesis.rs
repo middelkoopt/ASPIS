@@ -9,8 +9,8 @@
 //! authorization service takes them in. Nothing is given to that service
 //! which the tree's own rules refuse.
 //!
-//! **The five policies are files,** in `policies/`, with one placeholder for
-//! an object ID. An object ID's text can hold no quotation mark. Nothing
+//! **The policies are files,** in `policies/`, with placeholders for object
+//! IDs. An object ID's text can hold no quotation mark. Nothing
 //! else is ever put into a policy: no name, and no domain.
 
 use alloc::{
@@ -68,9 +68,14 @@ pub const NODES_CERTIFY: &str = "nodes-certify";
 pub const ADMINISTRATORS_OPERATE: &str = "administrators-operate";
 /// The name of the policy that lets everybody see how a node does.
 pub const PEOPLE_LOOK: &str = "people-look";
+/// The name of the policy that lets administrators use the founding node's
+/// directories.
+pub const ADMINISTRATORS_DIRECTORIES: &str = "administrators-directories";
 
 /// Where a policy's text names the administrators' group.
 const PLACEHOLDER: &str = "{{administrators}}";
+/// Where one names the founding node's root directory.
+const ROOT: &str = "{{root}}";
 
 /// [`TOKEN_CEILING`]'s text (ADR 0085, rule 9).
 pub const fn token_ceiling() -> &'static str {
@@ -108,6 +113,13 @@ pub fn administrators_change(administrators: &ObjectId) -> String {
 pub fn administrators_operate(administrators: &ObjectId) -> String {
     include_str!("../policies/administrators-operate.cedar")
         .replace(PLACEHOLDER, &administrators.to_string())
+}
+
+/// [`ADMINISTRATORS_DIRECTORIES`]' text for this group and this directory.
+pub fn administrators_directories(administrators: &ObjectId, root: &ObjectId) -> String {
+    include_str!("../policies/administrators-directories.cedar")
+        .replace(PLACEHOLDER, &administrators.to_string())
+        .replace(ROOT, &root.to_string())
 }
 
 /// A Cedar schema fragment, of one major version of an interface.
@@ -266,6 +278,8 @@ pub enum Error {
     Certificate,
     /// An interface has no number (ADR 0070).
     Interface,
+    /// The founding node's ID isn't one that a node can have.
+    Node,
     /// Something is longer than the authorization service takes.
     TooLong,
 }
@@ -389,6 +403,8 @@ fn records(of: &Material<'_>) -> Result<Vec<(Path, Vec<u8>)>, Error> {
     let ask = administrators_ask(&ids.administrators);
     let change = administrators_change(&ids.administrators);
     let operate = administrators_operate(&ids.administrators);
+    let root = well_known::root_directory(ids.node.authority()).ok_or(Error::Node)?;
+    let directories = administrators_directories(&ids.administrators, &root);
     for (name, text) in [
         (TOKEN_CEILING, token_ceiling()),
         (EXTERNAL_PRINCIPALS, external_principals()),
@@ -397,6 +413,7 @@ fn records(of: &Material<'_>) -> Result<Vec<(Path, Vec<u8>)>, Error> {
         (NODES_CERTIFY, nodes_certify()),
         (ADMINISTRATORS_OPERATE, operate.as_str()),
         (PEOPLE_LOOK, people_look()),
+        (ADMINISTRATORS_DIRECTORIES, directories.as_str()),
     ] {
         let policy = StaticPolicy {
             name: Str::Borrowed(name),

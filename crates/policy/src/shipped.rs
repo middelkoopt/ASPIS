@@ -10,10 +10,12 @@
 
 use alloc::string::{String, ToString};
 
-use aspis_object_id::{Class, ObjectId};
+use aspis_object_id::{Class, ObjectId, well_known};
 
 /// Where a text names the administrators' group.
 const PLACEHOLDER: &str = "{{administrators}}";
+/// Where a text names the founding node's root directory, after the group.
+const ROOT: &str = "{{root}}";
 
 /// Whether a policy that ships may be taken away. **Under its name there is
 /// never another text than the one that ships,** whichever of the two it is.
@@ -31,7 +33,8 @@ pub enum Kept {
 pub struct Shipped {
     /// Its name in the tree.
     pub name: &'static str,
-    /// Its text, with a placeholder where it names the administrators.
+    /// Its text, with a placeholder where it names the administrators, and with
+    /// one more behind that where it names the root directory.
     text: &'static str,
     /// Whether it may be taken away.
     pub kept: Kept,
@@ -89,8 +92,16 @@ pub const PEOPLE_LOOK: Shipped = Shipped {
     kept: Kept::Needed,
 };
 
+/// Lets administrators use the founding node's directories (C39a). A realm that
+/// wants to share that out among others takes it away.
+pub const ADMINISTRATORS_DIRECTORIES: Shipped = Shipped {
+    name: "administrators-directories",
+    text: include_str!("../../ceremony/policies/administrators-directories.cedar"),
+    kept: Kept::Needed,
+};
+
 /// All of them.
-pub const SHIPPED: [Shipped; 7] = [
+pub const SHIPPED: [Shipped; 8] = [
     TOKEN_CEILING,
     EXTERNAL_PRINCIPALS,
     ADMINISTRATORS_ASK,
@@ -98,6 +109,7 @@ pub const SHIPPED: [Shipped; 7] = [
     NODES_CERTIFY,
     ADMINISTRATORS_OPERATE,
     PEOPLE_LOOK,
+    ADMINISTRATORS_DIRECTORIES,
 ];
 
 /// What a text is that is the one that ships.
@@ -107,11 +119,19 @@ pub enum Same {
     Alone,
     /// It names this group as the administrators.
     For(ObjectId),
+    /// It names this group, and a node's root directory.
+    At {
+        /// The administrators.
+        administrators: ObjectId,
+        /// The directory.
+        root: ObjectId,
+    },
 }
 
 impl Shipped {
     /// One that isn't in [`SHIPPED`], for the tests of the policy service. The
-    /// text may name the administrators once, as `{{administrators}}`.
+    /// text may name the administrators once, as `{{administrators}}`, and behind
+    /// that a root directory, as `{{root}}`.
     pub const fn new(name: &'static str, text: &'static str, kept: Kept) -> Self {
         Self { name, text, kept }
     }
@@ -121,20 +141,46 @@ impl Shipped {
         SHIPPED.into_iter().find(|shipped| shipped.name == name)
     }
 
-    /// Its text in a realm with these administrators.
-    pub fn text(&self, administrators: &ObjectId) -> String {
-        self.text.replace(PLACEHOLDER, &administrators.to_string())
+    /// Its text as it is written, with any placeholders. That is all of one
+    /// that names nobody.
+    pub const fn written(&self) -> &'static str {
+        self.text
     }
 
-    /// Whether `text` is its text, octet for octet, and for which group. The
-    /// group's ID is in its one written form, and is a group's.
+    /// Its text in a realm with these administrators, whose founding node has
+    /// this root directory.
+    pub fn text(&self, administrators: &ObjectId, root: &ObjectId) -> String {
+        self.text
+            .replace(PLACEHOLDER, &administrators.to_string())
+            .replace(ROOT, &root.to_string())
+    }
+
+    /// Whether `text` is its text, octet for octet, and for whom. Each ID is in
+    /// its one written form: the group's is a group's, and the directory's a
+    /// node's root.
     pub fn same(&self, text: &str) -> Option<Same> {
+        // Each placeholder is there once. A test holds that.
         let Some((before, after)) = self.text.split_once(PLACEHOLDER) else {
             return (text == self.text).then_some(Same::Alone);
         };
-        let id = text.strip_prefix(before)?.strip_suffix(after)?;
-        let id = ObjectId::parse_text(id.as_bytes()).ok()?;
-        // The placeholder is there once. A test holds that.
-        (id.class() == Class::GROUP).then_some(Same::For(id))
+        let id = |text: &str| ObjectId::parse_text(text.as_bytes()).ok();
+        let rest = text.strip_prefix(before)?;
+        let (group, root) = match after.split_once(ROOT) {
+            None => (rest.strip_suffix(after)?, None),
+            Some((between, after)) => {
+                let (group, rest) = rest.split_once(between)?;
+                let root = id(rest.strip_suffix(after)?)?;
+                let is_root = well_known::root_directory(root.authority()) == Some(root);
+                (group, Some(is_root.then_some(root)?))
+            }
+        };
+        let administrators = id(group).filter(|id| id.class() == Class::GROUP)?;
+        Some(match root {
+            None => Same::For(administrators),
+            Some(root) => Same::At {
+                administrators,
+                root,
+            },
+        })
     }
 }

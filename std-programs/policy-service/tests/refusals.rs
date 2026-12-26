@@ -514,7 +514,7 @@ fn realm_text(name: &str) -> String {
 
 fn shipped_text(name: &str, admins: u64) -> String {
     let shipped = aspis_policy::shipped::Shipped::named(name).unwrap();
-    shipped.text(&group(admins))
+    shipped.text(&group(admins), &realm::root_directory())
 }
 
 /// A stored fragment that has this action.

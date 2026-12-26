@@ -69,7 +69,7 @@ fn changes(epoch: u64) -> Result<Vec<Change>, Failed> {
                 principal(PROGRAM, &[])?,
                 group(READERS, "readers", &[])?,
                 group(STAFF, "staff", &[])?,
-                policy(TOKEN_CEILING.name, &TOKEN_CEILING.text(&STAFF))?,
+                policy(TOKEN_CEILING.name, TOKEN_CEILING.written())?,
                 (at, Some(right)),
                 head(FAR, CASE_TYPE)?,
                 grant(FAR, 1, ANN, &hash)?,

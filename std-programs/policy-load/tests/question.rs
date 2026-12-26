@@ -777,8 +777,8 @@ fn the_session_is_in_the_context() {
     // The shipped ceiling, by the method, by its group, and by neither.
     let permit = "permit (principal, action, resource);";
     let mut set = one(permit);
-    let ceiling = TOKEN_CEILING.text(&group(1));
-    set.load(Kind::Policy, "ceiling", &ceiling).unwrap();
+    let ceiling = TOKEN_CEILING.written();
+    set.load(Kind::Policy, "ceiling", ceiling).unwrap();
     let decides = |context: &Context<'_>| {
         let request = asked(context, vec![]);
         let answer = put(&SCHEMAS, &tree, &table, &request, |q, _| {
@@ -941,8 +941,8 @@ fn groups_of_everybody_that_a_question_names() {
     let (kind, state) = (PrincipalKind::EXTERNAL, PrincipalState::ACTIVE);
     tree.put(principal(person(ANN), kind, state, &[group(MOVERS)]));
     let mut set = one("permit (principal, action, resource);");
-    let external = EXTERNAL_PRINCIPALS.text(&group(1));
-    set.load(Kind::Policy, "external", &external).unwrap();
+    let external = EXTERNAL_PRINCIPALS.written();
+    set.load(Kind::Policy, "external", external).unwrap();
     let answer = put(&SCHEMAS, &tree, &table, &request, |q, _| {
         decide(&q.request, set.set(), &q.entities)
     });

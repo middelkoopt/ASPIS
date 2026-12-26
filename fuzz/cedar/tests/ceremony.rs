@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The seven policies that a new realm's tree holds, over exactly the schema
+//! The eight policies that a new realm's tree holds, over exactly the schema
 //! fragments that go into that tree (C35; ADR 0085, rules 5 and 9; ADR 0092,
 //! proposed, rule 11): Cedar's strict validation takes them without a word,
 //! and what they decide.
@@ -11,10 +11,10 @@ mod common;
 use std::{collections::BTreeSet, sync::LazyLock};
 
 use aspis_ceremony::genesis::{
-    FRAGMENTS, administrators_ask, administrators_change, administrators_operate,
-    external_principals, nodes_certify, people_look, token_ceiling,
+    FRAGMENTS, administrators_ask, administrators_change, administrators_directories,
+    administrators_operate, external_principals, nodes_certify, people_look, token_ceiling,
 };
-use aspis_object_id::ObjectId;
+use aspis_object_id::{ObjectId, Uuid, well_known};
 use cedar_policy::{ActionConstraint, Decision, Entities, PolicySet, Schema};
 use common::{action, decide, join, policies, request, uid, valid, validate};
 use fuzz_cedar::Text;
@@ -28,6 +28,8 @@ const CHANGE: &str = include_str!("../../../crates/ceremony/policies/administrat
 const CERTIFY: &str = include_str!("../../../crates/ceremony/policies/nodes-certify.cedar");
 const OPERATE: &str =
     include_str!("../../../crates/ceremony/policies/administrators-operate.cedar");
+const DIRECTORIES: &str =
+    include_str!("../../../crates/ceremony/policies/administrators-directories.cedar");
 const LOOK: &str = include_str!("../../../crates/ceremony/policies/people-look.cedar");
 
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
@@ -48,6 +50,12 @@ fn group() -> ObjectId {
     ObjectId::from_octets(octets)
 }
 
+/// A sample of a node's root directory.
+fn root() -> ObjectId {
+    let authority = Uuid::v8_from_hash(&[0x5a; 16]);
+    well_known::root_directory(authority).unwrap()
+}
+
 fn ask_text() -> String {
     administrators_ask(&group())
 }
@@ -60,17 +68,26 @@ fn operate_text() -> String {
     administrators_operate(&group())
 }
 
+fn directories_text() -> String {
+    administrators_directories(&group(), &root())
+}
+
 /// All that a new realm has.
 fn first_tree() -> PolicySet {
-    let (ask, change, operate) = (ask_text(), change_text(), operate_text());
+    let named = [
+        ask_text(),
+        change_text(),
+        operate_text(),
+        directories_text(),
+    ];
     let own = [
         token_ceiling(),
         external_principals(),
         nodes_certify(),
         people_look(),
     ];
-    let set = valid(&SCHEMA, &format!("{}{ask}{change}{operate}", own.concat()));
-    assert_eq!(set.policies().count(), 7);
+    let set = valid(&SCHEMA, &(own.concat() + &named.concat()));
+    assert_eq!(set.policies().count(), 8);
     set
 }
 
@@ -78,6 +95,7 @@ fn first_tree() -> PolicySet {
 fn entities() -> Entities {
     let of = |t: &str, id: &str| json!({ "type": t, "id": id });
     let group = of("aspis::group", &group().to_string());
+    let top = of("aspis::directory", &root().to_string());
     let person = json!({ "kind": "person" });
     Entities::from_json_value(
         json!([
@@ -89,6 +107,10 @@ fn entities() -> Entities {
             // In the group by mistake.
             { "uid": of("aspis::principal", "external"), "attrs": { "kind": "external" }, "parents": [group] },
             { "uid": of("aspis::pdp", "pdp"), "attrs": {}, "parents": [] },
+            { "uid": top, "attrs": { "entries": 1 }, "parents": [] },
+            { "uid": of("aspis::directory", "below"), "attrs": { "entries": 1 }, "parents": [top] },
+            { "uid": of("aspis::directory", "deeper"), "attrs": { "entries": 0 }, "parents": [of("aspis::directory", "below")] },
+            { "uid": of("aspis::directory", "elsewhere"), "attrs": { "entries": 0 }, "parents": [] },
         ]),
         Some(&SCHEMA),
     )
@@ -117,6 +139,18 @@ fn asks(p: &PolicySet, who: &str, method: &str, scopes: Option<&[&str]>) -> Deci
 }
 
 const METHODS: [&str; 4] = ["evaluate", "evaluations", "search_subject", "search_action"];
+/// Every method of a directory but `mount`.
+const CHANGES: [&str; 9] = [
+    "link",
+    "link_symbolic",
+    "link_variant",
+    "make_directory",
+    "open",
+    "open_collection",
+    "rename",
+    "unlink",
+    "walk",
+];
 const DISCOVER: &str = "aspis.catalog/1/discover";
 const SCOPES: [&str; 2] = ["aspis.pdp/1/@decide", "aspis.pdp/1/@search"];
 
@@ -126,10 +160,14 @@ fn strict_validation_takes_every_policy() {
     assert_eq!(external_principals(), EXTERNAL);
     assert_eq!(nodes_certify(), CERTIFY);
     assert_eq!(people_look(), LOOK);
-    let whole = |text: &str| text.replace("{{administrators}}", &group().to_string());
+    let whole = |text: &str| {
+        let text = text.replace("{{administrators}}", &group().to_string());
+        text.replace("{{root}}", &root().to_string())
+    };
     assert_eq!(ask_text(), whole(ASK));
     assert_eq!(change_text(), whole(CHANGE));
     assert_eq!(operate_text(), whole(OPERATE));
+    assert_eq!(directories_text(), whole(DIRECTORIES));
     for text in [
         CEILING,
         EXTERNAL,
@@ -138,6 +176,7 @@ fn strict_validation_takes_every_policy() {
         &ask_text(),
         &change_text(),
         &operate_text(),
+        &directories_text(),
     ] {
         assert_eq!(valid(&SCHEMA, text).policies().count(), 1);
     }
@@ -241,6 +280,23 @@ fn the_policies_have_this_scope_and_no_other() {
         "conditions": [{ "kind": "when", "body": is_person }],
     });
     assert_eq!(parsed(LOOK), look);
+    let groups = [
+        "directory/1/@lookup",
+        "directory/1/@list",
+        "directory/1/@change",
+        "collection/1/@read",
+        "base/1/@describe",
+    ];
+    let groups = groups.map(|group| action(&format!("aspis.{group}")));
+    let top = json!({ "type": "aspis::directory", "id": root().to_string() });
+    let directories = json!({
+        "effect": "permit",
+        "principal": { "op": "in", "entity": group },
+        "action": { "op": "in", "entities": groups },
+        "resource": { "op": "in", "entity": top },
+        "conditions": [],
+    });
+    assert_eq!(parsed(&directories_text()), directories);
 }
 
 /// Of all the actions in the tree's schema, the list covers discovery, the two
@@ -336,11 +392,18 @@ fn administrators_change_and_operate_people_look_and_nodes_certify() {
         on("aspis::policy", "aspis.catalog/1", &["discover"]),
         on("aspis::node", "aspis.catalog/1", &["discover"]),
         on("aspis::node", "aspis.node/1", &of_a_node),
+        on("aspis::directory", "aspis.directory/1", &CHANGES),
+        on("aspis::directory", "aspis.collection/1", &["list", "watch"]),
+        on(
+            "aspis::directory",
+            "aspis.base/1",
+            &["describe", "supports"],
+        ),
     ]
     .concat()
     .into_iter()
     .collect();
-    assert_eq!(want.len(), 24);
+    assert_eq!(want.len(), 37);
     let look: BTreeSet<_> = [
         on("aspis::node", "aspis.catalog/1", &["discover"]),
         on(
@@ -373,7 +436,13 @@ fn administrators_change_and_operate_people_look_and_nodes_certify() {
                             "iss": "https://idp.example", "scopes": scopes, "exp": 1_800_000_000,
                         });
                     }
-                    let (who, what) = (uid("aspis.principal", who), uid(&dotted, "it"));
+                    // One that is in a directory in the root.
+                    let it = if dotted == "aspis.directory" {
+                        "deeper"
+                    } else {
+                        "it"
+                    };
+                    let (who, what) = (uid("aspis.principal", who), uid(&dotted, it));
                     let q = request(&SCHEMA, who, name, what, context).unwrap();
                     let (decision, errors) = decide(&q, &p, &entities());
                     assert_eq!(errors, Vec::<String>::new());
@@ -404,8 +473,8 @@ fn administrators_change_and_operate_people_look_and_nodes_certify() {
         }
     }
     // `pass_on` is for whoever holds a grant, and the CA for nodes. The
-    // registry has bind grants, and a directory and the realm's people are
-    // for nobody yet. What the policy decision point says to managers besides
+    // registry has bind grants, and the realm's people are for nobody yet.
+    // Nobody mounts anything, nor finds a directory in the catalog. What the policy decision point says to managers besides
     // its decisions is for those with a bind grant, whom no policy names. No
     // other type of object is there to ask about.
     let rest: Vec<_> = asked.difference(&want).cloned().collect();
@@ -433,6 +502,7 @@ fn administrators_change_and_operate_people_look_and_nodes_certify() {
         on("aspis::ca", "aspis.ca/1", &["enroll", "renew"]),
         on("aspis::ca", "aspis.catalog/1", &["discover"]),
         on("aspis::directory", "aspis.catalog/1", &["discover"]),
+        on("aspis::directory", "aspis.directory/1", &["mount"]),
         on("aspis::pdp", "aspis.pdp/1", &for_managers),
         on("aspis::people", "aspis.catalog/1", &["discover"]),
         on(
@@ -445,6 +515,44 @@ fn administrators_change_and_operate_people_look_and_nodes_certify() {
         on("aspis::registry", "aspis.registry/1", &registry),
     ];
     assert_eq!(rest, others.concat());
+}
+
+/// **The right on the root holds for the root itself and for all that is below
+/// it,** and for no directory that isn't.
+#[test]
+fn an_administrators_right_on_directories_is_the_roots() {
+    let p = first_tree();
+    let top = root().to_string();
+    let of = |who: &str, directory: &str, method: &str, group: &str| {
+        let name = format!("aspis.directory/1/{method}");
+        let covers = [name.clone(), format!("aspis.directory/1/@{group}")];
+        let context = json!({
+            "channel": "local", "action_scopes": covers,
+            "token": { "iss": "https://idp.example", "scopes": ["aspis.directory/1/@lookup",
+                "aspis.directory/1/@change", "aspis.directory/1/@mount"], "exp": 1_800_000_000 },
+        });
+        let (who, what) = (
+            uid("aspis.principal", who),
+            uid("aspis.directory", directory),
+        );
+        let q = request(&SCHEMA, who, &name, what, context).unwrap();
+        let (decision, errors) = decide(&q, &p, &entities());
+        assert_eq!(errors, Vec::<String>::new());
+        decision == Decision::Allow
+    };
+    for (directory, want) in [
+        (&*top, true),
+        ("below", true),
+        ("deeper", true),
+        ("elsewhere", false),
+    ] {
+        for (method, group) in [("walk", "lookup"), ("make_directory", "change")] {
+            assert_eq!(of("admin", directory, method, group), want, "{directory}");
+            assert!(!of("eve", directory, method, group));
+            assert!(!of("external", directory, method, group));
+        }
+        assert!(!of("admin", directory, "mount", "mount"));
+    }
 }
 
 /// The ceiling alone lets no node in: without `nodes-certify` none gets a

@@ -228,9 +228,17 @@ pub fn policy(name: &str, text: &str) -> (Path, Vec<u8>) {
     (Key::policy(name).path(), octets(&record))
 }
 
+/// The root directory of the node that all these IDs are of.
+pub fn root_directory() -> ObjectId {
+    well_known::root_directory(person(0).authority()).unwrap()
+}
+
 /// A shipped policy for these administrators.
 pub fn shipped(policy_of: &Shipped, administrators: ObjectId) -> (Path, Vec<u8>) {
-    policy(policy_of.name, &policy_of.text(&administrators))
+    policy(
+        policy_of.name,
+        &policy_of.text(&administrators, &root_directory()),
+    )
 }
 
 /// The type of every object of these tests that doesn't say another.

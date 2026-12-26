@@ -712,7 +712,7 @@ fn each_limit_at_it_and_one_past() {
 #[test]
 fn strict_validation_takes_every_policy_that_ships() {
     for shipped in SHIPPED {
-        let text = shipped.text(&realm::group(1));
+        let text = shipped.text(&realm::group(1), &realm::root_directory());
         assert_eq!(SCHEMAS.validate(Kind::Policy, &text), Ok(()), "{text}");
     }
 }
