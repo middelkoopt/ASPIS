@@ -94,12 +94,19 @@ pub struct Ask<'a> {
     pub purpose: Purpose<'a>,
 }
 
-/// The tokens for one request, each in its exact text.
-#[derive(Debug, Clone, Copy)]
+/// The tokens for one request, each in its exact text. Its `Debug` text has none
+/// of them, so none reaches a log that way.
+#[derive(Clone, Copy)]
 pub struct Shown<'s> {
     pub access: Option<&'s str>,
     pub wit: &'s str,
     pub proof: &'s str,
+}
+
+impl core::fmt::Debug for Shown<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Shown(..)")
+    }
 }
 
 /// Has the program's tokens and its key.

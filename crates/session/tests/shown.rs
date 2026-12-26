@@ -484,6 +484,17 @@ const BAD: Option<TokenProblem> = Some(TokenProblem::BAD_PROOF);
 
 // ---- The tests --------------------------------------------------------------
 
+/// Whoever logs what a prover gave logs no token.
+#[test]
+fn tokens_have_no_debug_text() {
+    let shown = Shown {
+        access: Some("the-access-token"),
+        wit: "the-wit",
+        proof: "the-proof",
+    };
+    assert_eq!(format!("{:?}", Some(shown)), "Some(Shown(..))");
+}
+
 #[test]
 fn a_bind_with_tokens_gives_a_session_that_lasts() {
     let (site, mut client, grant) = world();
