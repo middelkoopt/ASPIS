@@ -939,6 +939,7 @@ D167 was added on 2026-12-19 and is numbered out of order.
   - **The root key goes to no other disk than the one that the questions showed.** The run looks before each write of it, and stops if the disk holds anything else. So another realm's root key isn't lost when somebody changes the disk.
   - **A later session** opens the saved root key and makes a new CRL. Its number is above the last one and above the epoch, and is at least the minutes since 1970, so that it also rises where the newest numbers were lost with a disk.
   - **The online keys** are in the key service. There is no federation key (D58).
+  - **The root key's session runs on a node** since 2026-12-26, in test images: the key service serves `aspis.keys.root` ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 11), and test clients use it.
   - **Still open:** how an administrator is shown the recovery key outside a test (M6); and the tool itself, which runs on no node yet.
 
 **D80. Lifetimes, the certificate policy and the root's CRL**
