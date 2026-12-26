@@ -1181,6 +1181,25 @@ impl Thread {
         }
     }
 
+    /// Forgets what was sent and answered, and the operations, of every thread.
+    /// A real kernel keeps none of that, and this is for a test that looks for a
+    /// secret in memory. Nobody may wait for a message now.
+    pub fn forget_messages(&self) {
+        let mut s = self.node.0.borrow_mut();
+        s.log = Vec::new();
+        // In a new place: an answer lies in the old one, and nothing clears what
+        // is only taken out.
+        let mut messages = Vec::with_capacity(s.messages.len());
+        for m in std::mem::take(&mut s.messages) {
+            messages.push(Message {
+                octets: Vec::new(),
+                end: Some(End::Gone),
+                ..m
+            });
+        }
+        s.messages = messages;
+    }
+
     /// The operations that the thread made since the last time.
     pub fn take_ops(&self) -> Vec<Op> {
         let mut s = self.node.0.borrow_mut();
