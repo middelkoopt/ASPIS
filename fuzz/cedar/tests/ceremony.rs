@@ -281,6 +281,7 @@ fn the_policies_have_this_scope_and_no_other() {
     });
     assert_eq!(parsed(LOOK), look);
     let groups = [
+        "catalog/1/discover",
         "directory/1/@lookup",
         "directory/1/@list",
         "directory/1/@change",

@@ -295,10 +295,10 @@ fn the_other_records_are_what_another_program_computes() {
         .collect();
     let octets = own.iter().map(|(_, record)| *record).collect::<Vec<_>>();
     let octets = octets.concat();
-    assert_eq!((own.len(), octets.len()), (21, 9_706));
-    let records = "85e48ad06e09c5c08c4957e608152b8f72eced2578aaf8dfd38db267d86bdba6";
+    assert_eq!((own.len(), octets.len()), (21, 9_787));
+    let records = "30436553a5c2731b8de0b34e6229966cb38972f45f17e0d84a919613e1c4abbb";
     assert_eq!(hex(&sha3_256(&octets)), records);
-    let top = "f62fb1e45cea6aa559a98cd31a0395fab583e0e3a5597d2c4fbb4c68248fa6ac";
+    let top = "0c8101e7a92b18d504258600e16f0761e74aa0e1d2297f8e1b25841dba32fcaa";
     assert_eq!(built(&own).to_string(), top);
 }
 
@@ -539,6 +539,7 @@ fn the_policies_grant_this_and_nothing_else() {
     // Of the root and all below it, and not `mount`.
     let root = root_directory();
     let groups = [
+        "catalog/1/discover",
         "directory/1/@lookup",
         "directory/1/@list",
         "directory/1/@change",
