@@ -97,6 +97,13 @@ aspis-pad.workspace = true
 aspis-raster.workspace = true
 aspis-svg.workspace = true
 glyph-atlas.workspace = true
+# The shell, whose freed memory `shell_secrets` searches, and what its tests'
+# model of a node takes.
+aspis-shell = { path = "../shell" }
+aspis-commands = { path = "../commands" }
+aspis-names = { path = "../names", features = ["client", "server"] }
+aspis-session = { path = "../session", features = ["testing"] }
+aspis-words = { path = "../words" }
 
 [lints]
 workspace = true
@@ -251,3 +258,8 @@ path = "tests/token_heap.rs"
 [[test]]
 name = "dm_secrets"
 path = "tests/dm_secrets.rs"
+
+[[test]]
+name = "shell_secrets"
+path = "tests/shell_secrets.rs"
+required-features = ["heap"]
