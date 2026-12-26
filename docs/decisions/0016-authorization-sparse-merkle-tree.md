@@ -40,10 +40,10 @@ The [authorization tree design note](../design/authorization-tree.md) covers thi
    - Revocation replaces the subtree at a prefix with a revoked marker whose hash commits to the prefix and the epoch.
    - A proof for any key under that prefix ends at the marker, so revocation is cheap to prove.
    - Revocation is permanent: restoring access means issuing new grants under new keys.
-   - The realm's audit log records what each marker removed.
+   - The realm's audit log records what each marker removed, soon after the revocation, since a revocation doesn't wait for it ([0091](0091-the-authorization-service-and-signed-roots.md), rule 8, proposed).
 4. **Signed roots, ordered by epoch.**
-   - The realm's authorization service applies changes in batches.
-   - Each batch produces a new root, numbered with a 64-bit unsigned epoch and signed with the realm's key ([0003](0003-hybrid-post-quantum-cryptography.md)).
+   - The realm's authorization service applies changes in sets. A set comes from one writer, and is made whole or not at all ([0091](0091-the-authorization-service-and-signed-roots.md), rule 2, proposed).
+   - Each set produces a new root, numbered with a 64-bit unsigned epoch and signed with the realm's key ([0003](0003-hybrid-post-quantum-cryptography.md)).
    - Epochs, not clocks, order the tree's history under one generation of the signing key. A root under a newer generation comes first, whatever its epoch, so a thief of the key can't outrun its replacement ([0084](0084-the-authorization-trees-format.md), rule 12, proposed).
 5. **Every node keeps a replica.**
    - Nodes hold the realm's tree, or the branches they need, and follow the signed roots.
@@ -55,7 +55,7 @@ The [authorization tree design note](../design/authorization-tree.md) covers thi
    - **The one case** (the project owner's decision of 2026-12-24): a principal was revoked whom only an attribute of the object names, such as its owner. Then managers ask for a new decision about the sessions that others have on that object. They keep each session if the answer is still yes, and end it on a no. The revoked principal's own sessions end at once, and so do those that come from a revoked node. So does every session that rests on a branch that holds more than that one record, such as a whole authority's.
    - **While a manager asks again,** the session does nothing new. A call on it runs only after a yes. If there is no answer yet, nothing runs, and the client is told to come again. The session gets no new capability meanwhile. If no answer comes in time, it ends. How a manager tells the one case, and how long it may ask, is in [0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 8 (proposed). The project owner decided on 2026-12-25 that the session does nothing new meanwhile, and that it ends without an answer. That a call is told to come again, and isn't held, is Claude's default, as C39a built it.
    - A decision made from an older root than the newest one its manager has applied makes no session: the manager asks again. Otherwise a revocation that arrives while the request is on its way would miss the session ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 8, proposed).
-7. **Partitions fail closed.** If a node's newest signed root is older than a policy bound, its managers refuse any new bind they can't confirm. Existing sessions last no longer than their tokens.
+7. **Partitions fail closed.** If it is longer ago than the realm's bound that a node's newest signed root was confirmed as the newest, its managers refuse any new bind they can't confirm. The bound is a setting in the realm's record, 10 minutes by default and from 2 minutes to 24 hours. Existing sessions last no longer than their tokens.
 8. **One tree per realm.** Each realm keeps its own trees. A grant from another realm is checked against that realm's signed roots, which are trusted through OpenID Federation ([0015](0015-jwt-tokens-and-oidc-identity.md)).
 
 ## Consequences
@@ -70,3 +70,4 @@ The [authorization tree design note](../design/authorization-tree.md) covers thi
 
 - [Authorization tree design note](../design/authorization-tree.md)
 - [0084. The authorization tree's format](0084-the-authorization-trees-format.md), proposed
+- [0091. The authorization service and signed roots](0091-the-authorization-service-and-signed-roots.md), proposed
