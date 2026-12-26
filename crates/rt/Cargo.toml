@@ -75,8 +75,8 @@ aspis-store.workspace = true
 # servers that crashed.
 aspis-core-dump.workspace = true
 aspis-crash-copy.workspace = true
-# The key service, whose used stack and freed memory `root_key_stack` searches,
-# and what its tests' model of the machine takes.
+# The key service, whose used stack and freed memory `root_key_stack` and
+# `slot_secrets` search, and what its tests' model of the machine takes.
 aspis-keys = { path = "../keys" }
 aspis-x509 = { path = "../x509" }
 # The realm's tokens, whose heap `token_heap` counts.
@@ -231,6 +231,10 @@ path = "tests/crash_stack.rs"
 [[test]]
 name = "root_key_stack"
 path = "tests/root_key_stack.rs"
+
+[[test]]
+name = "slot_secrets"
+path = "tests/slot_secrets.rs"
 
 [[test]]
 name = "word"
