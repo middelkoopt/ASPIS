@@ -1262,6 +1262,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-shell-program"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-call",
+ "aspis-crypto",
+ "aspis-dm",
+ "aspis-driver",
+ "aspis-interfaces",
+ "aspis-log",
+ "aspis-names",
+ "aspis-rt",
+ "aspis-session",
+ "aspis-shell",
+ "aspis-version",
+ "aspis-words",
+ "idl-rt",
+ "zeroize",
+]
+
+[[package]]
 name = "aspis-spawn"
 version = "1.0.0-beta.1"
 dependencies = [
