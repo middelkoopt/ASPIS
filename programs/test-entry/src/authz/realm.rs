@@ -30,9 +30,11 @@ use aspis_x509::path::{TreeStatus, TreeStatuses};
 use idl_rt::wire::{DecodeCx, Mode, decode_all};
 
 use super::{
-    Client, LOOK_MS, LOOKS, SET, client,
+    Client, LOOK_MS, LOOKS, SET, again, client,
     founding::{self, Keys},
+    full,
     papers::{EARLIEST, Papers, Peer, need, public},
+    power,
     reads::{Asker, Copy, Log, may_list, names},
     sets::{self, No, submit},
     status, until,
@@ -42,7 +44,15 @@ use crate::{
     timed::{Control, Reader},
 };
 
+/// The variable `part` names another part of the realm's life.
 pub fn run(p: &mut Process<'_, '_>) -> ! {
+    match p.text("part") {
+        "" => {}
+        "again" => again::run(p),
+        "power" => power::run(p),
+        "full" => full::run(p),
+        part => panic!("there is no part {part}"),
+    }
     // Nothing in the boot waits for a realm.
     p.ready();
     let mut writers = Writers {
@@ -73,11 +83,10 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     );
 
     let mut dates = Reader::new(p);
-    let day = dates.status().floor.max(seconds(EARLIEST));
-    let today = (day.as_nanos() / i128::from(SECOND)) as i64;
+    let (day, today) = today(&mut dates);
     assert!(dates.now().is_err(), "the node knows the date already");
     let tree_key = keys.make_tree();
-    let papers = Papers::signed(&keys.public(Some(tree_key)), today);
+    let papers = Papers::signed(&keys.public(Some(tree_key)), today, 1);
     let genesis = founding::genesis(&papers, &ids, &mut keys, today);
     let (began, records) = (now_ms(p), genesis.changes.len());
     let epoch = founding::found(p, &ids, &genesis);
@@ -282,7 +291,7 @@ fn decoded(octets: &[u8]) -> Who<'_> {
 }
 
 /// A person says which day it is.
-fn confirm(p: &Process<'_, '_>, day: Date) {
+pub fn confirm(p: &Process<'_, '_>, day: Date) {
     let mut control = Control::new(p, &["confirm"]);
     use aspis_session::Kernel as _;
     let at = p.caller.kernel.now();
@@ -290,27 +299,33 @@ fn confirm(p: &Process<'_, '_>, day: Date) {
     assert!(done.is_ok(), "the date isn't taken: {done:?}");
 }
 
-fn seconds(s: i64) -> Date {
+/// The day that the test has, and its seconds since 1970.
+pub fn today(dates: &mut Reader<'_>) -> (Date, i64) {
+    let day = dates.status().floor.max(seconds(EARLIEST));
+    (day, (day.as_nanos() / i128::from(SECOND)) as i64)
+}
+
+pub fn seconds(s: i64) -> Date {
     need(
         "a date",
         Date::from_nanos(i128::from(s) * i128::from(SECOND)),
     )
 }
 
-fn made(realm: &ObjectId, n: u64, class: Class) -> ObjectId {
+pub fn made(realm: &ObjectId, n: u64, class: Class) -> ObjectId {
     let random = Random::from_octets([9; Random::LEN]);
     ObjectId::from_parts(realm.authority(), 0x20_0000 + n, 1, class, random)
 }
 
-fn person(realm: &ObjectId, n: u64) -> ObjectId {
+pub fn person(realm: &ObjectId, n: u64) -> ObjectId {
     made(realm, n, Class::PRINCIPAL)
 }
 
-fn object(realm: &ObjectId, n: u64) -> ObjectId {
+pub fn object(realm: &ObjectId, n: u64) -> ObjectId {
     made(realm, n, Class::GENERAL)
 }
 
-fn now_ms(p: &Process<'_, '_>) -> u64 {
+pub fn now_ms(p: &Process<'_, '_>) -> u64 {
     use aspis_session::Kernel as _;
     p.caller.timing.nanoseconds(p.caller.kernel.now()) / 1_000_000
 }

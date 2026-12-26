@@ -127,6 +127,11 @@ pub fn table(clients: Vec<(&'static str, Entry)>) -> Vec<Entry> {
     behind(server_with(SERVER_US), clients)
 }
 
+/// The same with the share that production is to give the key service.
+pub fn as_production(clients: Vec<(&'static str, Entry)>) -> Vec<Entry> {
+    behind(server(), clients)
+}
+
 /// The same with a key service that the harness starts.
 pub fn on_request(clients: Vec<(&'static str, Entry)>) -> Vec<Entry> {
     behind(server_with(SERVER_US).on_request(), clients)

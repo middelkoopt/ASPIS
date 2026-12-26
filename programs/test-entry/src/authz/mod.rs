@@ -7,13 +7,19 @@
 //! so it is in the program only with the feature `authz`.
 //!
 //! - [`realm`] is the behavior: what happens, in its order.
+//! - [`again`]: a disk that boots a second time, or in another machine.
+//! - [`full`]: the largest sets, on a tree near its limit.
+//! - [`power`]: many sets, for a loss of power at each write.
 //! - [`papers`]: the realm's certificates, by the committed test root.
 //! - [`founding`]: the ceremony's part, with the real ceremony's library.
 //! - [`sets`]: what the writers send, and how a set is sent.
 //! - [`reads`]: the replica, a certificate's status and the audit log.
 
+mod again;
 mod founding;
+mod full;
 mod papers;
+mod power;
 mod reads;
 pub mod realm;
 mod sets;
@@ -27,11 +33,12 @@ use aspis_rt::window::Copier;
 use aspis_session::{Binder, Buffer, Long, Rt, Session, Want};
 use idl_rt::{
     channel::CallOptions,
+    error::{ErrorKind, RpcError},
     meta::InterfaceMeta,
     view::{Str, Unknown},
 };
 
-use crate::{Process, limit, randomness::again, sleep_ms, until_ms};
+use crate::{Process, limit, sleep_ms, until_ms};
 
 /// How long a call may take: the service's longest turn, and that of the turn
 /// before it (`aspis_authz::limits::LONGEST_TURN_MS`).
@@ -55,7 +62,8 @@ fn opts() -> CallOptions {
     CallOptions::new(until_ms(CALL_MS).deadline())
 }
 
-/// A session by one of the grants, whose requests may have `BUF` octets.
+/// A session by one of the grants, whose requests may have `BUF` octets. While
+/// the service starts again there is none, and this asks until there is.
 fn bound<'p, const BUF: usize>(
     p: &mut Process<'p, '_>,
     grant: &str,
@@ -68,9 +76,14 @@ fn bound<'p, const BUF: usize>(
         // The service writes the grant's own label into its log, not this.
         ..Want::all(interface, "whoever")
     };
-    let mut session = match binder.bind_with::<BUF>(&want, limit()) {
-        Ok(session) => session,
-        Err(e) => panic!("no session with {grant}: {e:?}"),
+    let mut looks = 0;
+    let mut session = loop {
+        match binder.bind_with::<BUF>(&want, limit()) {
+            Ok(session) => break session,
+            Err(e) if looks >= LOOKS => panic!("no session with {grant}: {e:?}"),
+            Err(_) => looks += 1,
+        }
+        sleep_ms(LOOK_MS);
     };
     let pages = BUF.div_ceil(PAGE) as u64;
     let memory = p.memory(pages);
@@ -109,12 +122,20 @@ struct Status {
 }
 
 fn status<const BUF: usize>(client: &mut Client<'_, BUF>) -> Status {
+    match still(client) {
+        Some(status) => status,
+        None => panic!("the service's run has ended"),
+    }
+}
+
+/// The same, or none if the service's run has ended.
+fn still<const BUF: usize>(client: &mut Client<'_, BUF>) -> Option<Status> {
     let mut options = opts();
     loop {
         let req = methods::status::Request { unknown_: u() };
         options = match client.status(&options, req) {
             Ok(s) => {
-                return Status {
+                return Some(Status {
                     phase: s.phase,
                     attention: s.attention.0,
                     realm: s.realm,
@@ -122,9 +143,14 @@ fn status<const BUF: usize>(client: &mut Client<'_, BUF>) -> Status {
                     signed: s.signed_epoch,
                     generation: s.generation,
                     crl_number: s.crl_number,
-                };
+                });
             }
-            Err(e) => again(&e),
+            Err(e) => match (&e.kind, e.sent) {
+                (ErrorKind::Rpc(RpcError::Indeterminate(_)), Some(sent)) => {
+                    CallOptions::again(sent)
+                }
+                _ => return None,
+            },
         };
     }
 }

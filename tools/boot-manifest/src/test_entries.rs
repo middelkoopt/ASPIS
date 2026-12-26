@@ -77,6 +77,7 @@
 //!   ([`crate::test_keys::full`]).
 //! - [`Table::Authz`]: the authorization service with the servers that it
 //!   calls, and a client that founds a realm (`crate::test_authz`; C30a).
+//!   [`Table::AuthzMemory`] has the memory server too, for a full tree.
 //! - [`Table::Input`]: the drivers of a keyboard and of a tablet, with a test's
 //!   server in Display SVG's place (`crate::test_input`; C86).
 //!   [`Table::InputShow`] shows a person which keys arrive.
@@ -202,6 +203,7 @@ pub enum Table {
     Input,
     InputShow,
     Authz,
+    AuthzMemory,
 }
 
 /// The phases of a shutdown of 14 s: 3 s for the servers, 2 s for the
@@ -211,7 +213,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 61] = [
+    pub const ALL: [Table; 62] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -273,6 +275,7 @@ impl Table {
         Table::Input,
         Table::InputShow,
         Table::Authz,
+        Table::AuthzMemory,
     ];
 
     pub fn name(self) -> &'static str {
@@ -338,6 +341,7 @@ impl Table {
             Table::Input => "input",
             Table::InputShow => "input-show",
             Table::Authz => "authz",
+            Table::AuthzMemory => "authz-memory",
         }
     }
 
@@ -403,7 +407,7 @@ impl Table {
             Table::Full => Vec::new(),
             Table::Input => test_input::server(),
             Table::InputShow => test_input::shows(),
-            Table::Authz => test_authz::clients(),
+            Table::Authz | Table::AuthzMemory => test_authz::clients(),
         }
     }
 
@@ -529,6 +533,7 @@ impl Table {
             Table::Input => test_input::table(),
             Table::InputShow => test_input::show(),
             Table::Authz => test_authz::table(self.whole()),
+            Table::AuthzMemory => test_authz::with_memory(self.whole()),
             _ => self.whole().into_iter().map(|(_, e)| e).collect(),
         }
     }
@@ -593,7 +598,8 @@ impl Table {
             | Table::Full
             | Table::Input
             | Table::InputShow
-            | Table::Authz => PHASES_MS,
+            | Table::Authz
+            | Table::AuthzMemory => PHASES_MS,
             Table::Power => servers(4_500),
             Table::Hang => servers(LONG_FAULTY_MS + 3_000),
             Table::Press | Table::KeyTwice => servers(DEAF_MS),

@@ -24,7 +24,7 @@ use aspis_interfaces::aspis::{
         self as manage,
         errors::Error as Refused,
         methods as managing,
-        types::{Purpose, Which, u2},
+        types::{KeyState, Purpose, Which, u2},
     },
 };
 use aspis_object_id::{Counter, Uuid};
@@ -53,7 +53,7 @@ pub struct Keys<'p>(manage::Client<Session<'p, Rt>>);
 impl<'p> Keys<'p> {
     pub fn new(p: &mut Process<'p, '_>) -> Self {
         let mut binder = Binder::new(p.caller, p.named("keys"));
-        let groups = ["watch", "make", "certify"].map(Str::Borrowed);
+        let groups = ["watch", "make", "certify", "confirm"].map(Str::Borrowed);
         let want = Want {
             groups: Some(&groups),
             ..Want::all(&manage::META, "whoever")
@@ -110,6 +110,32 @@ impl<'p> Keys<'p> {
             "a public key",
             CompositeVerifyingKey::from_bytes(&got.public_key),
         )
+    }
+
+    /// The tree's key of a node that this machine was before, which signs
+    /// nothing here.
+    pub fn locked_tree(&mut self) -> Id {
+        let req = managing::list::Request { unknown_: u() };
+        let keys = need("the keys", self.0.list(&opts(), req));
+        let mut locked = keys
+            .rows
+            .iter()
+            .filter(|row| row.purpose == Some(Purpose::TREE) && row.state == KeyState::LOCKED);
+        match locked.next().and_then(|row| row.key) {
+            Some(key) => key,
+            None => panic!("no locked key of the tree"),
+        }
+    }
+
+    /// A person says that the key is this node's too.
+    pub fn confirm(&mut self, key: Id) {
+        let req = managing::confirm::Request { key, unknown_: u() };
+        need("a key is confirmed", self.0.confirm(&opts(), req));
+    }
+
+    pub fn destroy(&mut self, key: Id) {
+        let req = managing::destroy::Request { key, unknown_: u() };
+        need("a key is destroyed", self.0.destroy(&opts(), req));
     }
 
     /// The founding node's certificate, by its genesis key.

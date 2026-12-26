@@ -175,6 +175,10 @@ pub struct Options {
     /// file, in their order: what a loss of power leaves is made from it (the
     /// `power` module). QEMU's block driver `blklogwrites` does it.
     pub write_log: Option<PathBuf>,
+    /// A new file for every line of the UART, each after the length that the
+    /// file of `write_log` had once the line was seen. So all that is in the log
+    /// from there on came after the line.
+    pub marks: Option<PathBuf>,
     /// Start QEMU stopped, with its gdbstub listening on this port of
     /// 127.0.0.1, and write the debuggers' attach files (ADR 0061, rule 1;
     /// the `gdb` module).
@@ -260,6 +264,7 @@ impl Default for Options {
             usb: false,
             disk_serial: None,
             write_log: None,
+            marks: None,
             gdb: None,
             log: None,
             work: None,
@@ -1236,6 +1241,10 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
             None => fail("a run that is cut off has no disk of its own"),
         }
     });
+    let mut marks = o.marks.as_ref().map(|path| {
+        let file = fs::File::create(path);
+        file.unwrap_or_else(|e| fail(format!("{}: {e}", path.display())))
+    });
     let mut status = loop {
         if let Some(code) = q.exited() {
             if o.picture.is_some() {
@@ -1243,8 +1252,16 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
             }
             break code;
         }
+        let before = seen.len();
         q.take_lines(&mut seen);
         let mut refused = None;
+        if let (Some(marks), Some(log)) = (&mut marks, &o.write_log) {
+            let octets = fs::metadata(log).map_or(0, |m| m.len());
+            for line in seen.get(before..).unwrap_or_default().lines() {
+                let done = writeln!(marks, "{octets} {line}");
+                refused = refused.or(done.err().map(|e| format!("the lines' file: {e}")));
+            }
+        }
         while let Some(send) = script.due(&seen, &q.rest, started.elapsed()) {
             if let Some(typed) = typed.take() {
                 let s = typed.elapsed().as_secs_f32();

@@ -775,9 +775,9 @@ fn the_storage_server_draws_from_the_entropy_service() {
         assert!(allows[1].groups.is_none());
     }
     // Production's, `store-start`, the four with stored names, `servers`,
-    // `key`, `full`, `nts-kept`, the key service's three and `authz`; and those that
-    // measure, with the time service's `time-kept`.
-    assert_eq!((with, without), (14, 5));
+    // `key`, `full`, `nts-kept`, the key service's three and the authorization
+    // service's two; and those that measure, with the time service's `time-kept`.
+    assert_eq!((with, without), (15, 5));
 }
 
 /// The key service's row (C25; ADR 0086): what a node with its keys can't do
@@ -868,7 +868,7 @@ fn the_key_services_row() {
         assert_eq!(is("SEQUENCE"), Some(&b"1"[..]));
         assert_eq!(is("NO_TEST_AUTHORITY"), Some(&b"1"[..]));
     }
-    assert_eq!(seen, 5);
+    assert_eq!(seen, 6);
 }
 
 /// The authorization service's row (C30a): that no production image has it,

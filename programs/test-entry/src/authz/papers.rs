@@ -100,8 +100,9 @@ pub struct Papers {
 }
 
 impl Papers {
-    /// Signs the certificate of the tree's key and an empty list, on this day.
-    pub fn signed(tree: &CompositeVerifyingKey, now: i64) -> Self {
+    /// Signs the certificate of the tree's key and an empty list, on this day:
+    /// the first of either, or those of this number.
+    pub fn signed(tree: &CompositeVerifyingKey, now: i64, number: u32) -> Self {
         let certificate = |of: &[u8]| need("a certificate", Certificate::decode(of));
         let request = |of: &[u8]| need("a request", Request::decode(of));
         let domain = need("the domain", RealmDomain::parse(DOMAIN));
@@ -113,7 +114,7 @@ impl Papers {
 
         let spec = TreeSpec {
             anchor: &anchor,
-            name: &need("the name", CaName::new(domain.clone(), Role::Tree, 1)),
+            name: &need("the name", CaName::new(domain.clone(), Role::Tree, number)),
             key: tree,
             number: EnterpriseNumber::example(),
             validity,
@@ -125,24 +126,32 @@ impl Papers {
         let serial = need("the serial number", Serial::from_random(random));
         let unsigned = need("the tree's certificate", spec.unsigned(serial));
         let tree = sign("the tree's certificate", &unsigned, &by);
-        let list = CrlSpec {
-            anchor: &anchor,
-            number: 1,
-            updates: validity,
-            revocations: &[],
-        };
-        let unsigned = need("the revocation list", list.unsigned());
         Self {
             rpc_ca: certificate(committed!("rpc-ca.cer")),
             https_ca: certificate(committed!("https-ca.cer")),
             rpc_request: request(committed!("rpc-ca.csr")),
             https_request: request(committed!("https-ca.csr")),
-            crl: sign("the revocation list", &unsigned, &by),
+            crl: list(now, number.into()),
             domain,
             root,
             tree,
         }
     }
+}
+
+/// Signs an empty revocation list with this number, on this day.
+pub fn list(now: i64, number: u64) -> Crl {
+    let domain = need("the domain", RealmDomain::parse(DOMAIN));
+    let root = need("the root's certificate", Certificate::decode(ROOT));
+    let date = need("the date", UnixTime::new(now));
+    let spec = CrlSpec {
+        anchor: &need("the anchor", TrustAnchor::from_root(&root, &domain)),
+        number,
+        updates: need("the validity", Validity::issued(date, DAYS * DAY)),
+        revocations: &[],
+    };
+    let unsigned = need("the revocation list", spec.unsigned());
+    sign("the revocation list", &unsigned, &root_key())
 }
 
 /// Another node of the realm, whose genesis key is the test key `genesis`: its

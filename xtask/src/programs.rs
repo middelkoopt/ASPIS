@@ -563,6 +563,22 @@ pub const AUTHZ_TEST: &[Program] = &[
     TEST_ENTRY_AUTHZ,
 ];
 
+/// The same with the memory server, for a full tree.
+pub const AUTHZ_TEST_MEMORY: &[Program] = &[
+    ROOT_SERVER,
+    MEMORY_SERVER,
+    ENTROPY_SERVICE,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_RNG,
+    VIRTIO_BLK,
+    STORAGE_SERVER,
+    KEY_SERVICE,
+    TIME_SERVICE,
+    AUTHZ_SERVER,
+    TEST_ENTRY_AUTHZ,
+];
+
 /// Those of the run with every server that a node of M4 has so far (C25):
 /// production's, and the key service.
 pub const FULL_TEST: &[Program] = &[
@@ -756,6 +772,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(TIME_KEPT_TEST)
         .chain(KEYS_TEST)
         .chain(AUTHZ_TEST)
+        .chain(AUTHZ_TEST_MEMORY)
         .chain(POWER_KEY_TEST)
         .chain(FULL_TEST)
         .chain(RPC_TEST)

@@ -24,13 +24,15 @@ use aspis_tree::{
 };
 use idl_rt::view::{Array, Bytes, Seq};
 
-use super::{Client, LOOK_MS, LOOKS, SET, opts, papers::need, u, until};
+use super::{Client, LOOK_MS, LOOKS, opts, papers::need, u, until};
 use crate::{randomness::again, sleep_ms};
 
 /// One change of a set.
 pub enum Change {
     /// A record where there is none.
     Put(Path, Vec<u8>),
+    /// The end of the record with this hash.
+    Delete(Path, [u8; 32]),
     /// A branch, by its first octets.
     Revoke(Vec<u8>),
 }
@@ -39,7 +41,7 @@ impl Change {
     /// Where it is among the others.
     fn place(&self) -> Vec<u8> {
         let mut octets = match self {
-            Self::Put(path, _) => path.octets().to_vec(),
+            Self::Put(path, _) | Self::Delete(path, _) => path.octets().to_vec(),
             Self::Revoke(prefix) => prefix.clone(),
         };
         octets.resize(Path::LEN, 0);
@@ -65,18 +67,17 @@ pub enum No {
     Moved(u64),
 }
 
-/// Sends a set, and returns the epoch that it made, once that is signed. A set
-/// that has to wait for the signature of the one before is sent again.
-pub fn submit(
-    client: &mut Client<'_, SET>,
+/// Puts the changes in their order, and gives them and their records as a call
+/// has them.
+pub fn with_changes<T>(
     mut changes: Vec<Change>,
-    next: Option<u64>,
-) -> Result<u64, No> {
+    then: impl FnOnce(&[types::Change<'_>], &[u8]) -> T,
+) -> T {
     changes.sort_by_key(Change::place);
     let paths: Vec<_> = changes
         .iter()
         .map(|c| match c {
-            Change::Put(path, _) => path.octets(),
+            Change::Put(path, _) | Change::Delete(path, _) => path.octets(),
             Change::Revoke(_) => [0; Path::LEN],
         })
         .collect();
@@ -85,23 +86,45 @@ pub fn submit(
         .zip(&paths)
         .map(|(c, path)| match c {
             Change::Put(_, record) => Change::as_type(path, record.len()),
+            Change::Delete(_, was) => types::Change::Delete(types::Delete {
+                path: Array(Seq::Slice(path)),
+                was: Array(Seq::Slice(was)),
+            }),
             Change::Revoke(prefix) => types::Change::Revoke(types::Revoke {
                 prefix: Bytes::from(&prefix[..]),
             }),
         })
         .collect();
-    let records: Vec<u8> = changes
-        .iter()
-        .flat_map(|c| match c {
-            Change::Put(_, record) => record.clone(),
-            Change::Revoke(_) => Vec::new(),
-        })
-        .collect();
+    let mut records = Vec::new();
+    for c in &changes {
+        if let Change::Put(_, record) = c {
+            records.extend_from_slice(record);
+        }
+    }
+    then(&asked, &records)
+}
+
+/// Sends a set, and returns the epoch that it made, once that is signed. A set
+/// that has to wait for the signature of the one before is sent again.
+pub fn submit<const BUF: usize>(
+    client: &mut Client<'_, BUF>,
+    changes: Vec<Change>,
+    next: Option<u64>,
+) -> Result<u64, No> {
+    with_changes(changes, |asked, records| send(client, asked, records, next))
+}
+
+fn send<const BUF: usize>(
+    client: &mut Client<'_, BUF>,
+    asked: &[types::Change<'_>],
+    records: &[u8],
+    next: Option<u64>,
+) -> Result<u64, No> {
     let mut options = opts();
     for _ in 0..LOOKS {
         let req = submit::Request {
-            changes: Seq::from(&asked[..]),
-            records: Bytes::from(&records[..]),
+            changes: Seq::from(asked),
+            records: Bytes::from(records),
             next,
             actor: None,
             unknown_: u(),
@@ -118,7 +141,9 @@ pub fn submit(
             Some(Error::NotYours(_)) => return Err(No::NotYours),
             Some(Error::Covered(_)) => return Err(No::Covered),
             Some(Error::Moved(d)) => return Err(No::Moved(d.epoch)),
-            Some(Error::NotNow(d)) if d.waits_for == WaitsFor::REALM => {
+            Some(Error::NotNow(d))
+                if [WaitsFor::REALM, WaitsFor::NEW_KEY].contains(&d.waits_for) =>
+            {
                 return Err(No::NotNow(d.waits_for));
             }
             Some(Error::NotNow(_)) => {
@@ -138,7 +163,7 @@ pub fn submit(
     panic!("the service takes no set");
 }
 
-fn encoded(entry: &Entry<'_>) -> Vec<u8> {
+pub fn encoded(entry: &Entry<'_>) -> Vec<u8> {
     need("a record", record::encode(entry))
 }
 

@@ -128,11 +128,30 @@ impl<'p> Copy<'p> {
                 self.replica.roots_mut().world().source.trouble(),
             );
             match self.bell.next(self.replica.next(at), at) {
-                Next::Now => self.bell.step(&mut self.replica, at),
-                Next::At(next) => sleep_ms((next.since(at) / 1_000_000).clamp(1, LOOK_MS)),
+                Next::At(next) if next > at => {
+                    sleep_ms((next.since(at) / 1_000_000).clamp(1, LOOK_MS));
+                }
+                _ => self.bell.step(&mut self.replica, at),
             }
         }
         need("a tree", self.replica.decide_on(now(p)))
+    }
+
+    /// It has no tree to decide from, however often it asks, and says after
+    /// which time to ask again.
+    pub fn has_nothing(&mut self, p: &Process<'_, '_>) {
+        let at = now(p);
+        self.replica.changed();
+        for _ in 0..4 {
+            self.replica.step(at);
+        }
+        match self.replica.decide_on(at) {
+            Err(stale) => assert!(
+                (1_000..=30_000).contains(&stale.retry_after_ms),
+                "{stale:?}"
+            ),
+            Ok(tree) => panic!("a tree of epoch {} to decide from", tree.epoch()),
+        }
     }
 
     /// The octets of the newest signed root, straight from the service, or

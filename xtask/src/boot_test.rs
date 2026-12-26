@@ -38,9 +38,10 @@
 //! and runs the rows named, or all of them but those that only measure.
 
 use std::collections::HashMap;
+use std::io::Write as _;
 use std::net::Ipv6Addr;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
@@ -218,6 +219,8 @@ enum Images {
     /// The authorization service with the servers that it calls, and a client
     /// that founds a realm (C30a).
     Authz,
+    /// The same with the memory server, for a full tree.
+    AuthzMemory,
 }
 
 /// The jobs that CI gives the rows of a change, to run at the same time:
@@ -234,7 +237,7 @@ const FORGED: &str = "test-entry-forged";
 impl Images {
     /// The shard whose job boots them, for every row that does. Shard 1 has all
     /// else that its command runs, so shard 2 has more of the rows, in seconds:
-    /// 17 of a change's 46 minutes on the development Mac. On CI's runners a
+    /// 17 of a change's 48 minutes on the development Mac. On CI's runners a
     /// row takes 1.0 to 3.3 times as long, by how busy it keeps the guest's
     /// cores, and that is what the shards go by. A change's third has what
     /// needs the network, time servers, the policy engine or the key service,
@@ -243,12 +246,12 @@ impl Images {
     /// too.
     /// The night has a fourth, for what is the
     /// longest there. Its third has the IP server's rows, the calls between two
-    /// nodes, the rows of production's own table and, for the balance, the key
-    /// service's client with every purpose, and the fourth those of the time
-    /// from public servers and the policy decision point's. The name
-    /// service's rows with images of their own for one core, a full store and
-    /// a late authority are in shard 1, for that balance. `ci.yml` and
-    /// `nightly.yml` say what each job takes.
+    /// nodes, the authorization service's, the rows of production's own table
+    /// and, for the balance, the key service's client with every purpose, and
+    /// the fourth those of the time from public servers, the policy decision
+    /// point's and the full tree. The name service's rows with images of their
+    /// own for one core, a full store and a late authority are in shard 1, for
+    /// that balance. `ci.yml` and `nightly.yml` say what each job takes.
     fn shard(self, when: When) -> usize {
         match self {
             Images::Memory
@@ -275,6 +278,7 @@ impl Images {
             | Images::Rpc
             | Images::Full
             | Images::KeysPurposes
+            | Images::Authz
                 if when == When::Nightly =>
             {
                 3
@@ -288,6 +292,7 @@ impl Images {
             | Images::PdpRestore
             | Images::PdpProduction
             | Images::Enforce
+            | Images::AuthzMemory
                 if when == When::Nightly =>
             {
                 4
@@ -383,6 +388,7 @@ impl Images {
             Images::Input => "input",
             Images::InputShow => "input-show",
             Images::Authz => "authz",
+            Images::AuthzMemory => "authz-memory",
         }
     }
 
@@ -427,6 +433,7 @@ impl Images {
             Images::Input => programs::INPUT_TEST,
             Images::InputShow => programs::SHOW_KEYS,
             Images::Authz => programs::AUTHZ_TEST,
+            Images::AuthzMemory => programs::AUTHZ_TEST_MEMORY,
             _ => programs::BOOT_TEST,
         }
     }
@@ -648,13 +655,19 @@ enum Store {
     /// this could leave are judged ([`power::replay`]). Two of them boot again
     /// with this run, if there is one.
     LosesPower(Option<&'static Run>),
+    /// The power goes at every write of the whole run, and `tools/authz-replay`
+    /// judges what each of these leaves ([`authz_power`]).
+    AuthzPower,
+    /// The realm that this boot founds gets a tree near its limit
+    /// (`tools/authz-replay`), and the next boot starts with that.
+    FillsTree(&'static Run),
 }
 
 impl Store {
     /// The size of the store's partition, in MiB.
     fn mib(self) -> u64 {
         match self {
-            Store::LosesPower(_) | Store::NamesPower { .. } => POWER_MIB,
+            Store::LosesPower(_) | Store::NamesPower { .. } | Store::AuthzPower => POWER_MIB,
             _ => STORE_MIB,
         }
     }
@@ -737,6 +750,9 @@ struct Run {
     /// A disk that the storage server writes to. Without one, a run boots the
     /// ESP alone.
     store: Option<Store>,
+    /// The disk's serial number, in place of the one made from its file's path.
+    /// To the key service a disk with another one is in another machine.
+    disk_serial: Option<&'static str>,
     /// Whether the machine has a screen (`qemu::Options`).
     framebuffer: bool,
     /// The screen's size, if it isn't the firmware's own (`qemu::Options`).
@@ -859,6 +875,7 @@ const EMPTY: Run = Run {
     qemu: &[],
     scratch: false,
     store: None,
+    disk_serial: None,
     framebuffer: true,
     resolution: None,
     picture: None,
@@ -3703,6 +3720,266 @@ const AUTHZ: Run = Run {
 /// What the client says at its end.
 const REALM_IS_WELL: &str = "realm: the realm is as it should be";
 
+/// A realm that a hard stop can't change (C30a). The first boot founds it and
+/// makes three sets, with a new run of the service before the last. The machine
+/// is ended right after the last answer, with no shutdown, as in no other row of
+/// the service. The second boot has the same realm at the same epoch, with the
+/// same body ([`Run::same`]), and a new replica verifies its signature. It has
+/// so still when the storage server has started again, and takes the next set.
+///
+/// **The signature itself isn't compared.** The service stores the body and not
+/// the signature, and has it signed anew at each start (choice E 7 of C30a's
+/// notes). ML-DSA and RSA-PSS as ASPIS uses them draw random numbers, so its
+/// octets differ each time.
+const AUTHZ_AGAIN: Run = Run {
+    name: "authz-again",
+    args: "root.keys.test-key=0 root.realm.part=again",
+    require: &[
+        "storage: formatted a new volume of 16384 blocks, generation ",
+        "authz: there is no realm yet",
+        "ready authz run 2",
+        "authz: serves the realm's tree at epoch 3, by its key 1",
+        "realm: the service started again, and the realm is the same",
+        "realm: its newest epoch is 4",
+    ],
+    order: &[
+        ("ready authz run 1", "ready realm run 1"),
+        ("ready realm run 1", COMPLETE),
+        ("ended authz run 1: ", "ready authz run 2"),
+    ],
+    reject: &[
+        " panicked: ",
+        "ended realm ",
+        "started authz run 3",
+        "started keys run 2",
+        "storage: the volume has stopped",
+        "late ",
+        "it didn't answer in time",
+        "authz: what is stored isn't what it must be",
+        "authz: the tree is damaged",
+        "authz: nobody knows whether a commit was stored",
+        "shutdown: ",
+    ],
+    script: &[("realm: the service may start again", "restart authz")],
+    end: End::Line(NEWEST_BODY),
+    off_within_s: 0,
+    linger_ms: 0,
+    store: Some(Store::Again(&AUTHZ_AGAIN_SECOND)),
+    same: AUTHZ_SAME,
+    ..AUTHZ
+};
+/// The last of [`AUTHZ_SAME`], with which the first boot ends.
+const NEWEST_BODY: &str = "realm: its newest body has the hash ";
+/// What the client says of the realm, and of the newest root's body.
+const AUTHZ_SAME: &[&str] = &[
+    REALM_ID,
+    NEWEST_EPOCH,
+    "realm: its key's generation is ",
+    NEWEST_BODY,
+];
+const REALM_ID: &str = "realm: the realm's ID is ";
+const NEWEST_EPOCH: &str = "realm: its newest epoch is ";
+/// What the client says once a set more is there.
+const TOOK_THE_NEXT: &str = "realm: the realm took the next set";
+
+/// The second boot of [`AUTHZ_AGAIN`]'s disk.
+const AUTHZ_AGAIN_SECOND: Run = Run {
+    name: "authz-again",
+    args: "root.keys.test-key=4 root.realm.part=again",
+    types: LATER_START,
+    require: &[
+        "storage: mounted the volume of 16384 blocks, generation ",
+        "keys: has identity 1 of this disk, at its start 2",
+        "authz: serves the realm's tree at epoch 4, by its key 1",
+        "ready authz run 2",
+        "shutdown: authz: finished, after ",
+        "shutdown: storage: finished, after ",
+    ],
+    order: &[
+        ("ready realm run 1", COMPLETE),
+        ("ended storage run 1: ", "ready authz run 2"),
+        ("ready authz run 2", TOOK_THE_NEXT),
+    ],
+    reject: &[
+        " panicked: ",
+        "ended realm ",
+        "started authz run 3",
+        "storage: the volume has stopped",
+        "it didn't answer in time",
+        "authz: there is no realm yet",
+        "authz: what is stored isn't what it must be",
+        "authz: the tree is damaged",
+        "authz: nobody knows whether a commit was stored",
+    ],
+    times: &[(NEWEST_BODY, 2)],
+    script: &[
+        (
+            "realm: the storage server may start again",
+            "restart storage",
+        ),
+        (TOOK_THE_NEXT, "poweroff"),
+    ],
+    end: End::Off(OPERATOR),
+    store: None,
+    same: AUTHZ_SAME,
+    ..AUTHZ
+};
+
+/// The disk of [`AUTHZ_AGAIN`]'s first boot, in another machine: it has another
+/// serial number, by which the key service knows (C30a; ADR 0087). So it may be
+/// an old copy, whose tree gives back what was revoked since.
+///
+/// The service serves no root and takes no set, also once a person has confirmed
+/// the old key, and after a start more. Then the realm's root brings a new key,
+/// with one revocation, and a replica follows.
+const AUTHZ_LOCKED: Run = Run {
+    name: "authz-locked",
+    when: When::Nightly,
+    store: Some(Store::Again(&AUTHZ_LOCKED_SECOND)),
+    same: LOCKED_SAME,
+    ..AUTHZ_AGAIN
+};
+/// The body isn't: the tree changes only after the first two lines.
+const LOCKED_SAME: &[&str] = &[REALM_ID, NEWEST_EPOCH];
+const AUTHZ_LOCKED_SECOND: Run = Run {
+    disk_serial: Some("another-machine"),
+    require: &[
+        "storage: mounted the volume of 16384 blocks, generation ",
+        "authz: the state is from before the node got a new identity",
+        MOVED,
+        "realm: the disk is in another machine, and nothing goes",
+        "realm: nothing goes after that either",
+        "realm: a new key brought a new root, and the grant is revoked",
+        "authz: serves the realm's tree at epoch 5, by its key 2",
+    ],
+    order: &[
+        (MOVED, "realm: nothing goes after that either"),
+        (
+            "realm: nothing goes after that either",
+            "authz: serves the realm's tree at epoch ",
+        ),
+    ],
+    reject: &[
+        " panicked: ",
+        "ended realm ",
+        "started authz run 3",
+        "started keys run 2",
+        "storage: the volume has stopped",
+        "it didn't answer in time",
+        "authz: there is no realm yet",
+        "authz: what is stored isn't what it must be",
+        "authz: the tree is damaged",
+        "authz: the disk may have had a realm",
+        "authz: nobody knows whether a commit was stored",
+    ],
+    times: &[(MOVED, 2)],
+    script: &[
+        (
+            "realm: the old key is confirmed, and the service may start again",
+            "restart authz",
+        ),
+        (TOOK_THE_NEXT, "poweroff"),
+    ],
+    same: LOCKED_SAME,
+    ..AUTHZ_AGAIN_SECOND
+};
+/// What the service says when it has read the state of a restored disk.
+const MOVED: &str =
+    "authz: the disk was restored or moved: a person has to bring a new key for the tree";
+
+/// A loss of power at every write of a run that founds a realm and changes it
+/// 19 times, among it six revocations and a new revocation list (C30a). The
+/// client's last line ends QEMU, which has logged every write and flush of the
+/// disk. `tools/authz-replay` says what is judged. All of the service's files
+/// have to fit on the smallest volume there is.
+///
+/// A change's part of this is that tool's own test, which has no QEMU.
+const AUTHZ_POWER: Run = Run {
+    name: "authz-power",
+    when: When::Nightly,
+    args: "root.keys.test-key=0 root.realm.part=power",
+    require: &[
+        "storage: formatted a new volume of 2048 blocks, generation ",
+        "authz: serves the realm's tree at epoch 1, by its key 1",
+    ],
+    order: &[("ready realm run 1", COMPLETE)],
+    reject: &[
+        " panicked: ",
+        "ended realm ",
+        "started authz run 2",
+        "started keys run 2",
+        "storage: the volume has stopped",
+        "late ",
+        "it didn't answer in time",
+        "authz: what is stored isn't what it must be",
+        "authz: the tree is damaged",
+        "authz: nobody knows whether a commit was stored",
+    ],
+    script: &[],
+    end: End::Line("realm: epoch 20 is the last"),
+    off_within_s: 0,
+    linger_ms: 0,
+    store: Some(Store::AuthzPower),
+    ..AUTHZ
+};
+
+/// The largest sets that the service takes, on a tree with 30,000 of its 32,768
+/// nodes, which lie as scattered as they can (C30a). A guest would take hours to
+/// make that tree, so `tools/authz-replay` does it between the two boots, with
+/// the service's own library.
+///
+/// **It measures.** The client says how long each set took, and the service, in
+/// lines that begin with `measured`, how long each part of a turn did. What must
+/// hold is that no set takes longer than its limits: the service would give it
+/// up. The numbers behind the service's constants come from here.
+const AUTHZ_FULL: Run = Run {
+    name: "authz-full",
+    images: Images::AuthzMemory,
+    when: When::Nightly,
+    args: "root.keys.test-key=0 root.realm.part=full",
+    require: &["storage: formatted a new volume of 16384 blocks, generation "],
+    end: End::Line("realm: the runner may fill the tree"),
+    store: Some(Store::FillsTree(&AUTHZ_FULL_SECOND)),
+    ..AUTHZ_POWER
+};
+
+const AUTHZ_FULL_SECOND: Run = Run {
+    name: "authz-full",
+    images: Images::AuthzMemory,
+    args: "root.keys.test-key=4 root.realm.part=full",
+    types: LATER_START,
+    require: &[
+        "storage: mounted the volume of 16384 blocks, generation ",
+        "realm: the tree is full, at epoch ",
+        "realm: 64 records of 2 KB took ",
+        "realm: 50 deep deletions took ",
+        "shutdown: authz: finished, after ",
+        "shutdown: storage: finished, after ",
+    ],
+    order: &[
+        ("shutdown: authz: finished", "shutdown: keys: finished"),
+        ("shutdown: keys: finished", "shutdown: storage: finished"),
+    ],
+    reject: &[
+        " panicked: ",
+        "ended realm ",
+        "storage: the volume has stopped",
+        "it didn't answer in time",
+        "ended authz ",
+        "authz: there is no realm yet",
+        "authz: what is stored isn't what it must be",
+        "authz: the tree is damaged",
+        "authz: nobody knows whether a commit was stored",
+    ],
+    script: &[(TREE_IS_WELL, "jobs"), ("jobs of realm: ", "poweroff")],
+    end: End::Off(OPERATOR),
+    off_within_s: 60,
+    store: None,
+    ..AUTHZ
+};
+/// What the client says at the end of that.
+const TREE_IS_WELL: &str = "realm: the full tree took the largest sets";
+
 /// QEMU is killed during the first format. What the disk holds then decides
 /// what is typed in this boot: a new passphrase if nothing was made, and the
 /// present one if there is a volume. So the place of the cut can't fail it.
@@ -5038,6 +5315,12 @@ const RUNS: &[Run] = &[
     AUTHZ,
     keys("authz-1-core", 1, AUTHZ),
     keys("authz-8-cores", 8, AUTHZ),
+    AUTHZ_AGAIN,
+    keys("authz-again-1-core", 1, AUTHZ_AGAIN),
+    keys("authz-again-8-cores", 8, AUTHZ_AGAIN),
+    AUTHZ_LOCKED,
+    AUTHZ_POWER,
+    AUTHZ_FULL,
     PDP_SERVES,
     Run {
         name: "pdp-serves-1-core",
@@ -8148,7 +8431,8 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::Full
         | Images::Input
         | Images::InputShow
-        | Images::Authz => tool_manifest(&dir, &["--table", images.name()], &built),
+        | Images::Authz
+        | Images::AuthzMemory => tool_manifest(&dir, &["--table", images.name()], &built),
     };
     let mut img = initfs(&dir, Flavor::Test, manifest, &built, None);
     let flipped = match images {
@@ -8236,6 +8520,7 @@ fn options(r: &Run) -> qemu::Options {
             .then(|| (request.into(), Duration::from_secs(r.off_within_s))),
         qemu: r.qemu.iter().map(|&a| a.into()).collect(),
         scratch: r.scratch,
+        disk_serial: r.disk_serial.map(String::from),
         framebuffer: r.framebuffer,
         resolution: r.resolution.map(String::from),
         picture: r.picture.map(|check| qemu::Picture {
@@ -8685,6 +8970,8 @@ fn boot_store(r: &Run, store: Store) -> Result<String, String> {
             Ok(seen)
         }
         Store::LosesPower(next) => lose_power(&disk, next),
+        Store::AuthzPower => authz_power(&disk),
+        Store::FillsTree(next) => fills_tree(&disk, next),
         Store::NamesPower { next, torn } => lose_names(&disk, next, torn),
         Store::Cut => {
             let mut last = String::new();
@@ -8778,6 +9065,67 @@ fn lose_power(disk: &Disk<'_>, next: Option<&Run>) -> Result<String, String> {
     Ok(lost.seen)
 }
 
+/// Boots the disk until the run's last line, ends that QEMU, and has
+/// `tools/authz-replay` cut the power at every write of the run. It starts the
+/// authorization service's own library on what each cut leaves, and holds that to
+/// the client's lines: which body each epoch has, and how much of the log was
+/// there when its answer was.
+fn authz_power(disk: &Disk<'_>) -> Result<String, String> {
+    let lost = Losing::boot(disk)?;
+    let (log, told) = (disk.dir.join("writes.log"), disk.dir.join("marks.txt"));
+    authz_replay("replay", &lost.before, &lost.key, &lost.seen, |c| {
+        c.arg("--log").arg(log).arg("--told").arg(told);
+        c.args(["--seed", &lost.seed.to_string()]);
+    })?;
+    Ok(lost.seen)
+}
+
+/// Boots the disk, fills the tree of the realm that is there, and boots `next`
+/// ([`Store::FillsTree`]).
+fn fills_tree(disk: &Disk<'_>, next: &Run) -> Result<String, String> {
+    let seen = disk.boot(disk.run, 1)?;
+    let left = disk.look(1, &seen)?;
+    authz_replay("fill", &disk.image, &left.keys.key, &seen, |_| {})?;
+    let seen = disk.boot(&disk.on(next), 2)?;
+    let is = disk.look(2, &seen)?;
+    store_disk::went_on(&left.volume, &is.volume)?;
+    Ok(seen)
+}
+
+/// Runs `tools/authz-replay` on the disk of a run that showed `seen`. It is a
+/// program of its own, so that xtask doesn't build what makes composite
+/// signatures (ADR 0069, rule 2).
+fn authz_replay(
+    does: &str,
+    image: &Path,
+    key: &[u8; 32],
+    seen: &str,
+    more: impl FnOnce(&mut Command),
+) -> Result<(), String> {
+    let place = image::partition(image, Guid::ASPIS_STORE)?;
+    let [realm] = words_after(seen, REALM_ID)[..] else {
+        return Err("the client didn't say the realm's ID once".into());
+    };
+    let mut c = Command::new(env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    c.current_dir(root()).stdin(Stdio::piped());
+    c.args(["run", "--locked", "--quiet", "-p", "authz-replay", "--"]);
+    c.arg(does).arg("--image").arg(image);
+    c.args(["--first", &place.first.to_string()]);
+    c.args(["--last", &place.last.to_string(), "--node", realm]);
+    more(&mut c);
+    let key: String = key.iter().map(|o| format!("{o:02x}")).collect();
+    let ended = c.spawn().and_then(|mut tool| {
+        // The test disk's key, on no command line.
+        let sent = tool.stdin.take().map(|mut to| writeln!(to, "{key}"));
+        sent.unwrap_or(Ok(())).and(tool.wait())
+    });
+    match ended {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("tools/authz-replay: {status}")),
+        Err(e) => Err(format!("tools/authz-replay: {e}")),
+    }
+}
+
 /// Boots the disk until the run's last line, ends that QEMU, and boots what a
 /// loss of power left ([`Store::NamesPower`]).
 fn lose_names(disk: &Disk<'_>, next: &Run, torn: bool) -> Result<String, String> {
@@ -8830,6 +9178,7 @@ impl<'d> Losing<'d> {
         let log = disk.dir.join("writes.log");
         let seen = disk.boot_with(disk.run, 1, |o| qemu::Options {
             write_log: Some(log.clone()),
+            marks: Some(disk.dir.join("marks.txt")),
             ..o
         })?;
         let keys = store_disk::unlock(&disk.image, FIXED)?;
@@ -9133,30 +9482,31 @@ fn test_value(run: &str, of: u32) -> [u8; 32] {
 /// Whether a run that ended with `status` and showed `seen` passed.
 fn judge(r: &Run, status: i32, seen: &str) -> Result<(), String> {
     judge_end(r, status, seen)?;
-    slot_key(r.images, seen).map_or(Ok(()), Err)
+    slot_key(r.images, matches!(r.end, End::Off(_)), seen).map_or(Ok(()), Err)
 }
 
 /// What is wrong with what a boot of `images` says of the page with the key of
 /// the genesis slot. **With a key service** the kernel has the page before the
-/// first run, no run starts without it, and it is cleared once, after that
-/// service's memory: every row of it ends with an orderly shutdown. And each
-/// run has looked: it got that page, not the storage server's, and can't write
-/// there. **Without one there is no such page,** also where the storage server
-/// has one.
-fn slot_key(images: Images, seen: &str) -> Option<String> {
+/// first run, and no run starts without it. If the boot ends `in_order`, the
+/// page is cleared once, after that service's memory, and otherwise never. And
+/// each run has looked: it got that page, not the storage server's, and can't
+/// write there. **Without one there is no such page,** also where the storage
+/// server has one.
+fn slot_key(images: Images, in_order: bool, seen: &str) -> Option<String> {
     if !images.has_slot_key() {
         return lines::counted(seen, &OF_A_SLOT_KEY.map(|text| (text, 0)));
     }
-    let order = pairs(&[
+    let order = [
         (SLOT_KEY_FROM_STUB, "started keys run 1"),
         (
             "shutdown: keys's memory is cleared, after ",
             SLOT_KEY_CLEARED,
         ),
-    ]);
+    ];
+    let order = pairs(&order[..1 + usize::from(in_order)]);
     let times = [
         (SLOT_KEY_FROM_STUB, 1),
-        (SLOT_KEY_CLEARED, 1),
+        (SLOT_KEY_CLEARED, usize::from(in_order)),
         (NO_SLOT_KEY, 0),
         (OWN_SLOT_KEY, seen.matches(KEYS_STARTED).count()),
     ];
@@ -9444,7 +9794,7 @@ mod tests {
     }
 
     /// What a boot says of the page with the genesis slot's key is judged in
-    /// every row, by its image alone.
+    /// every row, by its image and by whether the boot ends in order.
     #[test]
     fn the_page_with_the_slots_key_is_judged_by_the_image() {
         let with: std::collections::BTreeSet<_> = RUNS
@@ -9459,12 +9809,17 @@ mod tests {
                 Images::Keys,
                 Images::KeysPurposes,
                 Images::KeysWait,
-                Images::Full
+                Images::Full,
+                Images::Authz,
+                Images::AuthzMemory
             ]
         );
-        // Each of these ends in order, so the page is cleared.
+        // The key service's own rows end in order, so the page is cleared. Some
+        // of the authorization service's end with a hard stop.
         for r in RUNS.iter().filter(|r| r.images.has_slot_key()) {
-            assert!(matches!(r.end, End::Off(_)), "{}", r.name);
+            let off = matches!(r.end, End::Off(_));
+            let hard = matches!(r.images, Images::Authz | Images::AuthzMemory);
+            assert!(off || hard, "{}", r.name);
         }
         let cleared = "shutdown: keys's memory is cleared, after 9 ms";
         let good = [
@@ -9476,27 +9831,32 @@ mod tests {
             cleared,
             SLOT_KEY_CLEARED,
         ];
-        assert_eq!(slot_key(Images::Keys, &good.join("\n")), None);
+        assert_eq!(slot_key(Images::Keys, true, &good.join("\n")), None);
         // Without the kernel's line, either run's own, or the root server's.
         for without in [0, 2, 4, 5, 6] {
             let mut less = good.to_vec();
             less.remove(without);
-            assert!(slot_key(Images::Keys, &less.join("\n")).is_some());
+            assert!(slot_key(Images::Keys, true, &less.join("\n")).is_some());
         }
         // The root server says it of the first run, and of a later one.
         let later = format!("{NO_SLOT_KEY} in run 2");
         for more in [NO_SLOT_KEY, later.as_str(), SLOT_KEY_CLEARED, OWN_SLOT_KEY] {
             let more = [&good[..], &[more]].concat();
-            assert!(slot_key(Images::Keys, &more.join("\n")).is_some());
+            assert!(slot_key(Images::Keys, true, &more.join("\n")).is_some());
         }
         let early = [&good[..5], &[SLOT_KEY_CLEARED, cleared]].concat();
-        assert!(slot_key(Images::Keys, &early.join("\n")).is_some());
+        assert!(slot_key(Images::Keys, true, &early.join("\n")).is_some());
+        // After a hard stop nothing is cleared.
+        let hard = |lines: &[&str]| slot_key(Images::Authz, false, &lines.join("\n"));
+        assert_eq!(hard(&good[..5]), None);
+        assert!(hard(&good).is_some());
+        assert!(hard(&good[1..5]).is_some());
         // The storage server's page alone.
         for images in [Images::StoreStart, Images::Power] {
             let only = [KEY_FROM_STUB, KEY_CLEARED];
-            assert_eq!(slot_key(images, &only.join("\n")), None);
+            assert_eq!(slot_key(images, true, &only.join("\n")), None);
             for more in [SLOT_KEY_FROM_STUB, SLOT_KEY_CLEARED] {
-                assert!(slot_key(images, more).is_some());
+                assert!(slot_key(images, true, more).is_some());
             }
         }
     }
@@ -9598,9 +9958,12 @@ mod tests {
             for next in &rest {
                 assert_eq!(next.images, r.images);
                 // Rows on other machines share the second boot of the stored
-                // names, and of the key service's disk. `Disk::on` gives it
-                // the row's name.
-                let shared = matches!(r.images, Images::Keys | Images::KeysPurposes);
+                // names, of the key service's disk and of a realm's.
+                // `Disk::on` gives it the row's name.
+                let shared = matches!(
+                    r.images,
+                    Images::Keys | Images::KeysPurposes | Images::Authz | Images::AuthzMemory
+                );
                 if !matches!(r.store, Some(Store::Names(_))) && !shared {
                     assert_eq!(next.name, r.name);
                 }
@@ -9609,7 +9972,7 @@ mod tests {
             longest = longest.max(1 + rest.len());
         }
         // The eleven that boot production's own table draw too.
-        assert_eq!((draw, given, longest), (52, 10, 3));
+        assert_eq!((draw, given, longest), (58, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");
