@@ -477,6 +477,8 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
         let until = [again, console.next, due].into_iter().flatten().min();
         let until = until.map(|ns| p.caller.timing.counts(ns));
         let turn = server.turn_until(&mut program, &mut buf, until);
+        #[cfg(aspis_test_build)]
+        let from = now();
         let rung = match turn {
             Turn::Message | Turn::TimedOut => false,
             Turn::Advance(_) => true,
@@ -525,6 +527,8 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
         if core::mem::take(&mut program.key) {
             wipe(&mut buf);
         }
+        #[cfg(aspis_test_build)]
+        crate::meter::keys_passed(from);
         #[cfg(aspis_test_build)]
         if meter.look() {
             // The driver says what its threads used whenever it is asked.

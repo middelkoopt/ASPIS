@@ -6,7 +6,8 @@
 //!
 //! The boot test's stand-in asks for it with a key, [`ASKS`], which no desk
 //! hears of. The program then logs lines that begin with `measured`, and counts
-//! anew. Nothing judges the numbers.
+//! anew. Nothing judges the numbers, but for one: a thread that takes keys and is
+//! often at one thing for long fails the run.
 //!
 //! **A context's processor time** is what the kernel added to it when its thread
 //! last left the core. So the stand-in asks while nothing is drawn.
@@ -16,6 +17,7 @@
 
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
+use aspis_display_svg::shares::KEYS;
 use aspis_driver::Process;
 use aspis_driver::process::Log;
 use aspis_log::fixed;
@@ -32,6 +34,12 @@ use crate::{drawing, keys};
 pub const ASKS: u16 = 0x73;
 
 const PAGE: u64 = 4096;
+
+/// In this time the thread that takes keys has its budget four times.
+const LONG_PASS_US: u64 = 4 * KEYS.period_us as u64;
+/// So many of those are no accident. In the run `screen-flood` there were none,
+/// and with the check of each batch on that thread 107.
+const LONG_PASSES_MOST: u64 = 20;
 
 /// A sum, or the most, of what a thread counts.
 struct Count(AtomicU64);
@@ -63,6 +71,10 @@ static LONGEST: Count = Count::new();
 static MOST_UNITS: Count = Count::new();
 /// The longest that the thread that draws was at one pass.
 static PASS: Count = Count::new();
+/// The longest that the thread that takes keys was at one, without the wait
+/// for what comes next, and how many took over [`LONG_PASS_US`].
+static KEYS_PASS: Count = Count::new();
+static LONG_PASSES: Count = Count::new();
 /// The frames on the screen, the time that their pixels took into the buffer,
 /// and that of the calls to the driver.
 static FRAMES: Count = Count::new();
@@ -161,6 +173,13 @@ pub fn passed(from: u64) {
     if from != 0 {
         PASS.most(now().saturating_sub(from));
     }
+}
+
+/// The thread that takes keys has done all that a message or a bell brought.
+pub fn keys_passed(from: u64) {
+    let ns = now().saturating_sub(from);
+    KEYS_PASS.most(ns);
+    LONG_PASSES.add(u64::from(us(ns) > LONG_PASS_US));
 }
 
 /// The processor time of a context since this was asked last, in microseconds.
@@ -271,6 +290,19 @@ impl Meter {
             units2,
             shown2
         );
+        let (longest, long) = (us(KEYS_PASS.take()), LONG_PASSES.take());
+        fixed!(
+            log,
+            INFO,
+            "measured: the thread that takes keys was at one pass for {} us at the most, and {} \
+             times for over {} us",
+            longest,
+            long,
+            LONG_PASS_US
+        );
+        if long > LONG_PASSES_MOST {
+            fixed!(log, WARNING, "the thread that takes keys is held up");
+        }
         let deep = [
             self.deepest(workers, keys::STACK),
             self.deepest(stack.load(Relaxed), drawing::STACK),

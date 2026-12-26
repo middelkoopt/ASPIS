@@ -6531,6 +6531,7 @@ const DUMP_AFTER: &str = dump!("after");
 
 /// No run of Display SVG's may lose it, its driver or its client.
 const SCREENS_REJECT: &[&str] = &[
+    "display-svg: the thread that takes keys is held up",
     " panicked: ",
     ": fault ",
     "ended bootfb ",

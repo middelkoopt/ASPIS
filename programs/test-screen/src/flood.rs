@@ -23,7 +23,7 @@ use aspis_svg::{Attribute, Ink, Kind as Element, List, Op, ROOT, Rule, limits};
 use crate::look::{self, Rect};
 use crate::ops::{into_root, px, rect, set, shows};
 use crate::picture::{FREE, Picture, window};
-use crate::screen::Kind;
+use crate::screen::{ASKS, Kind};
 use crate::surface::{Ends, Surface};
 use crate::threads::{self, Place};
 use crate::{BATCHES_ARENA, HEAP, PICTURES_ARENA, ROOM, TEXTS_ARENA, WIDE, expected};
@@ -246,6 +246,8 @@ pub fn flood(p: &mut Process<'_, '_>) -> u64 {
         pictures > 0 && batches > 0 && texts > 0,
         "a flood stood still"
     );
+    // It says how long it was at one thing.
+    expected(picture.keyboard.press(ASKS));
     say!(p, "the attention key was heard each time");
     stay()
 }
