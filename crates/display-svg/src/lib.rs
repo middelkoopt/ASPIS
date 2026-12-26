@@ -41,8 +41,8 @@
 //! the buffer. **It never turns twice without a look at the rest:** a round is up
 //! to a second of drawing in QEMU, and in that time the arrow would stand still
 //! and the attention key would hide nothing. A turn is one [`limits::PIECE`] and
-//! what one piece and one check go past that: mostly some 10 ms there, and up to
-//! 90.
+//! what one piece and one check go past that. The longest that was seen there
+//! took 164 ms on the clock, while three clients asked for all they could.
 //!
 //! # Secrets
 //!

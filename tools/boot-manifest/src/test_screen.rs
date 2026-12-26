@@ -20,10 +20,10 @@ use crate::test_display::QUICK;
 pub const PROGRAM: &str = "test-screen";
 
 /// The stand-in, which does `draw` unless a run says otherwise. It needs as many
-/// cores as Display SVG, whose client it is (ADR 0073, rule 39). Its second
-/// grant is an input device's driver's, which only a test build of Display SVG
-/// takes. Neither restart ends the other. It is ready once its first picture is
-/// on the screen.
+/// cores as Display SVG, whose client it is (rule 39 of `aspis-boot`'s checks).
+/// Its second grant is an input device's driver's, which only a test build of
+/// Display SVG takes. Neither restart ends the other. It is ready once its first
+/// picture is on the screen.
 pub fn stand_in() -> Vec<(&'static str, Entry)> {
     let e = Entry::server(PROGRAM, PROGRAM)
         .fewest_cores(FEWEST_CORES as u8)

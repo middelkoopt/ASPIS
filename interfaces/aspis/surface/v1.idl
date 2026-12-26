@@ -46,8 +46,8 @@ edition 2026;
 //! waits and the events that wait are each surface's own. The root document and
 //! the pad have budgets of their own.
 //!
-//! `describe` tells the numbers. They are guesses until Display SVG has been
-//! measured.
+//! `describe` tells the numbers. A client takes them from there and not from
+//! here, since they may change.
 //!
 //! **Keys.** Only the window manager moves the focus, and only the surface that
 //! has it gets keys. A key that was down before the focus came is never told
