@@ -1496,7 +1496,7 @@ mod tests {
             all
         };
         let every: Vec<Program> = all().filter(|p| !p.has_std()).copied().collect();
-        for (list, of) in [(PRODUCTION, 3), (&every, 10)] {
+        for (list, of) in [(PRODUCTION, 3), (&every, 11)] {
             let groups = apart(list);
             assert_eq!(groups.len(), of);
             for alone in ALONE.iter().map(|p| p.name) {
