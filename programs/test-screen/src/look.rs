@@ -1,0 +1,40 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+
+//! What the picture looks like, for the program and for `xtask`, which judges
+//! QEMU's picture of the screen by it (`xtask/src/screens.rs`). So it uses
+//! nothing but numbers. The screen has 1024x768 pixels.
+
+/// A color, as red, green and blue.
+pub type Rgb = [u8; 3];
+
+/// A rectangle in whole pixels: x, y, width and height.
+pub type Rect = [u32; 4];
+
+/// The ground of the root document. No other color here is near it, nor the
+/// kernel console's.
+pub const GROUND: Rgb = [0x5a, 0x2d, 0x6e];
+pub const BAR_COLOR: Rgb = [0x1e, 0x7a, 0x8c];
+pub const FRAME: Rgb = [0xf0, 0x90, 0x30];
+pub const TEXT: Rgb = [0xff, 0xff, 0xff];
+
+pub const BAR: Rect = [0, 0, 1024, 32];
+pub const BAR_TEXT: &str = "ASPIS boot test: the window manager's bar";
+
+/// The two windows. Each has a frame of [`EDGE`] pixels around it.
+pub const WINDOWS: [Rect; 2] = [[640, 160, 340, 220], [640, 460, 340, 220]];
+pub const EDGE: u32 = 4;
+pub const WINDOW_COLORS: [Rgb; 2] = [[0x10, 0x40, 0x20], [0x40, 0x10, 0x18]];
+pub const WINDOW_TEXTS: [&str; 2] = ["the first window", "the second window"];
+
+/// A rectangle that the last operation but the filler of a batch of 64 KiB
+/// makes, in the first window.
+pub const LARGE: Rect = [20, 120, 300, 80];
+pub const LARGE_COLOR: Rgb = [0xe0, 0x20, 0xd0];
+
+/// Where the root document shows the console: where the kernel had its text.
+pub const CONSOLE_TOP: u32 = 112;
+
+/// The pad, for the moment in which it is there.
+pub const PAD: Rect = [362, 300, 300, 100];
+pub const PAD_COLOR: Rgb = [0xd0, 0xd0, 0x20];
