@@ -259,12 +259,15 @@ fn first<'p>(p: &Process<'p, '_>, all: &mut Chain<'p>) {
 /// Each of the servers that an answer needs, one after the other. **The runner
 /// starts them again** when it sees the lines.
 fn each_starts_again<'p>(p: &Process<'p, '_>, all: &mut Chain<'p>) {
-    let mut bob = all.only_bob();
-
+    // The manager has to ask about this one again, since the decision point ends.
+    let mut old = all.only_bob();
     say!(p, "the decision point may start again");
     all.sees_the_decision_points_end(p);
     all.goes_on(p);
     say!(p, "a new run of the decision point answers from the tree");
+    // The old one has ended by now if the manager asked before the new run had
+    // heard where the boxes are, so it can't say what a session outlives.
+    let mut bob = all.only_bob();
 
     // The runner starts it once this was said twice since its end. The first
     // may be about a bind from before that.
@@ -289,7 +292,12 @@ fn each_starts_again<'p>(p: &Process<'p, '_>, all: &mut Chain<'p>) {
     all.goes_on(p);
     say!(p, "a new run of the storage server has the tree");
 
-    // It was asked about after each of these.
-    assert!(bob.looks().is_ok(), "bob's first session is over");
-    say!(p, "bob's session outlived all four");
+    assert!(bob.looks().is_ok(), "bob's session is over");
+    say!(p, "bob's session outlived all three");
+    // It isn't used before this: a use would ask in the manager's place.
+    match old.looks() {
+        Ok(_) => say!(p, "his session from before all of them goes on"),
+        Err(SessionEnd::REVOKED) => say!(p, "his session from before all of them ended"),
+        Err(why) => panic!("bob's old session: {why:?}"),
+    }
 }

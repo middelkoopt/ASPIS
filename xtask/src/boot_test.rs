@@ -4263,6 +4263,8 @@ const TREE_IS_WELL: &str = "realm: the full tree took the largest sets";
 ///   started. The storage server starts again, and takes both of those with it.
 ///   After each the tree is changed, and the decision point answers from the new
 ///   one.
+/// - The manager asks again about a session that was open when the decision point
+///   ended. Another goes on through the three restarts after that.
 ///
 /// **What it can't show:** what the decision point does once its tree is too old,
 /// which takes 600 s, and a stop of the service in the middle of a set. Both are
@@ -4291,7 +4293,7 @@ const CHAIN: Run = Run {
         "c-buys: a new run of the authorization service has the tree",
         "c-buys: a new run of the key service signs the tree",
         "c-buys: a new run of the storage server has the tree",
-        "c-buys: bob's session outlived all four",
+        "c-buys: bob's session outlived all three",
         "c-shop: asked again ",
         "c-shop: at most ",
         "shutdown: authz: finished, after ",
@@ -4344,7 +4346,7 @@ const CHAIN: Run = Run {
     script: &[
         // Steps on the way, so that none has the whole boot in its time.
         (FOUNDED, ""),
-        (COMPLETE, ""),
+        (WAS_COMPLETE, ""),
         ("c-buys: ann and bob have a session each", ""),
         ("c-buys: the decision point may start again", "restart pdp"),
         ("c-buys: the authorization service may stop", "stop authz"),
@@ -4360,13 +4362,15 @@ const CHAIN: Run = Run {
         ),
         (CHAIN_IS_WELL, "poweroff"),
     ],
-    // It took 92 s here, and CI's runners take up to 3.3 times as long.
+    // It took 90 to 102 s here, and CI's runners take up to 3.3 times as long.
     limit_s: LONGER,
     end: End::Off(OPERATOR),
     off_within_s: 60,
     store: Some(Store::Once),
     ..EMPTY
 };
+/// The same line as [`COMPLETE`], also if a client was quicker to say something.
+const WAS_COMPLETE: &str = "ever:boot complete: ";
 /// What `founder` says once the realm of a new disk has all that the test needs.
 const FOUNDED: &str = "founder: the realm is new, and has epoch 4";
 /// What `c-buys` says each time that somebody got in, and somebody else didn't,
@@ -4395,7 +4399,7 @@ const CHAIN_AGAIN: Run = Run {
         (FOUNDED, "ready founder run 1"),
     ],
     reject: CHAIN_RUNS_ONCE,
-    script: &[(FOUNDED, ""), (COMPLETE, "")],
+    script: &[(FOUNDED, ""), (WAS_COMPLETE, "")],
     end: End::Line(CHAINS_EPOCH),
     off_within_s: 0,
     linger_ms: 0,
@@ -4470,7 +4474,7 @@ const CHAIN_AGAIN_SECOND: Run = Run {
     ],
     script: &[
         ("founder: the realm was there", ""),
-        (COMPLETE, ""),
+        (WAS_COMPLETE, ""),
         (CHAIN_IS_WELL, "poweroff"),
     ],
     end: End::Off(OPERATOR),
