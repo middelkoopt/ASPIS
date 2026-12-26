@@ -195,6 +195,25 @@ pub fn the_restarts(run: &Path) -> Judged {
 /// The screen between two window managers.
 const NOBODY: Rgb = [0, 0, 0];
 
+/// None of the stand-in's colors is left, so another picture has taken its
+/// place. White is everybody's.
+pub fn is_gone(p: &Ppm) -> Judged {
+    let colors = [
+        look::GROUND,
+        look::BAR_COLOR,
+        look::FRAME,
+        look::WINDOW_COLORS[0],
+        look::WINDOW_COLORS[1],
+        look::PAD_COLOR,
+        look::LAPS[0],
+        look::LAPS[1],
+    ];
+    match p.find(|c| colors.contains(&c)) {
+        Some(at) => Err(format!("{at}: the stand-in's picture is still there")),
+        None => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,6 +277,15 @@ mod tests {
             assert!(stand_ins(&p.picture(), false).is_err(), "{x} {y}");
         }
         assert!(stand_ins(&Paint(vec![look::GROUND; WIDTH]).picture(), false).is_err());
+    }
+
+    #[test]
+    fn one_pixel_of_the_picture_is_left() {
+        let mut p = Paint(vec![CONSOLE; WIDTH * 768]);
+        assert_eq!(is_gone(&p.picture()), Ok(()));
+        p.rect([1023, 767, 1, 1], look::LAPS[1]);
+        assert!(is_gone(&p.picture()).is_err());
+        assert!(is_gone(&right().picture()).is_err());
     }
 
     #[test]

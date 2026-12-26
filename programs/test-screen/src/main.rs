@@ -16,6 +16,7 @@
 //! |---|---|
 //! | `draw` | The picture, which then stays |
 //! | `wait` | Opens the screen and makes a window, but no root document |
+//! | `busy` | The picture, then the whole screen in one color after the other without a pause, and then the kernel panics |
 //! | `hold` | The picture, which it goes on changing, and draws again after its server's restart ([`hold`]) |
 //! | `large` | The same picture, with a batch of exactly 64 KiB for the first window, and then one that is 64 octets longer |
 //!
@@ -41,16 +42,18 @@ mod picture;
 mod screen;
 mod surface;
 
+use alloc::vec;
+
 use aspis_call::MAX_INLINE;
 use aspis_display_svg::batch;
 use aspis_display_svg::limits::BATCH;
-use aspis_driver::{Process, say, sleep_ms, stay};
+use aspis_driver::{Process, now_ms, say, sleep_ms, stay};
 use aspis_rt::heap::{Arenas, Clearing, ThreadPointer};
 use aspis_rt::start::Start;
 use aspis_svg::{Kind as Element, Op};
 
-use ops::{into_root, rect};
-use picture::{Picture, window};
+use ops::{ink, into_root, rect, set};
+use picture::{FREE, Picture, window};
 use screen::{Kind, Screen};
 use surface::{Got, Surface, fill};
 
@@ -70,6 +73,9 @@ const _: () = assert!(ROOM > MAX_INLINE);
 /// surface.
 const TEXT_MS: u64 = 3_000;
 
+/// How long the server draws without a rest before the panic.
+const BUSY_MS: u64 = 2_000;
+
 fn main(start: &mut Start<'_>) -> u64 {
     aspis_driver::with(start, "test-screen", run)
 }
@@ -80,6 +86,7 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
     assert!(HEAP.inner().claim().is_some(), "no heap");
     match p.text("does") {
         "draw" => draw::<ROOM>(p, |_, w| w.draws(&window(0)).map(|_| ())),
+        "busy" => busy(p),
         "hold" => hold::hold(p),
         "large" => draw::<WIDE>(p, large),
         "wait" => wait(p),
@@ -132,6 +139,30 @@ fn draw<const BUF: usize>(
     sleep_ms(TEXT_MS);
     say!(p, "its picture is on the screen");
     p.ready();
+    stay()
+}
+
+/// Has the server draw without a rest, and then the kernel panic, while the last
+/// of the frames is drawn or on its way.
+#[inline(never)]
+fn busy(p: &mut Process<'_, '_>) -> u64 {
+    let first = |_: &Process<'_, '_>, w: &mut Surface<'_, ROOM>| w.draws(&window(0)).map(|_| ());
+    let mut picture = expected(Picture::draw(p, first, |_| ()));
+    let (width, height) = picture.screen.size;
+    let mut ops = vec![];
+    rect(&mut ops, FREE, [0, 0, width, height], look::LAPS[0]);
+    let first = expected(picture.root.draws(&ops));
+    p.ready();
+    let until = now_ms() + BUSY_MS;
+    let mut last = first;
+    for color in look::LAPS.into_iter().cycle() {
+        if now_ms() >= until {
+            break;
+        }
+        last = expected(picture.root.draws(&[set(FREE, ink(color))]));
+    }
+    say!(p, "after {} changes the kernel panics", last - first);
+    aspis_rt::testing::panic_kernel();
     stay()
 }
 

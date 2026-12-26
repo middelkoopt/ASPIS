@@ -5221,6 +5221,7 @@ const RUNS: &[Run] = &[
     SCREEN_LARGE,
     SCREEN_ONE_CORE,
     SCREEN_RESTARTS,
+    SCREEN_PANIC,
     // The IP server on QEMU's user network, on a node with no card, and on a
     // link with two routers and a neighbor.
     Run {
@@ -6643,6 +6644,26 @@ const SCREEN_RESTARTS: Run = Run {
         ("test-screen: beat 5 ", "poweroff"),
     ],
     look: Some(|_| screens::the_restarts(&out().join("run-screen-restarts"))),
+    qemu: &[],
+    ..SCREEN
+};
+
+/// The kernel panics while Display SVG draws one whole screen after the other.
+/// The report is seen whole, and nothing is drawn over it.
+const SCREEN_PANIC: Run = Run {
+    name: "screen-panic",
+    args: "test.on-panic=halt root.test-screen.does=busy",
+    require: &[
+        "test-screen: the root document is on the screen, and it is locked",
+        " changes the kernel panics",
+        "KERNEL PANIC: forced by the test trap",
+        "panic: on the screen",
+    ],
+    script: &[],
+    look: None,
+    picture: Some(|p| whole_screen_report(p).and_then(|()| screens::is_gone(p))),
+    end: End::PanicHalted,
+    off_within_s: 0,
     qemu: &[],
     ..SCREEN
 };
