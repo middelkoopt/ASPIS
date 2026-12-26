@@ -393,6 +393,7 @@ fn administrators_change_and_operate_people_look_and_nodes_certify() {
         on("aspis::policy", "aspis.catalog/1", &["discover"]),
         on("aspis::node", "aspis.catalog/1", &["discover"]),
         on("aspis::node", "aspis.node/1", &of_a_node),
+        on("aspis::directory", "aspis.catalog/1", &["discover"]),
         on("aspis::directory", "aspis.directory/1", &CHANGES),
         on("aspis::directory", "aspis.collection/1", &["list", "watch"]),
         on(
@@ -404,7 +405,7 @@ fn administrators_change_and_operate_people_look_and_nodes_certify() {
     .concat()
     .into_iter()
     .collect();
-    assert_eq!(want.len(), 37);
+    assert_eq!(want.len(), 38);
     let look: BTreeSet<_> = [
         on("aspis::node", "aspis.catalog/1", &["discover"]),
         on(
