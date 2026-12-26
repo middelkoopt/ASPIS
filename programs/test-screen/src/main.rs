@@ -16,7 +16,7 @@
 //! |---|---|
 //! | `draw` | The picture, which then stays |
 //! | `wait` | Opens the screen and makes a window, but no root document |
-//! | `large` | The same picture, with a batch of exactly 64 KiB for the first window, and then one that is an octet longer |
+//! | `large` | The same picture, with a batch of exactly 64 KiB for the first window, and then one that is 64 octets longer |
 //!
 //! **It presses the attention key itself,** through the endpoint that only a
 //! test build of Display SVG has: the screen starts locked, and shows no
