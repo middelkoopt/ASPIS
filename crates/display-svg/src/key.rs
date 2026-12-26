@@ -195,3 +195,27 @@ impl Keys {
         n
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use core::mem::offset_of;
+
+    use super::*;
+
+    /// The memory search looks for a key in this form (`forms` in
+    /// `xtask/src/typed.rs`). When this fails, change both, and what the test
+    /// programs plant.
+    #[test]
+    fn the_memory_search_knows_how_it_lies() {
+        assert_eq!(offset_of!(Key, usage), 32);
+        assert_eq!(offset_of!(Key, modifiers), 36);
+        assert_eq!(offset_of!(Key, long), 37);
+        assert_eq!(offset_of!(Key, action), 38);
+        assert_eq!(Action::Down as u8, 0);
+        // A client's.
+        type Told = aspis_interfaces::aspis::surface::v1::types::Key<'static>;
+        let usage = offset_of!(Told, usage);
+        assert_eq!(offset_of!(Told, action), usage + 4);
+        assert_eq!(offset_of!(Told, modifiers), usage + 5);
+    }
+}

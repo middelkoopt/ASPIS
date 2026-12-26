@@ -5550,6 +5550,7 @@ const RUNS: &[Run] = &[
     SCREEN_TYPING,
     SCREEN_TRICK,
     SCREEN_POINTER,
+    SCREEN_SECRET,
     SCREEN_ONE_CORE,
     SCREEN_RESTARTS,
     SCREEN_PANIC,
@@ -7324,6 +7325,69 @@ const SCREEN_POINTER: Run = Run {
     qemu: &[],
     ..SCREEN
 };
+
+/// Nothing of what was typed at the pad is in the machine's memory: not after
+/// the entry, not while a key is held at a window after it, and not after F12
+/// in the middle of an entry ([`typed::not_in_memory`]).
+///
+/// More than a second goes by before each search. A driver has a millisecond in
+/// 20 of its core, and makes one more call a second after its last one.
+const SCREEN_SECRET: Run = Run {
+    name: "screen-secret",
+    images: Images::ScreenInput,
+    keyboards: true,
+    args: "",
+    require: &["ready test-screen run 1"],
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:test-screen: it waits for F12", "qemu:stop"),
+        (IS_UP, DUMP_BEFORE),
+        (IS_UP, "qemu:cont"),
+        (IS_UP, "keys:20 f12"),
+        (
+            "test-screen: the pad is ready",
+            "keys:20 a s p e n 4 kp_multiply",
+        ),
+        (
+            "test-screen: the pad: 7 down, 7 up, 0 lost, ",
+            "keys:1200 rest*2",
+        ),
+        (IS_UP, "qemu:stop"),
+        (IS_UP, DUMP_TYPED),
+        (IS_UP, "qemu:cont"),
+        (IS_UP, "keys:20 ret"),
+        ("test-screen: the pad had 7 letters", ""),
+        // `y` isn't one of the letters. It repeats.
+        (FIRST_HAS_IT, "keys:1500 +y rest"),
+        (IS_UP, "qemu:stop"),
+        (IS_UP, DUMP_HELD),
+        (IS_UP, "qemu:cont"),
+        (IS_UP, "keys:20 -y f12"),
+        (
+            "test-screen: the pad is ready",
+            "keys:20 a s p e n 4 kp_multiply f12",
+        ),
+        ("test-screen: the pad is ready", "keys:1500 rest*2"),
+        (IS_UP, "qemu:stop"),
+        (IS_UP, DUMP_ENDED),
+        (IS_UP, "qemu:cont"),
+        (IS_UP, "poweroff"),
+    ],
+    look: Some(|seen| {
+        typed::driver_says_little(seen)?;
+        let of = |name| out().join("run-screen-secret").join(name);
+        let after = ["typed.mem", "held.mem", "ended.mem"].map(of);
+        typed::not_in_memory(&of("before.mem"), &after)
+    }),
+    qemu: &[],
+    end: End::Off(OPERATOR),
+    // With the time to write a GiB down.
+    off_within_s: 120,
+    ..SCREEN
+};
+const DUMP_TYPED: &str =
+    r#"qemu:pmemsave {"val": 1073741824, "size": 1073741824, "filename": "typed.mem"}"#;
 
 /// A program's window asks for a passphrase, and its window manager does nothing
 /// at all after F12. The picture has neither window all the same, and what is

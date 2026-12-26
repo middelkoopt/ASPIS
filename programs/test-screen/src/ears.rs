@@ -29,6 +29,35 @@ use crate::surface::{Event, Got, Listening};
 /// screen.
 const QUIET_MS: u64 = 500;
 
+/// The press of a key that no run types, in each form that an event has on its
+/// way, and letters that no run types. The run that searches the memory must find
+/// them, or its search is no good (`xtask/src/typed.rs`).
+#[rustfmt::skip]
+static PLANTED: Planted = Planted(
+    [0x01, 0x00, 0xbf, 0x00, 0x01, 0x00, 0x00, 0x00],
+    [0x00, 0x07, 0x00, 0x70, 0x00, 0x00, 0x00, 0x01],
+    [0x01, 0x00, 0x00, 0x00, 0x07, 0x00, 0x70, 0x00],
+    [0x07, 0x00, 0x70, 0x00, 0x01, 0x00, 0x00, 0x00],
+    [0x07, 0x00, 0x70, 0x00, 0x00, 0x20],
+    [0x70, 0x00, 0x07, 0x00, 0x20, 0x01, 0x00],
+    [0x70, 0x00, 0x07, 0x00, 0x01, 0x20],
+    [0x00, 0x07, 0x00, 0x70, 0x01, 0x20, 0x00, 0x00, 0x00, 0x01],
+    *b"7@planted",
+    ['7', '@', 'p', 'l', 'a', 'n', 't', 'e', 'd'],
+);
+struct Planted(
+    [u8; 8],
+    [u8; 8],
+    [u8; 8],
+    [u8; 8],
+    [u8; 6],
+    [u8; 7],
+    [u8; 6],
+    [u8; 10],
+    [u8; 9],
+    [char; 9],
+);
+
 /// How much of the stack is overwritten after a pass.
 const WIPED: usize = 64 << 10;
 
@@ -93,6 +122,8 @@ type Ours<'p> = Picture<'p, ROOM>;
 
 impl Ears {
     pub fn new(p: &mut Ours<'_>) -> Got<Self> {
+        // It reads them, so that they stay in the program.
+        core::hint::black_box(&PLANTED);
         Ok(Ears {
             of: [
                 p.a.listens()?,

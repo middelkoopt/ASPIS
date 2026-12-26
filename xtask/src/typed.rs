@@ -255,53 +255,87 @@ struct Key(u8, u8);
 /// that the search finds what is there.
 const PLANTED: Key = Key(0xbf, 0x70);
 
-/// Each form that one event of a key has on its way: virtio's, that of a call's
+/// The modifiers of all that a run types while it holds none: Num Lock is on.
+const NUM_LOCK: u8 = 32;
+
+/// Each form that one press of a key has on its way: virtio's, that of a call's
 /// message, and what a program has it as, whose fields the compiler orders.
-fn forms(key: &Key) -> [Vec<u8>; 4] {
+///
+/// The others are Display SVG's: how `aspis-input` has a press, how the desk has
+/// it, the place in a surface's queue, which begins like the event in a client,
+/// and that event in a message, with the length of its text. The tests of
+/// `aspis-input` and `aspis-display-svg` hold those that the compiler orders to
+/// these.
+fn forms(key: &Key) -> [Vec<u8>; 8] {
     let Key(code, usage) = *key;
     [
         vec![1, 0, code, 0, 1, 0, 0, 0],
         vec![0, 7, 0, usage, 0, 0, 0, 1],
         vec![1, 0, 0, 0, 7, 0, usage, 0],
         vec![7, 0, usage, 0, 1, 0, 0, 0],
+        vec![7, 0, usage, 0, 0, NUM_LOCK],
+        vec![usage, 0, 7, 0, NUM_LOCK, 1, 0],
+        vec![usage, 0, 7, 0, 1, NUM_LOCK],
+        vec![0, 7, 0, usage, 1, NUM_LOCK, 0, 0, 0, 1],
     ]
 }
 
-const FORMS: [&str; 4] = [
+const FORMS: [&str; 8] = [
     "a key in the device's form",
     "a key in a message's",
     "a key in a program's",
     "a key in a program's other",
+    "a press of aspis-input's",
+    "a key of the desk's",
+    "a key in a surface's queue",
+    "a key in a surface's message",
 ];
+
+/// The letters in a row, in octets and as Rust's `char`.
+fn rows(letters: &str) -> [Vec<u8>; 2] {
+    let wide = letters.chars().flat_map(|c| (c as u32).to_le_bytes());
+    [letters.as_bytes().to_vec(), wide.collect()]
+}
+
+const ROWS: [&str; 2] = ["the letters in a row", "the letters in a row, as char"];
+
+/// Letters that nobody types, in the programs beside [`PLANTED`].
+const PLANTED_ROW: &str = "7@planted";
 
 /// What was found, each with its place.
 type Places = BTreeSet<(&'static str, u64)>;
 
 /// Where a memory has the presses of these keys, and how often the planted one.
-fn find(memory: &Path, keys: &[Key]) -> Result<(Places, usize), String> {
+fn find(memory: &Path, keys: &[Key], row: &str) -> Result<(Places, usize), String> {
     let of = |e: std::io::Error| format!("{}: {e}", memory.display());
-    let look = |keys: &[Key]| {
+    let look = |keys: &[Key], row: &str| {
         let mut secrets = Secrets::new();
         for key in keys {
             for (what, octets) in FORMS.into_iter().zip(forms(key)) {
                 secrets.whole(what, octets);
             }
         }
+        for (what, octets) in ROWS.into_iter().zip(rows(row)) {
+            secrets.whole(what, octets);
+        }
         secrets.find(fs::File::open(memory)?)
     };
-    let planted = look(&[PLANTED]).map_err(of)?;
+    let planted = look(&[PLANTED], PLANTED_ROW).map_err(of)?;
     let kinds: BTreeSet<&str> = planted.iter().map(|(what, _)| *what).collect();
-    if kinds.len() != FORMS.len() {
+    if kinds.len() != FORMS.len() + ROWS.len() {
         return Err(format!(
             "only {kinds:?} of the planted key is in {}, so the search is no good",
             memory.display()
         ));
     }
-    let found = look(keys).map_err(of)?;
+    let found = look(keys, row).map_err(of)?;
     Ok((found.into_iter().collect(), planted.len()))
 }
 
-/// The keys of `aspen`, `4` and `kp_multiply`, which the row types. `i` isn't
+/// What the keys of [`TYPED`] type.
+const TYPED_ROW: &str = "aspen4*";
+
+/// The keys of `aspen`, `4` and `kp_multiply`, which the rows type. `i` isn't
 /// among them: its code is 0x17, and the driver's table of its requests has that
 /// in its padding between two ones, whatever is typed.
 const TYPED: [Key; 7] = [
@@ -314,7 +348,8 @@ const TYPED: [Key; 7] = [
     Key(0x37, 0x55),
 ];
 
-/// Whether none of the memories `after` has a press of the keys that the memory
+/// Whether none of the memories `after` has a press of the keys, or all their
+/// letters in a row, that the memory
 /// `before`, from before they were typed, didn't have at the same place. All
 /// the files are removed.
 pub fn not_in_memory(before: &Path, after: &[PathBuf]) -> Result<(), String> {
@@ -337,8 +372,8 @@ fn around(memory: &Path, at: u64) -> std::io::Result<String> {
 }
 
 fn compare(before: &Path, after: &Path) -> Result<(), String> {
-    let (was, _) = find(before, &TYPED)?;
-    let (is, planted) = find(after, &TYPED)?;
+    let (was, _) = find(before, &TYPED, TYPED_ROW)?;
+    let (is, planted) = find(after, &TYPED, TYPED_ROW)?;
     eprintln!(
         "xtask: {}: the planted key {planted} times, and {} places that look like one of the \
          typed keys, {} of them from before",
@@ -471,14 +506,22 @@ mod tests {
         }
     }
 
-    /// The program has the planted key in each form that is looked for.
+    /// The programs have the planted key and letters in each form that is
+    /// looked for.
     #[test]
-    fn the_planted_key_is_the_programs() {
-        let source = include_str!("../../programs/test-input/src/main.rs");
-        for form in forms(&PLANTED) {
-            let octets: Vec<String> = form.iter().map(|o| format!("{o:#04x}")).collect();
-            let octets = octets.join(", ");
-            assert!(source.contains(&octets), "{octets}");
+    fn what_is_planted_is_the_programs() {
+        for source in [
+            include_str!("../../programs/test-input/src/main.rs"),
+            include_str!("../../programs/test-screen/src/ears.rs"),
+        ] {
+            for form in forms(&PLANTED) {
+                let octets: Vec<String> = form.iter().map(|o| format!("{o:#04x}")).collect();
+                let octets = octets.join(", ");
+                assert!(source.contains(&octets), "{octets}");
+            }
+            assert!(source.contains(&format!("b\"{PLANTED_ROW}\"")));
+            let chars: Vec<String> = PLANTED_ROW.chars().map(|c| format!("'{c}'")).collect();
+            assert!(source.contains(&chars.join(", ")));
         }
     }
 
@@ -487,7 +530,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aspis-typed-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let [before, after] = ["before", "after"].map(|n| dir.join(n));
-        let planted = || forms(&PLANTED).concat();
+        let planted = || [forms(&PLANTED).concat(), rows(PLANTED_ROW).concat()].concat();
         let check = |was: &[u8], is: &[u8]| {
             let write = |f: &Path, more: &[u8]| {
                 let octets = [vec![0; 100], planted(), more.to_vec(), vec![0; 9]].concat();
@@ -498,7 +541,7 @@ mod tests {
             not_in_memory(&before, std::slice::from_ref(&after))
         };
         assert_eq!(check(&[], &[]), Ok(()));
-        for form in TYPED.iter().flat_map(forms) {
+        for form in TYPED.iter().flat_map(forms).chain(rows(TYPED_ROW)) {
             assert!(check(&[], &form).is_err(), "{form:?}");
             // What was there before is something else.
             assert_eq!(check(&form, &form), Ok(()));

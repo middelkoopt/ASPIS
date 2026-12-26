@@ -153,6 +153,18 @@ impl Drop for Repeat {
 
 #[cfg(test)]
 mod tests {
+    /// The memory search looks for a press in this form (`forms` in
+    /// `xtask/src/typed.rs`). When this fails, change both, and what the test
+    /// programs plant.
+    #[test]
+    fn the_memory_search_knows_how_it_lies() {
+        use core::mem::offset_of;
+        assert_eq!(offset_of!(Press, usage), 8);
+        assert_eq!(offset_of!(Press, to), 12);
+        assert_eq!(offset_of!(Press, modifiers), 13);
+        assert_eq!(To::Focus as u8, 0);
+    }
+
     use super::*;
     use crate::usage::keys;
 

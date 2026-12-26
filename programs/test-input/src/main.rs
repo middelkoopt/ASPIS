@@ -76,16 +76,33 @@ use source::types::Lights;
 const MARKER: &str = "ASPIS-TEST-INPUT";
 
 /// The press of a key that no test types, in each form that an event has on
-/// its way: the device's, a message's, and the two that a program may have it
-/// in. The run that searches the memory must find them, or its search is no
-/// good (`xtask/src/typed.rs`).
+/// its way, and letters that no test types. The run that searches the memory
+/// must find them, or its search is no good (`xtask/src/typed.rs`).
 #[rustfmt::skip]
-static PLANTED: [[u8; 8]; 4] = [
+static PLANTED: Planted = Planted(
     [0x01, 0x00, 0xbf, 0x00, 0x01, 0x00, 0x00, 0x00],
     [0x00, 0x07, 0x00, 0x70, 0x00, 0x00, 0x00, 0x01],
     [0x01, 0x00, 0x00, 0x00, 0x07, 0x00, 0x70, 0x00],
     [0x07, 0x00, 0x70, 0x00, 0x01, 0x00, 0x00, 0x00],
-];
+    [0x07, 0x00, 0x70, 0x00, 0x00, 0x20],
+    [0x70, 0x00, 0x07, 0x00, 0x20, 0x01, 0x00],
+    [0x70, 0x00, 0x07, 0x00, 0x01, 0x20],
+    [0x00, 0x07, 0x00, 0x70, 0x01, 0x20, 0x00, 0x00, 0x00, 0x01],
+    *b"7@planted",
+    ['7', '@', 'p', 'l', 'a', 'n', 't', 'e', 'd'],
+);
+struct Planted(
+    [u8; 8],
+    [u8; 8],
+    [u8; 8],
+    [u8; 8],
+    [u8; 6],
+    [u8; 7],
+    [u8; 6],
+    [u8; 10],
+    [u8; 9],
+    [char; 9],
+);
 
 /// How long `slow` and `too-fast` take, in milliseconds: longer than the
 /// driver waits for an answer.
@@ -537,7 +554,7 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
     let mut server = giving::start(p, "main", &SERVED);
     p.ready();
     // It reads them, so that they stay in the program.
-    let planted = core::hint::black_box(&PLANTED).len();
+    let planted = size_of_val(core::hint::black_box(&PLANTED));
     let name = behavior.name();
     say!(p, "ready: {name}, for tests alone, {MARKER}, {planted}");
     if behavior == Behavior::Show {

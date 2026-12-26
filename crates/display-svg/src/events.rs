@@ -418,3 +418,20 @@ impl<const M: usize> fmt::Debug for Queue<M> {
         write!(f, "{waiting} events")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use core::mem::offset_of;
+
+    use super::*;
+
+    /// The memory search looks for a place in this form (`forms` in
+    /// `xtask/src/typed.rs`). When this fails, change both, and what the test
+    /// programs plant.
+    #[test]
+    fn the_memory_search_knows_how_it_lies() {
+        let usage = offset_of!(Slot, usage);
+        assert_eq!(offset_of!(Slot, action), usage + 4);
+        assert_eq!(offset_of!(Slot, modifiers), usage + 5);
+    }
+}
