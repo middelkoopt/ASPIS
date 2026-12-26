@@ -367,18 +367,22 @@ t-stored-pad--wrong-tries---value = json-uint
 t-stored-pad--codes = %x22 %s"codes" %x22 ":" t-stored-pad--codes---value
 t-stored-pad--codes---value = json-uint
     ; constraint: at most 4294967295
+t-stored-pad--mark = %x22 %s"mark" %x22 ":" t-pad-mark
+t-stored-pad--last-login = %x22 %s"last_login" %x22 ":" u1--t-date
 t-stored-pad---unknown = %x22 "@" t-stored-pad---unknown-tag %x22 ":" json-bytes
 t-stored-pad---unknown-tag = json-uint
-    ; constraint: in 5..65535
+    ; constraint: in 7..65535
 t-stored-pad---unknowns = t-stored-pad---unknown *( "," t-stored-pad---unknown )
 t-stored-pad---a1 = "," t-stored-pad--key t-stored-pad---a2
 t-stored-pad---a2 = "," t-stored-pad--wrong-tries t-stored-pad---a3
 t-stored-pad---a3 = "," t-stored-pad--codes t-stored-pad---a4
-t-stored-pad---a4 = *1( "," t-stored-pad---unknowns )
+t-stored-pad---a4 = [ "," t-stored-pad--mark ] t-stored-pad---a5
+t-stored-pad---a5 = [ "," t-stored-pad--last-login ] t-stored-pad---a6
+t-stored-pad---a6 = *1( "," t-stored-pad---unknowns )
     ; constraint: ascending t-stored-pad---unknown-tag
 
 ; stored_pad, strict
-r-stored-pad = "{" r-stored-pad--format "," r-stored-pad--key "," r-stored-pad--wrong-tries "," r-stored-pad--codes "}"
+r-stored-pad = "{" r-stored-pad--format r-stored-pad---a1 "}"
 r-stored-pad--format = %x22 %s"format" %x22 ":" r-stored-pad--format---value
 r-stored-pad--format---value = json-uint
     ; constraint: at most 65535
@@ -389,6 +393,19 @@ r-stored-pad--wrong-tries---value = json-uint
 r-stored-pad--codes = %x22 %s"codes" %x22 ":" r-stored-pad--codes---value
 r-stored-pad--codes---value = json-uint
     ; constraint: at most 4294967295
+r-stored-pad--mark = %x22 %s"mark" %x22 ":" t-pad-mark
+r-stored-pad--last-login = %x22 %s"last_login" %x22 ":" u1--t-date
+r-stored-pad---a1 = "," r-stored-pad--key r-stored-pad---a2
+r-stored-pad---a2 = "," r-stored-pad--wrong-tries r-stored-pad---a3
+r-stored-pad---a3 = "," r-stored-pad--codes r-stored-pad---a4
+r-stored-pad---a4 = [ "," r-stored-pad--mark ] r-stored-pad---a5
+r-stored-pad---a5 = [ "," r-stored-pad--last-login ]
+
+; pad_mark
+t-pad-mark---number = json-uint
+    ; constraint: not 1
+    ; constraint: at most 255
+t-pad-mark = %x22 ( %s"new_key" ) %x22 / t-pad-mark---number
 
 ; waits_for
 t-waits-for---number = json-uint

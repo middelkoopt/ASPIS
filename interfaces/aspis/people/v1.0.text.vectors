@@ -486,43 +486,55 @@ err@r-stored-unknown-name	{"format":1,"name":"x","wrong_tries":1,"turn":"1"}
 errc@r-stored-unknown-name	{"format":99999999999999999999,"name":null,"wrong_tries":1,"turn":"1"}
 err@r-stored-unknown-name	{"name":null,"format":1,"wrong_tries":1,"turn":"1"}
 ok@t-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":0}
-ok@t-stored-pad	{"format":1,"key":null,"wrong_tries":1,"codes":1}
+ok@t-stored-pad	{"format":1,"key":null,"wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":"0","nanos":0}}
 ok@t-stored-pad	{"format":65535,"key":null,"wrong_tries":0,"codes":0}
 ok@t-stored-pad	{"format":1,"key":null,"wrong_tries":0,"codes":0}
 ok@t-stored-pad	{"format":0,"key":null,"wrong_tries":4294967295,"codes":0}
 ok@t-stored-pad	{"format":0,"key":null,"wrong_tries":1,"codes":0}
 ok@t-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":4294967295}
 ok@t-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":1}
-ok@t-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":0,"@5":"AQI"}
-ok@t-stored-pad	{"format":1,"key":null,"wrong_tries":1,"codes":1,"@5":"AQI"}
+ok@t-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":0,"mark":"new_key"}
+ok@t-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":0,"mark":255}
+ok@t-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":0,"last_login":{"seconds":"0","nanos":0}}
+ok@t-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":0,"last_login":{"seconds":"1","nanos":1}}
+ok@t-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":0,"@7":"AQI"}
+ok@t-stored-pad	{"format":1,"key":null,"wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":"0","nanos":0},"@7":"AQI"}
 err@t-stored-pad	{ "format":0,"key":null,"wrong_tries":0,"codes":0}
 err@t-stored-pad	{"format":0,"key":Null,"wrong_tries":0,"codes":0}
 err@t-stored-pad	{"format":0,"key":"x","wrong_tries":0,"codes":0}
 errc@t-stored-pad	{"format":99999999999999999999,"key":null,"wrong_tries":0,"codes":0}
 err@t-stored-pad	{"key":null,"format":0,"wrong_tries":0,"codes":0}
-err@t-stored-pad	{ "format":1,"key":null,"wrong_tries":1,"codes":1}
-err@t-stored-pad	{"format":1,"key":Null,"wrong_tries":1,"codes":1}
-err@t-stored-pad	{"format":1,"key":"x","wrong_tries":1,"codes":1}
-errc@t-stored-pad	{"format":99999999999999999999,"key":null,"wrong_tries":1,"codes":1}
-err@t-stored-pad	{"key":null,"format":1,"wrong_tries":1,"codes":1}
+err@t-stored-pad	{ "format":1,"key":null,"wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":"0","nanos":0}}
+err@t-stored-pad	{"format":1,"key":Null,"wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":"0","nanos":0}}
+err@t-stored-pad	{"format":1,"key":null,"wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":0,"nanos":0}}
+err@t-stored-pad	{"format":1,"key":"x","wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":"0","nanos":0}}
+errc@t-stored-pad	{"format":99999999999999999999,"key":null,"wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":"0","nanos":0}}
+err@t-stored-pad	{"key":null,"format":1,"wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":"0","nanos":0}}
 ok@r-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":0}
-ok@r-stored-pad	{"format":1,"key":null,"wrong_tries":1,"codes":1}
+ok@r-stored-pad	{"format":1,"key":null,"wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":"0","nanos":0}}
 ok@r-stored-pad	{"format":65535,"key":null,"wrong_tries":0,"codes":0}
 ok@r-stored-pad	{"format":1,"key":null,"wrong_tries":0,"codes":0}
 ok@r-stored-pad	{"format":0,"key":null,"wrong_tries":4294967295,"codes":0}
 ok@r-stored-pad	{"format":0,"key":null,"wrong_tries":1,"codes":0}
 ok@r-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":4294967295}
 ok@r-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":1}
+ok@r-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":0,"mark":"new_key"}
+ok@r-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":0,"mark":255}
+ok@r-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":0,"last_login":{"seconds":"0","nanos":0}}
+ok@r-stored-pad	{"format":0,"key":null,"wrong_tries":0,"codes":0,"last_login":{"seconds":"1","nanos":1}}
 err@r-stored-pad	{ "format":0,"key":null,"wrong_tries":0,"codes":0}
 err@r-stored-pad	{"format":0,"key":Null,"wrong_tries":0,"codes":0}
 err@r-stored-pad	{"format":0,"key":"x","wrong_tries":0,"codes":0}
 errc@r-stored-pad	{"format":99999999999999999999,"key":null,"wrong_tries":0,"codes":0}
 err@r-stored-pad	{"key":null,"format":0,"wrong_tries":0,"codes":0}
-err@r-stored-pad	{ "format":1,"key":null,"wrong_tries":1,"codes":1}
-err@r-stored-pad	{"format":1,"key":Null,"wrong_tries":1,"codes":1}
-err@r-stored-pad	{"format":1,"key":"x","wrong_tries":1,"codes":1}
-errc@r-stored-pad	{"format":99999999999999999999,"key":null,"wrong_tries":1,"codes":1}
-err@r-stored-pad	{"key":null,"format":1,"wrong_tries":1,"codes":1}
+err@r-stored-pad	{ "format":1,"key":null,"wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":"0","nanos":0}}
+err@r-stored-pad	{"format":1,"key":Null,"wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":"0","nanos":0}}
+err@r-stored-pad	{"format":1,"key":null,"wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":0,"nanos":0}}
+err@r-stored-pad	{"format":1,"key":"x","wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":"0","nanos":0}}
+errc@r-stored-pad	{"format":99999999999999999999,"key":null,"wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":"0","nanos":0}}
+err@r-stored-pad	{"key":null,"format":1,"wrong_tries":1,"codes":1,"mark":"new_key","last_login":{"seconds":"0","nanos":0}}
+ok@t-pad-mark	"new_key"
+ok@t-pad-mark	255
 ok@t-waits-for	"start"
 ok@t-waits-for	"tree"
 ok@t-waits-for	255

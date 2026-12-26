@@ -176,6 +176,19 @@ interface people {
         /// How many codes were made for this object's rows, which is the
         /// `turn` of the newest.
         codes: u32,
+        /// What isn't over yet. Absent if all is well.
+        mark: pad_mark?,
+        /// The date of the last good login, as far as there was one. **If the
+        /// date is well before that at a start, somebody has put it back.** It
+        /// is a whole number of seconds.
+        last_login: date?,
+    }
+
+    /// What the provider does before all else.
+    enum pad_mark: u8 {
+        /// The date went back, and the realm has another key for its tokens
+        /// before one is signed again (ADR 0099, rule 6).
+        new_key = 1,
     }
 
     /// What a call that is refused for now waits for.

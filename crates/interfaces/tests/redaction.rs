@@ -155,6 +155,8 @@ fn a_stored_row_of_a_person_shows_no_hash() {
         key: Array(Seq::Slice(&hash)),
         wrong_tries: 1,
         codes: 1,
+        mark: None,
+        last_login: None,
         unknown_: Unknown::default(),
     });
 }

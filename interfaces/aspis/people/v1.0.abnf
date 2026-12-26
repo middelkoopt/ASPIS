@@ -327,17 +327,28 @@ r-stored-unknown-name--name = 32u8
 ; stored_pad
 t-stored-pad = u16 t-stored-pad--key u32 u32 t-stored-pad---tail
 t-stored-pad--key = 32u8
+t-stored-pad--mark = %x00.05 %x00.00.00.01 t-pad-mark
+t-stored-pad--last-login = %x00.06 %x00.00.00.0C u1--t-date
 t-stored-pad---unknown = t-stored-pad---unknown-tag octets
-t-stored-pad---unknown-tag = %x00 %x05-FF / %x01-FF OCTET
-    ; constraint: at least 5
+t-stored-pad---unknown-tag = %x00 %x07-FF / %x01-FF OCTET
+    ; constraint: at least 7
 t-stored-pad---tail = tail-count *t-stored-pad---opt
     ; constraint: ascending tags
     ; constraint: exactly tail-count t-stored-pad---opt elements
-t-stored-pad---opt = t-stored-pad---unknown
+t-stored-pad---opt = t-stored-pad--mark / t-stored-pad--last-login / t-stored-pad---unknown
 
 ; stored_pad, strict
-r-stored-pad = u16 r-stored-pad--key u32 u32 %x00.00.00.00
+r-stored-pad = u16 r-stored-pad--key u32 u32 r-stored-pad---tail
 r-stored-pad--key = 32u8
+r-stored-pad--mark = %x00.05 %x00.00.00.01 t-pad-mark
+r-stored-pad--last-login = %x00.06 %x00.00.00.0C u1--t-date
+r-stored-pad---tail = tail-count *2r-stored-pad---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count r-stored-pad---opt elements
+r-stored-pad---opt = r-stored-pad--mark / r-stored-pad--last-login
+
+; pad_mark
+t-pad-mark = u8
 
 ; waits_for
 t-waits-for = u8
