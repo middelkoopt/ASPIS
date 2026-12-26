@@ -170,6 +170,8 @@ fn bind_reply() -> Vec<u8> {
     let reply = bind::methods::bind::Reply {
         session: idl_rt::cap::CapRef(0),
         minor: 0,
+        number: None,
+        ends: None,
         unknown_: Unknown::default(),
     };
     encoded(|w| {
