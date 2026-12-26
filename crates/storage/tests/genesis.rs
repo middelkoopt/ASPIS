@@ -296,7 +296,7 @@ fn a_record_goes_through_in_pieces() {
         (1, 1),
         (2, PIECE),
         (3, PIECE + 1),
-        (4, 5_172),
+        (4, 5_244),
         (5, MAX_GENESIS),
     ] {
         let new = record(tag, len);
