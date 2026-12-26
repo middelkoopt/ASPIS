@@ -106,7 +106,8 @@ edition 2026;
 //!   the first finds the second with the next pull. Pulled the other way round,
 //!   the two have no order.
 //! - If the position is past what it has of that surface, it pulls that surface
-//!   once more before it handles the key.
+//!   once more before it handles the key. What comes from behind the position
+//!   then waits until this stream was pulled again as well.
 //! - A `lost` entry, a stream that has ended and a surface that is gone count as
 //!   up to there. It never waits for a position that doesn't come: what was at
 //!   it may have been wiped, or be newer by now.

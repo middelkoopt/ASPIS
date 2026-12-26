@@ -26,6 +26,7 @@ use aspis_display_svg::{
 };
 use aspis_dm::{
     dm::Press,
+    order::{Before, Next, Order},
     screen::{Answer, Display, Kind, No},
     typed,
     windows::Area,
@@ -74,6 +75,7 @@ pub enum Heard {
         key: u32,
         modifiers: u8,
         down: bool,
+        from: Option<u64>,
     },
     Lost,
     Screen(i32, i32),
@@ -238,10 +240,16 @@ struct Reader {
     after: u64,
 }
 
+type Meanwhile = Box<dyn FnMut(&mut Desk<u8>)>;
+
 pub struct Stage {
     pub desk: Desk<u8>,
     pub half: Half,
     readers: Vec<Reader>,
+    /// What was pulled, in the order in which it was typed.
+    order: Order<Heard>,
+    /// What happens before each pull, for the runs that try that.
+    pub meanwhile: Option<Meanwhile>,
     /// How many changes, operations and octets went over, by surface.
     pub sent: BTreeMap<u64, (u64, u64, u64)>,
     /// How often a change had to wait: `Later`.
@@ -277,6 +285,8 @@ impl Stage {
             desk,
             half,
             readers: Vec::new(),
+            order: Order::new(),
+            meanwhile: None,
             sent: BTreeMap::new(),
             later: 0,
             under_way: BTreeSet::new(),
@@ -308,6 +318,9 @@ impl Stage {
             Some(s) => (self.desk.listen(s).unwrap(), Whose::Surface(s)),
         };
         let after = self.desk.listening(whose, l, l.cookie as u32, None);
+        if let Some(surface) = surface {
+            self.order.listens(surface, after);
+        }
         self.readers.push(Reader {
             whose: surface,
             cookie: l.cookie,
@@ -409,40 +422,74 @@ impl Stage {
 
     // What dm hears.
 
+    /// All that waits, in the order in which it was typed: the surfaces' streams
+    /// are pulled first, and then the screen's.
     pub fn events(&mut self) -> Vec<Heard> {
-        let mut all = Vec::new();
-        let mut buf = vec![0; 4_096];
         let live: BTreeSet<u64> = self.desk.surfaces().collect();
-        self.readers
-            .retain(|r| r.whose.is_none_or(|s| live.contains(&s)));
-        for reader in &mut self.readers {
-            loop {
-                let mut out = BatchWriter::with_credit(&mut buf, u32::MAX).unwrap();
-                match self.desk.pull(reader.cookie, reader.after, &mut out) {
-                    Pulled::Batch => {}
-                    _ => panic!("the stream ended"),
-                }
-                let long = out.finish().unwrap();
-                let batch = StreamBatch::decode(&buf[..long]).unwrap();
-                let mut any = false;
-                for entry in batch.iter() {
-                    any = true;
-                    reader.after = entry.position();
-                    match (entry, reader.whose) {
-                        (StreamEntry::Item { item, .. }, None) => all.push(on_screen(item)),
-                        (StreamEntry::Item { item, .. }, Some(s)) => {
-                            all.extend(on_surface(s, item));
-                        }
-                        (StreamEntry::Lost { .. }, _) => all.push(Heard::Lost),
-                        _ => panic!("the stream ended"),
-                    }
-                }
-                if !any {
-                    break;
-                }
+        for reader in &self.readers {
+            if let Some(s) = reader.whose.filter(|s| !live.contains(s)) {
+                self.order.forget(s);
             }
         }
-        all
+        self.readers
+            .retain(|r| r.whose.is_none_or(|s| live.contains(&s)));
+        let streams: Vec<_> = live.into_iter().map(Some).chain([None]).collect();
+        let mut all = Vec::new();
+        streams.iter().for_each(|s| self.pull(*s));
+        loop {
+            match self.order.step() {
+                Next::Event(heard) => all.push(heard),
+                Next::Pull(surface) => self.pull(Some(surface)),
+                Next::Again => streams.iter().for_each(|s| self.pull(*s)),
+                Next::Nothing => return all,
+            }
+        }
+    }
+
+    /// Reads what waits for one reader.
+    fn pull(&mut self, whose: Option<u64>) {
+        let mut buf = vec![0; 4_096];
+        // The console has no reader.
+        let Some(reader) = self.readers.iter_mut().find(|r| r.whose == whose) else {
+            return;
+        };
+        if let Some(meanwhile) = &mut self.meanwhile {
+            meanwhile(&mut self.desk);
+        }
+        loop {
+            let mut out = BatchWriter::with_credit(&mut buf, u32::MAX).unwrap();
+            match self.desk.pull(reader.cookie, reader.after, &mut out) {
+                Pulled::Batch => {}
+                _ => panic!("the stream ended"),
+            }
+            let long = out.finish().unwrap();
+            let batch = StreamBatch::decode(&buf[..long]).unwrap();
+            let mut any = false;
+            for entry in batch.iter() {
+                any = true;
+                let at = entry.position();
+                reader.after = at;
+                match (entry, whose) {
+                    (StreamEntry::Item { item, .. }, None) => {
+                        let (heard, before) = on_screen(item);
+                        self.order.screen(heard, before);
+                    }
+                    (StreamEntry::Item { item, .. }, Some(s)) => {
+                        let heard = on_surface(s, item);
+                        let lets_go = matches!(heard, Some(Heard::Focus(_, false)));
+                        self.order.surface(s, at, heard, lets_go);
+                    }
+                    (StreamEntry::Lost { .. }, None) => self.order.screen(Heard::Lost, None),
+                    (StreamEntry::Lost { .. }, Some(s)) => {
+                        self.order.surface(s, at, Some(Heard::Lost), false);
+                    }
+                    _ => panic!("the stream ended"),
+                }
+            }
+            if !any {
+                return;
+            }
+        }
     }
 
     pub fn mode(&self) -> Mode {
@@ -466,22 +513,31 @@ impl Stage {
     }
 }
 
-fn on_screen(octets: &[u8]) -> Heard {
+fn on_screen(octets: &[u8]) -> (Heard, Option<Before>) {
     use screens::Happening as H;
     let mut cx = DecodeCx::new(0, Reading::Strict, 0);
     let event = decode_all(octets, &mut cx, screens::Event::decode).unwrap();
-    match event.what {
+    let mut before = None;
+    let heard = match event.what {
         H::Attention(_) => Heard::Attention,
-        H::ReservedKey(r) => Heard::Reserved {
-            key: r.key.usage,
-            modifiers: r.key.modifiers.0,
-            down: r.down,
-        },
+        H::ReservedKey(r) => {
+            before = Some(Before {
+                surface: r.surface,
+                after: r.after,
+            });
+            Heard::Reserved {
+                key: r.key.usage,
+                modifiers: r.key.modifiers.0,
+                down: r.down,
+                from: r.surface,
+            }
+        }
         H::Ended(e) => Heard::Ended(e.surface),
         H::Screen(s) => Heard::Screen(s.width as i32, s.height as i32),
         H::Clicked(c) => Heard::Clicked(c.surface),
         _ => Heard::Other,
-    }
+    };
+    (heard, before)
 }
 
 fn on_surface(surface: u64, octets: &[u8]) -> Option<Heard> {
@@ -547,6 +603,7 @@ impl Display for Stage {
         self.desk.close(DM, surface).unwrap();
         self.under_way.remove(&surface);
         self.readers.retain(|r| r.whose != Some(surface));
+        self.order.forget(surface);
     }
 
     fn resize(&mut self, surface: u64, wide: i32, high: i32) -> Result<(), No> {

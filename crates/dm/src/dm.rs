@@ -13,8 +13,13 @@
 //! that is moved, or its line. dm gives the root the focus for these. So what
 //! was typed into a pad before never answers a question of dm's.
 //!
-//! The keys that are dm's come on another stream, and the two have no common
-//! order. A letter that is typed right behind F1 can still go to the pad.
+//! The keys that are dm's come on another stream. [`Order`](crate::order::Order)
+//! puts both into the order in which they were typed. **What is typed right
+//! behind one of dm's keys goes to where that key leads,** such as to dm's line
+//! behind F1, though it still comes from the pad's surface: dm gives the focus
+//! only after it has seen the key. So it is behind Enter on dm's line. If one of
+//! dm's keys leads to a question, it is dropped,
+//! since nobody has read the question yet.
 //!
 //! **After F12, and while the screen is locked, the root document has the bar
 //! and dm's own pad, and nothing else.** The attention key works at Display SVG
@@ -166,6 +171,10 @@ pub struct Dm {
     entry: Canvas,
     /// Which surface has the focus, as far as dm knows.
     focused: Option<u64>,
+    /// The surface that had the keys when one of them, or one of dm's own, led
+    /// away from it. Until it says that its focus has changed, its keys are for
+    /// where that led.
+    left: Option<u64>,
     /// Which surface has said in its own stream that it has it. The clicks into
     /// a window are in that stream too, so this is what was so at the click.
     held: Option<u64>,
@@ -239,6 +248,7 @@ impl Dm {
             root_cursor: None,
             entry: Canvas::new(0, Kind::Pad, 0),
             focused: None,
+            left: None,
             held: None,
             focus_not_before: 0,
         }
@@ -467,6 +477,7 @@ impl Dm {
 
     /// This surface has the focus now, or doesn't have it any more.
     pub fn focus(&mut self, surface: u64, has: bool) {
+        self.left = self.left.filter(|s| *s != surface);
         if has {
             self.held = Some(surface);
         } else if self.held == Some(surface) {
@@ -486,6 +497,7 @@ impl Dm {
 
     fn click(&mut self, holds: Holds) {
         if let Some(number) = self.windows.of(holds).map(|w| w.number) {
+            self.left = None;
             self.interrupt();
             self.leave_line();
             self.windows.go_to(number);
@@ -533,14 +545,15 @@ impl Dm {
         }
     }
 
-    /// One of dm's keys, with what is held beside it. `down` is true as well
-    /// while it repeats.
+    /// One of dm's keys, with what is held beside it, and the surface that had
+    /// the keys then. `down` is true as well while it repeats.
     pub fn reserved_key<D: Display, S: Sessions>(
         &mut self,
         cx: &mut Cx<'_, D, S>,
         key: u32,
         modifiers: u8,
         down: bool,
+        from: Option<u64>,
     ) {
         if !down {
             self.keys.up(key);
@@ -554,10 +567,25 @@ impl Dm {
             return;
         };
         self.is_new = false;
+        let before = self.typed_into();
         self.interrupt();
         match does {
             Ok(does) => self.does(cx, does, true),
             Err(why) => self.say_so(&why),
+        }
+        if self.typed_into() != before {
+            self.left = from;
+        }
+    }
+
+    /// The pad that is to have the keys, or None for the root document.
+    fn typed_into(&self) -> Option<u32> {
+        if self.in_line || self.question.is_some() || self.windows.hollow().is_some() {
+            return None;
+        }
+        match self.windows.focus().map(|w| w.holds) {
+            Some(Holds::Pad(pad)) => Some(pad),
+            _ => None,
         }
     }
 
@@ -582,10 +610,34 @@ impl Dm {
         if key.action != typed::Action::Up {
             self.is_new = false;
         }
-        if self.root.is(surface) {
-            self.root_key(cx, key);
-        } else if let Some(pad) = self.view_of(surface).map(|v| v.pad) {
-            self.pad_key(cx, pad, key);
+        // Where it was typed: a pad, or the root document. None if that has been
+        // closed since.
+        let from = match self.root.is(surface) {
+            true => Some(None),
+            false => self.view_of(surface).map(|v| Some(v.pad)),
+        };
+        // A key goes up where it went down.
+        let leads = self.left == Some(surface) && key.action != typed::Action::Up;
+        let before = self.typed_into();
+        let Some(to) = from.filter(|_| !leads).or(leads.then_some(before)) else {
+            return;
+        };
+        let elsewhere = Some(to) != from;
+        match to {
+            // Nobody has read the question yet.
+            _ if elsewhere && self.question.is_some() => return,
+            None => self.root_key(cx, key),
+            Some(pad) => {
+                self.pad_key(cx, pad, key);
+                if elsewhere {
+                    // Its up goes to the other surface.
+                    cx.pads.all_up(pad);
+                }
+            }
+        }
+        // As behind one of dm's own keys.
+        if self.typed_into() != before {
+            self.left = Some(surface);
         }
     }
 
@@ -1439,13 +1491,8 @@ impl Dm {
             return self.entry.surface().filter(|_| self.person.is_open());
         }
         let root = self.root.surface();
-        if self.in_line || self.question.is_some() || self.windows.hollow().is_some() {
-            return root;
-        }
-        match self.windows.focus().map(|w| w.holds) {
-            Some(Holds::Pad(pad)) => self.canvas(pad).and_then(Canvas::surface).or(root),
-            _ => root,
-        }
+        let pad = self.typed_into().and_then(|pad| self.canvas(pad));
+        pad.and_then(Canvas::surface).or(root)
     }
 
     fn sync_focus<D: Display, S>(&mut self, cx: &mut Cx<'_, D, S>) {

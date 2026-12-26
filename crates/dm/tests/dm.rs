@@ -223,6 +223,7 @@ fn no_key_is_held_for_ever() {
             key: f(1),
             modifiers: SHIFT,
             down: true,
+            from: None,
         });
         w.rest();
         w.dm.windows().iter().len()
@@ -242,12 +243,13 @@ fn closing_asks_if_a_program_runs() {
     let mut w = new();
     let by = w.shell(1);
     w.types("rm");
-    // Enter right behind F10, before dm has had a turn, goes to the pad.
+    // Enter right behind F10, before dm has had a turn: nobody has read the
+    // question yet, and it isn't for the pad either.
     w.down(f(10), 0, "");
     w.stage.key(ENTER, Action::Down, 0, "");
     w.rest();
     assert!(w.dm.asks());
-    assert_eq!(w.pads.read(by, 0).unwrap().1, Some("rm"));
+    assert_eq!(w.pads.read(by, 0).unwrap().1, None);
     assert!(w.said().contains("A program runs in pad0000."));
     w.up(f(10));
     // Neither do letters, and none of them arrives anywhere.
@@ -257,7 +259,8 @@ fn closing_asks_if_a_program_runs() {
     assert!(w.dm.asks());
     w.tap(ESCAPE, 0);
     assert!(!w.dm.asks());
-    assert_eq!((w.pad(), &*w.input()), (1, ""));
+    // What was typed before F10 still stands there.
+    assert_eq!((w.pad(), &*w.input()), (1, "rm"));
     // Another key of dm's is a no as well.
     w.tap(f(10), 0);
     w.tap(f(2), 0);

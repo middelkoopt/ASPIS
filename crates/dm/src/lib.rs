@@ -19,6 +19,7 @@
 //! - [`screen`]: what dm asks of Display SVG, with one change of a surface
 //!   under way at most.
 //! - [`person`]: who is there, and what the attention key leads to.
+//! - [`order`]: what several streams say, in the order in which it was typed.
 //! - [`dm`]: all of it together: events in, calls out.
 //! - [`look`]: every color and every size.
 //! - [`limits`]: every bound, with its reason.
@@ -38,6 +39,7 @@ pub mod keys;
 pub mod limits;
 pub mod line;
 pub mod look;
+pub mod order;
 pub mod pads;
 pub mod paint;
 pub mod person;
