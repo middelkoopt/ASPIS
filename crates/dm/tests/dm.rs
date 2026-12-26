@@ -188,7 +188,7 @@ fn closing_asks_if_a_program_runs() {
     w.rest();
     assert!(w.dm.asks());
     assert_eq!(w.pads.read(by, 0).unwrap().1, Some("rm"));
-    assert!(w.said().contains("A program runs in Pad 1."));
+    assert!(w.said().contains("A program runs in pad0000."));
     w.up(f(10));
     // Neither do letters, and none of them arrives anywhere.
     w.types("yes");
@@ -261,7 +261,7 @@ fn no_program_ever_gets_f12_or_a_function_key() {
         }
         assert_eq!(w.dm.windows().iter().len(), 1);
         if w.dm.windows().focus().is_none() {
-            w.command("wi -w 1");
+            w.command("wi -w 0");
         }
         assert_eq!(w.pad(), 1);
     }
@@ -384,16 +384,17 @@ fn hidden_windows_come_back_by_name() {
     assert!(!w.seen().contains("Letters"));
     w.command("wi -w letters");
     assert_eq!(w.pad(), 2);
-    w.command("wi -w 'pad 4'");
+    w.command("wi -w PAD0003");
     assert_eq!(w.pad(), 4);
     w.command("wi -w pad");
     assert_eq!(
         w.said(),
-        "Several are called so: Pad 1, Pad 3.",
+        "Several are called so: pad0000, pad0002.",
         "{}",
         w.said()
     );
-    w.command("wi -w 3");
+    // By the number in its name, which begins at 0.
+    w.command("wi -w 2");
     assert_eq!(w.pad(), 3);
     w.command("wi -w nobody");
     assert_eq!(w.said(), "No hidden window is called so.");
@@ -821,7 +822,7 @@ fn a_programs_words_never_push_dms_own_away() {
         w.tap(ENTER, 0);
         let says = w.output();
         assert!(
-            says.starts_with("?? Pad 1 was closed before it said"),
+            says.starts_with("?? pad0000 was closed before it said"),
             "{says}"
         );
         assert!(says.contains("may or may not have happened"), "{says}");
@@ -870,7 +871,7 @@ fn each_window_that_calls_is_heard() {
     w.write(second, "noise");
     w.rest();
     assert_eq!(called(&w), Some(Holds::Pad(2)));
-    w.command("wi -w 2");
+    w.command("wi -w 1");
     w.command("wc");
     w.tap(ENTER, 0);
     assert_eq!(called(&w), None);

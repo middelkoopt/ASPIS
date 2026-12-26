@@ -43,7 +43,7 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
      | Blue | `#FFFFE6` | `#3C3CC8` |
 
    - Text is black, errors too, which begin with `?` or `??`. Titles are white. Marked text is black on the pair's dark color. The screen behind the windows is black. Corners are square, and nothing has a shadow or a button.
-   - The title shows dm's own name for the pad, such as `Pad 2`, and behind it the title that a program set. No program can change dm's part. At the right it has three small boxes: `I` where text can be typed or `R` where it can only be read, `H` while the view is held, and one that is empty so far.
+   - The title shows dm's own name for the pad, and to the right of it the title that a program set, if it set one. No program can change dm's part. The names are `pad0000` to `pad9999` in the order in which the pads were opened, and then `pad10000` and on (the project owner, 2026-12-26). While dm runs, no name comes twice. At the right it has three small boxes: `I` where text can be typed or `R` where it can only be read, `H` while the view is held, and one that is empty so far.
    - **At the top is a bar,** 30 pixels high, which no window can cover. It has the version's name and the hidden windows at the left, the realm and the node in the middle, and who is logged in and the time at the right. It says `no date` as long as nobody has told dm the time.
    - **At the bottom are three small windows in one row,** as on Apollo: dm's line, the alarm and dm's messages.
    - Display SVG draws the pointer and the text cursor ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 16).

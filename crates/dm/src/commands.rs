@@ -181,7 +181,7 @@ pub static TABLE: Table = Table {
                     ..WITHOUT
                 },
             ],
-            examples: &["wi", "wi -w", "wi -w 'Pad 2'"],
+            examples: &["wi", "wi -w", "wi -w pad0001"],
             ..COMMAND
         },
         Command {

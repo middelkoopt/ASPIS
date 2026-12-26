@@ -94,7 +94,7 @@ fn a_line_means_what_the_plan_says() {
     assert!(matches!(done("wi"), Does::HideOrShow));
     assert!(matches!(done("wi -i"), Does::Hide));
     assert!(matches!(done("wi -w"), Does::Show(None)));
-    assert!(matches!(done("wi -w 'Pad 2'"), Does::Show(Some(t)) if &*t == "Pad 2"));
+    assert!(matches!(done("wi -w pad0001"), Does::Show(Some(t)) if &*t == "pad0001"));
     assert!(matches!(done("wge"), Does::Change(Change::Size)));
     assert!(matches!(done("wme"), Does::Change(Change::Move)));
     assert!(matches!(done("wh -on"), Does::Hold(Some(true))));

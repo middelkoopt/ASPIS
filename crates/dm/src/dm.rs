@@ -186,9 +186,15 @@ fn joined(parts: &[&str]) -> Zeroizing<String> {
     all
 }
 
-/// dm's own name for a pad's window.
-fn name(pad: u32) -> String {
-    format!("Pad {pad}")
+/// The number in a pad's name. dm counts its pads from 1, and names them from 0.
+fn named(pad: u32) -> u32 {
+    pad.saturating_sub(1)
+}
+
+/// dm's own name for a pad's window, as on Apollo: pad0000 to pad9999, and then
+/// pad10000 and on. No name comes twice while dm runs.
+pub fn name(pad: u32) -> String {
+    format!("pad{:04}", named(pad))
 }
 
 const CONSOLE: &str = "Console";
@@ -1066,7 +1072,7 @@ impl Dm {
                 Holds::Console => "",
             };
             let is_it = own.eq_ignore_ascii_case(called)
-                || own.strip_prefix("Pad ").is_some_and(|n| n == called);
+                || matches!(window.holds, Holds::Pad(pad) if called.parse() == Ok(named(pad)));
             if is_it {
                 fit = Vec::from([(window.number, own)]);
                 break;
@@ -1100,7 +1106,7 @@ impl Dm {
         };
         let what = if stops { "stops it and " } else { "" };
         let says = format!(
-            "A program runs in {}. Enter {what}closes the window, Escape keeps it.",
+            "A program runs in {}. Enter {what}closes the pad, Escape keeps it.",
             name(pad.number())
         );
         self.question = Some(Question {

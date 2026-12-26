@@ -12,7 +12,10 @@ mod stage;
 mod world;
 
 use aspis_display_svg::Mode;
-use aspis_dm::{dm::Dm, windows::Holds};
+use aspis_dm::{
+    dm::{Dm, name},
+    windows::Holds,
+};
 use aspis_pad::transcript::{Kind as Means, Span};
 use aspis_raster::Color;
 use aspis_svg::{Document, Handle, Ink, Kind, ROOT};
@@ -100,7 +103,8 @@ fn a_window_has_apollos_frame_and_title() {
     w.tap(f(1), SHIFT);
     let all = root(&w);
     // The first is 725 wide and 708 high, and the second has the rest.
-    for (x, wide, name, [pale, dark]) in [(0, 725, "Pad 1", BROWN), (725, 299, "Pad 2", GREEN)] {
+    for (x, wide, name, [pale, dark]) in [(0, 725, "pad0000", BROWN), (725, 299, "pad0001", GREEN)]
+    {
         let y = 30;
         assert!(has(&all, (x, y), (wide, 708), pale), "{name}");
         assert!(has(&all, (x + 3, y + 2), (wide - 6, 24), dark), "{name}");
@@ -114,6 +118,39 @@ fn a_window_has_apollos_frame_and_title() {
             let at = (x + wide - from_right, y + 5);
             assert!(has(&all, at, (19, 18), pale), "{name} {from_right}");
         }
+    }
+}
+
+/// Four digits, as on Apollo, and more once they are used up.
+#[test]
+fn pads_are_named_in_the_order_in_which_they_open() {
+    let names = [
+        (1, "pad0000"),
+        (2, "pad0001"),
+        (10_000, "pad9999"),
+        (10_001, "pad10000"),
+    ];
+    for (pad, called) in names {
+        assert_eq!(name(pad), called);
+    }
+    assert_eq!(name(u32::MAX), "pad4294967294");
+}
+
+/// What a program calls its pad stands to the right of dm's own name for it,
+/// and never in its place.
+#[test]
+fn a_programs_title_stands_beside_the_pads_name() {
+    let mut w = logged_in();
+    let by = w.run_in(1);
+    let title = |w: &World| text(&root(w), (7, 44)).map(|(text, _)| text.to_owned());
+    for (words, shown) in [
+        ("processes", "pad0000  processes"),
+        ("pad0007", "pad0000  pad0007"),
+        ("", "pad0000"),
+    ] {
+        w.pads.set_title(by, words.as_bytes()).unwrap();
+        w.rest();
+        assert_eq!(title(&w).as_deref(), Some(shown));
     }
 }
 

@@ -38,7 +38,7 @@ const COMMANDS: &[&str] = &[
     "wi",
     "wi -w",
     "wi -i",
-    "wi -w 'Pad 2'",
+    "wi -w pad0001",
     "wi -w console",
     "wi -w p",
     "wfull",

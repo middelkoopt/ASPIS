@@ -312,7 +312,7 @@ On the login pad and the lock screen, F1 to F11 do nothing.
 - **Placing.** A new window goes where there is room: into a large place at the left or a small one at the right, and further down if others are there. You can move it, and windows may overlap.
 - **Size:** press F4 and use the arrows. They move the lower right corner by one character, and with Shift by one pixel. Enter keeps the new size, and Escape goes back. Meanwhile a hollow frame shows it.
 - **Move:** press Shift-F4, and then the same.
-- **Hide:** Shift-F3. The window is then listed in the bar, and its program goes on. The command `wi -w` shows the one again that you hid last. `wi -w 2` or `wi -w 'Pad 2'` shows that one, and so does the beginning of the title that its program gave it. If several fit, dm lists them.
+- **Hide:** Shift-F3. The window is then listed in the bar, and its program goes on. The command `wi -w` shows the one again that you hid last. `wi -w pad0001` or `wi -w 1` shows that one, and so does the beginning of the title that its program gave it. If several fit, dm lists them.
 - **Close:** F10. If a program still runs in the window, dm asks first. Enter closes it, and Escape leaves it. Letters do nothing, and a click anywhere or a function key means no. The console's window is only hidden. **This doesn't log you out.** If no pad is left, press Shift-F1 for a new one, or press F1 and type `lo` to log out.
 
 ### Copy, cut and paste (first)
@@ -373,7 +373,7 @@ Nearly every function key runs a command of dm, and you can type the same comman
 | `cp` | Opens a new pad for commands. With a program's name **(later)** | Shift-F1 |
 | `tn`, `tlw` | To the next window, to the one before | F2, Shift-F2 |
 | `wp` | Brings a window to the front or puts it to the back. `-t`: front. `-b`: back | F3 |
-| `wi` | Hides the window. `-w`: shows the one that was hidden last, or the one that you name, as in `wi -w 'Pad 2'`. `-i`: always hides | Shift-F3 |
+| `wi` | Hides the window. `-w`: shows the one that was hidden last, or the one that you name, as in `wi -w pad0001`. `-i`: always hides | Shift-F3 |
 | `wge`, `wme` | Changes the size, moves | F4, Shift-F4 |
 | `wfull` | Fills the screen between the bar and this line, and back | F11 |
 | `wh` | Holds the view. `-on`, `-off` | F9 |
