@@ -108,8 +108,9 @@ pub const ROWS: usize = 8;
 /// The octets of the arena in which the program's thread that serves has the
 /// open keys. Each takes 158,824, and seven are open at the most ([`service`]).
 /// The fullest moment is a certificate by the genesis key beside six live ones.
-/// In QEMU its blocks reached 1,414,075 octets of a new arena, with all else
-/// that the thread holds.
+/// In QEMU its blocks reached 1,414,299 octets of a new arena, with all else
+/// that the thread holds. A write of the genesis slot, which has the record
+/// plain and sealed at once, takes far less than that certificate.
 ///
 /// Changes of keys leave gaps, so that isn't enough for long. **Seven eighths
 /// of the arena have room for 200 changes** (`crates/rt/tests/heap_key.rs`),

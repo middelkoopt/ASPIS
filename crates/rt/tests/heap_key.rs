@@ -22,7 +22,8 @@ use aspis_crypto::composite::{
 use aspis_keys::job::Found;
 use aspis_keys::scheme::Statement;
 use aspis_keys::service::{Client, Keys, ROOT_PIECE, STAGED};
-use aspis_keys::{Composite, PrivateKey, Purpose, Scheme};
+use aspis_keys::slot::SlotKey;
+use aspis_keys::{Composite, PrivateKey, Purpose, Scheme, Slot};
 use aspis_rt::heap::{Arenas, Clearing, ThreadPointer};
 use aspis_x509::{RealmDomain, Serial, UnixTime, Validity};
 use common::model::{DIGEST, World, settle};
@@ -31,8 +32,8 @@ use common::model::{DIGEST, World, settle};
 /// program's own.
 const MAIN: usize = aspis_keys::SERVER_HEAP;
 /// What that thread has in its heap besides: its sessions, the records and what
-/// a call takes. In QEMU the most was 1,414,075 octets with it, on 2026-12-25,
-/// which is 115,403 more than the test below finds.
+/// a call takes. In QEMU the most was 1,414,299 octets with it, on 2026-12-26,
+/// which is about 116,000 more than the test below finds.
 const REST: usize = 120 << 10;
 /// The heap of its other thread, which searches for primes.
 const SEARCH: usize = aspis_keys::SEARCH_HEAP;
@@ -112,6 +113,7 @@ static PLAIN: Watched<Arena<MAIN>> = Watched::new(Arenas::new());
 static FOR_KEYS: Watched<Clearing<Arena<MAIN>>> = Watched::new(Clearing::new(Arenas::new()));
 static FOR_ROOT: Watched<Clearing<Arena<MAIN>>> = Watched::new(Clearing::new(Arenas::new()));
 static FOR_CHANGES: Watched<Clearing<Arena<MAIN>>> = Watched::new(Clearing::new(Arenas::new()));
+static FOR_SLOT: Watched<Clearing<Arena<MAIN>>> = Watched::new(Clearing::new(Arenas::new()));
 static FOR_SEARCH: Watched<Clearing<Arena<SEARCH>>> = Watched::new(Clearing::new(Arenas::new()));
 
 /// Which heap a thread uses.
@@ -123,6 +125,7 @@ enum Use {
     Keys,
     Root,
     Changes,
+    Slot,
     Search,
 }
 
@@ -143,6 +146,7 @@ impl Switch {
             Use::Keys => &FOR_KEYS,
             Use::Root => &FOR_ROOT,
             Use::Changes => &FOR_CHANGES,
+            Use::Slot => &FOR_SLOT,
             Use::Search => &FOR_SEARCH,
         }
     }
@@ -159,6 +163,8 @@ impl Switch {
             &FOR_ROOT
         } else if FOR_CHANGES.heap.inner().addresses()[0].contains(&a) {
             &FOR_CHANGES
+        } else if FOR_SLOT.heap.inner().addresses()[0].contains(&a) {
+            &FOR_SLOT
         } else if FOR_SEARCH.heap.inner().addresses()[0].contains(&a) {
             &FOR_SEARCH
         } else {
@@ -517,6 +523,40 @@ fn an_eighth_of_the_main_threads_heap_stays_free_after_many_changes_of_keys() {
     println!("200 changes: at most {most} live, with the eighth, {reach} octets of the arena");
     within(Use::Changes, || drop((open, rest, eighth)));
     assert_eq!(FOR_CHANGES.live.load(Ordering::Relaxed), 0);
+}
+
+/// The genesis slot is sealed, so a write has it plain and sealed at once, and
+/// a read too. A write whose answer was lost has besides what it reads back.
+/// With 8 keys, 16 former identities and an emergency key that is still a small
+/// part of what a certificate takes, and no slot is written during one.
+#[test]
+fn a_sealed_slot_takes_less_than_a_certificate() {
+    let golden = include_str!("../../keys/tests/data/golden.txt");
+    let slot = golden.lines().find_map(|l| l.strip_prefix("slot-next "));
+    let octets = hex(slot.unwrap());
+    // The tests' slot key (`crates/keys/tests/common/model.rs`).
+    let key: [u8; 32] = std::array::from_fn(|i| 0x21 + 3 * i as u8);
+    let key = SlotKey::new(&key).unwrap();
+    let start = FOR_SLOT.heap.inner().addresses()[0].start;
+    within(Use::Slot, || {
+        let slot = Slot::decode(&octets, key).unwrap();
+        assert!(slot.encode(key).unwrap().octets() == octets);
+    });
+    let (once, _) = FOR_SLOT.used(start);
+    within(Use::Slot, || {
+        let slot = Slot::decode(&octets, key).unwrap();
+        let read_back = black_box(octets.clone());
+        assert!(slot.encode(key).unwrap().octets() == read_back);
+    });
+    let (most, reach) = FOR_SLOT.used(start);
+    println!(
+        "a slot of {} octets: at most {once} live, and {most} with one that was read back, {reach} octets of the arena",
+        octets.len()
+    );
+    assert_eq!(FOR_SLOT.live.load(Ordering::Relaxed), 0);
+    // One of its keys takes 158,824 octets, and a certificate 290,000.
+    assert!(most > 3 * octets.len(), "it had nothing at once");
+    assert!(reach < REST / 2, "{reach}");
 }
 
 #[test]
