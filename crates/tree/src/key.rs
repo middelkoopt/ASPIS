@@ -165,6 +165,8 @@ pub struct TokenSlot(NonZeroU8);
 impl TokenSlot {
     /// How many slots there are, and so how many such keys at a time.
     pub const COUNT: u8 = 4;
+    /// The first one, which a new realm's first key has.
+    pub const FIRST: Self = Self(NonZeroU8::MIN);
 
     /// The slot with this number, or `None` if there is none.
     pub const fn new(number: u8) -> Option<Self> {
