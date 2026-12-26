@@ -12,7 +12,10 @@
 //!   there, beside public octets, isn't counted.
 //! - **The recovery keys** are random. `roots` keeps the complement of each
 //!   behind a marker, so that nothing has to say them
-//!   (`programs/test-entry/src/keys/roots.rs`).
+//!   (`programs/test-entry/src/keys/roots.rs`). It has one copy in the open
+//!   while it needs the key, behind a tag. **Every other copy is somebody's who
+//!   didn't clear it:** `roots` clears its stack before the memory is written
+//!   down, and the key service has just had the key in a message.
 //!
 //! **The emergency secret isn't looked for.** Nothing outside the service has
 //! it, and nothing can say it: `crates/rt/tests/root_key_stack.rs` looks for
@@ -49,10 +52,15 @@ const LEFT: &str = "the root key of the client that was stopped";
 const SAVED: &str = "the root key that was saved";
 const FIRST_RECOVERY: &str = "the recovery key of the first seal";
 const RECOVERY: &str = "the recovery key";
+const HELD: &str = "the recovery key where the client keeps it";
 const MARKER: &str = "the marker";
 
 /// The complement of the marker, as the client's program has it.
 const NOT_MARKER: &[u8; 16] = b"ASPIS-RECOVERY-K";
+
+/// What is right before the one copy of the recovery key that the client keeps
+/// in the open.
+const TAG: &[u8; 16] = b"ROOTS KEEPS THIS";
 
 /// How many octets of a key are looked for at a time.
 const PIECE: usize = 16;
@@ -201,7 +209,29 @@ impl Wanted {
             }
         });
         let stock = before - found.len();
+        for (what, at) in &mut found {
+            if *what == RECOVERY && self.is_held(file, *at)? {
+                *what = HELD;
+            }
+        }
         failed.map_or(Ok((found, stock)), Err)
+    }
+
+    /// Whether the half of the recovery key at `at` is of the copy behind the
+    /// tag.
+    fn is_held(&self, file: &Path, at: u64) -> Result<bool, String> {
+        let Some([_, key]) = &self.recovery else {
+            return Ok(false);
+        };
+        let held = [&TAG[..], key].concat();
+        for place in [PIECE, 2 * PIECE] {
+            if let Some(from) = at.checked_sub(place as u64)
+                && around(file, from, held.len())? == held
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether the find at `at` is a piece of the stock itself: the whole
@@ -259,12 +289,13 @@ fn around(file: &Path, at: u64, len: usize) -> Result<Vec<u8>, String> {
 
 /// What is wrong with what was `found` in a memory outside the stock.
 ///
-/// - **While the key that was saved is open,** it is there, and so is its
-///   recovery key, which the client holds. Otherwise the search is no good.
-///   The key of the client that was stopped is gone by then.
+/// - **While the key that was saved is open,** it is there, and so is the
+///   client's copy of its recovery key. Otherwise the search is no good. No
+///   other copy is there, though the service has just had one in a message. The
+///   key of the client that was stopped is gone by then.
 /// - **After the last session** nothing is there.
 fn wrong(found: &[(&str, u64)], open: bool) -> Vec<String> {
-    let allowed = |what: &str| open && [SAVED, FIRST_RECOVERY, RECOVERY].contains(&what);
+    let allowed = |what: &str| open && [SAVED, HELD].contains(&what);
     let bad = found.iter().filter(|(what, _)| !allowed(what));
     let mut bad: Vec<String> = bad.map(|(w, at)| format!("{w} at {at:#x}")).collect();
     let more = bad.len().saturating_sub(MOST);
@@ -272,7 +303,7 @@ fn wrong(found: &[(&str, u64)], open: bool) -> Vec<String> {
         bad.truncate(MOST);
         bad.push(format!("and {more} more"));
     }
-    for must in [SAVED, RECOVERY] {
+    for must in [SAVED, HELD] {
         if open && !found.iter().any(|(what, _)| *what == must) {
             bad.push(format!("not {must}, so the search is no good"));
         }
@@ -299,9 +330,11 @@ fn judge(seen: &str, dir: &Path) -> Result<(), String> {
         let count = |of: &str| found.iter().filter(|(what, _)| *what == of).count();
         eprintln!(
             "xtask: {file}: {} pieces of the root key that was stopped, {} of the one that was \
-             saved, {} of the recovery keys, and {stock} of the test build's stock",
+             saved, {} of the recovery key where the client keeps it, {} of recovery keys \
+             elsewhere, and {stock} of the test build's stock",
             count(LEFT),
             count(SAVED),
+            count(HELD),
             count(FIRST_RECOVERY) + count(RECOVERY),
         );
         // Every place but the second disk has the image, with the stock in it.
@@ -355,7 +388,7 @@ mod tests {
             });
             let seen = said.collect();
             let run = Run { dir, seen, stock };
-            let open = [run.kept(), run.private(1)[40..].to_vec(), KEYS[1].to_vec()];
+            let open = [run.kept(), run.private(1)[40..].to_vec(), held()];
             run.put(OPEN, &open.concat());
             run.put(ENDED, &run.kept());
             run.put(DISKS[0], &[]);
@@ -389,6 +422,11 @@ mod tests {
         fn judge(&self) -> Result<(), String> {
             judge(&self.seen, &self.dir)
         }
+    }
+
+    /// The recovery key as the client keeps it.
+    fn held() -> Vec<u8> {
+        [&TAG[..], KEYS[1]].concat()
     }
 
     impl Drop for Run {
@@ -471,23 +509,43 @@ mod tests {
         let run = Run::good("open");
         let (kept, key) = (run.kept(), run.private(1).to_vec());
         for (what, more) in [
-            ("no root key", [&kept, &KEYS[1][..]].concat()),
+            ("no root key", [&kept, &held()[..]].concat()),
             ("no recovery key", [&kept, &key[..]].concat()),
+            ("one that isn't kept", [&kept, &KEYS[1][..], &key].concat()),
+            (
+                "the first half of another copy",
+                [&kept, &held()[..], &key, &KEYS[1][..16]].concat(),
+            ),
+            (
+                "the second half of another copy",
+                [&kept, &held()[..], &key, &KEYS[1][16..]].concat(),
+            ),
+            (
+                "the first seal's",
+                [&kept, &held()[..], &key, KEYS[0]].concat(),
+            ),
+            (
+                "the first seal's behind the tag",
+                [&kept, &held()[..], &key, TAG, KEYS[0]].concat(),
+            ),
             (
                 "the stopped one's",
-                [&kept, &KEYS[1][..], &key, &run.private(0)[..40]].concat(),
+                [&kept, &held()[..], &key, &run.private(0)[..40]].concat(),
             ),
-            ("no marker", [&KEYS[1][..], &key].concat()),
+            ("no marker", [&held()[..], &key].concat()),
             (
                 "another one behind a marker",
-                [&kept, &KEYS[1][..], &key, &kept[..32], &[7; 60]].concat(),
+                [&kept, &held()[..], &key, &kept[..32], &[7; 60]].concat(),
             ),
         ] {
             run.put(OPEN, &more);
             assert!(run.judge().is_err(), "{what}");
         }
-        run.put(OPEN, &[&kept, &KEYS[1][..], &key, &kept].concat());
+        run.put(OPEN, &[&kept, &held()[..], &key, &kept].concat());
         assert_eq!(run.judge(), Ok(()));
+        // After the last session the client keeps none.
+        run.put(ENDED, &[kept, held()].concat());
+        assert!(run.judge().is_err());
         // A memory without the image is none.
         fs::write(run.dir.join(ENDED), [0; 4096]).unwrap();
         assert!(run.judge().is_err());
@@ -515,6 +573,8 @@ mod tests {
         let source = include_str!("../../programs/test-entry/src/keys/roots.rs");
         let not = std::str::from_utf8(NOT_MARKER).unwrap();
         assert!(source.contains(&format!("b\"{not}\"")));
+        let tag = std::str::from_utf8(TAG).unwrap();
+        assert!(source.contains(&format!("b\"{tag}\"")));
         for (says, _) in CLIENTS {
             let (of, says) = says.split_once(": ").unwrap();
             let source = match of {

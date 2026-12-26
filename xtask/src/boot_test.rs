@@ -3699,7 +3699,8 @@ const KEYS_ROOT: Run = Run {
         "shutdown: storage: finished, after ",
     ],
     order: &[
-        (HELD, IS_REFUSED),
+        // The script waits for both, which may come in either order.
+        (HELD, "ended leaves run 1: stopped"),
         (IS_REFUSED, "ended leaves run 1: stopped"),
         // The root server ends its sessions first, and says so after that.
         (IS_REFUSED, "roots: the root key went with its client"),
@@ -3725,7 +3726,8 @@ const KEYS_ROOT: Run = Run {
     // other.
     script_step: LONG - 10,
     script: &[
-        (IS_REFUSED, "stop leaves"),
+        (IS_REFUSED, ""),
+        (HAS_A_KEY, "stop leaves"),
         (HOLDS, "restart keys"),
         ("ready keys run 2", ""),
         (ROOTS_DONE, "poweroff"),
@@ -3746,8 +3748,10 @@ const KEYS_ROOT: Run = Run {
 /// [`root_key::nowhere`]). The memory is written down twice: while `roots`
 /// holds its key, and after the last session, when the node is still up.
 ///
-/// - **While the key is open,** pieces of it are there, and of its recovery
-///   key, which `roots` holds. Nothing is there of the key that `leaves` had.
+/// - **While the key is open,** pieces of it are there. Its recovery key is
+///   there once, where `roots` means to keep it. The service got it in its last
+///   message, right before that, and has no copy of it left, on its stack or
+///   elsewhere. Nothing is there of the key that `leaves` had.
 /// - **After that** there is nothing of either key, whether its session ended,
 ///   its client was stopped or the service was started again, and nothing of
 ///   the recovery keys, whose copies `roots` clears itself.
@@ -3759,7 +3763,8 @@ const KEYS_ROOT_MEMORY: Run = Run {
     name: "keys-root-memory",
     when: When::Nightly,
     script: &[
-        (IS_REFUSED, "stop leaves"),
+        (IS_REFUSED, ""),
+        (HAS_A_KEY, "stop leaves"),
         (HOLDS, "qemu:stop"),
         (HAS_HELD, DUMP_OPEN),
         (HAS_HELD, "qemu:cont"),
@@ -3773,6 +3778,9 @@ const KEYS_ROOT_MEMORY: Run = Run {
     look: Some(|seen| root_key::nowhere(seen, &out().join("run-keys-root-memory"))),
     ..KEYS_ROOT
 };
+/// [`HELD`], which may come before [`IS_REFUSED`] or after it: each is another
+/// program's.
+const HAS_A_KEY: &str = "ever:leaves: has a root key, and keeps it";
 /// [`HOLDS`] and [`ROOTS_DONE`] once more, for more than one command.
 const HAS_HELD: &str = "ever:roots: holds its root key, open";
 const HAS_DONE: &str = "ever:roots: all of it is done, after ";

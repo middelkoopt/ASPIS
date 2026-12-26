@@ -27,7 +27,13 @@
 //!
 //! What stays is each key's complement, by which the harness knows what to look
 //! for ([`keep`]).
+//!
+//! **While the root key is open there is one copy here, in a place of its own**
+//! ([`Held`]), and the stack is cleared too. The last call before the memory is
+//! written down gave the service the recovery key once more. So any other copy
+//! that is found then is the service's, or of what is under it.
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::hint::black_box;
 
@@ -58,16 +64,30 @@ const SEARCH_MS: u64 = 2_000;
 /// How much of the stack is overwritten at the end. The work goes 65,704 octets
 /// deep (measured in QEMU on 2026-12-26), and the thread has 256 KiB.
 const WIPED: usize = 192 << 10;
+/// The same while the root key is open, within the first.
+const WIPED_BEFORE: usize = 128 << 10;
 /// The complement of the 16 octets that are before the recovery keys'
 /// complements in this process's memory (`xtask/src/root_key.rs`). The marker
 /// itself is in no image.
 const NOT_MARKER: &[u8; 16] = b"ASPIS-RECOVERY-K";
 
+/// What is right before the recovery key that this process keeps
+/// (`xtask/src/root_key.rs`).
+const TAG: &[u8; 16] = b"ROOTS KEEPS THIS";
+
+/// The recovery key that opens the file, in one piece with its tag, which
+/// doesn't lie on two pages.
+#[repr(C, align(64))]
+struct Held {
+    tag: [u8; 16],
+    key: Recovery,
+}
+
 /// What there is of a root key outside the service.
 struct Saved {
     public: Public,
     file: Vec<u8>,
-    recovery: Recovery,
+    recovery: Box<Held>,
 }
 
 /// The sessions with one run of the service.
@@ -126,10 +146,16 @@ impl<'p> With<'p> {
 
     /// Opens the file, which gives the same key each time.
     fn opens(&mut self, saved: &Saved) {
-        self.root.stage(&saved.file);
-        let is = done("an open", self.root.open(&saved.file, &saved.recovery));
-        assert!(is == saved.public, "the file gives another root key");
+        self.opens_last(saved);
         assert!(self.status().root_key);
+    }
+
+    /// The same, also while the key is open. The service gets no message after
+    /// the one with the recovery key.
+    fn opens_last(&mut self, saved: &Saved) {
+        self.root.stage(&saved.file);
+        let is = done("an open", self.root.open(&saved.file, &saved.recovery.key));
+        assert!(is == saved.public, "the file gives another root key");
     }
 }
 
@@ -163,13 +189,19 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
 fn session(p: &mut Process<'_, '_>, room: &mut Room) {
     let mut with = With::new(p, room);
     refused(p, &mut with);
-    let public = made(p, &mut with);
-    let saved = saved(p, &mut with, public);
-    opened(p, &mut with, &saved);
-    let node = with.status().node;
+    let (saved, node) = stack::wiped::<WIPED_BEFORE, _>(|| {
+        let public = made(p, &mut with);
+        let saved = saved(p, &mut with, public);
+        opened(p, &mut with, &saved);
+        let node = with.status().node;
+        // From here on the service hears nothing until it is stopped.
+        with.opens_last(&saved);
+        leave_copies(&saved.recovery.key);
+        (saved, node)
+    });
 
     say!(p, "holds its root key, open");
-    while status(&mut with.manager).is_some() {
+    while with.changes.now().is_some() {
         sleep_ms(super::EVERY_MS);
     }
     say!(p, "the service's run has ended");
@@ -178,7 +210,7 @@ fn session(p: &mut Process<'_, '_>, room: &mut Room) {
     let s = with.until("a spare key", |s| s.spare);
     assert_eq!((s.node, s.root_key), (node, false));
     with.has_none();
-    let staged = with.root.open(&saved.file, &saved.recovery).err();
+    let staged = with.root.open(&saved.file, &saved.recovery.key).err();
     assert_eq!(staged, Some(Refusal::OutOfOrder(0)), "a piece is there");
     say!(p, "the service's next run has no root key, and no file");
     with.opens(&saved);
@@ -188,7 +220,7 @@ fn session(p: &mut Process<'_, '_>, room: &mut Room) {
 
     restored(p, &mut with, &saved);
     assert_eq!(with.status().node, node, "the node has another identity");
-    leave_copies(&saved.recovery);
+    leave_copies(&saved.recovery.key);
 }
 
 /// Leaves the key all over 32 KiB of the stack, as a move of it or a library may
@@ -196,8 +228,8 @@ fn session(p: &mut Process<'_, '_>, room: &mut Room) {
 /// don't overwrite, so without this `keys-root-memory` wouldn't miss the
 /// clearing of the stack. Closing the sessions overwrites the upper part.
 #[inline(never)]
-fn leave_copies(key: &Recovery) {
-    black_box(&mut [**key; 1_024]);
+fn leave_copies(key: &[u8; 32]) {
+    black_box(&mut [*key; 1_024]);
 }
 
 /// Keeps the complement of both seals' recovery keys behind the marker, for as
@@ -326,17 +358,22 @@ fn saved(p: &mut Process<'_, '_>, with: &mut With<'_>, public: Public) -> Saved 
         p,
         "a file of {octets} octets is on the disk, and the root key is closed"
     );
+    let held = Held {
+        tag: *TAG,
+        key: recovery,
+    };
+    black_box(&held.tag);
     Saved {
         public,
         file,
-        recovery,
+        recovery: Box::new(held),
     }
 }
 
 /// The file is opened again. A wrong recovery key and a changed file give the
 /// same answer, and leave nothing.
 fn opened(p: &Process<'_, '_>, with: &mut With<'_>, saved: &Saved) {
-    let mut wrong = saved.recovery.clone();
+    let mut wrong = saved.recovery.key.clone();
     wrong[31] ^= 1;
     with.root.stage(&saved.file);
     let wrong = with.root.open(&saved.file, &wrong).err();
@@ -346,7 +383,7 @@ fn opened(p: &Process<'_, '_>, with: &mut With<'_>, saved: &Saved) {
         *last ^= 1;
     }
     with.root.stage(&changed);
-    let changed = with.root.open(&changed, &saved.recovery).err();
+    let changed = with.root.open(&changed, &saved.recovery.key).err();
     with.has_none();
     assert_eq!(
         (wrong, changed),

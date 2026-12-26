@@ -153,7 +153,7 @@ impl<'p> RootKey<'p> {
         }
     }
 
-    pub fn open(&mut self, file: &[u8], recovery: &Recovery) -> Result<Public, Refusal> {
+    pub fn open(&mut self, file: &[u8], recovery: &[u8; 32]) -> Result<Public, Refusal> {
         patient(|| {
             let req = methods::open::Request {
                 length: file.len() as u16,
@@ -218,7 +218,7 @@ impl<'p> RootKey<'p> {
         })
     }
 
-    pub fn check(&mut self, file: &[u8], recovery: &Recovery) -> Result<(), Refusal> {
+    pub fn check(&mut self, file: &[u8], recovery: &[u8; 32]) -> Result<(), Refusal> {
         patient(|| {
             let req = methods::check::Request {
                 length: file.len() as u16,
