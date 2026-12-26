@@ -45,8 +45,8 @@ pub use read::{
 };
 pub use value::Text;
 pub use write::{
-    Attributes, EnumValue, Items, Resource, WriteError, evaluate, evaluations, search_action,
-    search_subject,
+    Attributes, EnumValue, Items, Resource, WriteError, evaluate, evaluations, evaluations_naming,
+    search_action, search_subject,
 };
 
 /// The longest request or answer, in octets: `aspis.pdp/1`'s `max_request`

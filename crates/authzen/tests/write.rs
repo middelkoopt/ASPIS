@@ -11,7 +11,7 @@ use std::num::NonZeroU64;
 use aspis_authzen::{
     Attributes, Channel, Context, Entity, EnumValue, MAX_ATTRIBUTES, MAX_EVALUATIONS, MAX_NESTING,
     MAX_PAGE_TOKEN, MAX_PARENTS, MAX_SCOPES, MAX_STRING, MAX_TEXT, MAX_VALUES, Resource, Semantic,
-    Token, WriteError, evaluate, evaluations, search_action, search_subject,
+    Token, WriteError, evaluate, evaluations, evaluations_naming, search_action, search_subject,
 };
 use aspis_object_id::{ObjectId, Uuid};
 use common::{ANN, Bare, DIRECTORY, FILE, NODE, PLAIN, ann, id, id_text, matches};
@@ -722,4 +722,46 @@ fn a_token_prints_nothing() {
     };
     let text = format!("{context:?}");
     assert!(text.contains("Token(..)") && !text.contains("secret") && !text.contains("idp"));
+}
+
+/// Every principal that an attribute names is told, at any depth, and nothing
+/// else is: no file, no parent, no subject. The text stays the same.
+#[test]
+fn principals_in_attributes_are_told() {
+    let principal = |n: u8| Entity {
+        kind: "aspis.principal",
+        id: id(n),
+    };
+    let named = With(
+        |w: &mut Attributes<'_, '_>| {
+            w.entity("owner", principal(1));
+            w.entity(
+                "log",
+                Entity {
+                    kind: "aspis.file",
+                    id: id(9),
+                },
+            );
+            w.seq("readers", |items| {
+                items.entity(principal(2));
+                items.entity(principal(3));
+            });
+            w.record("last", |w| w.entity("by", principal(4)));
+        },
+        parents(2),
+    );
+    let questions: [(&str, &dyn Resource); 2] = [(READ, &named), (READ, &PLAIN)];
+    let (mut buf, mut plain) = (vec![0; MAX_TEXT], vec![0; MAX_TEXT]);
+    let mut told = Vec::new();
+    let got = evaluations_naming(
+        &mut buf,
+        ann(),
+        &LOCAL,
+        Semantic::ExecuteAll,
+        &questions,
+        &mut |id| told.push(id),
+    );
+    let same = evaluations(&mut plain, ann(), &LOCAL, Semantic::ExecuteAll, &questions);
+    assert_eq!(got.unwrap(), same.unwrap());
+    assert_eq!(told, [1, 2, 3, 4].map(|n| id(n)));
 }

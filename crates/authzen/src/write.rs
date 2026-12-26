@@ -94,6 +94,8 @@ pub enum EnumValue<'v> {
 struct Out<'b> {
     json: JsonWriter<'b>,
     error: Option<WriteError>,
+    /// Hears each principal that an attribute names.
+    named: &'b mut dyn FnMut(ObjectId),
 }
 
 impl Out<'_> {
@@ -393,7 +395,12 @@ values! {
     /// `id` without `[entity(...)]`: a string to Cedar.
     id(v: ObjectId) out => out.json.id(v.as_octets());
     /// `id` with `[entity(type)]`: the entity it names.
-    entity(v: Entity<'_>) out => out.entity(&v);
+    entity(v: Entity<'_>) out => {
+        out.entity(&v);
+        if v.kind == PRINCIPAL {
+            (out.named)(v.id);
+        }
+    };
     /// An enum's value.
     enumeration(v: EnumValue<'_>) out => out.enumeration(v);
     /// A flags value: the names of the bits that have one, and all the
@@ -462,11 +469,23 @@ impl<'w, 'b> Attributes<'w, 'b> {
 
 /// Writes one request, or erases what it wrote of one.
 fn request(buf: &mut [u8], write: impl FnOnce(&mut Out<'_>)) -> Result<&str, WriteError> {
+    request_naming(buf, &mut |_| (), write)
+}
+
+/// The same, and tells `named` of each principal that an attribute names.
+fn request_naming<'b>(
+    buf: &'b mut [u8],
+    named: &mut dyn FnMut(ObjectId),
+    write: impl FnOnce(&mut Out<'_>),
+) -> Result<&'b str, WriteError> {
+    // A borrow as short as the writer's.
+    let mut hears = |id| named(id);
     let whole = buf.len() >= MAX_TEXT;
     let cap = buf.len().min(MAX_TEXT);
     let mut out = Out {
         json: JsonWriter::new(&mut buf[..cap]),
         error: None,
+        named: &mut hears,
     };
     out.json.begin_object();
     write(&mut out);
@@ -529,7 +548,25 @@ pub fn evaluations<'b>(
     semantic: Semantic,
     questions: &[(&str, &dyn Resource)],
 ) -> Result<&'b str, WriteError> {
-    request(buf, |out| {
+    evaluations_naming(buf, subject, context, semantic, questions, &mut |_| ())
+}
+
+/// [`evaluations`], which tells `named` of each principal that an attribute of
+/// a resource names, such as an owner, as often as it writes it. A manager
+/// keeps them beside the session: if one of them is revoked, it asks again,
+/// where it would end the session for any other path (ADR 0085, rule 8). So no
+/// manager has to remember to name them twice.
+///
+/// After an error the buffer holds zeros, and `named` may have heard of some.
+pub fn evaluations_naming<'b>(
+    buf: &'b mut [u8],
+    subject: Principal,
+    context: &Context<'_>,
+    semantic: Semantic,
+    questions: &[(&str, &dyn Resource)],
+    named: &mut dyn FnMut(ObjectId),
+) -> Result<&'b str, WriteError> {
+    request_naming(buf, named, |out| {
         out.check(
             (1..=MAX_EVALUATIONS).contains(&questions.len()),
             WriteError::Limit,
