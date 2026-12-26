@@ -861,6 +861,7 @@ impl Largest {
                     id: None,
                 }],
                 may_search: true,
+                may_place: false,
             },
             request: text(&more),
         }

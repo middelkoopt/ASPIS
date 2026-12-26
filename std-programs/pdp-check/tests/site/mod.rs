@@ -67,6 +67,7 @@ pub static ROLES: &[Role<'static>] = &[
         number: 10,
         types: ROLE.types,
         may_search: false,
+        may_place: false,
     },
     Role {
         number: 11,
@@ -75,6 +76,7 @@ pub static ROLES: &[Role<'static>] = &[
             id: None,
         }],
         may_search: true,
+        may_place: true,
     },
 ];
 /// What the clients' grants have, in this order.

@@ -67,6 +67,12 @@ pub struct Role<'a> {
     pub types: &'a [Managed<'a>],
     /// Whether it may search for principals and for actions, too.
     pub may_search: bool,
+    /// Whether it may say where directories are: its own alone, and only those
+    /// whose type is in `types` ([`parents::Told`](crate::parents::Told)). **A
+    /// right on a directory can hold for all that is below it,** so whoever has
+    /// this has a say in who may use the objects in its directories, those of
+    /// other managers too.
+    pub may_place: bool,
 }
 
 impl<'a> Role<'a> {
@@ -89,6 +95,7 @@ pub const SHIPPED: Roles<'static> = Roles(&[
             id: Some(well_known::policy_type()),
         }],
         may_search: false,
+        may_place: false,
     },
     Role {
         number: CERTIFICATE_AUTHORITY,
@@ -97,6 +104,7 @@ pub const SHIPPED: Roles<'static> = Roles(&[
             id: Some(well_known::ca_type()),
         }],
         may_search: false,
+        may_place: false,
     },
     Role {
         number: REGISTRY,
@@ -105,6 +113,7 @@ pub const SHIPPED: Roles<'static> = Roles(&[
             id: Some(well_known::registry_type()),
         }],
         may_search: false,
+        may_place: false,
     },
     Role {
         number: PROVIDER,
@@ -113,6 +122,7 @@ pub const SHIPPED: Roles<'static> = Roles(&[
             id: Some(well_known::people_type()),
         }],
         may_search: false,
+        may_place: false,
     },
 ]);
 

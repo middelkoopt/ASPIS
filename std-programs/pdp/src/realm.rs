@@ -29,11 +29,13 @@ static ROLES: [Role<'static>; 2] = [
         number: who::MAY_SEARCH,
         types: ITEMS,
         may_search: true,
+        may_place: true,
     },
     Role {
         number: who::MAY_NOT_SEARCH,
         types: ITEMS,
         may_search: false,
+        may_place: false,
     },
 ];
 

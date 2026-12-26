@@ -148,6 +148,7 @@ const ROLE: Role<'static> = Role {
         },
     ],
     may_search: true,
+    may_place: false,
 };
 
 /// The node's copy of the world's tree, which a replica read page by page.

@@ -52,6 +52,7 @@ static OTHERS: Role<'static> = Role {
     number: 9,
     types: &[of("aspis.directory"), of("aspis.pdp")],
     may_search: false,
+    may_place: false,
 };
 
 fn role(of: &str) -> &'static Role<'static> {

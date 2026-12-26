@@ -80,6 +80,7 @@ pub static ROLE: Role<'static> = Role {
         managed("org.example.nothing", 0x40_0003),
     ],
     may_search: true,
+    may_place: true,
 };
 
 /// The head of an object of this type.

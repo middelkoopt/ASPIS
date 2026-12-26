@@ -15,6 +15,7 @@ const fn row<'a>(number: u32, types: &'a [Managed<'a>]) -> Role<'a> {
         number,
         types,
         may_search: false,
+        may_place: false,
     }
 }
 

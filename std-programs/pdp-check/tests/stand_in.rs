@@ -89,6 +89,7 @@ const ROLE: Role<'static> = Role {
         id: Some(ITEM_TYPE),
     }],
     may_search: true,
+    may_place: false,
 };
 
 /// The node's copy of the tree, up to this epoch.

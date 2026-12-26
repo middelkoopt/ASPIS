@@ -22,6 +22,10 @@ pub const MEMBERSHIPS: usize = 8_192;
 /// Levels of objects above an object.
 pub const PARENT_LEVELS: usize = 64;
 
+/// Directories in the table of the objects above others, of all managers
+/// together. The name service has 64 of its own at most.
+pub const DIRECTORIES: usize = 1_024;
+
 /// Grants and markers of revoked grants on one object, in one generation. The
 /// policy service writes no more, so that the policy decision point can read
 /// what was written.
