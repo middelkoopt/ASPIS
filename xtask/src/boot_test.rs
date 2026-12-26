@@ -233,8 +233,8 @@ enum Images {
 }
 
 /// The jobs that CI gives the rows of a change, to run at the same time:
-/// `--shard i/3` of `cargo xtask test --qemu` runs the rows of shard i alone.
-pub const SHARDS: usize = 3;
+/// `--shard i/4` of `cargo xtask test --qemu` runs the rows of shard i alone.
+pub const SHARDS: usize = 4;
 
 /// The jobs that it gives those of the night, `--shard i/4` of `cargo xtask
 /// matrix`.
@@ -245,22 +245,21 @@ const FORGED: &str = "test-entry-forged";
 
 impl Images {
     /// The shard whose job boots them, for every row that does. Shard 1 has all
-    /// else that its command runs, so shard 2 has more of the rows, in seconds:
-    /// 17 of a change's 50 minutes on the development Mac. On CI's runners a
-    /// row takes 1.0 to 3.3 times as long, by how busy it keeps the guest's
-    /// cores, and that is what the shards go by. A change's third has what
-    /// needs the network, time servers, the policy engine or the key service,
-    /// the memory server's and, for the balance, the entropy service's. The
-    /// rows of keyboards and the clock's are in its second, for the balance
-    /// too.
-    /// The night has a fourth, for what is the
-    /// longest there. Its third has the IP server's rows, the calls between two
-    /// nodes, the authorization service's and the rows of production's own
-    /// table, and the fourth those of the time from public servers, the policy
-    /// decision point's, the root key's and the full tree. The name service's
-    /// rows with images of their own for one core, a full store and a late
-    /// authority and the key service's client with every purpose are in shard
-    /// 1, for the balance.
+    /// else that its command runs, so it has fewer of the rows, in seconds. On
+    /// CI's runners a row takes 1.0 to 3.3 times as long as on the development
+    /// Mac, by how busy it keeps the guest's cores, and that is what the shards
+    /// go by. A change's second has the drivers' and the storage server's rows,
+    /// with those of keyboards and the clock's for the balance. Its third has
+    /// what needs the network or time servers, the memory server's and, for the
+    /// balance, the entropy service's, and its fourth those of the key service,
+    /// the authorization service, the policy engine and the display server. The
+    /// night's fourth has what is the longest there. Its third has the IP
+    /// server's rows, the calls between two nodes, the authorization service's
+    /// and the rows of production's own table, and the fourth those of the
+    /// time from public servers, the policy decision point's, the root key's
+    /// and the full tree. The name service's rows with images of their own for
+    /// one core, a full store and a late authority and the key service's
+    /// client with every purpose are in shard 1, for the balance.
     /// `ci.yml` and `nightly.yml` say what each job takes.
     fn shard(self, when: When) -> usize {
         match self {
@@ -269,18 +268,25 @@ impl Images {
             | Images::Rpc
             | Images::Nts
             | Images::NtsKept
-            | Images::Keys
-            | Images::KeysPurposes
-            | Images::KeysWait
-            | Images::KeysRoot
-            | Images::PdpServes
-            | Images::PdpEnds
-            | Images::PdpRestore
-            | Images::Enforce
             | Images::Entropy
                 if when == When::Change =>
             {
                 3
+            }
+            Images::Keys
+            | Images::KeysPurposes
+            | Images::KeysWait
+            | Images::KeysRoot
+            | Images::Authz
+            | Images::PdpServes
+            | Images::PdpEnds
+            | Images::PdpRestore
+            | Images::Enforce
+            | Images::Screen
+            | Images::ScreenMemory
+                if when == When::Change =>
+            {
+                4
             }
             Images::Input | Images::InputShow | Images::Clock if when == When::Change => 2,
             Images::Servers

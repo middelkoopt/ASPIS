@@ -133,7 +133,7 @@ jobs:
       - run: cargo xtask lint
 
   # The tests of a change, `cargo xtask test`, in two halves that run at the
-  # same time, `--host` here, in four jobs, and `--qemu` below, in three. The job
+  # same time, `--host` here, in four jobs, and `--qemu` below, in four. The job
   # `test` stands for them all.
   #
   # The host tests: the grammars and the interfaces with the Rust checkers,
@@ -219,33 +219,33 @@ jobs:
   # with keyboards and a tablet (C86) take 55 s, for the passphrase that is
   # typed at the stub's prompt, and 22 to 27 s each, for what is typed at a
   # node that runs, and the one that shows each key on the screen takes 34
-  # s. The display server's seven (C45a) take 8 to 49 s each and just under
+  # s. The display server's seven (C45a) take 8 to 55 s each and just under
   # 3 min together. The authorization service's two rows (C30a) are a realm
   # that is founded, 65 to 80 s, most of it the servers' start and the keys,
   # and the same again in two boots of one disk, 107 to 130 s (ADR 0036,
   # rules 3, 5 and 8; ADR 0061, rules 1 and 2; ADR 0073). The two production
   # boots end by the power key too.
   #
-  # Three jobs share them (`Images::shard` in `xtask/src/boot_test.rs`), and a
-  # test proves that every row of the boot test is in one: shard 1 has all
-  # else, the shorter boots and the authorization service's rows, 16 min of
-  # rows on the Mac. Shard 2 has those with the drivers and the storage
-  # server, the keyboards, the entropy bus and the clock, and the attack on
-  # the memory server, 17 min. Shard 3 has those of the IP server, the time
-  # servers, the key service, the call between two nodes and the policy
-  # decision point, with the manager that checks tokens, the entropy
-  # service's, and the memory server's two, which take 3.3 times as long
-  # here, 19 min.
+  # Four jobs share them (`Images::shard` in `xtask/src/boot_test.rs`), and a
+  # test proves that every row of the boot test is in one: shard 1 has all else
+  # and the shorter boots, 12 min of rows on the Mac. Shard 2 has those with
+  # the drivers and the storage server, the keyboards, the entropy bus and the
+  # clock, and the attack on the memory server, 16 min. Shard 3 has those of the
+  # IP server, the time servers and the call between two nodes, the entropy
+  # service's, and the memory server's two, which take 3.3 times as long here,
+  # 13 min. Shard 4 has those of the key service, the authorization service, the
+  # policy decision point, with the manager that checks tokens, and the display
+  # server, 15 min.
   #
-  # Estimated at 34, 34 and 43 min by the rows' own times in the runs of
-  # 2026-12-24 to 26: 21, 28 and 34 min of the boot test's rows, and 13, 6
-  # and 9 of all else, as pull request 68's took, with Rust's `std`, Cedar
-  # and fuzz/nts-peer in shard 3. By the older factors, the rows at 1.6
-  # times the Mac's time, 13 to 18 of builds, and 3 of setup, it is 55, 44
-  # and 46. With two jobs, as until M6, the second would take 52. No run has
-  # had all of these rows yet.
+  # Estimated at 26, 34, 29 and 29 min by the rows' own times in the runs of
+  # 2026-12-24 to 26: 13, 28, 22 and 20 min of the boot test's rows, and 13,
+  # 6, 7 and 9 of all else, as pull request 68's took, with fuzz/nts-peer in
+  # shard 3 and Rust's `std` and Cedar in shard 4. By the older factors, the
+  # rows at 1.6 times the Mac's time, 13 to 18 of builds, and 3 of setup, it
+  # is 40, 41, 36 and 41. In three jobs, as until the display server's boots
+  # came, the first would have come to 55. No run has had these four yet.
   qemu-tests:
-    name: Tests in QEMU (shard ${{ matrix.shard }}/3)
+    name: Tests in QEMU (shard ${{ matrix.shard }}/4)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-24.04-arm
@@ -253,7 +253,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
@@ -262,7 +262,7 @@ jobs:
       # which the nightly matrix uses too, stays as it is.
       - if: matrix.shard == 1
         run: sudo apt-get install -y -qq --no-install-recommends lldb
-      - run: mkdir -p build && cargo xtask test --qemu --shard ${{ matrix.shard }}/3 2>&1 | tee build/test.log
+      - run: mkdir -p build && cargo xtask test --qemu --shard ${{ matrix.shard }}/4 2>&1 | tee build/test.log
         shell: bash -o pipefail {0}
       - name: Screens and logs
         if: always()
