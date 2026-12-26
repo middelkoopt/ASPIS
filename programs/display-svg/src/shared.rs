@@ -5,10 +5,10 @@
 //! console, the eventcounts that wake each thread, and what the thread that
 //! draws is doing.
 
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::AtomicBool;
 
 use aspis_display_svg::limits::{DRAWING_HEAP, KEYS_HEAP};
-use aspis_display_svg::{Size, ToDesk, ToStudio};
+use aspis_display_svg::{AtWork, Size, ToDesk, ToStudio};
 use aspis_driver::Process;
 use aspis_rt::handoff::Ring;
 use aspis_rt::heap::crossing::{Crossing, Sizes, total};
@@ -110,28 +110,19 @@ pub fn now() -> u64 {
 /// The node shuts down: nothing more is drawn.
 pub static STOPS: AtomicBool = AtomicBool::new(false);
 
-/// Since when the thread that draws has been at one pass, in nanoseconds, or 0
-/// while it sleeps or waits for the display's driver.
-static AT_WORK: AtomicU64 = AtomicU64::new(0);
+/// What the thread that draws is at.
+pub static DRAWS: AtWork = AtWork::new();
 
 /// The thread that draws begins a pass, or a part of one.
 pub fn works() {
     #[cfg(aspis_test_build)]
-    crate::meter::passed(AT_WORK.load(Ordering::Relaxed));
-    AT_WORK.store(now().max(1), Ordering::Relaxed);
+    crate::meter::passed(DRAWS.since());
+    DRAWS.works(now());
 }
 
 /// It waits for something that has an end of its own.
 pub fn waits() {
     #[cfg(aspis_test_build)]
-    crate::meter::passed(AT_WORK.load(Ordering::Relaxed));
-    AT_WORK.store(0, Ordering::Relaxed);
-}
-
-/// Whether it has been at the same pass for longer than this.
-pub fn hangs(ns: u64) -> bool {
-    match AT_WORK.load(Ordering::Relaxed) {
-        0 => false,
-        since => now().saturating_sub(since) > ns,
-    }
+    crate::meter::passed(DRAWS.since());
+    DRAWS.waits();
 }

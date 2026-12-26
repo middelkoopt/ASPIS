@@ -21,7 +21,7 @@ use aspis_call::streams::{Pulled, Source};
 use aspis_crypto::stack;
 use aspis_display_svg::limits::{BATCH, SURFACES};
 use aspis_display_svg::serve::{self, Around, Screen};
-use aspis_display_svg::shares::{ENDPOINT, LIVENESS_MS};
+use aspis_display_svg::shares::ENDPOINT;
 use aspis_display_svg::{Bell, Cell, ConsoleText, Desk, Next, Size, cell_height};
 use aspis_driver::process::Log;
 use aspis_driver::server::{LIFECYCLE, offer_lifecycle};
@@ -53,8 +53,8 @@ use crate::drawing;
 use crate::input::Inputs;
 use crate::letters::letters;
 use crate::shared::{
-    AGAIN_NS, Bells, FROM_DRAWING, FromDrawing, HEAP, KEYS_ARENA, Kernels, STOPS, TO_DRAWING,
-    hangs, now, ring,
+    AGAIN_NS, Bells, DRAWS, FROM_DRAWING, FromDrawing, HEAP, KEYS_ARENA, Kernels, STOPS,
+    TO_DRAWING, now, ring,
 };
 use crate::{threads, waker};
 
@@ -237,7 +237,7 @@ impl lifecycle::Server for Life<'_, '_, '_> {
         _: &Ctx<'a, CSlot>,
         _: lifecycle::methods::alive::Request<'a>,
     ) -> Answer<'a, lifecycle::methods::alive::Reply<'a>> {
-        match hangs(u64::from(LIVENESS_MS) * 1_000_000 / 2) {
+        match DRAWS.hangs(now()) {
             true => answers::hangs(),
             false => answers::alive(),
         }

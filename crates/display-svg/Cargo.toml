@@ -82,6 +82,10 @@ name = "serve"
 path = "tests/serve.rs"
 
 [[test]]
+name = "watch"
+path = "tests/watch.rs"
+
+[[test]]
 name = "whole"
 path = "tests/whole.rs"
 

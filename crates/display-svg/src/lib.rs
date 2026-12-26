@@ -93,6 +93,7 @@ pub mod serve;
 pub mod shares;
 mod studio;
 mod svg;
+mod watch;
 #[cfg(feature = "testing")]
 #[allow(
     clippy::indexing_slicing,
@@ -117,3 +118,4 @@ pub use pictures::{Glass, Pictures};
 pub use refusal::{NotDone, Refusal, TooMany};
 pub use studio::{Studio, Turn};
 pub use svg::Svg;
+pub use watch::{AtWork, LONGEST_PASS_NS};

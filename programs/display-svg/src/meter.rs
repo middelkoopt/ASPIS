@@ -168,9 +168,9 @@ pub fn called(from: u64) {
     CALLING.add(now().saturating_sub(from));
 }
 
-/// A pass, or a part of one, that began at `from`.
-pub fn passed(from: u64) {
-    if from != 0 {
+/// A pass, or a part of one, that began at `from`, if there was one.
+pub fn passed(from: Option<u64>) {
+    if let Some(from) = from {
         PASS.most(now().saturating_sub(from));
     }
 }
