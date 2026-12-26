@@ -2159,7 +2159,7 @@ Boot objects belong to no job, count against no reservation or limit, and are ne
 - the device tree, with the read right alone, to the device manager. The boot information goes out the same way, to an entry whose route asks for it (C19);
 - copies of scheduling control to whoever configures scheduling contexts;
 - interrupt handlers and device pieces, which it makes or gives at the device manager's request ([0073](../decisions/0073-the-root-server-and-the-boot-manifest.md), rule 6);
-- the log ring stays with it until the log collector runs (C74), and it gives write-right copies to the servers its manifest names ([The log ring](#the-log-ring)).
+- the log ring stays with it until the log collector runs (C74), and it gives write-right copies to the servers its manifest names ([The log ring](#the-log-ring)), and a copy to read to one entry at most, by the route `log_read`. That is Display SVG, in test images so far (C45a).
 
 The exception is the pool's free RAM originals. The root server moves them, never copies or transfers them, into the memory server's keep CNode when it spawns the memory server. The store takes only a root of the derivation tree, and every copy or transfer sits one level below its source, so a capability that reached the memory server by IPC could never be given to the store ([Job memory](#job-memory); [0074](../decisions/0074-the-memory-server.md), rule 2).
 
