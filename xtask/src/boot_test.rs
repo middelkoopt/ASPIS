@@ -19,7 +19,8 @@
 //! [`programs::DISPLAY_TEST`] or [`programs::PICTURE_TEST`], for the policy
 //! decision point's of [`programs::PDP_TEST`],
 //! [`programs::PDP_SERVES_TEST`] and [`programs::PDP_PRODUCTION_TEST`], for a
-//! manager that checks tokens of [`programs::ENFORCE_TEST`], for the IP
+//! manager that checks tokens of [`programs::ENFORCE_TEST`], for that with the
+//! real authorization service of [`programs::CHAIN_TEST`], for the IP
 //! server's of
 //! [`programs::NET_TEST`], or for the key service's of
 //! [`programs::KEYS_TEST`], with a manifest of its own. A test
@@ -230,6 +231,9 @@ enum Images {
     Screen,
     /// The same with the memory server.
     ScreenMemory,
+    /// The authorization service and the policy decision point, which reads the
+    /// tree from it, with a manager that checks tokens.
+    Chain,
 }
 
 /// The jobs that CI gives the rows of a change, to run at the same time:
@@ -256,10 +260,11 @@ impl Images {
     /// night's fourth has what is the longest there. Its third has the IP
     /// server's rows, the calls between two nodes, the authorization service's
     /// and the rows of production's own table, and the fourth those of the
-    /// time from public servers, the policy decision point's, the root key's
-    /// and the full tree. The name service's rows with images of their own for
-    /// one core, a full store and a late authority and the key service's
-    /// client with every purpose are in shard 1, for the balance.
+    /// time from public servers, the policy decision point's, with the real
+    /// authorization service too, the root key's and the full tree. The name
+    /// service's rows with images of their own for one core, a full store and
+    /// a late authority and the key service's client with every purpose are in
+    /// shard 1, for the balance.
     /// `ci.yml` and `nightly.yml` say what each job takes.
     fn shard(self, when: When) -> usize {
         match self {
@@ -311,6 +316,7 @@ impl Images {
             | Images::Enforce
             | Images::AuthzMemory
             | Images::KeysRoot
+            | Images::Chain
                 if when == When::Nightly =>
             {
                 4
@@ -411,6 +417,7 @@ impl Images {
             Images::AuthzMemory => "authz-memory",
             Images::Screen => "screen",
             Images::ScreenMemory => "screen-memory",
+            Images::Chain => "chain",
         }
     }
 
@@ -460,6 +467,7 @@ impl Images {
             Images::AuthzMemory => programs::AUTHZ_TEST_MEMORY,
             Images::Screen => programs::SCREEN_TEST,
             Images::ScreenMemory => programs::SCREEN_TEST_MEMORY,
+            Images::Chain => programs::CHAIN_TEST,
             _ => programs::BOOT_TEST,
         }
     }
@@ -4242,6 +4250,277 @@ const AUTHZ_FULL_SECOND: Run = Run {
 /// What the client says at the end of that.
 const TREE_IS_WELL: &str = "realm: the full tree took the largest sets";
 
+/// **The policy decision point with the real authorization service,** from a new
+/// disk (C32, C30a, C39a). `founder` founds the realm, whose tree is kept by the
+/// storage server and signed with the key service's key. `c-shop` checks its
+/// clients' tokens and asks the decision point, and `c-buys` is its client
+/// (`programs/test-entry/src/pdp/c_buys.rs`).
+///
+/// - Nobody gets in before the grants, and both do after them. One grant is
+///   taken away while its session is open, which ends as revoked.
+/// - The decision point starts again, and then the key service. The
+///   authorization service is stopped, and nobody misses it for a while, and
+///   started. The storage server starts again, and takes both of those with it.
+///   After each the tree is changed, and the decision point answers from the new
+///   one.
+///
+/// **What it can't show:** what the decision point does once its tree is too old,
+/// which takes 600 s, and a stop of the service in the middle of a set. Both are
+/// the host's (`std-programs/pdp-check/tests/stops.rs`).
+///
+/// How long a change takes until it counts, and a boot until its first answer,
+/// are for people to read.
+const CHAIN: Run = Run {
+    name: "chain",
+    images: Images::Chain,
+    config: "max-v3",
+    args: "root.keys.test-key=0",
+    types: FIRST_START,
+    require: &[
+        "keys: has identity 1 of this disk, at its start 1",
+        "authz: there is no realm yet",
+        "founder: founded a realm in ",
+        "pdp: decides, from epoch ",
+        "c-buys: the first answer came ",
+        "c-buys: before the grants nobody gets in",
+        "c-buys: a grant counts after ",
+        "c-buys: ann and bob have a session each, by the real tree",
+        "c-buys: ann's right is taken away, and her session ends after ",
+        "c-buys: bob's session goes on, and ann gets no other",
+        "c-buys: a new run of the decision point answers from the tree",
+        "c-buys: a new run of the authorization service has the tree",
+        "c-buys: a new run of the key service signs the tree",
+        "c-buys: a new run of the storage server has the tree",
+        "c-buys: bob's session outlived all four",
+        "c-shop: asked again ",
+        "c-shop: at most ",
+        "shutdown: authz: finished, after ",
+        "shutdown: storage: finished, after ",
+    ],
+    order: &[
+        ("ready authz run 1", FOUNDED),
+        (FOUNDED, "ready founder run 1"),
+        (
+            "started pdp run 2",
+            "c-buys: a new run of the decision point",
+        ),
+        ("ended authz run 1: ", "started authz run 2"),
+        (
+            "started authz run 2",
+            "c-buys: a new run of the authorization",
+        ),
+        ("started keys run 2", "c-buys: a new run of the key service"),
+        // The storage server takes both with it, and no other restart does.
+        ("started keys run 2", "started authz run 3"),
+        ("ended storage run 1: ", "started keys run 3"),
+        ("ended storage run 1: ", "started authz run 3"),
+        (
+            "started authz run 3",
+            "c-buys: a new run of the storage server",
+        ),
+    ],
+    reject: &[
+        " panicked: ",
+        " panics: ",
+        "ended founder ",
+        "ended c-shop ",
+        "ended c-buys ",
+        "started pdp run 3",
+        "started authz run 4",
+        "started keys run 4",
+        "started storage run 3",
+        "pdp: its tree is too old",
+        "pdp: denies everything",
+        "not started ",
+        "storage: the volume has stopped",
+        "late ",
+        "it didn't answer in time",
+        "no answer from ",
+        "authz: what is stored isn't what it must be",
+        "authz: the tree is damaged",
+        "authz: nobody knows whether a commit was stored",
+    ],
+    script_step: LONG,
+    script: &[
+        // Steps on the way, so that none has the whole boot in its time.
+        (FOUNDED, ""),
+        (COMPLETE, ""),
+        ("c-buys: ann and bob have a session each", ""),
+        ("c-buys: the decision point may start again", "restart pdp"),
+        ("c-buys: the authorization service may stop", "stop authz"),
+        // An answer that was asked for after its end is the second from here.
+        ("ended authz run 1: stopped", ""),
+        (NOT_MISSED, ""),
+        // `start` is only for entries that start on request.
+        (NOT_MISSED, "restart authz"),
+        ("c-buys: the key service may start again", "restart keys"),
+        (
+            "c-buys: the storage server may start again",
+            "restart storage",
+        ),
+        (CHAIN_IS_WELL, "poweroff"),
+    ],
+    // It took 92 s here, and CI's runners take up to 3.3 times as long.
+    limit_s: LONGER,
+    end: End::Off(OPERATOR),
+    off_within_s: 60,
+    store: Some(Store::Once),
+    ..EMPTY
+};
+/// What `founder` says once the realm of a new disk has all that the test needs.
+const FOUNDED: &str = "founder: the realm is new, and has epoch 4";
+/// What `c-buys` says each time that somebody got in, and somebody else didn't,
+/// while the authorization service is away.
+const NOT_MISSED: &str = "c-buys: nobody misses the authorization service yet ";
+/// What `c-buys` says at its end.
+const CHAIN_IS_WELL: &str = "c-buys: all of it was as it should be";
+
+/// The same disk in a second boot. The first founds the realm, gives both grants
+/// and takes one away, and is then ended with no shutdown. The second has the
+/// same realm at the same epoch ([`Run::same`]), and founds nothing: whose grant
+/// was taken away still gets nothing, and the other gets in.
+const CHAIN_AGAIN: Run = Run {
+    name: "chain-again",
+    args: "root.keys.test-key=0 root.c-buys.part=short",
+    require: &[
+        "storage: formatted a new volume of 16384 blocks, generation ",
+        "authz: there is no realm yet",
+        "founder: founded a realm in ",
+        "c-buys: before the grants nobody gets in",
+        "c-buys: ann and bob have a session each, by the real tree",
+        "c-buys: bob's session goes on, and ann gets no other",
+    ],
+    order: &[
+        ("ready authz run 1", FOUNDED),
+        (FOUNDED, "ready founder run 1"),
+    ],
+    reject: CHAIN_RUNS_ONCE,
+    script: &[(FOUNDED, ""), (COMPLETE, "")],
+    end: End::Line(CHAINS_EPOCH),
+    off_within_s: 0,
+    linger_ms: 0,
+    store: Some(Store::Again(&CHAIN_AGAIN_SECOND)),
+    same: CHAIN_SAME,
+    ..CHAIN
+};
+/// The first boot's last line, and one of the second's.
+const CHAINS_EPOCH: &str = "c-buys: the first boot's last epoch is ";
+const CHAIN_SAME: &[&str] = &["founder: the realm's ID is ", CHAINS_EPOCH];
+/// What no run of the chain shows in which nothing starts again.
+const CHAIN_RUNS_ONCE: &[&str] = &[
+    " panicked: ",
+    " panics: ",
+    "ended founder ",
+    "ended c-shop ",
+    "ended c-buys ",
+    "started pdp run 2",
+    "started authz run 2",
+    "started keys run 2",
+    "started storage run 2",
+    "pdp: its tree is too old",
+    "pdp: denies everything",
+    "not started ",
+    "storage: the volume has stopped",
+    "late ",
+    "it didn't answer in time",
+    "no answer from ",
+    "authz: what is stored isn't what it must be",
+    "authz: the tree is damaged",
+    "authz: nobody knows whether a commit was stored",
+];
+
+/// The second boot of [`CHAIN_AGAIN`]'s disk.
+const CHAIN_AGAIN_SECOND: Run = Run {
+    name: "chain-again",
+    args: "root.keys.test-key=4",
+    types: LATER_START,
+    require: &[
+        "storage: mounted the volume of 16384 blocks, generation ",
+        "keys: has identity 1 of this disk, at its start 2",
+        "founder: the realm was there, and has epoch ",
+        "pdp: decides, from epoch ",
+        "c-buys: the first answers came by ",
+        "c-buys: bob's right is still there, and ann's is still gone",
+        "c-buys: the realm took another change, and the answers go on",
+        "shutdown: authz: finished, after ",
+        "shutdown: storage: finished, after ",
+    ],
+    order: &[
+        ("ready authz run 1", "founder: the realm was there"),
+        ("founder: the realm was there", "ready founder run 1"),
+    ],
+    reject: &[
+        " panicked: ",
+        " panics: ",
+        "authz: there is no realm yet",
+        "founder: founded a realm in ",
+        "started pdp run 2",
+        "started authz run 2",
+        "started keys run 2",
+        "started storage run 2",
+        "pdp: its tree is too old",
+        "pdp: denies everything",
+        "not started ",
+        "storage: the volume has stopped",
+        "it didn't answer in time",
+        "no answer from ",
+        "authz: what is stored isn't what it must be",
+        "authz: the tree is damaged",
+        "authz: nobody knows whether a commit was stored",
+    ],
+    script: &[
+        ("founder: the realm was there", ""),
+        (COMPLETE, ""),
+        (CHAIN_IS_WELL, "poweroff"),
+    ],
+    end: End::Off(OPERATOR),
+    off_within_s: 60,
+    linger_ms: 500,
+    store: None,
+    same: CHAIN_SAME,
+    ..CHAIN
+};
+
+/// **A node that is too small for the decision point says so and goes on**
+/// (ADR 0073, rule 2). It starts neither the decision point nor who asks it, and
+/// waits for none of them: the realm is founded, the boot is complete, and the
+/// node powers off in order.
+const CHAIN_ON_ONE: Run = Run {
+    name: "chain-1-core",
+    smp: 1,
+    require: &[
+        "authz: there is no realm yet",
+        "founder: founded a realm in ",
+        "not started pdp: it needs 3 cores, and this node has fewer",
+        "not started c-shop: it needs 3 cores, and this node has fewer",
+        "not started c-buys: it needs 3 cores, and this node has fewer",
+        "shutdown: authz: finished, after ",
+        "shutdown: storage: finished, after ",
+    ],
+    order: &[
+        ("ready authz run 1", FOUNDED),
+        ("ready founder run 1", COMPLETE),
+    ],
+    reject: &[
+        " panicked: ",
+        " panics: ",
+        "ended founder ",
+        "started pdp ",
+        "started c-shop ",
+        "started c-buys ",
+        "started authz run 2",
+        "started keys run 2",
+        "started storage run 2",
+        "storage: the volume has stopped",
+        "late ",
+        "it didn't answer in time",
+        "authz: what is stored isn't what it must be",
+        "authz: the tree is damaged",
+        "authz: nobody knows whether a commit was stored",
+    ],
+    script: &[(FOUNDED, ""), (COMPLETE, "poweroff")],
+    ..CHAIN
+};
 /// QEMU is killed during the first format. What the disk holds then decides
 /// what is typed in this boot: a new passphrase if nothing was made, and the
 /// present one if there is a volume. So the place of the cut can't fail it.
@@ -5602,6 +5881,10 @@ const RUNS: &[Run] = &[
     AUTHZ_LOCKED,
     AUTHZ_POWER,
     AUTHZ_FULL,
+    CHAIN,
+    CHAIN_AGAIN,
+    CHAIN_ON_ONE,
+    keys("chain-8-cores", 8, CHAIN),
     PDP_SERVES,
     Run {
         name: "pdp-serves-1-core",
@@ -8190,7 +8473,8 @@ const PDP_TIMES: Run = Run {
 /// policies and a schema at their limits (C32; ADR 0090, rule 11). It holds its
 /// heap, its stack and its longest turn to bounds, and panics over one. Each of
 /// the questions has to be decided to its end, for which it may take longer here
-/// than on a node.
+/// than on a node. The stand-in makes a tree of that size. The real service
+/// takes one in sets of 64 changes at most, each stored and signed.
 const PDP_SIZES: Run = Run {
     name: "pdp-sizes",
     images: Images::PdpSizes,
@@ -8237,6 +8521,9 @@ const PDP_SIZES: Run = Run {
 ///
 /// `max-v3` has RNDRRS, which opens the entropy service's gate without a
 /// device.
+///
+/// [`CHAIN`] has the real service. Only the stand-in can hold back the last page
+/// of a tree, have none at first, and say which epoch comes when.
 const PDP_SERVES: Run = Run {
     name: "pdp-serves",
     images: Images::PdpServes,
@@ -8304,6 +8591,9 @@ const PDP_SERVES: Run = Run {
 /// `restored` ends with that status too, though there was no restore since its
 /// start, and is given up. Then the entropy service is stopped, and the
 /// decision point ends once more, since nobody can say whether a restore came.
+///
+/// With the real service ([`CHAIN`]) the node would have no realm within that
+/// minute.
 const PDP_RESTORE: Run = Run {
     name: "pdp-restore",
     images: Images::PdpRestore,
@@ -8377,7 +8667,9 @@ const KEYS_WORD: &str = "pdp: its key makes ";
 /// The policy decision point as it will ship: it has no other key than the
 /// entropy service's, and no enterprise number, so that it takes no tree
 /// (ADR 0083, rule 9). It serves all the same, and the root server hears more
-/// than once that it does. No production image has it yet.
+/// than once that it does. No production image has it yet. The stand-in offers it
+/// a tree all the same, which a production build of the real service, with no
+/// number either, never could.
 const PDP_PRODUCTION: Run = Run {
     name: "pdp-production",
     images: Images::PdpProduction,
@@ -8412,6 +8704,9 @@ const PDP_PRODUCTION: Run = Run {
 ///
 /// How long things take, and what the manager has of its heap and its stack, are
 /// for people to read.
+///
+/// The stand-in serves each epoch when the client says so, so that it can count
+/// who is asked about again after which. [`CHAIN`] has the real service.
 const ENFORCE: Run = Run {
     name: "enforce",
     images: Images::Enforce,
@@ -9115,7 +9410,8 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::Authz
         | Images::AuthzMemory
         | Images::Screen
-        | Images::ScreenMemory => tool_manifest(&dir, &["--table", images.name()], &built),
+        | Images::ScreenMemory
+        | Images::Chain => tool_manifest(&dir, &["--table", images.name()], &built),
     };
     let mut img = initfs(&dir, Flavor::Test, manifest, &built, None);
     let flipped = match images {
@@ -10654,14 +10950,18 @@ mod tests {
                 Images::KeysRoot,
                 Images::Full,
                 Images::Authz,
-                Images::AuthzMemory
+                Images::AuthzMemory,
+                Images::Chain
             ]
         );
         // The key service's own rows end in order, so the page is cleared. Some
-        // of the authorization service's end with a hard stop.
+        // of those with the authorization service end with a hard stop.
         for r in RUNS.iter().filter(|r| r.images.has_slot_key()) {
             let off = matches!(r.end, End::Off(_));
-            let hard = matches!(r.images, Images::Authz | Images::AuthzMemory);
+            let hard = matches!(
+                r.images,
+                Images::Authz | Images::AuthzMemory | Images::Chain
+            );
             assert!(off || hard, "{}", r.name);
         }
         let cleared = "shutdown: keys's memory is cleared, after 9 ms";
@@ -10842,7 +11142,7 @@ mod tests {
             longest = longest.max(1 + rest.len());
         }
         // The eleven that boot production's own table draw too.
-        assert_eq!((draw, given, longest), (63, 10, 3));
+        assert_eq!((draw, given, longest), (67, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");
