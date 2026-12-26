@@ -1760,7 +1760,7 @@ fn rule_24_a_systype_needs_a_prefix() {
 /// gets a grant for the other, which the grant's role alone tells apart.
 #[test]
 fn rule_36_a_prefix_leads_to_its_root() {
-    use aspis_boot::check::NETWORK_ROLE;
+    use aspis_boot::check::{NETWORK_ROLE, TRUSTED_ROLE};
     use aspis_object_id::well_known;
     let of = |manager_role, path, role, object| {
         let mut e = entries();
@@ -1778,13 +1778,15 @@ fn rule_36_a_prefix_leads_to_its_root() {
     const NETWORK: Option<u32> = Some(NETWORK_ROLE);
     for path in [&b"//"[..], b"//example.org", b"//example.org/apps"] {
         passes(&names(path, NETWORK));
-        for role in [None, Some(0), Some(2)] {
+        for role in [None, Some(0), Some(TRUSTED_ROLE), Some(3)] {
             assert_eq!(refusal(&names(path, role)), wrong, "{path:?} {role:?}");
         }
     }
     for path in [&b"/"[..], b"/tmp", b"/a/b"] {
-        passes(&names(path, None));
-        for role in [NETWORK, Some(0), Some(2)] {
+        for role in [None, Some(TRUSTED_ROLE)] {
+            passes(&names(path, role));
+        }
+        for role in [NETWORK, Some(0), Some(3)] {
             assert_eq!(refusal(&names(path, role)), wrong, "{path:?} {role:?}");
         }
     }

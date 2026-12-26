@@ -45,7 +45,7 @@
 //! | 33 | An entry with a `restart_with` grant is of class `restart` |
 //! | 34 | A `restart_bound` allows 1 to 8 restarts, in a window of at least 1 s, after a first wait from 10 ms to the window. The waits together take at most half of the window: else a server that ends as soon as it is up never ends too often, and is started again until its run numbers are used up |
 //! | 35 | The watchdog's entry is critical, since nobody else could pet an armed one. Its timeout is at least every manager's `ready_within_ms`: the root server pets it, and waits as long for a manager |
-//! | 36 | A path prefix leads to the root that its path says. With a grant on the name service that names no object, `//` and what is below it takes the role [`NETWORK_ROLE`], and every other path no role |
+//! | 36 | A path prefix leads to the root that its path says. With a grant on the name service that names no object, `//` and what is below it takes the role [`NETWORK_ROLE`], and every other path no role or [`TRUSTED_ROLE`] |
 //! | 37 | The page with the disk's key goes to one entry, whose program is the storage server ([`DISK_KEY_PROGRAM`]), and each entry of that program gets it. The entry has `never_debug` and stops in the phase `storage`, after which the page is cleared |
 //! | 38 | Only the network server has a grant marked `remote`, by its program ([`NETWORK_PROGRAM`]). The grant's endpoint takes such grants, and no interface that it allows is `[local]` or `[kernel]`: what comes with it comes from other nodes |
 //! | 39 | `fewest_cores` is 1 to 8, and 1 for a critical entry. An entry has no less than one it can't start without: a manager of its, one that offers it a session, or the maker of a condition it waits for. Rule 5 leaves an entry out where there are fewer cores than it needs |
@@ -173,6 +173,12 @@ pub const MAX_MANAGER_GRANTS: usize = 16;
 /// role leads to `/` (ADR 0078, rule 10). `aspis_names::server` has the same
 /// number, which a test of `tools/boot-manifest` compares.
 pub const NETWORK_ROLE: u32 = 1;
+/// The role of a grant on the name service that leads to `/` without a token,
+/// also where the name service checks people (ADR 0078, rule 6). It is for the
+/// servers that the check itself needs. One without a role leads there too, but
+/// such a name service wants tokens for it. `aspis_names::server` has the same
+/// number, which the same test compares.
+pub const TRUSTED_ROLE: u32 = 2;
 
 /// The routes that may give the root server's interface, `aspis.root`.
 pub const MAX_ROOT_HOLDERS: usize = 4;
@@ -1574,11 +1580,14 @@ fn roots(m: &Manifest<'_>) -> Result<(), Refusal> {
     };
     for (i, e) in m.entries.iter().enumerate() {
         for p in e.namespace.iter() {
-            let role = p.path.starts_with(b"//").then_some(NETWORK_ROLE);
+            let leads = |role: Option<u32>| match p.path.starts_with(b"//") {
+                true => role == Some(NETWORK_ROLE),
+                false => matches!(role, None | Some(TRUSTED_ROLE)),
+            };
             // A grant that names an object leads to that directory, wherever
             // the prefix puts it.
             let wrong = |g: &Grant<'_>| {
-                g.name == p.grant && g.manager == names.name && g.object.is_none() && g.role != role
+                g.name == p.grant && g.manager == names.name && g.object.is_none() && !leads(g.role)
             };
             if e.grants.iter().any(|g| wrong(&g)) {
                 return Err(at(i, Reason::WrongRoot));
