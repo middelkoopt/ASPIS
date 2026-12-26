@@ -62,8 +62,9 @@ const PAGE: u64 = 4096;
 
 /// The thread's stack. What it serves with is 200 KiB of tables, which take 700
 /// KiB while they are copied to the heap ([`sessions`]). It uses little after
-/// that.
-pub const STACK: u64 = 1 << 20;
+/// that. This is twice the 765,952 octets that were seen in use, and a page has
+/// memory only once it is used.
+pub const STACK: u64 = 1_536 << 10;
 
 /// How much of the stack is overwritten after a turn that had a key.
 const WIPED: usize = 64 << 10;

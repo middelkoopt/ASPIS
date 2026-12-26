@@ -10,7 +10,7 @@
 //! first.
 //!
 //! **What it adds to core 3** is [`shares::WHOLE_US`] of [`shares::PERIOD_US`],
-//! 41%. The key service's search is there too: whoever puts this into
+//! 49.5%. The key service's search is there too: whoever puts this into
 //! production checks the sum.
 
 use aspis_display_svg::shares::{self, CORE, ENDPOINT, FEWEST_CORES, KEYS, LIVENESS_MS};
@@ -28,7 +28,9 @@ const PAGES: u32 = 2_048;
 /// The most that it may use, 96 MiB, of which it borrows what is over
 /// [`PAGES`]. At 1024x768 with every limit reached its heap needs up to 85 MiB,
 /// nearly all for the pictures of the surfaces (`aspis_display_svg::limits`),
-/// and that thread writes to a page only when it is needed.
+/// and that thread writes to a page only when it is needed. The boot test
+/// `screen-full` reaches every limit: the run has 20,900 pages then, 82 MiB, and
+/// a shutdown clears them in 2.9 to 3.3 s.
 const LIMIT: u32 = 24_576;
 
 /// How long it may take over the `stop` of a shutdown: at most 2 s for the

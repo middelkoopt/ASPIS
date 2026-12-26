@@ -1359,10 +1359,10 @@ fn display_svgs_row() {
     let [share] = &shares[..] else {
         panic!("{shares:?}");
     };
-    // 5% for the keys, 35% to draw and 1% for the log's waker.
+    // 14% for the keys, 35% to draw and 0.5% for the log's waker.
     assert_eq!(
         (share.core, share.budget_us, share.period_us),
-        (3, 8_200, 20_000)
+        (3, 9_900, 20_000)
     );
     assert_eq!((e.critical, e.on_late), (false, types::OnLate::GoOn));
     assert_eq!(e.stops, StopPhase::Server);

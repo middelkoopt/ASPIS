@@ -31,9 +31,9 @@ use crate::{BATCHES_ARENA, HEAP, PICTURES_ARENA, ROOM, TEXTS_ARENA, WIDE, expect
 /// How often the attention key is pressed.
 const TIMES: u32 = 20;
 /// The longest that may pass from the key to the pad: the worst of 20 on the
-/// development Mac in QEMU, 291 ms, times 1.6 for the machines that run the
+/// development Mac in QEMU, 293 ms, times 1.6 for the machines that run the
 /// tests on GitHub, times 2.
-const BOUND_US: u64 = 930_000;
+const BOUND_US: u64 = 940_000;
 /// Which of these has its picture taken, and how long the pad stays for it.
 const PICTURED: u32 = 10;
 const PICTURE_MS: u64 = 3_000;

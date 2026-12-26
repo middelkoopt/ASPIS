@@ -36,7 +36,9 @@ use crate::shared::{
 };
 use crate::threads::{Place, begin};
 
-pub const STACK: u64 = 256 << 10;
+/// The thread's stack: over twice the 59,136 octets that were seen in use, with
+/// every limit reached too (`screen-times` and `screen-full`).
+pub const STACK: u64 = 128 << 10;
 /// For its session, a copy of the buffer's capability on its way, and what the
 /// driver answers with.
 pub const SLOTS: u64 = 32;

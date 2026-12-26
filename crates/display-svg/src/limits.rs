@@ -3,9 +3,10 @@
 
 //! Every number of the surfaces, in one place, each with its reason.
 //!
-//! **The budgets and the rates are guesses** until Display SVG draws on a real
-//! screen (step D3 of C45a) and they are measured. Nothing else depends on
-//! their values, but for the assertions here.
+//! **The budgets are measured** in QEMU on the development machine, with `cargo
+//! xtask boot-test screen-times`, and the numbers are beside them. No test there
+//! judges them. The rates are chosen. Nothing else depends on their values, but
+//! for the assertions here.
 //!
 //! What one document may hold (elements, levels, text, the work to draw it
 //! once) is the document's own to limit.
@@ -125,13 +126,21 @@ pub const KEYS_HEAP: usize = 4 * MIB;
 // ---- Drawing -------------------------------------------------------------
 //
 // In units of work (`aspis_svg::work`). A unit is the same on every machine, so
-// that tests are too, and D3 chooses the numbers so that a round takes no
-// longer than it may on the slowest one. In QEMU a unit takes 6 to 12
-// microseconds on the development machine, so a round in which everybody uses
-// up all of it takes some 0.2 to 0.4 seconds there. With its check, the copies
-// and the frame, a letter typed into a row of 128 is 20 units, and a screen of
-// 1024 by 768 full of text 1,411 (`how_long_a_change_takes` in
-// `tests/dear.rs`): some 0.1 to 0.3 ms, and 8 to 17, in QEMU.
+// that tests are too. In QEMU on the development machine a unit takes 11 to 14
+// microseconds of processor time, and with the thread's share of 35% some 23 to
+// 38 on the clock. So a round in which everybody uses up all of it, 34,000
+// units, takes about a second there.
+//
+// With its check, the copies and the frame, a letter typed into a row of 128 is
+// 7 units, a row of text 36 and a window of 1024 by 700 full of text that
+// scrolls 1,420.
+//
+// The attention key waits for the turn under way, then for the root document
+// with the pad, 730 units, and then for the driver. When it is quiet that takes
+// 54 to 63 ms, or 99 at the most, and among the dearest clients 165 ms, or 293.
+// The goal of 100 ms is missed there. Of that the turn under way, mostly the
+// check of a batch, is 45 ms on average, and no smaller budget makes it shorter,
+// since a check is done in one piece.
 
 /// Work between two looks at what waits. A click and the check of a batch wait
 /// no longer than that and one largest piece (`aspis_svg::work::LARGEST`).
