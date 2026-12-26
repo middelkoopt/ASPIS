@@ -409,6 +409,27 @@ fn a_session_that_a_slow_server_didnt_close_is_closed_later() {
     client.check();
 }
 
+/// A thread that keeps nothing past its work lets go of them.
+#[test]
+fn a_thread_can_forget_what_it_couldnt_close() {
+    let (desk, client, grant) = slow();
+    let space = client.process.space;
+    let caller = desk::caller(&client.k, space, desk::PREFIXES[1]);
+    let mut b = Binder::new(&caller, grant);
+    let want = Want::all(&COUNTER, "client");
+    let s = b.bind(&want, Until::At(desk.node.now() + 5_000)).unwrap();
+    let free = space.available();
+    desk.stop();
+    drop(s);
+    assert_eq!((space.unclosed(), space.available()), (1, free));
+    let from = desk.node.now();
+    space.forget_unclosed(&client.k);
+    assert_eq!((space.unclosed(), space.available()), (0, free + 1));
+    assert_eq!(desk.node.now(), from, "it asks nobody");
+    desk.serve(Loop::Turn);
+    client.check();
+}
+
 /// A server that takes binds and never answers a close costs the client's
 /// other servers neither their places nor their time, whether the client bound
 /// those sessions or got them otherwise.

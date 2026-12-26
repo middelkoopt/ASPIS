@@ -112,7 +112,7 @@ pub use memory::Memory;
 pub use port::ServerPort;
 pub use release::{Bounds, Releaser, Releases, Ring};
 pub use server::{LongParts, NotServing, Parts, Passive, Server, Stop, Turn};
-pub use session::{Session, Until};
+pub use session::{Session, Shelf, Until};
 pub use shown::{Prover, TokenBinder};
 pub use space::Space;
 pub use stream::Pull;

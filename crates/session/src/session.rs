@@ -32,7 +32,13 @@
 //! binds and a manager session have none, since none of their messages
 //! needs one.
 //!
+//! **A [`Shelf`] has one for one session after another.** A session that took it
+//! from there ([`Session::borrow_long`]) puts it back when it is dropped. So a
+//! program whose sessions come and go needs no memory for each.
+//!
 //! [`Timing::close`]: aspis_call::limits::Timing::close
+
+use core::cell::Cell;
 
 use aspis_call::{
     MAX_INLINE,
@@ -94,6 +100,32 @@ impl<K: Kernel> Drop for Owned<'_, K> {
     }
 }
 
+/// Where what long messages need lies while no session has it (module docs).
+pub struct Shelf<'a, K: Kernel>(Cell<Option<Long<'a, K>>>);
+
+impl<'a, K: Kernel> Shelf<'a, K> {
+    pub fn new(long: Long<'a, K>) -> Self {
+        Shelf(Cell::new(Some(long)))
+    }
+
+    /// Clears what the last session's long answer left. False if a session has
+    /// it now.
+    pub fn clear(&self) -> bool {
+        let Some(long) = self.0.take() else {
+            return false;
+        };
+        long.answer.fill(0);
+        self.0.set(Some(long));
+        true
+    }
+}
+
+impl<K: Kernel> core::fmt::Debug for Shelf<'_, K> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str("Shelf")
+    }
+}
+
 /// A client's session (module docs). `BUF` is the longest request that it
 /// can make, in octets, header included.
 #[derive(Debug)]
@@ -103,6 +135,8 @@ pub struct Session<'a, K: Kernel, const BUF: usize = MAX_INLINE> {
     channel: ClientChannel<Wire<'a, K>, BUF>,
     owned: Owned<'a, K>,
     timing: Timing,
+    /// Whose `Long` it has, if it is to give one back.
+    shelf: Option<&'a Shelf<'a, K>>,
 }
 
 impl<'a, K: Kernel, const BUF: usize> Session<'a, K, BUF> {
@@ -127,6 +161,7 @@ impl<'a, K: Kernel, const BUF: usize> Session<'a, K, BUF> {
                 grant: None,
             },
             timing: caller.timing,
+            shelf: None,
         }
     }
 
@@ -145,6 +180,24 @@ impl<'a, K: Kernel, const BUF: usize> Session<'a, K, BUF> {
     /// the buffer that it was first sent from.
     pub fn set_long(&mut self, long: Option<Long<'a, K>>) -> Option<Long<'a, K>> {
         self.channel.transport().set_long(long)
+    }
+
+    /// Takes what long messages need from the shelf, until the session is
+    /// dropped. False if another session has it: then this one has none.
+    pub fn borrow_long(&mut self, shelf: &'a Shelf<'a, K>) -> bool {
+        let Some(long) = shelf.0.take() else {
+            return false;
+        };
+        self.give_back();
+        self.set_long(Some(long));
+        self.shelf = Some(shelf);
+        true
+    }
+
+    fn give_back(&mut self) {
+        if let Some(shelf) = self.shelf.take() {
+            shelf.0.set(self.set_long(None));
+        }
     }
 
     /// From here on, whatever capabilities come with an answer are deleted
@@ -241,6 +294,14 @@ impl<'a, K: Kernel, const BUF: usize> Session<'a, K, BUF> {
 
 impl<K: Kernel, const BUF: usize> Drop for Session<'_, K, BUF> {
     fn drop(&mut self) {
+        self.end();
+        self.give_back();
+    }
+}
+
+impl<K: Kernel, const BUF: usize> Session<'_, K, BUF> {
+    /// Closes its badge, if that is its own.
+    fn end(&mut self) {
         let Some(session) = self.owned.cap else {
             return;
         };

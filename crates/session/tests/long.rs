@@ -27,7 +27,7 @@ use aspis_call::{
 };
 use aspis_rt::slots::CSlot;
 use aspis_session::{
-    Kernel, Session, Until,
+    Kernel, Session, Shelf, Until,
     port::Copies,
     stream::{Pull, Pulled},
     testing::{DEVICE_MEMORY, Fault, Node, Op, Thread, Window},
@@ -291,6 +291,39 @@ fn without_anything_for_them_long_messages_fail() {
     assert_eq!(got, octets(w.ran(), 5_000));
     drop((s, out));
     w.done();
+}
+
+/// One session after another has what long messages need, and none beside it.
+#[test]
+fn a_shelf_gives_to_one_session_at_a_time() {
+    let (mut w, mut s) = World::new();
+    let shelf: &Shelf<'static, Thread> =
+        Box::leak(Box::new(Shelf::new(s.set_long(None).expect("it had some"))));
+    let mut other = w.more(31);
+    other.set_long(None);
+    for index in 32..35 {
+        assert!(s.borrow_long(shelf));
+        assert!(!shelf.clear(), "it is away");
+        assert!(!s.borrow_long(shelf) && !other.borrow_long(shelf));
+        w.works(&mut s);
+        let e = long(&mut other, VIEW, &NOW, &octets(1, 1_000)).unwrap_err();
+        e.is("too_large", REFUSED);
+        // It comes back whatever becomes of the session.
+        drop(s);
+        s = other;
+        other = w.more(index);
+        other.set_long(None);
+        assert!(shelf.clear());
+    }
+    assert!(s.borrow_long(shelf));
+    long(&mut s, SHOW, &NOW, &3_000_u32.to_be_bytes()).unwrap();
+    let cap = s.into_cap();
+    w.client.process.space.discard(&w.client.k, cap);
+    assert!(shelf.clear());
+    assert!(other.borrow_long(shelf));
+    let long = other.set_long(None).unwrap();
+    assert!(long.answer.iter().all(|octet| *octet == 0));
+    drop((long, other));
 }
 
 /// The answer stays where the program gave room, until the next call.

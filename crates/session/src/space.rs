@@ -253,6 +253,16 @@ impl Space {
         self.unclosed.get().iter().flatten().count()
     }
 
+    /// Lets go of the sessions that it keeps, without a word to their servers. For
+    /// a thread that never binds through their grants again, such as one that
+    /// others give its sessions. A server that had no word of a close has the
+    /// badge until the session itself ends.
+    pub fn forget_unclosed(&self, kernel: &impl Kernel) {
+        for u in self.unclosed.take().into_iter().flatten() {
+            self.discard(kernel, u.session);
+        }
+    }
+
     fn free_all(&self, three: Three) {
         for s in three {
             self.free(s);
