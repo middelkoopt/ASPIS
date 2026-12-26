@@ -509,7 +509,7 @@ fn the_names_of_others_are_those_of_the_table() {
         .flat_map(|row| codes(&row[0]))
         .map(|code| code.split(' ').next().unwrap().to_string())
         .collect();
-    let known = SHELL.elsewhere.iter().chain(&["lo"]);
+    let known = SHELL.elsewhere.iter().chain(&["help", "lo"]);
     assert_eq!(theirs, known.map(|name| name.to_string()).collect());
 
     let mut ours = 0;

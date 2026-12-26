@@ -371,17 +371,18 @@ Nearly every function key runs a command of dm, and you can type the same comman
 | `wc` | Closes a window. `-q`: stops its program too | F10, Shift-F10 |
 | `dq` | Stops what this pad runs | Shift-F8, Control-Q |
 | `dr`, `xc`, `xd`, `xp`, `undo` | Mark, copy, cut, paste, undo | F5 to F7 |
+| `ag` | Puts the line under the cursor into the input line | F8 |
 | `pp n`, `pv n` | Scrolls by `n` pages, by `n` lines. A negative number scrolls back: `pp -1`. Whole numbers only | |
 | `ph n` | Moves the view sideways by `n` columns. A negative number moves it back | |
 | `pt`, `pb` | To the top, to the bottom | |
 | `aa`, `ap` | Accepts the alarm. `ap` also brings the window that called to the front | |
 | `kd` | Shows all keys. `kd key` shows one, and `kd key 'command'` changes it until you log out. F12 can't be changed. How you write a key's name isn't settled **(open)** | |
+| `help` | Lists these commands. `help wp` explains one, and `help keys` shows the function keys | Shift-F9 |
 | `lo` | Logs out | |
 
-- These commands belong on dm's line, and those of [part 3](#3-commands) in a pad. If you type a pad's command on dm's line, dm says that it belongs in a pad. A pad does the same with dm's commands. `lo` works in both.
+- These commands belong on dm's line, and those of [part 3](#3-commands) in a pad. If you type a pad's command on dm's line, dm says that it belongs in a pad. A pad does the same with dm's commands. `lo` and `help` work in both, and `help` lists the commands of the place where you type it.
 - A line here has the same form as in a pad, without `|`.
 - How you leave this line without a command, and which window a typed command works on, isn't settled **(open)**.
-- **AGAIN and HELP have no typed form yet (open).** For help, type `help` in a pad.
 
 ### On a Mac
 
