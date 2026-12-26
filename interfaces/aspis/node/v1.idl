@@ -211,6 +211,9 @@ interface node {
     struct place {
         /// The position in the ring after which to go on.
         after: u64,
+        /// The number of the line that should come next. What is missing before
+        /// the line that comes is lost.
+        line: u64,
         /// The position at which the search ends.
         until: u64,
     }

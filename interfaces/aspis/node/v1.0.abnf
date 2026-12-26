@@ -99,7 +99,7 @@ m-logs--req--writer---body = m-logs--req--writer---value
     ; constraint: exactly m-logs--req--writer---len octets
 m-logs--req--level = %x00.03 %x00.00.00.01 u1--t-level
 m-logs--req--since = %x00.04 %x00.00.00.0C u7--t-date
-m-logs--req--from = %x00.05 %x00.00.00.10 t-place
+m-logs--req--from = %x00.05 %x00.00.00.18 t-place
 m-logs--req---tail = tail-count *4m-logs--req---opt
     ; constraint: ascending tags
     ; constraint: exactly tail-count m-logs--req---opt elements
@@ -111,7 +111,7 @@ m-logs--rep--lines = m-logs--rep--lines---count *32t-line
     ; constraint: exactly m-logs--rep--lines---count t-line elements
 m-logs--rep--lines---count = count32
     ; constraint: at most 32
-m-logs--rep--next = %x00.02 %x00.00.00.10 t-place
+m-logs--rep--next = %x00.02 %x00.00.00.18 t-place
 m-logs--rep---unknown = m-logs--rep---unknown-tag octets
 m-logs--rep---unknown-tag = %x00 %x04-FF / %x01-FF OCTET
     ; constraint: at least 4
@@ -312,7 +312,7 @@ r-line---tail = tail-count *1r-line---opt
 r-line---opt = r-line--time
 
 ; place
-t-place = u64 u64
+t-place = u64 u64 u64
 
 ; types the use lines import, read at the minor each names
 u1--t-level = u8

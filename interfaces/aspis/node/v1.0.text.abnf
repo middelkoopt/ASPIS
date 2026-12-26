@@ -329,10 +329,14 @@ r-line--text = %x22 %s"text" %x22 ":" json-string
 r-line---b0 = r-line--time "," r-line--level "," r-line--writer "," r-line--text / r-line--level "," r-line--writer "," r-line--text
 
 ; place
-t-place = "{" t-place--after "," t-place--until "}"
+t-place = "{" t-place--after "," t-place--line "," t-place--until "}"
 t-place--after = %x22 %s"after" %x22 ":" t-place--after---value
 t-place--after---value = %x22 t-place--after---value---digits %x22
 t-place--after---value---digits = json-uint
+    ; constraint: at most 18446744073709551615
+t-place--line = %x22 %s"line" %x22 ":" t-place--line---value
+t-place--line---value = %x22 t-place--line---value---digits %x22
+t-place--line---value---digits = json-uint
     ; constraint: at most 18446744073709551615
 t-place--until = %x22 %s"until" %x22 ":" t-place--until---value
 t-place--until---value = %x22 t-place--until---value---digits %x22
