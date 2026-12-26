@@ -14,7 +14,9 @@
 /// passphrase that opens it, and the network server the keys of its
 /// connections, with the random numbers that they are made of. Every key that a
 /// person types comes by the input devices' driver, through `aspis-input` and
-/// by the display server's logic, a passphrase's too.
+/// by the display server's logic, a passphrase's too. `aspis-pad` has what a
+/// person typed into a window, where people type passphrases by mistake, and the
+/// line that a passphrase is typed into.
 pub const PACKAGES: &[&str] = &[
     "crates/ceremony",
     "crates/crypto",
@@ -24,6 +26,7 @@ pub const PACKAGES: &[&str] = &[
     "crates/key-sessions",
     "crates/keys",
     "crates/network-server",
+    "crates/pad",
     "crates/quic",
     "crates/random",
     "crates/rpc",

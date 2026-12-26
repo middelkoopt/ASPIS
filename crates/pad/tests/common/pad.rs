@@ -1308,7 +1308,7 @@ impl World {
             4 => {
                 let line = some_line(rng);
                 let number = self.lines.len() as u64;
-                assert_eq!(self.real.say(&spans(&line)), number);
+                assert_eq!(self.real.from_dm(&spans(&line)), number);
                 self.add(Who::Dm, &line);
             }
             5 => {

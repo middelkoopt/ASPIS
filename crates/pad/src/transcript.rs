@@ -544,7 +544,7 @@ impl Transcript {
 
     /// A line of dm's own. **Never for a text that a program chose,** other
     /// than its name between dm's words.
-    pub fn say(&mut self, spans: &[Span<'_>]) -> u64 {
+    pub fn from_dm(&mut self, spans: &[Span<'_>]) -> u64 {
         self.append(Who::Dm, 0, spans)
     }
 

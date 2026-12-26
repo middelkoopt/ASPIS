@@ -86,7 +86,7 @@ fn it_is_a_list_of_lines() {
                 }
                 1 => {
                     let line = some_line(rng);
-                    assert_eq!(model.real.say(&spans(&line)), number);
+                    assert_eq!(model.real.from_dm(&spans(&line)), number);
                     let more = plain_lines(Who::Dm, &line, &mut model.key);
                     model.lines.extend(more);
                 }
@@ -246,7 +246,7 @@ fn nothing_poses() {
     assert_eq!(line.text().matches(MARK).count(), 5);
 
     // And it changes no line of anybody else's, nor one above it.
-    t.say(&[Span::plain(b"The program ended.")]);
+    t.from_dm(&[Span::plain(b"The program ended.")]);
     let own = t.write(&[Span::plain(b"10%")]);
     t.enter("$ ", "ld");
     let last = t.write(&[Span::plain(b"20%")]);

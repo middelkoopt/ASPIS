@@ -137,9 +137,9 @@ impl Pad {
         Ok(())
     }
 
-    /// See [`Transcript::say`]: for dm alone.
-    pub fn say(&mut self, spans: &[Span<'_>]) -> u64 {
-        self.output(|transcript, _| transcript.say(spans))
+    /// See [`Transcript::from_dm`]: for dm alone.
+    pub fn from_dm(&mut self, spans: &[Span<'_>]) -> u64 {
+        self.output(|transcript, _| transcript.from_dm(spans))
     }
 
     /// The program takes the next line that waits. See [`Input::read`].
