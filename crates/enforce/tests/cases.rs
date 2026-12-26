@@ -253,6 +253,34 @@ fn a_date_that_steps_back() {
     assert_eq!(desk.bind(&good), Err("token_rejected 5".to_string()));
 }
 
+/// With another word no old proof is remembered, and none takes a place.
+#[test]
+fn another_word_makes_room_for_proofs() {
+    let town = town();
+    let bounds = Bounds {
+        proofs_of_one: 2,
+        proofs_kept: 0,
+        ..Bounds::DEFAULT
+    };
+    let mut desk = Desk::with(&town, bounds);
+    let ask = Ask::new(ANN, file(1));
+    desk.bind(&ask).unwrap();
+    desk.idle(200);
+    let fill = |desk: &mut Desk| {
+        for _ in 0..2 {
+            desk.bind(&ask).unwrap();
+        }
+        assert_eq!(desk.bind(&ask).unwrap_err(), "resource_limit");
+    };
+    fill(&mut desk);
+    assert_eq!(desk.guard.counts().words, 0);
+    town.borrow_mut().shift -= 200;
+    // This proof was made with the old word.
+    assert_eq!(desk.bind(&ask).unwrap_err(), "token_rejected 2");
+    assert_eq!(desk.guard.counts().words, 1);
+    fill(&mut desk);
+}
+
 /// The realm's token keys. A token whose key is gone is worth nothing, and a
 /// session that came of it ends.
 #[test]
@@ -474,6 +502,32 @@ fn a_yes_that_does_not_fit() {
     assert_eq!(desk.call(&both[1]), GoesOn::Yes);
     let counts = desk.guard.counts();
     assert_eq!((counts.no_room, counts.denied, counts.kept), (1, 0, 1));
+
+    // The same with room for five different paths. Another owner is one more
+    // as long as the other session still rests on the old one's.
+    let few = Bounds {
+        paths: 5,
+        ..Bounds::DEFAULT
+    };
+    let town = self::town();
+    let mut desk = Desk::with(&town, few);
+    let both = [(); 2].map(|()| desk.bind(&ask).unwrap());
+    {
+        let mut t = town.borrow_mut();
+        t.things.get_mut(&file(1)).unwrap().owner = Some(person(CARL));
+        t.changed.push_back(file(1));
+    }
+    assert_eq!(desk.call(&both[0]), REVOKED);
+    assert_eq!(desk.call(&both[1]), GoesOn::Yes);
+    assert_eq!(desk.guard.sizes()[1..3], [5, 5]);
+    // The four paths that stay are no room for a sixth.
+    town.borrow_mut().tree(|t| {
+        t.right(102, person(ANN), file(1), false);
+        t.put(path(100));
+    });
+    assert_eq!(desk.call(&both[1]), REVOKED);
+    assert_eq!(desk.guard.counts().no_room, 2);
+    assert_eq!(desk.guard.sizes()[..3], [0; 3]);
 }
 
 /// How many proofs somebody may use up goes by the bind grant, since a program
