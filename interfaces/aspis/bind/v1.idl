@@ -124,8 +124,9 @@ interface bind {
     /// when it ends now. The session stays what it was, with all its badges.
     ///
     /// It works only through the bind capability that the session was bound
-    /// on, and for the same person and the same program. A number that isn't
-    /// one of those is refused with `session_ended`, whoever's it is.
+    /// on. Another number is refused with `session_ended`, whether there is
+    /// such a session or not. And it works only for the same person and the
+    /// same program. For others it is refused with `bind_refused`.
     ///
     /// When it is refused, the session goes on until its old end.
     [since(1.1)]
