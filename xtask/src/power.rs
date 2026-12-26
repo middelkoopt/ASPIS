@@ -145,6 +145,25 @@ pub fn look(partition: Vec<u8>, key: &[u8; KEY_LEN], set: &Set) -> Result<Stage,
     }
 }
 
+/// The same partition with another genesis slot, in both root records. The
+/// store writes them as it always does, so their tags are right, and nothing
+/// says that it wasn't the storage server.
+pub fn with_genesis(
+    partition: Vec<u8>,
+    key: &[u8; KEY_LEN],
+    slot: &[u8],
+) -> Result<Vec<u8>, String> {
+    let mut disk = Disk(partition);
+    let mut room = Room::new(disk.blocks());
+    let numbers = Numbers::new(OnePrefix).map_err(|e| e.to_string())?;
+    let (mut store, _) = mount(&mut disk, room.memory(), key, numbers)
+        .map_err(|e| format!("the volume doesn't mount: {e}"))?;
+    let set = store.set_genesis(slot, None);
+    set.map_err(|e| format!("the slot can't be written: {e}"))?;
+    drop(store);
+    Ok(disk.0)
+}
+
 fn shown<S: Source>(store: &mut Store<'_, Disk, S>, set: &Set) -> Result<Stage, String> {
     let [first, second] = SMALL;
     let mut value = [0; 512];

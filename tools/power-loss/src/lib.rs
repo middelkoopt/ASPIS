@@ -278,9 +278,16 @@ impl BlockDevice for Disk {
 }
 
 /// The numbers that one mount here seals with, under a prefix that no other
-/// has. What it writes goes nowhere, since a disk that boots again is the one
-/// from before it. But no number may be given twice, and in a test build the
-/// store watches for that.
+/// has, neither one here nor one of a node, whose own are drawn at random or
+/// come from a hash. What a mount writes mostly goes nowhere, since a disk that
+/// boots again is the one from before it. Two users write to a disk that boots
+/// again: `with_genesis` in `xtask/src/power.rs`, for the boot test's slots that
+/// don't open, and the `fill` of `tools/authz-replay`, for its row `authz-full`.
+///
+/// No number may be given twice under one volume's key, and in a test build the
+/// store watches for that. **The count of the mounts begins anew in each
+/// process.** So of all processes only one may leave on a disk what it wrote to
+/// a volume with this. The two users never have the same volume.
 #[derive(Clone, Copy, Debug)]
 pub struct OnePrefix;
 

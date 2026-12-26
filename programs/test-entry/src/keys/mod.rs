@@ -149,6 +149,7 @@ fn signer<'p>(p: &Process<'p, '_>, grant: &str) -> Result<Signer<'p>, Refused> {
 struct Status {
     phase: manage::types::Phase,
     waits_for: Option<manage::types::u1::WaitsFor>,
+    problem: Option<manage::types::Problem>,
     node: Option<Uuid>,
     boots: u64,
     counted: bool,
@@ -166,6 +167,7 @@ fn status(manager: &mut Manager<'_>) -> Option<Status> {
     Some(Status {
         phase: r.phase,
         waits_for: r.waits_for,
+        problem: r.problem,
         node: r.node.map(Uuid::from_octets),
         boots: r.boots,
         counted: r.counted,

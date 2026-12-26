@@ -173,6 +173,7 @@ mod root_key;
 mod rpc_peer;
 mod screen_text;
 mod secret_packages;
+mod slot;
 mod std_choices;
 mod std_lib;
 mod store_disk;

@@ -48,6 +48,18 @@ impl std::fmt::Debug for Unlocked {
 }
 
 impl Unlocked {
+    /// A volume's two keys, for tests that have no lock.
+    #[cfg(test)]
+    pub fn for_test(key: [u8; KEY_LEN], slot_key: [u8; KEY_LEN]) -> Self {
+        let derived = [[0xd1; KEY_LEN], [0xd2; KEY_LEN]];
+        Self {
+            key,
+            slot_key,
+            derived,
+            is_weak: true,
+        }
+    }
+
     /// Every key, and what it is. None may be in a log.
     pub fn each(&self) -> [(&'static str, &[u8; KEY_LEN]); 4] {
         let [unlock, wrapping] = &self.derived;
@@ -207,6 +219,24 @@ fn root(octets: &[u8], slot: usize, key: &[u8; KEY_LEN]) -> Result<Box<Root>, St
     root.check(slot).map_err(bad)?;
     root.open(key).map_err(bad)?;
     Ok(root)
+}
+
+/// The genesis slot in each root record of a partition's octets, opened with
+/// the volume's key. What a slot says is `crate::slot`'s.
+pub fn slots(octets: &[u8], key: &[u8; KEY_LEN]) -> Result<[Vec<u8>; 2], String> {
+    let of = |slot| Ok::<_, String>(root(octets, slot, key)?.genesis().to_vec());
+    Ok([of(0)?, of(1)?])
+}
+
+/// The same after QEMU was ended ([`look_after_a_stop`]): the slot of each root
+/// record that isn't torn, the newer one's first. A new slot is in one of them
+/// before it is in the other.
+pub fn slots_after_a_stop(octets: &[u8], key: &[u8; KEY_LEN]) -> Result<Vec<Vec<u8>>, String> {
+    let whole = the_other(octets).map_or(vec![0, 1], |slot| vec![slot]);
+    let roots: Result<Vec<_>, _> = whole.iter().map(|s| root(octets, *s, key)).collect();
+    let mut roots = roots?;
+    roots.sort_by_key(|r| std::cmp::Reverse(r.fields().generation));
+    Ok(roots.iter().map(|r| r.genesis().to_vec()).collect())
 }
 
 /// What a disk has that this build can't start with ([`change`]).

@@ -66,6 +66,7 @@ use crate::link_peer::{self, FAR, NEIGHBOR, Tally};
 use crate::phrase::{self, FIXED, Secrets};
 use crate::ppm::Ppm;
 use crate::root_key;
+use crate::slot::{self, Inside, Other};
 use crate::store_disk::{Change, Numbers, Unlocked, Volume};
 use crate::{
     Flavor, KEY_ENDS, KEY_ENDS_DISKLESS, KEY_ENDS_STORELESS, build, build_dir, esp, fail, image,
@@ -651,6 +652,10 @@ enum Store {
     /// A boot of [`MADE`] leaves a volume, which is then changed. This boot must
     /// leave the partition as it is.
     Changed(Change),
+    /// The node has its identity after this boot. Then its genesis slot is
+    /// replaced by each of these, in both root records, whose tags are right.
+    /// The boot after that must refuse the slot, and leave it as it is.
+    Slots(&'static [(Other, &'static Run)]),
     /// A second disk has a store's partition too, and both must stay empty.
     Two,
     /// Beside a second disk of which nothing can be read.
@@ -3434,12 +3439,11 @@ const KEYS_SECOND: Run = Run {
 /// passphrases: once the client has its signature, and once the pages are
 /// cleared ([`Searched`]).
 ///
-/// - **While the node is up,** each half of the key is in one place, the page
-///   that the boot stub made. The key service doesn't use the page yet. When
-///   it opens its slot with the key, its own copy is there too, and this row
-///   has to allow that one.
+/// - **While the node is up,** the key is in the page that the boot stub made,
+///   which no page table names any more, and once more in the key service's
+///   heap.
 /// - **After the pages are cleared** it is nowhere, and neither is the
-///   volume's key.
+///   volume's key, or a wrapping key that was in the slot.
 /// - The phrases, and what else was derived from them, are nowhere at any time.
 const KEYS_MEMORY: Run = Run {
     name: "keys-memory",
@@ -3473,6 +3477,58 @@ const KEYS_MEMORY_AGAIN: Run = Run {
     qemu: &["-no-shutdown"],
     ..KEYS_SECOND
 };
+
+/// A slot that the node can't open is refused, in words for people, and stays as
+/// it is (C25; ADR 0086, rules 2 and 6): one in the open, as an earlier test
+/// build wrote it, and then the disk's own with one bit changed. Both root
+/// records around it are right. The node is up each time, it makes no identity,
+/// and no client gets a key. What is wrong otherwise, or lost, is in
+/// `crates/keys/tests/start.rs`.
+const KEYS_REFUSED: Run = Run {
+    name: "keys-refused",
+    when: When::Nightly,
+    script: &[(SIGNED, "poweroff")],
+    store: Some(Store::Slots(&[
+        (Other::InTheOpen, &KEYS_IN_THE_OPEN),
+        (Other::Changed, &KEYS_CHANGED),
+    ])),
+    ..KEYS_FIRST
+};
+const KEYS_IN_THE_OPEN: Run = Run {
+    args: "root.keys.test-key=4 root.signs.refused=unknown_format",
+    require: &[
+        "keys: the stored identity isn't encrypted: an old test build wrote it, and only a new \
+         disk helps (erase-node)",
+        "keys: the stored identity has a format of another version",
+        "shutdown: keys: finished, after ",
+    ],
+    ..KEYS_CHANGED
+};
+const KEYS_CHANGED: Run = Run {
+    name: "keys-refused",
+    args: "root.keys.test-key=4 root.signs.refused=sealed",
+    require: &[
+        "keys: the stored identity can't be opened, and stays as it is: it needs the passphrase \
+         of this disk",
+        "keys: if that is lost, erase-node gives the disk a new start, without this identity",
+        "shutdown: keys: finished, after ",
+    ],
+    reject: &[
+        " panicked: ",
+        "ended signs ",
+        "ended keys run 1: fault",
+        "storage: the volume has stopped",
+        "keys: the disk is new",
+        "keys: makes the node's identity",
+        "keys: has identity ",
+        SIGNED,
+    ],
+    script: &[(GETS_NO_KEY, "poweroff")],
+    same: &[],
+    ..KEYS_SECOND
+};
+/// What the client says when it has seen that the service has no identity.
+const GETS_NO_KEY: &str = "signs: the service has no identity and gives no key";
 
 /// The key service is started again, and then the storage server, with which
 /// it starts again too (C25). The client binds again each time, and the same
@@ -5473,6 +5529,7 @@ const RUNS: &[Run] = &[
     keys("keys-purposes-1-core", 1, KEYS_PURPOSES),
     keys("keys-purposes-8-cores", 8, KEYS_PURPOSES),
     KEYS_MEMORY,
+    KEYS_REFUSED,
     KEYS_WAIT,
     keys("keys-wait-1-core", 1, KEYS_WAIT),
     keys("keys-wait-8-cores", 8, KEYS_WAIT),
@@ -8965,6 +9022,8 @@ struct Disk<'r> {
 struct Left {
     volume: Volume,
     keys: Unlocked,
+    /// What the genesis slot has inside, of a node with the key service.
+    inside: Option<Inside>,
 }
 
 impl Disk<'_> {
@@ -9022,21 +9081,50 @@ impl Disk<'_> {
     }
 
     /// Looks at the disk after boot `n`, which showed `seen`: the volume must
-    /// be whole, and none of its keys in the log.
+    /// be whole, and none of its keys in the log. Of a node with the key service
+    /// the genesis slot must open, and nothing that was inside may be on the
+    /// disk in the open ([`slot::sealed`]).
     fn look(&self, n: u32, seen: &str) -> Result<Left, String> {
-        self.look_with(n, seen, store_disk::look)
+        self.look_with(n, seen, store_disk::look, slot::sealed)
     }
 
     /// The same after boot `n`, which was `r`. If that ends with a line, QEMU
     /// was ended there, whatever the storage server was writing.
     fn look_after(&self, r: &Run, n: u32, seen: &str) -> Result<Left, String> {
         match r.end {
-            End::Line(_) => self.look_with(n, seen, store_disk::look_after_a_stop),
+            End::Line(_) => {
+                let slot = slot::sealed_after_a_stop;
+                self.look_with(n, seen, store_disk::look_after_a_stop, slot)
+            }
             _ => self.look(n, seen),
         }
     }
 
     fn look_with(
+        &self,
+        n: u32,
+        seen: &str,
+        look: fn(&Path, &[u8; 32]) -> Result<Volume, String>,
+        sealed: fn(&Path, &Unlocked) -> Result<Inside, String>,
+    ) -> Result<Left, String> {
+        let left = self.look_beside_the_slot(n, seen, look)?;
+        if !self.run.images.has_slot_key() {
+            return Ok(left);
+        }
+        let of = |e| format!("the disk after boot {n}: {e}");
+        let inside = sealed(&self.image, &left.keys).map_err(of)?;
+        let told = the_node_is(seen, &inside).map_err(of)?;
+        eprintln!(
+            "xtask: after boot {n}: {inside:?} opens, and none of its keys is on the disk in the open; {told}"
+        );
+        Ok(Left {
+            inside: Some(inside),
+            ..left
+        })
+    }
+
+    /// The same without the slot.
+    fn look_beside_the_slot(
         &self,
         n: u32,
         seen: &str,
@@ -9047,7 +9135,32 @@ impl Disk<'_> {
         let volume = look(&self.image, &keys.key).map_err(of)?;
         eprintln!("xtask: after boot {n}: {volume:?}");
         no_key_in(seen, &keys).map_err(of)?;
-        Ok(Left { volume, keys })
+        Ok(Left {
+            volume,
+            keys,
+            inside: None,
+        })
+    }
+
+    /// Puts another slot on the disk in place of the node's `own`, and boots
+    /// `r`, after which the slot must be there octet for octet.
+    fn refuses(
+        &self,
+        r: &Run,
+        n: u32,
+        other: Other,
+        keys: &Unlocked,
+        own: &[u8],
+    ) -> Result<String, String> {
+        let put = other.put(&self.image, &keys.key, own)?;
+        let seen = self.boot(&self.on(r), n)?;
+        self.look_beside_the_slot(n, &seen, store_disk::look)?;
+        let octets = store_disk::partition(&self.image)?;
+        if store_disk::slots(&octets, &keys.key)? != put {
+            return Err(format!("boot {n} changed a slot that it can't open"));
+        }
+        eprintln!("xtask: after boot {n}: the slot ({other:?}) is as it was");
+        Ok(seen)
     }
 
     /// Boots `r`, whose partition must be the same after it.
@@ -9112,6 +9225,16 @@ fn boot_store(r: &Run, store: Store) -> Result<String, String> {
             }
         }
         Store::Searched(next) => searched(&disk, next),
+        Store::Slots(others) => {
+            let mut seen = disk.boot(r, 1)?;
+            let left = disk.look(1, &seen)?;
+            let octets = store_disk::partition(&disk.image)?;
+            let [own, _] = store_disk::slots(&octets, &left.keys.key)?;
+            for (n, (other, next)) in (2..).zip(others) {
+                seen = disk.refuses(next, n, *other, &left.keys, &own)?;
+            }
+            Ok(seen)
+        }
         Store::SomethingElse => {
             store_disk::put_something_else(&disk.image)?;
             disk.unchanged(r, 1)
@@ -9182,6 +9305,21 @@ fn boot_store(r: &Run, store: Store) -> Result<String, String> {
             }
             Ok(last)
         }
+    }
+}
+
+/// The lines in which a client or the service of a test says which node this
+/// is, as far as there are any.
+const NODE_IS: [&str; 2] = [KEYS_SAME[0], HAS_IDENTITY];
+
+/// Whether each line of a boot that says which node it is means the one whose
+/// slot is on the disk. Gives how many there are.
+fn the_node_is(seen: &str, inside: &Inside) -> Result<String, String> {
+    let node = inside.node.to_string();
+    let words = NODE_IS.map(|before| words_after(seen, before)).concat();
+    match words.iter().find(|w| **w != node) {
+        Some(other) => Err(format!("{inside:?}, and the log says {other}")),
+        None => Ok(format!("lines of the log that name it: {}", words.len())),
     }
 }
 
@@ -9463,9 +9601,11 @@ impl Searched {
     const KEY: &str = "the volume's key";
     const SLOT_KEY: &str = "the slot's key";
     const OBJECT: &str = "an object";
-    /// Where the two halves of the slot's key are in its page
-    /// (`aspis_seal::slot`).
-    const IN_PAGE: [u64; 2] = [16, 32];
+    /// Where the slot's key is in its page (`aspis_seal::slot`).
+    const IN_PAGE: u64 = 16;
+    /// How often it is somewhere else while the node is up: once, in the heap of
+    /// the key service. This was measured on 2026-12-26.
+    const COPIES: usize = 1;
 }
 
 fn searched(disk: &Disk<'_>, next: &Run) -> Result<String, String> {
@@ -9484,7 +9624,7 @@ fn searched(disk: &Disk<'_>, next: &Run) -> Result<String, String> {
             // The first boot has no second one.
             if file == Searched::UP || n == 2 {
                 let up = file == Searched::UP;
-                memory(&disk.dir.join(file), &left.keys, up, has_slot_key)?;
+                memory(&disk.dir.join(file), &left, up, has_slot_key)?;
             }
         }
         // Nothing of the object, as the memory has it, and no key.
@@ -9517,33 +9657,47 @@ fn searched(disk: &Disk<'_>, next: &Run) -> Result<String, String> {
 const AUTHORITY: [u8; Uuid::LEN] = *b"aspis-\x80t\x80est-aut";
 
 /// Searches the machine's memory in `file`, and removes it.
-fn memory(file: &Path, keys: &Unlocked, up: bool, has_slot_key: bool) -> Result<(), String> {
+fn memory(file: &Path, left: &Left, up: bool, has_slot_key: bool) -> Result<(), String> {
     let mut secrets = Secrets::new();
     phrase::phrases(FIXED)
         .iter()
         .for_each(|p| secrets.phrase(&p.0));
-    for (what, key) in keys.each() {
+    for (what, key) in left.keys.each() {
         secrets.octets(what, key);
     }
+    if let Some(inside) = &left.inside {
+        inside.wrapping_keys(&mut secrets);
+    }
     secrets.octets(Searched::OBJECT, &AUTHORITY);
+    let of = |e| format!("{}: {e}", file.display());
     let found = fs::File::open(file).and_then(|f| secrets.find(f));
-    let found = found.map_err(|e| format!("{}: {e}", file.display()))?;
+    let found = found.map_err(of)?;
+    // How often each page with a key is mapped, by its place in the memory.
+    let mut mapped = Vec::new();
+    if up && has_slot_key {
+        let pages = found.iter().map(|(_, at)| at & !0xfff);
+        for page in pages.collect::<std::collections::BTreeSet<_>>() {
+            let times = fs::File::open(file).and_then(|f| phrase::mapped(f, RAM + page));
+            mapped.push((page, times.map_err(of)?.len()));
+        }
+    }
     let _ = fs::remove_file(file);
     let count = |of: &str| found.iter().filter(|(what, _)| *what == of).count();
     let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let named = [
+        Searched::KEY,
+        Searched::SLOT_KEY,
+        slot::WRAPPING_KEY,
+        Searched::OBJECT,
+    ]
+    .map(count);
+    let [key, slot_key, wrapping, object] = named;
     eprintln!(
-        "xtask: {name}: {} halves of the volume's key, {} of the slot's, {} of an object's ID, \
-         and {} of anything else",
-        count(Searched::KEY),
-        count(Searched::SLOT_KEY),
-        count(Searched::OBJECT),
-        found.len()
-            - [Searched::KEY, Searched::SLOT_KEY, Searched::OBJECT]
-                .map(count)
-                .iter()
-                .sum::<usize>(),
+        "xtask: {name}: {key} halves of the volume's key, {slot_key} of the slot's, {wrapping} of \
+         rows' wrapping keys, {object} of an object's ID, and {} of anything else",
+        found.len() - named.iter().sum::<usize>(),
     );
-    let bad = wrong_in_memory(&found, up, has_slot_key);
+    let bad = wrong_in_memory(&found, &mapped, up, has_slot_key);
     match bad.is_empty() {
         true => Ok(()),
         false => Err(format!("in {name}: {}", bad.join(", "))),
@@ -9551,28 +9705,31 @@ fn memory(file: &Path, keys: &Unlocked, up: bool, has_slot_key: bool) -> Result<
 }
 
 /// What is wrong with what was `found` in a machine's memory: what it is, and
-/// its place.
+/// its place. `mapped` says of each page with such a thing how often it is
+/// mapped, if there is a page for the slot's key.
 ///
 /// - **While the node is `up`,** the volume's key must be there, or the search
 ///   is no good. If the boot stub made a page for the slot's key
-///   (`has_slot_key`), each half of that is there once, in one page at its
-///   place, and otherwise the client's objects are there, and no such key.
+///   (`has_slot_key`), that is there [`Searched::COPIES`] times beside that
+///   page, in one piece each, and no process has the page mapped any more. A
+///   row's wrapping key is there too. Otherwise the client's objects are
+///   there, and no slot's key.
 /// - **Once the pages are cleared,** no key is there.
 /// - Nothing else that was looked for is there at any time.
-fn wrong_in_memory(found: &[(&str, u64)], up: bool, has_slot_key: bool) -> Vec<String> {
+fn wrong_in_memory(
+    found: &[(&str, u64)],
+    mapped: &[(u64, usize)],
+    up: bool,
+    has_slot_key: bool,
+) -> Vec<String> {
     let at = |of: &str| -> Vec<u64> {
         let of = found.iter().filter(|(what, _)| *what == of);
         of.map(|(_, at)| *at).collect()
     };
-    let slot_key = at(Searched::SLOT_KEY);
-    let in_page = up && has_slot_key && {
-        let base = slot_key.iter().min().map_or(0, |at| at & !0xfff);
-        slot_key == Searched::IN_PAGE.map(|at| base + at)
-    };
     let allowed = |what: &str| match what {
         Searched::OBJECT => true,
         Searched::KEY => up,
-        Searched::SLOT_KEY => in_page,
+        Searched::SLOT_KEY | slot::WRAPPING_KEY => up && has_slot_key,
         _ => false,
     };
     let mut bad: Vec<String> = found
@@ -9580,14 +9737,46 @@ fn wrong_in_memory(found: &[(&str, u64)], up: bool, has_slot_key: bool) -> Vec<S
         .filter(|(what, _)| !allowed(what))
         .map(|(what, at)| format!("{what} at {:#x}", RAM + at))
         .collect();
-    if up && at(Searched::KEY).is_empty() {
+    if !up {
+        return bad;
+    }
+    if at(Searched::KEY).is_empty() {
         bad.push("no volume's key, so the search is no good".into());
     }
-    if up && has_slot_key && !in_page {
-        bad.push("the slot's key isn't in its page, and there alone".into());
+    if !has_slot_key {
+        if at(Searched::OBJECT).is_empty() {
+            bad.push("no object, so the search is no good".into());
+        }
+        return bad;
     }
-    if up && !has_slot_key && at(Searched::OBJECT).is_empty() {
-        bad.push("no object, so the search is no good".into());
+
+    let times = |at: u64| {
+        let mut of = mapped.iter().filter(|(page, _)| *page == at & !0xfff);
+        of.next().map(|(_, times)| *times)
+    };
+    // Each whole key by its first half, whose second one is behind it.
+    let halves = at(Searched::SLOT_KEY);
+    let (firsts, others): (Vec<_>, Vec<_>) = halves.chunks(2).partition(|k| match k {
+        [a, b] => a + 16 == *b,
+        _ => false,
+    });
+    let in_page = |key: &&&[u64]| key[0] & 0xfff == Searched::IN_PAGE && times(key[0]) == Some(0);
+    if !others.is_empty() {
+        bad.push("half a slot's key".into());
+    }
+    if firsts.iter().filter(in_page).count() != 1 {
+        bad.push("the slot's key isn't in a page that nobody has mapped".into());
+    }
+    if firsts.len() != 1 + Searched::COPIES {
+        let places: Vec<String> = halves.iter().map(|at| format!("{:#x}", RAM + at)).collect();
+        bad.push(format!("the slot's key at {}", places.join(" and ")));
+    }
+    // The storage server keeps the page with the volume's key.
+    if at(Searched::KEY).iter().all(|at| times(*at) == Some(0)) {
+        bad.push("no page with a key is mapped, so the search for that is no good".into());
+    }
+    if at(slot::WRAPPING_KEY).is_empty() {
+        bad.push("no row's wrapping key, so the search is no good".into());
     }
     bad
 }
@@ -10062,7 +10251,11 @@ mod tests {
     #[test]
     fn what_is_found_in_a_memory_is_judged() {
         let (key, slot, object) = (Searched::KEY, Searched::SLOT_KEY, Searched::OBJECT);
-        let wrong = |found: &[(&str, u64)], up, has| wrong_in_memory(found, up, has).len();
+        let row = slot::WRAPPING_KEY;
+        let wrong = |found: &[(&str, u64)], up, has| {
+            let mapped = [(0x5000, 1), (0x7000, 0), (0x9000, 1), (0xc000, 1)];
+            wrong_in_memory(found, &mapped, up, has).len()
+        };
         // With the storage server alone.
         let store = [(key, 0x5010), (key, 0x5020), (object, 0x9000)];
         assert_eq!(wrong(&store, true, false), 0);
@@ -10071,31 +10264,47 @@ mod tests {
         assert_eq!(wrong(&store[2..], false, false), 0);
         assert_eq!(wrong(&store[1..], false, false), 1);
         // A slot's key that no program is there for.
-        let page = [(key, 0x5010), (slot, 0x7010), (slot, 0x7020)];
-        assert_eq!(wrong(&[&store[..], &page[1..]].concat(), true, false), 2);
-        // With the key service: the page, and nothing else.
-        assert_eq!(wrong(&page, true, true), 0);
-        assert_eq!(wrong(&page, false, true), 3);
+        let page = [(slot, 0x7010), (slot, 0x7020)];
+        assert_eq!(wrong(&[&store[..], &page].concat(), true, false), 2);
+
+        // With the key service: the page, its own copy, and a row's key.
+        let own = [(slot, 0x9ca0), (slot, 0x9cb0)];
+        let good = [&store[..2], &page, &own, &[(row, 0x9e00)]].concat();
+        assert_eq!(wrong(&good, true, true), 0);
+        assert_eq!(wrong(&good, false, true), 7);
         assert_eq!(wrong(&[], false, true), 0);
-        for bad in [
-            &[(slot, 0x7010)][..],
-            &[(slot, 0x7020), (slot, 0x7030)],
-            &[(slot, 0x7010), (slot, 0x8020)],
-            &[(slot, 0x7010), (slot, 0x7020), (slot, 0xa010)],
-            &[],
-        ] {
-            let found = [&page[..1], bad].concat();
-            assert!(wrong(&found, true, true) > 0, "{bad:x?}");
+        assert_eq!(wrong(&store[2..], false, true), 0);
+        // Without any one of these, or with half of another copy or all of it.
+        for n in 0..good.len() {
+            let mut less = good.clone();
+            less.remove(n);
+            assert_eq!(wrong(&less, true, true) == 0, n < 2, "without {n}");
         }
+        assert!(wrong(&good[2..], true, true) > 0);
+        let another = [(slot, 0x9cd0), (slot, 0x9ce0)];
+        for more in [&another[..], &another[..1], &another[1..]] {
+            let more = [&good[..6], more, &good[6..]].concat();
+            assert!(wrong(&more, true, true) > 0, "{more:x?}");
+        }
+        // The page is still mapped, or its place isn't the page's.
+        for elsewhere in [0xc010, 0x7110] {
+            let page = [(slot, elsewhere), (slot, elsewhere + 0x10)];
+            let found = [&store[..2], &page, &own, &[(row, 0x9e00)]].concat();
+            assert_eq!(wrong(&found, true, true), 1, "{elsewhere:#x}");
+        }
+        // A search for mapped pages that finds none.
+        let none = [(0x5000, 0), (0x7000, 0), (0x9000, 0)];
+        assert_eq!(wrong_in_memory(&good, &none, true, true).len(), 1);
+
         // What the stub derived on the way, and a phrase.
         for what in ["the unlock key", "a passphrase, in octets"] {
             for (up, has) in [(true, true), (true, false), (false, true), (false, false)] {
-                let good = match (up, has) {
-                    (true, true) => &page[..],
+                let found = match (up, has) {
+                    (true, true) => &good[..],
                     (true, false) => &store,
                     _ => &[],
                 };
-                let found = [good, &[(what, 0x100)]].concat();
+                let found = [found, &[(what, 0x100)]].concat();
                 assert_eq!(wrong(&found, up, has), 1);
             }
         }
@@ -10150,6 +10359,13 @@ mod tests {
                 assert_eq!(next.images, r.images);
                 assert!(next.store.is_none());
             }
+            if let Some(Store::Slots(others)) = r.store {
+                assert!(!others.is_empty());
+                for (_, next) in others {
+                    assert_eq!((next.name, next.images), (r.name, r.images));
+                    assert!(next.store.is_none());
+                }
+            }
             // A run that names itself would go on for ever.
             let rest: Vec<&Run> = later(r).take(9).collect();
             for next in &rest {
@@ -10169,7 +10385,7 @@ mod tests {
             longest = longest.max(1 + rest.len());
         }
         // The eleven that boot production's own table draw too.
-        assert_eq!((draw, given, longest), (62, 10, 3));
+        assert_eq!((draw, given, longest), (63, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");

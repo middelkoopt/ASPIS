@@ -5,6 +5,9 @@
 //! the node has one, waits until it has, and lets it sign. Whenever the key
 //! service has another run, it does all of that again.
 //!
+//! **With `refused`** it expects a service that can't open its slot instead: the
+//! node has no identity, and the client gets no key ([`refused`]).
+//!
 //! **What it says of the node and its keys** has to be the same each time, in
 //! this boot and in the next one of the disk. `xtask/src/boot_test.rs`
 //! compares the lines.
@@ -15,7 +18,7 @@ use aspis_crypto::composite::CompositeVerifyingKey;
 use aspis_crypto::hash::sha3_256;
 use aspis_interfaces::aspis::keys::manage::v1::{
     methods as managing,
-    types::{Phase, Which, u2},
+    types::{Phase, Problem, Which, u2},
 };
 use aspis_object_id::Uuid;
 use aspis_rt::time;
@@ -24,10 +27,10 @@ use aspis_x509::{Certificate, RealmDomain, UnixTime};
 use idl_rt::view::Str;
 
 use super::{
-    Changes, Manager, Refused, Room, Status, alloc, check, hex, manager, public_key, sign, signer,
-    status, text, u,
+    Changes, Manager, Refused, Room, Status, alloc, check, count, hex, manager, public_key, sign,
+    signer, status, text, u,
 };
-use crate::{Process, opts, sleep_ms};
+use crate::{Process, opts, sleep_ms, stay};
 
 /// The runs of the service that it meets at the most, with two sessions each.
 const RUNS: u64 = 5;
@@ -50,6 +53,15 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     let mut known: Option<Known> = None;
     // Nothing in the boot waits for a key.
     p.ready();
+    let problem = match p.text("refused") {
+        "" => None,
+        "sealed" => Some(Problem::SEALED),
+        "unknown_format" => Some(Problem::UNKNOWN_FORMAT),
+        other => panic!("no problem is called {other}"),
+    };
+    if let Some(problem) = problem {
+        refused(p, &mut room, problem);
+    }
     loop {
         // None if the service ended meanwhile.
         let Some((is, mut manager)) = once(p, &mut room, began) else {
@@ -66,6 +78,29 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
         }
         say!(p, "the service's run has ended");
     }
+}
+
+/// Waits until the service says that it has `problem`, and looks at what it
+/// gives then.
+fn refused(p: &mut Process<'_, '_>, room: &mut Room, problem: Problem) -> ! {
+    let mut manager = manager(p, room);
+    let Some(changes) = Changes::of(p.caller, &mut manager) else {
+        panic!("no eventcount");
+    };
+    let s = loop {
+        let seen = changes.now();
+        match status(&mut manager).zip(seen) {
+            Some((s, _)) if s.phase == Phase::FAILED => break s,
+            Some((_, seen)) => changes.wait(seen, 60_000),
+            None => panic!("the service doesn't answer"),
+        }
+    };
+    assert_eq!(s.problem, Some(problem));
+    assert_eq!((s.node, s.boots, s.incarnation), (None, 0, 0));
+    assert_eq!(count(&mut manager), Some(0), "it has a key");
+    assert_eq!(signer(p, "operational").err(), Some(Refused::NoKey));
+    say!(p, "the service has no identity and gives no key");
+    stay()
 }
 
 /// All of it with one run of the service.

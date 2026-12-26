@@ -267,6 +267,36 @@ impl Secrets {
     }
 }
 
+/// Where a page of a machine's memory is mapped: the places in `from`, all of
+/// that memory, of each word that is a page descriptor of an AArch64 page table
+/// with the address `page` (Arm ARM, VMSAv8-64, 4 KiB pages). The kernel keeps
+/// its other records of a page in words whose last two bits aren't both 1.
+pub fn mapped(mut from: impl Read, page: u64) -> io::Result<Vec<u64>> {
+    const VALID_PAGE: u64 = 0b11;
+    const ADDRESS: u64 = 0x0000_ffff_ffff_f000;
+    let mut found = Vec::new();
+    let (mut piece, mut start) = (vec![0; 16 << 20], 0u64);
+    loop {
+        let mut filled = 0;
+        while filled < piece.len() {
+            match from.read(&mut piece[filled..])? {
+                0 => break,
+                n => filled += n,
+            }
+        }
+        for (n, word) in piece[..filled].as_chunks::<8>().0.iter().enumerate() {
+            let word = u64::from_le_bytes(*word);
+            if word & VALID_PAGE == VALID_PAGE && word & ADDRESS == page {
+                found.push(start + 8 * n as u64);
+            }
+        }
+        if filled < piece.len() {
+            return Ok(found);
+        }
+        start += filled as u64;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,6 +384,27 @@ mod tests {
             assert_eq!(shown(&log(&format!("x {p}!")), &phrases(FIXED)), Some(2));
         }
         assert_eq!(shown(&log("another one"), &phrases("another one")), Some(2));
+    }
+
+    /// A page descriptor with the page's address is found, whatever its
+    /// attributes are, and no other word.
+    #[test]
+    fn a_mapped_page_is_found() {
+        let page = 0x7cb4_0000u64;
+        let mut memory = vec![0; (16 << 20) + 4096];
+        let mut put = |at: usize, word: u64| {
+            memory[at..at + 8].copy_from_slice(&word.to_le_bytes());
+        };
+        put(8, page | 0x0060_0000_0000_0f4b);
+        put((16 << 20) + 80, page | 3);
+        // The page's address alone, a block, another page, and a word at a
+        // place where no descriptor can be.
+        put(160, page);
+        put(168, page | 1);
+        put(176, (page + 0x1000) | 3);
+        put(260, page | 3);
+        assert_eq!(mapped(&memory[..], page).unwrap(), [8, (16 << 20) + 80]);
+        assert_eq!(mapped(&memory[..], 0x4000_0000).unwrap(), [0u64; 0]);
     }
 
     /// Each form of a phrase is found, in one piece or in two, and so is half
