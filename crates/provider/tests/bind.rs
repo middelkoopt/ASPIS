@@ -5,8 +5,11 @@
 //! (ADR 0099, rules 10 and 21). The manager is that of aspis-enforce's own
 //! tests, with its real check.
 
+// Each has aspis-crypto's test reader.
+#[allow(clippy::duplicate_mod)]
 #[path = "../../enforce/tests/common/mod.rs"]
 mod manager;
+#[allow(clippy::duplicate_mod)]
 mod world;
 
 use aspis_call::authorize::Authorizer;

@@ -351,7 +351,11 @@ impl<'a, K: Kernel, P: Page> Stored<'a, K, P> {
             .try_for_each(|n| self.write_page(&mut open, *n, slots, until));
         self.give_up(open);
         written?;
-        self.commit_object(until).map_err(|_| NoAnswer)?;
+        let done = self.commit_object(until);
+        // No message has a row. It is cleared all the same, so that nobody has
+        // to know that.
+        self.objects.clear();
+        done.map_err(|_| NoAnswer)?;
         self.unsure = false;
         Ok(())
     }

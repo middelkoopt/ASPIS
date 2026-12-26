@@ -56,7 +56,7 @@ fn is_whole(stand: &mut Stand, replaced: u32, at: &str) {
         assert!(world.tree_has(world.key), "{at}: the new key isn't there");
         assert!(world.pad().mark.is_none(), "{at}: a mark is left");
         assert_eq!(world.replaced, replaced, "{at}");
-        if replaced % 5 != 0 {
+        if !replaced.is_multiple_of(5) {
             assert!(!world.tree_has(TOKEN_KEY), "{at}: the old key is there");
         }
     }
