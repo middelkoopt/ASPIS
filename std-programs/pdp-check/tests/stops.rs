@@ -719,10 +719,16 @@ fn the_service_stops_while_its_tree_is_read() {
 #[test]
 fn nobody_signs_what_is_stored() {
     let mut world = World::new();
-    world.service.at().life.machine.sim().reset(|_, op| match op {
-        Op::Sign => Fate::Silent { done: false },
-        _ => Fate::Well(MS),
-    });
+    world
+        .service
+        .at()
+        .life
+        .machine
+        .sim()
+        .reset(|_, op| match op {
+            Op::Sign => Fate::Silent { done: false },
+            _ => Fate::Well(MS),
+        });
     let takes = world.takes.clone();
     let answer = world.service.turn(|s| takes.submit(s, &WRITER));
     // The set is on the disk all the same.
