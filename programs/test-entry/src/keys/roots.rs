@@ -10,12 +10,30 @@
 //! **The recovery key stays in this process.** It is on no disk and in no log,
 //! and so are the file's octets in no log. The log has the digest of each
 //! root's public key alone.
+//!
+//! **When all is done, no copy of a recovery key is left here in the open,**
+//! as the ceremony's own program has to see to (the boot test
+//! `keys-root-memory`):
+//!
+//! - every key is in a [`Zeroizing`](aspis_crypto::Zeroizing), whose drop
+//!   clears it;
+//! - each session clears its messages after a call that had one
+//!   (`super::root_key`);
+//! - the heap clears what it frees (`aspis_rt::heap`);
+//! - the calls, the encoders and each move of a key leave copies on the stack.
+//!   So all of the work is done in one frame, and the stack below that is
+//!   overwritten after it.
+//!
+//! What stays is each key's complement, by which the harness knows what to look
+//! for ([`keep`]).
 
 use alloc::vec::Vec;
+use core::hint::black_box;
 
 use aspis_ceremony::disk::{self, Area, Body};
 use aspis_crypto::composite::{CompositeVerifyingKey, prehash};
 use aspis_crypto::hash::sha3_256;
+use aspis_crypto::stack;
 use aspis_interfaces::aspis::keys::manage::v1::{
     errors::Error,
     methods as managing,
@@ -35,6 +53,13 @@ const MESSAGE: &[u8] = b"roots: the message of the boot test";
 const MINE: u64 = 2;
 /// How long a search takes at the least (`programs/key-service/src/test_keys.rs`).
 const SEARCH_MS: u64 = 2_000;
+
+/// How much of the stack is overwritten at the end. The thread has 256 KiB.
+const WIPED: usize = 192 << 10;
+/// The complement of the 16 octets that are before the recovery keys'
+/// complements in this process's memory (`xtask/src/root_key.rs`). The marker
+/// itself is in no image.
+const NOT_MARKER: &[u8; 16] = b"ASPIS-RECOVERY-K";
 
 /// What there is of a root key outside the service.
 struct Saved {
@@ -126,7 +151,15 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     // Nothing in the boot waits for a key.
     p.ready();
     let began = now_ms();
-    let mut with = With::new(p, &mut room);
+    stack::wiped::<WIPED, _>(|| session(p, &mut room));
+    let took = now_ms() - began;
+    say!(p, "all of it is done, after {took} ms");
+    stay();
+}
+
+/// All that has to do with a root key.
+fn session(p: &mut Process<'_, '_>, room: &mut Room) {
+    let mut with = With::new(p, room);
     refused(p, &mut with);
     let public = made(p, &mut with);
     let saved = saved(p, &mut with, public);
@@ -139,7 +172,7 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     }
     say!(p, "the service's run has ended");
     drop(with);
-    let mut with = With::new(p, &mut room);
+    let mut with = With::new(p, room);
     let s = with.until("a spare key", |s| s.spare);
     assert_eq!((s.node, s.root_key), (node, false));
     with.has_none();
@@ -153,9 +186,18 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
 
     restored(p, &mut with, &saved);
     assert_eq!(with.status().node, node, "the node has another identity");
-    let took = now_ms() - began;
-    say!(p, "all of it is done, after {took} ms");
-    stay();
+}
+
+/// Keeps the complement of both seals' recovery keys behind the marker, for as
+/// long as the process lives.
+fn keep(first: &Recovery, second: &Recovery) {
+    let keys = first.iter().chain(second.iter());
+    let kept: Vec<u8> = NOT_MARKER
+        .iter()
+        .chain(keys)
+        .map(|o| !black_box(*o))
+        .collect();
+    black_box(kept.leak());
 }
 
 /// While somebody else has the root key.
@@ -233,6 +275,7 @@ fn saved(p: &mut Process<'_, '_>, with: &mut With<'_>, public: Public) -> Saved 
         root.sealed().as_ref().map_err(|e| *e),
     );
     assert!(first != file && *first_recovery != *recovery);
+    keep(&first_recovery, &recovery);
 
     let mut to = Scratch::open(p);
     if let Err(e) = disk::write(&mut to, Area::RootFile, &Body::of_file(&file)) {
