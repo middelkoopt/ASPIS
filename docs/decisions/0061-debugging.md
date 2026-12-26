@@ -4,7 +4,7 @@
 # 0061. Debugging: the kernel, user threads and crash dumps
 
 - **Status:** Accepted
-- **Date:** 2026-11-25, updated 2026-12-23
+- **Date:** 2026-11-25, updated 2026-12-26
 
 ## Context
 
@@ -62,6 +62,7 @@ Claude drafted this record on 2026-11-25.
 5. **Crash dumps of user processes are ELF core files.** When a process dies of a fault and policy asks for a dump, its fault handler writes one, with the registers of every thread of the process, found through the process's own job (rule 4), and the resident memory, as an object owned by the process's owner and readable as policy allows. Writing dumps needs storage, a Cedar decision and the process manager, so for people's and apps' programs it starts in M7 (C49). Before then, only test builds write such dumps, from their own test code.
    - **The node's own servers are copied another way,** from M4 ([0098](0098-encrypted-copies-of-crashed-servers.md), proposed). No decision is asked for, since the PDP may be what crashed. The file is the same, but it is encrypted, lies outside the object store, and is no object. No node makes one yet.
    - **A dump of the storage server counts as the disk's key.** Its page has the key, and its stack has parts of it. The manifest marks the server `never_debug`, which C49 must honor. A dump of it may be written only in a form that is as well protected as the disk ([0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md)).
+   - **A dump of the key service counts as the node.** It can hold the node's private keys, and the key of the genesis slot, which opens each later slot of that disk until its passphrase is changed ([0086](0086-key-records-and-the-key-service.md), rule 6, proposed). It is `never_debug` too, and the same goes for a dump of it.
 6. **The kernel writes no crash dump.** A kernel panic leaves its report on the UART, on the framebuffer if allowed, and in the log ring ([0042](0042-log-ring-and-panic-path.md), rule 7). The persistent panic region keeps it across a reset, and the next boot's root server logs it ([0082](0082-supervision-of-system-servers.md), rule 8).
    - The stub reserves a RAM region on every boot, where the panic path also writes its record, and the root server reads it on the next boot ([0082](0082-supervision-of-system-servers.md), rule 8).
 
