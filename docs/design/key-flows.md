@@ -543,14 +543,14 @@ sequenceDiagram
         participant K as Kernel
     end
     W->>AS: revoke the branch<br/>at prefix p
-    Note over W,AS: The write path is open
-    AS->>AS: revoked marker at p,<br/>in the next batch
-    AS->>AL: what the marker<br/>removed
-    AS->>AS: sign the root<br/>for epoch n+1
+    AS->>AS: store the marker at p<br/>and the log's entry
+    AS->>AS: have the root of<br/>epoch n+1 signed
+    AS-->>W: epoch n+1
     AS->>NR: new signed root
-    NR->>AS: fetch the<br/>changed branches
-    AS-->>NR: changed branches
-    NR->>NR: verify against<br/>the root
+    NR->>AS: fetch what the<br/>epoch changed
+    AS-->>NR: the changes
+    NR->>NR: work out the root,<br/>and compare
+    AS->>AL: what the marker<br/>removed, soon after
     par managers
         NR->>M: epoch n+1<br/>revokes p
         M->>M: end sessions<br/>tagged under p
@@ -568,18 +568,18 @@ sequenceDiagram
 **Notes**
 
 - **Step 1.** Revocations come from several places. Unbinding a service revokes the grant's branch ([0026](../decisions/0026-realm-as-cloud-provider.md), rule 7). Distrusting an external issuer revokes its authority's branch ([0017](../decisions/0017-openid-federation-membership.md), rule 5), and revoking a deploy revokes its authority's branch ([0026](../decisions/0026-realm-as-cloud-provider.md), rule 11). Policy changes go through the policy service, which checks each one ([0018](../decisions/0018-cedar-policy-language.md), rule 7).
-- **Steps 2–3.** The revoked marker replaces the subtree at the prefix. Its hash commits to the prefix and the epoch, and a proof for any key under the prefix ends at it. Revocation is permanent, and the realm's audit log records what each marker removed ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 3).
-- **Step 4.** The authorization service applies changes in batches. Each batch produces a new root, numbered with a 64-bit epoch and signed ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 4) with the tree-signing key, which is distinct from the root CA's key ([0020](../decisions/0020-realm-certificate-authority.md), rule 1).
-- **Steps 5–8.** Every node holds the tree, or the branches it needs, and follows the signed roots ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 5). Nodes subscribe to new roots and fetch the branches that changed, over ASPIS RPC ([the authorization tree note](authorization-tree.md#4-roots-epochs-and-replication)).
-- **Steps 9–11.** Managers tag each session and capability with the policies that determined its decision and everything else the decision relied on. When a new root revokes any of those branches, the session ends and the kernel capabilities derived from it are revoked ([0019](../decisions/0019-authzen-decision-protocol.md), rule 8; [0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 6). A new `forbid` policy is not a revoked branch, so managers ask for a new decision when a root changes any realm-wide policy, or changes anything a decision relied on without revoking it ([0019](../decisions/0019-authzen-decision-protocol.md), rule 8). They also ask again about the sessions of others, and don't end them at once, when all that was revoked is principals whom only an attribute of the object names, such as its owner. Such a session ends on a no, or if no answer comes in time ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 8, proposed).
-- **Steps 12–13.** Connections that use a revoked certificate close. Revoking a principal's branch or a CA's branch revokes every certificate under it ([0020](../decisions/0020-realm-certificate-authority.md), rule 7).
-- **Steps 14–15.** Revoking a publisher's branch withdraws all its catalog entries in one epoch ([0028](../decisions/0028-discovery-and-realm-catalog.md), rule 4).
+- **Step 2.** The revoked marker replaces the subtree at the prefix. Its hash commits to the prefix and the epoch, and a proof for any key under the prefix ends at it. Revocation is permanent, and the realm's audit log records what each marker removed ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 3). The marker, the log's entry and the root's body are stored in one commit, and only then is the root signed ([0091](../decisions/0091-the-authorization-service-and-signed-roots.md), rule 3, proposed, which draws one set of changes in full).
+- **Steps 3–4.** The authorization service applies changes in sets, and answers once the root is signed. Each set produces a new root, numbered with a 64-bit epoch and signed ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 4) with the tree-signing key, which is distinct from the root CA's key ([0020](../decisions/0020-realm-certificate-authority.md), rule 1).
+- **Steps 5–8.** Every node holds the tree, or the branches it needs, and follows the signed roots ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 5). Nodes subscribe to new roots and fetch what changed, over ASPIS RPC ([the authorization tree note](authorization-tree.md#4-roots-epochs-and-replication)). That is C30b's. On the service's own node a replica hears of a new root by an eventcount, and asks for it ([0091](../decisions/0091-the-authorization-service-and-signed-roots.md), rule 11, proposed).
+- **Step 9.** What was beneath the marker is cleared away after that, in pieces, and each piece is an entry of the log. A revocation doesn't wait for it.
+- **Steps 10–12.** Managers tag each session and capability with the policies that determined its decision and everything else the decision relied on. When a new root revokes any of those branches, the session ends and the kernel capabilities derived from it are revoked ([0019](../decisions/0019-authzen-decision-protocol.md), rule 8; [0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 6). A new `forbid` policy is not a revoked branch, so managers ask for a new decision when a root changes any realm-wide policy, or changes anything a decision relied on without revoking it ([0019](../decisions/0019-authzen-decision-protocol.md), rule 8). They also ask again about the sessions of others, and don't end them at once, when all that was revoked is principals whom only an attribute of the object names, such as its owner. Such a session ends on a no, or if no answer comes in time ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 8, proposed).
+- **Steps 13–14.** Connections that use a revoked certificate close. Revoking a principal's branch or a CA's branch revokes every certificate under it ([0020](../decisions/0020-realm-certificate-authority.md), rule 7).
+- **Steps 15–16.** Revoking a publisher's branch withdraws all its catalog entries in one epoch ([0028](../decisions/0028-discovery-and-realm-catalog.md), rule 4).
 - **Not drawn.** Revoking a workload's branch also stops the realm issuing its Subordinate Statement, and marks its keys revoked in the realm's historical-keys endpoint ([0017](../decisions/0017-openid-federation-membership.md), rule 11).
 - **Partitions.** The PDP keeps deciding from the node's replica, within the staleness bound ([0019](../decisions/0019-authzen-decision-protocol.md), rule 3). The bound is 10 minutes by default, and each realm may choose from 2 minutes to 24 hours. The project owner decided this on 2026-12-22 ([design backlog](design-backlog.md), D68). Past the bound, managers refuse any new bind they can't confirm, and existing sessions last no longer than their tokens ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 7). Catalog lookups keep answering, marked with their epoch ([0028](../decisions/0028-discovery-and-realm-catalog.md), rule 6).
 - **Open.**
-  - The write path from each writer into the authorization service. C30a proposes one ([design backlog](design-backlog.md), D70).
-  - The distribution protocol ([the authorization tree note](authorization-tree.md#6-open-questions)). C30a proposes an epoch for each set of changes (D68).
-  - The audit log: no decision yet says where it lives or how it is read. C30a proposes the authorization service (D72).
+  - How roots reach other nodes ([the authorization tree note](authorization-tree.md#6-open-questions)), with C30b.
+  - [0091](../decisions/0091-the-authorization-service-and-signed-roots.md) proposes the write path (rules 1 to 4), an epoch for each set of changes (rule 2), and the audit log in the authorization service (rules 8 and 9). It isn't accepted yet.
 
 ## 9. Deploying a change
 

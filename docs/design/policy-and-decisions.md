@@ -80,7 +80,7 @@ flowchart LR
 | Policy enforcement point (PEP) | Object managers, at bind time |
 | Policy decision point (PDP) | A server on every node, plus a realm endpoint for outside callers |
 | Policy information point | The principal tree (principals, groups: [0018](../decisions/0018-cedar-policy-language.md), rule 3; [0019](../decisions/0019-authzen-decision-protocol.md), rule 5); managers (resource attributes); verified tokens (context) |
-| Policy administration point | The realm policy service, which validates changes and writes them into the authorization tree. The realm's authorization service applies them in batches and signs each root ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 4) |
+| Policy administration point | The realm policy service, which validates changes and writes them into the authorization tree. The realm's authorization service applies them, one set of changes for each epoch, and signs each root ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 4) |
 
 ## 4. Mapping ASPIS onto Cedar and AuthZEN
 

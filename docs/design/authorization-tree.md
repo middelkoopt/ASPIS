@@ -3,7 +3,7 @@
 
 # Authorization tree: permissions and revocation with a sparse Merkle tree
 
-*2026-11-24, updated 2026-12-25. Input to the design session. The decisions it led to are recorded in [ADR 0016](../decisions/0016-authorization-sparse-merkle-tree.md). The format is in [ADR 0084](../decisions/0084-the-authorization-trees-format.md), which is **Proposed**: its choices are Claude's defaults, and C27 built the library `crates/tree` on them. Where this note states the format, it restates that record.*
+*2026-11-24, updated 2026-12-26. Input to the design session. The decisions it led to are recorded in [ADR 0016](../decisions/0016-authorization-sparse-merkle-tree.md). The format is in [ADR 0084](../decisions/0084-the-authorization-trees-format.md), which is **Proposed**: its choices are Claude's defaults, and C27 built the library `crates/tree` on them. Where this note states the format, it restates that record.*
 
 1. [The tenet](#1-the-tenet)
 2. [Sparse Merkle trees in brief](#2-sparse-merkle-trees-in-brief)
@@ -136,12 +136,13 @@ Revocation replaces the subtree at a prefix with a marker node:
 
 ## 4. Roots, epochs and replication
 
-- **Signed roots.** The realm's authorization service, part of the realm registry, applies changes in batches. Each batch produces a root numbered with a 64-bit unsigned epoch and signed with the realm's tree-signing key ([0003](../decisions/0003-hybrid-post-quantum-cryptography.md); [0020](../decisions/0020-realm-certificate-authority.md), rule 1), playing the role of Certificate Transparency's signed tree head.
+- **Signed roots.** The realm's authorization service applies changes in sets, each of which comes from one writer. Each set produces a root numbered with a 64-bit unsigned epoch and signed with the realm's tree-signing key ([0003](../decisions/0003-hybrid-post-quantum-cryptography.md); [0020](../decisions/0020-realm-certificate-authority.md), rule 1), playing the role of Certificate Transparency's signed tree head.
   - The signed part is a body of 193 or 205 octets: the realm, the signing key's generation and ID, the epoch, the hash of the previous root's body, the tree's root, the audit log's hash and, if known, the date ([0084](../decisions/0084-the-authorization-trees-format.md), rule 11).
   - A newer generation of the signing key comes first, then the epoch. So a thief of an old key can't outrun its replacement by signing high epochs (rule 12).
   - Two bodies for one epoch are a fork, and so is a second key under one generation. A node compares each root with the last one it took, also a root that comes one epoch late. If it sees a fork, it takes no more roots of that key generation, and its tree goes stale.
-- **Distribution.** Nodes subscribe to new roots and fetch the branches that changed, over ASPIS RPC.
-- **Staleness.** Each node tracks the age of its newest root. A root's date is optional, so a revocation never waits for a clock. Past a policy bound, its managers refuse new binds they can't confirm (fail closed). Existing sessions end no later than their tokens.
+- **What the service does around that,** in which order it stores and signs, and how it keeps the audit log, is [0091](../decisions/0091-the-authorization-service-and-signed-roots.md)'s, which is Proposed, with a sequence diagram of one set.
+- **Distribution.** Nodes subscribe to new roots and fetch what each epoch changed, over ASPIS RPC (C30b). On the service's own node a replica asks for the newest root every 30 s, and at once when the service's eventcount advances ([0091](../decisions/0091-the-authorization-service-and-signed-roots.md), rule 11, proposed).
+- **Staleness.** Each node counts how long ago its newest root was last confirmed as the newest. A root's date is optional and plays no part, so a revocation never waits for a clock. Past the bound in the realm's record, its managers refuse new binds they can't confirm (fail closed). Existing sessions end no later than their tokens.
 - **Scaling.** If one writer isn't enough, subtrees can be sharded by prefix and their roots combined.
 
 ## 5. How it fits the rest of ASPIS
@@ -168,7 +169,7 @@ The project owner decided three questions on 2026-12-22:
 - **What a node may hold** (D69). Every node may hold the whole tree for now. This is to be looked at again before nodes stand in places that the realm doesn't control.
 - **The old tree after a restore** (D69). It isn't used until somebody with the root key's file and its recovery key has looked through it. Until then the realm grants no new access.
 
-C30a's part 1 answers the rest with Claude's defaults, which are proposed and not settled. Their record comes with its part 2, and the [design backlog](design-backlog.md) has them under D68 to D72:
+[0091](../decisions/0091-the-authorization-service-and-signed-roots.md) answers the rest. It is Proposed, so they aren't settled, and C30a is built on it. The [design backlog](design-backlog.md) has them under D68 to D72:
 
 - **The tree certificate and the root's CRL,** and what a node keeps of them (D68). The tree-signing certificate's record names the realm as its principal.
 - **Root distribution** on the service's own node (D68). Between nodes it is C30b's.
