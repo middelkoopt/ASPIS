@@ -39,7 +39,7 @@ The choices, for the defaults that shape the others:
 1. **A program holds the ceremony, and it is in one image alone.**
    - `programs/ceremony` runs the ceremony. All that it decides is in the library `crates/ceremony`, which tests on the host run on a modeled node.
    - The boot manifest has it as `founding`, in the image that `cargo xtask found` boots. It runs once, and isn't started again by itself. No other image has it, so a node that runs every day has no program with these rights.
-   - Its rights are: to make and to certify the node's keys, and to use the realm's root key; to sign with the keys of the RPC CA and the HTTPS CA; to call `found`; to confirm the time; to store one object as the realm's provider; to take sequence numbers; to draw entropy; and to read and write the second disk.
+   - Its rights are: to make and to certify the node's keys, and to use the realm's root key; to sign with the keys of the RPC CA and the HTTPS CA; to call `found`, and to read the tree; to read the date and to confirm it; to store one object as the realm's provider; to take sequence numbers; to draw entropy; and to read and write the second disk.
    - It is `never_debug`: nobody may attach a debugger to it, and nothing keeps a copy of its memory when it crashes ([0098](0098-encrypted-copies-of-crashed-servers.md), rule 1).
    - Its heap clears each block that it frees. Its stack is cleared after each step.
 
@@ -115,6 +115,7 @@ The choices, for the defaults that shape the others:
     - **What a person sees after a restore.** Nobody is shown the old tree yet before it is taken over, and no command unlocks the keys of a restored node. So a copy of a founded node's disk is no working backup today.
     - **A node with a screen of its own.** Rule 8 is for QEMU on a Mac. How a person answers at the node itself is open.
     - **The realm's fingerprint.** It is in the founding's log. The command doesn't show it, though whoever brings a second node into the realm has to compare it ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 1).
+    - **The certificate policy as a text.** The certificates name the realm's policy by its number. The document that says what it promises ([0020](0020-realm-certificate-authority.md), rule 8) isn't written.
 
 11. **A production build refuses.** It says that it can't found a realm, since ASPIS has no enterprise number of its own, and that nothing was changed. Two more things are missing beside the number: a way for the ceremony to turn the node off, where `found` uses the test builds' boot monitor, and an answer to who runs the person's side.
 
@@ -132,7 +133,7 @@ The choices, for the defaults that shape the others:
 - **No person has founded a realm yet.** The fuzzing campaigns for the ceremony's records are owed, and CI hasn't run the nightly rows.
 - **Nobody outside ASPIS has reviewed the hand-over, or the seal of the root key's file.** Both use reviewed algorithms in a construction of ASPIS's own.
 - **Losing power is safe.** 976 losses of power, at 325 writes of a founding, left no realm or a whole one each time.
-- **Still open:** rule 10's four points, the production build's way (rule 11), and how a node other than the first is brought in, which is [0095](0095-admission-enrollment-and-the-rpc-ca.md)'s.
+- **Still open:** rule 10's five points, the production build's way (rule 11), and how a node other than the first is brought in, which is [0095](0095-admission-enrollment-and-the-rpc-ca.md)'s.
 
 ## References
 
