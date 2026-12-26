@@ -38,3 +38,7 @@ path = "tests/pads.rs"
 [[test]]
 name = "hostile"
 path = "tests/hostile.rs"
+
+[[test]]
+name = "errands"
+path = "tests/errands.rs"

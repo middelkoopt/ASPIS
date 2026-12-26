@@ -6,6 +6,8 @@
 //!
 //! - [`pads`]: the pads, the programs that run in them, and what each may do.
 //! - [`typed`]: the keys of a program that takes them itself.
+//! - [`errands`]: what dm asks of managers for whoever is logged in, on a
+//!   second thread, so that the first never waits.
 //! - [`limits`]: every bound, with its reason.
 //!
 //! Windows, keys, commands and the picture come in the next step.
@@ -18,6 +20,7 @@
 
 extern crate alloc;
 
+pub mod errands;
 pub mod limits;
 pub mod pads;
 mod rate;
