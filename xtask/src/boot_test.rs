@@ -3676,8 +3676,8 @@ const AUTHZ: Run = Run {
         "keys: has identity 1 of this disk, at its start 1",
         "authz: there is no realm yet",
         "authz: serves the realm's tree at epoch 1, by its key 1",
-        "realm: there is no realm, no root, and nobody can change anything",
-        "realm: the replica has the root of epoch 1",
+        NO_REALM,
+        FIRST_ROOT,
         "realm: each writer's set made one epoch",
         "realm: no writer may change another's tree",
         "realm: the certificate was listed, and is revoked",
@@ -3708,15 +3708,24 @@ const AUTHZ: Run = Run {
         "authz: the tree is damaged",
         "authz: nobody knows whether a commit was stored",
     ],
-    // The first step waits for a whole boot, and for all that the client does.
     limit_s: LONG,
-    script_step: LONG,
-    script: &[(REALM_IS_WELL, "jobs"), ("jobs of authz: ", "poweroff")],
+    script_step: WHOLE_BOOT,
+    script: &[
+        // Two steps on the way, which the client says one after the other: the
+        // boot alone may take most of a step's time on a slow machine.
+        (NO_REALM, ""),
+        (FIRST_ROOT, ""),
+        (REALM_IS_WELL, "jobs"),
+        ("jobs of authz: ", "poweroff"),
+    ],
     end: End::Off(OPERATOR),
     off_within_s: 60,
     store: Some(Store::Once),
     ..EMPTY
 };
+/// What the client says before it founds the realm, and once it is founded.
+const NO_REALM: &str = "realm: there is no realm, no root, and nobody can change anything";
+const FIRST_ROOT: &str = "realm: the replica has the root of epoch 1";
 /// What the client says at its end.
 const REALM_IS_WELL: &str = "realm: the realm is as it should be";
 
@@ -3760,7 +3769,12 @@ const AUTHZ_AGAIN: Run = Run {
         "authz: nobody knows whether a commit was stored",
         "shutdown: ",
     ],
-    script: &[("realm: the service may start again", "restart authz")],
+    script: &[
+        // A step on the way. The service says it at its start, and the client's
+        // line comes once it has founded a realm there and changed it.
+        ("authz: there is no realm yet", ""),
+        ("realm: the service may start again", "restart authz"),
+    ],
     end: End::Line(NEWEST_BODY),
     off_within_s: 0,
     linger_ms: 0,
@@ -3973,11 +3987,20 @@ const AUTHZ_FULL_SECOND: Run = Run {
         "authz: the tree is damaged",
         "authz: nobody knows whether a commit was stored",
     ],
-    script: &[(TREE_IS_WELL, "jobs"), ("jobs of realm: ", "poweroff")],
+    script: &[
+        // Steps on the way, one for each part of what the client measures.
+        ("realm: the tree is full, at epoch ", ""),
+        ("realm: 64 records of 2 KB took ", ""),
+        ("realm: 50 deep deletions took ", ""),
+        (TREE_IS_WELL, "jobs"),
+        ("jobs of realm: ", "poweroff"),
+    ],
     end: End::Off(OPERATOR),
     off_within_s: 60,
-    // It took 95 s here, and a slow machine makes more tries besides.
+    // It took 95 s here, and a slow machine makes more tries besides, each of
+    // them within one step.
     limit_s: LONGER,
+    script_step: LONG,
     store: None,
     ..AUTHZ
 };
