@@ -255,9 +255,10 @@ impl Images {
     /// go by. A change's second has the drivers' and the storage server's rows,
     /// with those of keyboards and the clock's for the balance. Its third has
     /// what needs the network or time servers, the memory server's and, for the
-    /// balance, the entropy service's, and its fourth those of the key service,
-    /// the authorization service, the policy engine, which no other builds, and
-    /// the display server. The night's fourth has what is the longest there.
+    /// balance, those of the entropy service and of the key service. Its fourth
+    /// has those of the authorization service, the policy engine, which no other
+    /// builds, and the display server. A realm's root key is in the first, for
+    /// the balance. The night's fourth has what is the longest there.
     /// Its third has the IP server's rows, the calls between two nodes, the
     /// authorization service's and the rows of production's own table, and the
     /// fourth those of the time from public servers, the policy decision
@@ -274,15 +275,14 @@ impl Images {
             | Images::Nts
             | Images::NtsKept
             | Images::Entropy
+            | Images::Keys
+            | Images::KeysPurposes
+            | Images::KeysWait
                 if when == When::Change =>
             {
                 3
             }
-            Images::Keys
-            | Images::KeysPurposes
-            | Images::KeysWait
-            | Images::KeysRoot
-            | Images::Authz
+            Images::Authz
             | Images::PdpServes
             | Images::PdpEnds
             | Images::PdpRestore
@@ -305,6 +305,7 @@ impl Images {
             {
                 3
             }
+            Images::KeysRoot if when == When::Change => 1,
             Images::KeysPurposes if when == When::Nightly => 1,
             Images::Nts
             | Images::NtsKept
