@@ -3,7 +3,7 @@
 
 # The realm as its own certificate authority
 
-*2026-11-24, updated 2026-12-24. Input to the design session. The decisions it led to are recorded in [ADR 0020](../decisions/0020-realm-certificate-authority.md). The exact certificate profile is ADR 0083's, which is Proposed.*
+*2026-11-24, updated 2026-12-26. Input to the design session. The decisions it led to are recorded in [ADR 0020](../decisions/0020-realm-certificate-authority.md). The exact certificate profile is ADR 0083's, which is Proposed.*
 
 1. [The tenet](#1-the-tenet)
 2. [Standards status](#2-standards-status-december-2026)
@@ -323,7 +323,7 @@ sequenceDiagram
 
 - **Lifetimes:** the root's, the intermediates', the actual end-entity lifetime under the seven-day ceiling, and when renewal starts. [0083](../decisions/0083-the-certificate-profile-and-its-library.md), rule 8, which is Proposed, gives the lifetimes. A node's certificate is renewed from 40% to 50% of the way through its life, by [0095](../decisions/0095-admission-enrollment-and-the-rpc-ca.md), rule 8, which is Proposed too.
 - **The root's algorithm.** Either `id-MLDSA65-RSA3072-PSS-SHA512` everywhere, or `id-MLDSA87-Ed448-SHAKE256` for the root. The root's signature sits in every intermediate certificate, so the stronger option would add about 1.0 KB to every handshake. Decided: [0020](../decisions/0020-realm-certificate-authority.md), rule 2: `id-MLDSA65-RSA3072-PSS-SHA512` everywhere, the root included.
-- **Key custody:** how intermediates' keys are protected on boards without a TPM. Decided for the root by the project owner, 2026-12-22: its key is kept as an encrypted file on removable media, with a long random recovery key that is shown once. The ceremony itself is built on the host as Claude's defaults, and no record settles it yet ([design backlog](design-backlog.md#m4-a-founding-node-with-an-identity), D79).
+- **Key custody:** how intermediates' keys are protected on boards without a TPM. Decided for the root by the project owner, 2026-12-22: its key is kept as an encrypted file on removable media, with a long random recovery key that is shown once. The ceremony itself is proposed in [0094](../decisions/0094-the-realm-ceremony-on-one-node.md), as Claude's defaults, and built in test builds. How the key comes back to a node for a new CRL isn't built ([design backlog](design-backlog.md#m4-a-founding-node-with-an-identity), D79).
 - **Certificate records in the tree:** their layout. Proposed: [0084](../decisions/0084-the-authorization-trees-format.md), rules 4 and 9. A certificate's key is a part of a hash of its issuer's ID, the week it expires in and its serial number, and its record holds what a peer checks in a handshake. The profiles are numbered in [0083](../decisions/0083-the-certificate-profile-and-its-library.md), and a replica judges them.
 - **Identity URIs:** the path layout, and which WIMSE revision to pin. [0022](../decisions/0022-spiffe-and-wimse-workload-identity.md) settled the scheme as `spiffe`. Decided for the path layout: [0022](../decisions/0022-spiffe-and-wimse-workload-identity.md), rule 2: `spiffe://<realm-domain>/<object-id-text>`. Which revision to pin is still open.
 - **Hosts that aren't ASPIS nodes** but serve names in the realm's domain: how they obtain certificates, whether through ACME (RFC 8555) or EST (RFC 7030).

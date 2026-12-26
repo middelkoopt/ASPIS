@@ -22,7 +22,7 @@
 Everything that the node stored on its disk: its objects, its settings and its keys. The disk itself isn't damaged.
 
 - **Other nodes of the realm aren't affected** by that. What they hold a copy of is still there. A node that is set up again is a new node to the realm.
-- **On a realm's first node, the realm's access rules are lost too,** as long as no other node has them. A saved copy of these rules is planned, which the root key file and its recovery key open together. It isn't built yet (chunk C36 of the [build plan](build-plan.md)). It won't open the disk.
+- **On a realm's first node, the realm's access rules are lost too,** as long as no other node has them. With only one node that is the whole realm. The root key's disk and the recovery key don't bring it back today. [Found a new realm](founding-a-realm.md) on a new disk. A saved copy of these rules is planned, which the root key file and its recovery key open together. It isn't built yet (chunk C36 of the [build plan](build-plan.md)). It won't open the disk.
 
 ## Using the disk again
 

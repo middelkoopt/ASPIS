@@ -5,7 +5,7 @@
 
 *2026-12-24, updated 2026-12-31. How to log in, work with windows and type commands on an ASPIS node. For the person who sits down at the machine. It rests on [ADR 0011](../decisions/0011-dm-window-system.md) (the window system), [0031](../decisions/0031-abnf-is-not-a-command-language.md) (the command language isn't a protocol grammar), [0105](../decisions/0105-the-command-language.md) (the command language, proposed), [0103](../decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md) (F12 and who gets the keys, proposed), [0106](../decisions/0106-dm-pads-and-keys.md) (windows, pads and dm's keys, proposed), [0099](../decisions/0099-the-token-profile-and-login.md) (the login, proposed) and [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) (the disk's passphrase, proposed). What the login pad looks like is still to be written down.*
 
-> **Nearly none of this can be typed yet.** ASPIS has no login and no windows today. Only three parts can be seen: the start in QEMU, the rights legend among the start messages, and the question for the disk's passphrase, which a node with a store on its disk asks at each start. Two more parts are built, and wait for the login. What [part 2](#2-windows-and-pads) says about windows, pads and keys is a library with tests: no program uses it for a screen yet, and no window has been on one. The commands of [part 3](#3-commands) run, but only in a test, where a program types them and compares what comes back. This guide describes what is being built, so that you can see how it will work, and so that the builders have one text to follow. Where the finished system differs, this guide gets corrected. The [status in the README](../../README.md#status) says what runs today.
+> **Nearly none of this can be typed yet.** ASPIS has no login and no windows today. Only four parts can be seen: [the founding of a realm](#set-up-a-realm-once-first), the start in QEMU, the rights legend among the start messages, and the question for the disk's passphrase, which a node with a store on its disk asks at each start. Two more parts are built, and wait for the login. What [part 2](#2-windows-and-pads) says about windows, pads and keys is a library with tests: no program uses it for a screen yet, and no window has been on one. The commands of [part 3](#3-commands) run, but only in a test, where a program types them and compares what comes back. This guide describes what is being built, so that you can see how it will work, and so that the builders have one text to follow. Where the finished system differs, this guide gets corrected. The [status in the README](../../README.md#status) says what runs today.
 
 **The marks.** Each command, key and feature has one of these:
 
@@ -63,18 +63,23 @@ The [README's status](../../README.md#status) has this list too, under "Building
 
 ### Set up a realm, once (first)
 
-Before anybody can log in, somebody creates the realm. On a Mac, a command of the build tool will do it. Its name is planned as `cargo xtask found`, and it doesn't exist yet.
+Before anybody can log in, somebody creates the realm. On a Mac, a command of the build tool does it. **It exists already,** though nobody can log in afterwards yet:
 
-1. It asks for the realm's name, the time and the name of the first administrator. **The realm's name is permanent.** A new name means a new realm.
-2. It creates the realm. This takes a while in QEMU, since several keys are made.
+```text
+cargo xtask found --test-build
+```
+
+1. It asks for the realm's name, the name of the first administrator, whether the Mac's clock is right, and a passphrase for the node's disk. **The realm's name is permanent.** A new name means a new realm.
+2. It starts a new node, which creates the realm. This takes some minutes in QEMU, since several keys are made.
 3. It shows two secrets in the Mac's terminal, once:
-   - **a one-time code,** with which the first administrator logs in the first time;
-   - **the recovery key,** a long random key that belongs to the root key's file.
+   - **the recovery key,** a long random key that belongs to the root key's file;
+   - **a one-time code,** with which the first administrator logs in the first time.
 4. It asks you to type the recovery key back. If you don't, no realm is kept.
+5. It says how to start the node.
 
-You also get the **root key's file**, on a disk image of its own. Keep that file and the recovery key in two different places. Whoever has both has the realm's most important key. Your terminal may keep what it showed, so close it afterwards.
+You get two files. One is the node's disk. The other has the **root key's file**. Keep that one and the recovery key in two different places, neither of them the Mac. Whoever has both has the realm's most important key. Your terminal may keep what it showed, so close it afterwards.
 
-At which point of this you choose the disk's passphrase isn't described yet **(open)**. A pad on ASPIS's own screen that does all this comes **(later)**.
+[Founding a realm](../design/founding-a-realm.md) says all of this in full: what to have ready, what to write down, where to keep it, and what is lost without it. A pad on ASPIS's own screen that does all this comes **(later)**.
 
 ### Start it in QEMU on a Mac (first)
 
@@ -91,7 +96,7 @@ This command exists already, but today the window shows no login. This is what w
 3. **ASPIS's logo, the rights legend and the start messages.**
 4. **The login pad.** The start messages go away.
 
-The command as it stands here names no disk. `cargo xtask run` also has the option `--disk <file>`, which starts a disk image that exists already, and keeps what ASPIS writes to it. Whether a realm's disk is started the same way isn't settled **(open)**.
+The command as it stands here names no disk. `cargo xtask run` also has the option `--disk <file>`, which starts a disk image that exists already, and keeps what ASPIS writes to it. A realm's disk is started that way today, in the terminal and without a window: `cargo xtask found` prints the whole command at its end. **Don't rename or move that disk.** The node takes it for another machine then, and locks the realm's keys. How it will be started with a window isn't settled **(open)**.
 
 Closing QEMU's window is like pulling the plug. Use `shut` instead.
 
