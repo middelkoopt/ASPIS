@@ -140,7 +140,7 @@ fn add(to: &mut String, text: fmt::Arguments<'_>) -> Result<(), NoMemory> {
 
 /// Runs a command of the shell's own. None if it has none of this name. `keys`
 /// are the function keys, which dm's table has.
-pub fn call<'a, K: Kernel>(
+pub fn call<'a, K: Kernel + 'a>(
     run: &mut Run<'_, 'a, K, Hands<'a, K>>,
     memory: &mut Memory,
     keys: &[Key<'_>],
@@ -154,7 +154,7 @@ pub fn call<'a, K: Kernel>(
     })
 }
 
-fn wd<'a, K: Kernel>(
+fn wd<'a, K: Kernel + 'a>(
     run: &mut Run<'_, 'a, K, Hands<'a, K>>,
     memory: &mut Memory,
 ) -> Result<(), Halt> {
@@ -170,7 +170,7 @@ fn wd<'a, K: Kernel>(
     run.did_to(run.setting().directory)
 }
 
-fn topic<'a, K: Kernel>(
+fn topic<'a, K: Kernel + 'a>(
     run: &mut Run<'_, 'a, K, Hands<'a, K>>,
     keys: &[Key<'_>],
 ) -> Result<(), Halt> {
@@ -187,7 +187,7 @@ fn topic<'a, K: Kernel>(
     run.shows(lines)
 }
 
-fn lo<'a, K: Kernel>(run: &mut Run<'_, 'a, K, Hands<'a, K>>) -> Result<(), Halt> {
+fn lo<'a, K: Kernel + 'a>(run: &mut Run<'_, 'a, K, Hands<'a, K>>) -> Result<(), Halt> {
     let opts = run.sends(&[])?;
     match run.world().log_out(&opts) {
         Ok(()) => {
@@ -222,7 +222,7 @@ impl When {
     }
 }
 
-fn stcode<'a, K: Kernel>(
+fn stcode<'a, K: Kernel + 'a>(
     run: &mut Run<'_, 'a, K, Hands<'a, K>>,
     memory: &Memory,
 ) -> Result<(), Halt> {

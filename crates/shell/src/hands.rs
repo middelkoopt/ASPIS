@@ -46,7 +46,7 @@ use crate::{
 };
 
 /// What the second thread is made of.
-pub struct Parts<'a, K: Kernel> {
+pub struct Parts<'a, K: Kernel + 'a> {
     pub caller: Caller<'a, K>,
     /// A copy of the shell's session with dm.
     pub pad: Pad<'a, K>,
@@ -63,7 +63,7 @@ pub struct Parts<'a, K: Kernel> {
 }
 
 /// See the [module](self).
-pub struct Hands<'a, K: Kernel> {
+pub struct Hands<'a, K: Kernel + 'a> {
     parts: Parts<'a, K>,
     /// The job that runs, or 0.
     job: u64,
@@ -95,7 +95,7 @@ fn no_answer() -> Failure {
     }
 }
 
-impl<'a, K: Kernel> Hands<'a, K> {
+impl<'a, K: Kernel + 'a> Hands<'a, K> {
     pub fn new(parts: Parts<'a, K>) -> Self {
         Hands {
             parts,
@@ -293,7 +293,7 @@ fn cut(text: &str) -> &str {
     text.get(..text.floor_char_boundary(TEXT)).unwrap_or("")
 }
 
-impl<'a, K: Kernel> World<'a, K> for Hands<'a, K> {
+impl<'a, K: Kernel + 'a> World<'a, K> for Hands<'a, K> {
     fn caller(&self) -> Caller<'a, K> {
         self.parts.caller.clone()
     }

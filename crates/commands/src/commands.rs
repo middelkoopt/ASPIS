@@ -21,7 +21,7 @@ pub use terms::ALL as TERMS;
 
 /// Runs a command to its end. None for the filters, and for those that are the
 /// shell's own: `wd`, `help`, `stcode` and `lo`.
-pub fn call<'a, K: Kernel, W: World<'a, K>>(
+pub fn call<'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'_, 'a, K, W>,
 ) -> Option<Result<(), Halt>> {
     Some(match run.asked().command.name {

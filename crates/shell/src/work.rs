@@ -19,7 +19,7 @@ use crate::{
 pub const PROMPT: &str = "$ ";
 
 /// See the [module](self).
-pub struct Worker<'a, K: Kernel> {
+pub struct Worker<'a, K: Kernel + 'a> {
     hands: Hands<'a, K>,
     memory: Memory,
     /// Which build of ASPIS this is, for `-version`.
@@ -28,7 +28,7 @@ pub struct Worker<'a, K: Kernel> {
     keys: &'a [Key<'a>],
 }
 
-impl<'a, K: Kernel> Worker<'a, K> {
+impl<'a, K: Kernel + 'a> Worker<'a, K> {
     pub fn new(hands: Hands<'a, K>, build: &'a str, keys: &'a [Key<'a>]) -> Self {
         Worker {
             hands,

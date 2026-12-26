@@ -45,7 +45,7 @@ fn u() -> Unknown<'static> {
 }
 
 /// The paths that were given. Each has been checked to be one.
-fn paths<'r, 'a, K: Kernel, W: World<'a, K>>(
+fn paths<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &Run<'r, 'a, K, W>,
 ) -> impl Iterator<Item = &'r [u8]> + use<'r, 'a, K, W> {
     let count = run.asked().arguments.len();
@@ -57,7 +57,9 @@ fn paths<'r, 'a, K: Kernel, W: World<'a, K>>(
 }
 
 /// Lists directories, and describes what isn't one.
-pub fn ld<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> Result<(), Halt> {
+pub fn ld<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
+    run: &mut Run<'r, 'a, K, W>,
+) -> Result<(), Halt> {
     let itself = run.asked().has("ent");
     let methods: &[&str] = if itself {
         &["walk"]
@@ -78,7 +80,7 @@ pub fn ld<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> Re
 
 /// Lists one directory. An empty path is the working directory. `in_front` says
 /// that the names have the path before them, since there are several.
-fn one<'r, 'a, K: Kernel, W: World<'a, K>>(
+fn one<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'r, 'a, K, W>,
     names: &mut Names<'a, K>,
     typed: &'r [u8],
@@ -178,7 +180,7 @@ fn target<K: Kernel>(
     }
 }
 
-fn entry<'a, K: Kernel, W: World<'a, K>>(
+fn entry<'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &Run<'_, 'a, K, W>,
     name: &[u8],
     found: &Found,
@@ -199,7 +201,9 @@ fn id(id: Option<idl_rt::wire::Id>) -> Field<'static> {
 }
 
 /// Makes directories.
-pub fn crd<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> Result<(), Halt> {
+pub fn crd<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
+    run: &mut Run<'r, 'a, K, W>,
+) -> Result<(), Halt> {
     let mut names = Names::new(run, &["open", "make_directory"])?;
     for typed in paths(run) {
         let path = whole(run.setting().directory, typed)?;
@@ -219,7 +223,9 @@ pub fn crd<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> R
 }
 
 /// Gives an entry another name.
-pub fn chn<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> Result<(), Halt> {
+pub fn chn<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
+    run: &mut Run<'r, 'a, K, W>,
+) -> Result<(), Halt> {
     let (typed, new) = two(run)?;
     let mut names = Names::new(run, &["open", "rename"])?;
     let path = whole(run.setting().directory, typed)?;
@@ -239,7 +245,7 @@ pub fn chn<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> R
 }
 
 /// Both arguments of a command that has two.
-fn two<'r, 'a, K: Kernel, W: World<'a, K>>(
+fn two<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &Run<'r, 'a, K, W>,
 ) -> Result<(&'r [u8], &'r [u8]), Halt> {
     run.argument(0)
@@ -248,7 +254,9 @@ fn two<'r, 'a, K: Kernel, W: World<'a, K>>(
 }
 
 /// Deletes empty directories.
-pub fn dlt<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> Result<(), Halt> {
+pub fn dlt<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
+    run: &mut Run<'r, 'a, K, W>,
+) -> Result<(), Halt> {
     let mut names = Names::new(run, &["open", "unlink"])?;
     for typed in paths(run) {
         unlink(run, &mut names, typed, true)?;
@@ -263,7 +271,7 @@ pub fn dlt<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> R
 
 /// Takes a name away. The answer has come when this is over, and the command
 /// says so.
-fn unlink<'r, 'a, K: Kernel, W: World<'a, K>>(
+fn unlink<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'r, 'a, K, W>,
     names: &mut Names<'a, K>,
     typed: &'r [u8],
@@ -286,7 +294,9 @@ fn unlink<'r, 'a, K: Kernel, W: World<'a, K>>(
 
 /// Makes a link. One whose target has a variable in it is a variant link, since
 /// nobody else would fill it in (ADR 0078, rule 9).
-pub fn crl<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> Result<(), Halt> {
+pub fn crl<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
+    run: &mut Run<'r, 'a, K, W>,
+) -> Result<(), Halt> {
     let (typed, target) = two(run)?;
     let varies = target.windows(2).any(|two| two == b"$(");
     let method = if varies {
@@ -323,7 +333,9 @@ pub fn crl<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> R
 
 /// Deletes links. It looks first whether each is one: the server would take an
 /// object's name away too.
-pub fn dll<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> Result<(), Halt> {
+pub fn dll<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
+    run: &mut Run<'r, 'a, K, W>,
+) -> Result<(), Halt> {
     let mut names = Names::new(run, &["walk", "open", "unlink"])?;
     for typed in paths(run) {
         let path = whole(run.setting().directory, typed)?;
@@ -340,7 +352,9 @@ pub fn dll<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> R
 }
 
 /// Shows what objects are.
-pub fn obty<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> Result<(), Halt> {
+pub fn obty<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
+    run: &mut Run<'r, 'a, K, W>,
+) -> Result<(), Halt> {
     let mut names = Names::new(run, &["walk"])?;
     for typed in paths(run) {
         run.step()?;
@@ -381,7 +395,7 @@ pub fn obty<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> 
 
 /// An object's type and its interfaces, as it says them itself. None if it has
 /// no manager that says such a thing.
-fn describe<'a, K: Kernel, W: World<'a, K>>(
+fn describe<'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'_, 'a, K, W>,
     object: idl_rt::wire::Id,
 ) -> Result<Option<(Option<idl_rt::wire::Id>, String)>, Halt> {

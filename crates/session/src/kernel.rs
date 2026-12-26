@@ -92,9 +92,8 @@ pub enum WaitError {
 ///
 /// Every slot a method names is one of the thread's own process. The kernel
 /// makes a long operation that it stopped halfway again by itself, so each of
-/// these is done when it returns. It borrows nothing, so that a session can lie
-/// beside what it gives back to its [`Shelf`](crate::Shelf).
-pub trait Kernel: Clone + 'static {
+/// these is done when it returns.
+pub trait Kernel: Clone {
     /// The mark that the thread serves a request ([`Kernel::serve`]).
     type Serving;
     /// What copies octets out of memory that somebody else controls.

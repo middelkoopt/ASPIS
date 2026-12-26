@@ -25,7 +25,7 @@ use crate::path::{Names, comes_after, copy};
 /// Hands on the names in the directory `path` that begin with `begins`, each with
 /// whether it is a directory. `root` is a session of `/`, for `walk` and
 /// `open_collection`. It ends when `each` says so.
-pub fn entries<'a, K: Kernel>(
+pub fn entries<'a, K: Kernel + 'a>(
     caller: &Caller<'a, K>,
     root: Session<'a, K>,
     variables: Variables<'a>,

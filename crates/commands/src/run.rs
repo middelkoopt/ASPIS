@@ -109,7 +109,7 @@ struct Out<'r> {
 }
 
 /// A command that runs (module docs).
-pub struct Run<'r, 'a, K: Kernel, W: World<'a, K>> {
+pub struct Run<'r, 'a, K: Kernel + 'a, W: World<'a, K>> {
     world: &'r mut W,
     asked: &'r Asked,
     setting: &'r Setting<'r>,
@@ -226,7 +226,7 @@ fn begin<'r>(
 }
 
 /// Shows what there is to say of a command that has ended, and keeps its record.
-fn tell<'a, K: Kernel, W: World<'a, K>>(
+fn tell<'a, K: Kernel + 'a, W: World<'a, K>>(
     world: &mut W,
     ended: &mut Ended,
     report: Report,
@@ -254,7 +254,7 @@ fn tell<'a, K: Kernel, W: World<'a, K>>(
     }
 }
 
-impl<'r, 'a, K: Kernel, W: World<'a, K>> Run<'r, 'a, K, W> {
+impl<'r, 'a, K: Kernel + 'a, W: World<'a, K>> Run<'r, 'a, K, W> {
     /// The command as it was checked.
     pub fn asked(&self) -> &'r Asked {
         self.asked

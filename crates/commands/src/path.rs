@@ -33,7 +33,7 @@ use crate::{
 };
 
 /// The names, from the root on, over one session of a directory.
-pub struct Names<'a, K: Kernel> {
+pub struct Names<'a, K: Kernel + 'a> {
     space: Namespace<'a, K, 1>,
 }
 
@@ -48,7 +48,7 @@ pub struct Found {
     pub target: Option<Vec<u8>>,
 }
 
-impl<'a, K: Kernel> Names<'a, K> {
+impl<'a, K: Kernel + 'a> Names<'a, K> {
     /// For these methods of `aspis.directory`.
     pub fn new<W: World<'a, K>>(
         run: &mut Run<'_, 'a, K, W>,
@@ -147,7 +147,7 @@ impl<'a, K: Kernel> Names<'a, K> {
 /// The working directory that a typed path makes: the path of the directory that
 /// it leads to, with no link and no `..` in it. So `..` goes up from there, and
 /// what the path led through may change.
-pub fn directory<'a, K: Kernel, W: World<'a, K>>(
+pub fn directory<'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'_, 'a, K, W>,
     typed: &[u8],
 ) -> Result<Vec<u8>, Halt> {
@@ -192,7 +192,10 @@ fn walk<'c, K: Kernel>(
 }
 
 /// Why a path led nowhere, for the ending.
-pub fn failed<'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'_, 'a, K, W>, why: Failed) -> Halt {
+pub fn failed<'a, K: Kernel + 'a, W: World<'a, K>>(
+    run: &mut Run<'_, 'a, K, W>,
+    why: Failed,
+) -> Halt {
     let path = |e: errors::Error<'_>| Failure {
         outcome: Outcome::Refused,
         key: e.key(),

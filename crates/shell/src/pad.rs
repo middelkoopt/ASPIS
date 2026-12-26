@@ -75,7 +75,7 @@ pub struct Input {
 }
 
 /// A thread's session with dm.
-pub struct Pad<'a, K: Kernel> {
+pub struct Pad<'a, K: Kernel + 'a> {
     client: pad::Client<Session<'a, K, REQUEST>>,
     caller: Caller<'a, K>,
 }
@@ -145,7 +145,11 @@ fn trouble(error: &CallError<'_, Error<'_>>) -> Trouble {
 
 /// Binds dm with the shell's grant, for all that a shell may do there. The
 /// session is the caller's.
-pub fn bind<'a, K: Kernel>(caller: &Caller<'a, K>, grant: CSlot, until: Until) -> Option<CSlot> {
+pub fn bind<'a, K: Kernel + 'a>(
+    caller: &Caller<'a, K>,
+    grant: CSlot,
+    until: Until,
+) -> Option<CSlot> {
     let want = Want {
         object: None,
         interface: &pad::META,
@@ -158,7 +162,7 @@ pub fn bind<'a, K: Kernel>(caller: &Caller<'a, K>, grant: CSlot, until: Until) -
     Some(binder.bind(&want, until).ok()?.into_cap())
 }
 
-impl<'a, K: Kernel> Pad<'a, K> {
+impl<'a, K: Kernel + 'a> Pad<'a, K> {
     /// Over a session of dm's that somebody else closes, or nobody: dm ends it
     /// with the process. `long` is for the lines and answers that are longer
     /// than a message.

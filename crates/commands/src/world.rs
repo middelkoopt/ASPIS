@@ -41,7 +41,7 @@ pub struct Ask<'r> {
 pub struct Gone;
 
 /// Whoever runs a line of commands (module docs).
-pub trait World<'a, K: Kernel> {
+pub trait World<'a, K: Kernel + 'a> {
     /// What the thread's calls are made with.
     fn caller(&self) -> Caller<'a, K>;
 

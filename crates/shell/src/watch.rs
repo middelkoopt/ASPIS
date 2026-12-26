@@ -32,7 +32,7 @@ use crate::{
 };
 
 /// What the first thread is made of.
-pub struct Parts<'a, K: Kernel> {
+pub struct Parts<'a, K: Kernel + 'a> {
     pub caller: Caller<'a, K>,
     /// The shell's session with dm, which is its current one.
     pub pad: Pad<'a, K>,
@@ -77,7 +77,7 @@ struct Question {
 }
 
 /// See the [module](self).
-pub struct Watch<'a, K: Kernel> {
+pub struct Watch<'a, K: Kernel + 'a> {
     parts: Parts<'a, K>,
     /// The second thread knows that there is a pad.
     begun: bool,
@@ -94,7 +94,7 @@ pub struct Watch<'a, K: Kernel> {
     owes_stops: bool,
 }
 
-impl<'a, K: Kernel> Watch<'a, K> {
+impl<'a, K: Kernel + 'a> Watch<'a, K> {
     pub fn new(parts: Parts<'a, K>) -> Self {
         Watch {
             parts,

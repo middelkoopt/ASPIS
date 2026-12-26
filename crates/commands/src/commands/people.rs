@@ -28,7 +28,9 @@ fn u() -> Unknown<'static> {
 }
 
 /// Shows who is logged in, or who has an account.
-pub fn lusr<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> Result<(), Halt> {
+pub fn lusr<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
+    run: &mut Run<'r, 'a, K, W>,
+) -> Result<(), Halt> {
     let method = if run.asked().has("me") {
         "me"
     } else if run.asked().has("all") {
@@ -47,7 +49,7 @@ pub fn lusr<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> 
 
 /// The caller's own logins, of which there are at most as many as fit an
 /// answer.
-fn me<'a, K: Kernel, W: World<'a, K>>(
+fn me<'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'_, 'a, K, W>,
     mut client: Client<Session<'a, K>>,
 ) -> Result<(), Halt> {
@@ -69,7 +71,7 @@ fn me<'a, K: Kernel, W: World<'a, K>>(
     run.flow()
 }
 
-fn logins<'a, K: Kernel, W: World<'a, K>>(
+fn logins<'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'_, 'a, K, W>,
     mut client: Client<Session<'a, K>>,
 ) -> Result<(), Halt> {
@@ -103,7 +105,7 @@ fn logins<'a, K: Kernel, W: World<'a, K>>(
     }
 }
 
-fn accounts<'a, K: Kernel, W: World<'a, K>>(
+fn accounts<'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'_, 'a, K, W>,
     mut client: Client<Session<'a, K>>,
 ) -> Result<(), Halt> {
@@ -149,7 +151,7 @@ fn person(id: Id) -> Result<String, NoMemory> {
     text(format_args!("{}", ObjectId::from_octets(id)))
 }
 
-fn row<'a, K: Kernel, W: World<'a, K>>(
+fn row<'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'_, 'a, K, W>,
     who: Id,
     name: Option<&str>,

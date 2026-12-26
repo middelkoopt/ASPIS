@@ -35,7 +35,7 @@ fn u() -> Unknown<'static> {
     Unknown::default()
 }
 
-fn client<'a, K: Kernel, W: World<'a, K>>(
+fn client<'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'_, 'a, K, W>,
     method: &str,
 ) -> Result<Client<Session<'a, K>>, Halt> {
@@ -54,7 +54,9 @@ fn time(date: Option<&types::Date>) -> Field<'static> {
 }
 
 /// Shows the date and the time, or that the node has none.
-pub fn date<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> Result<(), Halt> {
+pub fn date<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
+    run: &mut Run<'r, 'a, K, W>,
+) -> Result<(), Halt> {
     let mut client = client(run, "time")?;
     let req = methods::time::Request { unknown_: u() };
     let clock = client.time(&run.options(), req);
@@ -105,7 +107,7 @@ pub fn date<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> 
 
 /// Vouches for a time: the one that was typed, at the moment when the line was
 /// entered.
-pub fn calendar<'r, 'a, K: Kernel, W: World<'a, K>>(
+pub fn calendar<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'r, 'a, K, W>,
 ) -> Result<(), Halt> {
     let typed = match run.asked().arguments.first() {
@@ -157,7 +159,7 @@ pub fn calendar<'r, 'a, K: Kernel, W: World<'a, K>>(
 }
 
 /// Shows the link, the addresses and the name servers.
-pub fn netstat<'r, 'a, K: Kernel, W: World<'a, K>>(
+pub fn netstat<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'r, 'a, K, W>,
 ) -> Result<(), Halt> {
     let mut client = client(run, "network")?;
@@ -179,7 +181,7 @@ pub fn netstat<'r, 'a, K: Kernel, W: World<'a, K>>(
     run.flow()
 }
 
-fn row<'a, K: Kernel, W: World<'a, K>>(
+fn row<'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'_, 'a, K, W>,
     what: &'static str,
     value: Field<'_>,
@@ -208,7 +210,9 @@ fn address(ip: &types::Ip<'_>) -> Result<String, Halt> {
 }
 
 /// Shows what runs.
-pub fn pst<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> Result<(), Halt> {
+pub fn pst<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
+    run: &mut Run<'r, 'a, K, W>,
+) -> Result<(), Halt> {
     let mut client = client(run, "servers")?;
     run.rounds(|run| {
         let mut from = 0;
@@ -254,7 +258,9 @@ fn words(words: Option<&str>) -> Field<'_> {
 }
 
 /// Shows the newest lines of the log.
-pub fn logs<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> Result<(), Halt> {
+pub fn logs<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
+    run: &mut Run<'r, 'a, K, W>,
+) -> Result<(), Halt> {
     let last = run.asked().number("last");
     let last = last.and_then(|last| u16::try_from(last).ok());
     let last = last.ok_or_else(|| said(MISTAKE))?;
@@ -322,7 +328,7 @@ pub fn logs<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> 
 
 /// The moment that somebody means. A date alone begins at midnight, and a time
 /// alone is one of today.
-fn since<'a, K: Kernel, W: World<'a, K>>(
+fn since<'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'_, 'a, K, W>,
     when: &When,
 ) -> Result<Moment, Halt> {
@@ -343,7 +349,9 @@ fn since<'a, K: Kernel, W: World<'a, K>>(
 
 /// Shuts the node down, or starts it again. Who asks may do it, or hears it
 /// before the question.
-pub fn shut<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> Result<(), Halt> {
+pub fn shut<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
+    run: &mut Run<'r, 'a, K, W>,
+) -> Result<(), Halt> {
     let again = run.asked().has("r");
     let mut client = client(run, "shutdown")?;
     if !run.asked().has("nq") {
