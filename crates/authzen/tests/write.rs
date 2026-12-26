@@ -763,5 +763,5 @@ fn principals_in_attributes_are_told() {
     );
     let same = evaluations(&mut plain, ann(), &LOCAL, Semantic::ExecuteAll, &questions);
     assert_eq!(got.unwrap(), same.unwrap());
-    assert_eq!(told, [1, 2, 3, 4].map(|n| id(n)));
+    assert_eq!(told, [1, 2, 3, 4].map(id));
 }

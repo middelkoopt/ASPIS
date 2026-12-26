@@ -478,13 +478,23 @@ fn a_yes_that_does_not_count() {
 }
 
 /// A method makes a session on one that is over already, before the server was
-/// told of that.
+/// told of that. Nothing else would end the new one when the key that signed
+/// the tokens is gone, since the policy decision point knows nothing of tokens.
 #[test]
 fn a_session_on_one_that_is_over() {
+    let revoke = |t: &mut Town| t.tree(|t| t.revoke(principal(&person(ANN)), false));
+    let forget = |t: &mut Town| {
+        t.keys = vec![NEXT_TOKEN_KEY];
+        t.tree(|_| {});
+    };
+    session_on_one_that_is_over(revoke);
+    session_on_one_that_is_over(forget);
+}
+
+fn session_on_one_that_is_over(change: impl Fn(&mut Town)) {
     let (town, mut desk) = desk();
     let all = [(); 2].map(|()| desk.bind(&Ask::new(ANN, file(1))).unwrap());
-    town.borrow_mut()
-        .tree(|t| t.revoke(principal(&person(ANN)), false));
+    change(&mut town.borrow_mut());
     let mut told = None;
     while told.is_none() {
         let now = town.borrow().now;
