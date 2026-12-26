@@ -9,8 +9,8 @@
 //! table and programs give the same octets on every run (ADR 0038).
 //!
 //! The boot test's tables are in [`test_entries`], [`test_devices`],
-//! [`test_store`], [`test_names`], [`test_net`], [`test_rpc`], [`test_time`],
-//! [`test_authz`] and [`test_chain`].
+//! [`test_store`], [`test_names`], [`test_net`], [`test_node`],
+//! [`test_rpc`], [`test_time`], [`test_authz`] and [`test_chain`].
 //!
 //! `cargo xtask build` runs the tool as a process, after it builds the
 //! programs, since the checks read them.
@@ -26,6 +26,7 @@ pub mod test_input;
 pub mod test_keys;
 pub mod test_names;
 pub mod test_net;
+pub mod test_node;
 pub mod test_nts;
 pub mod test_pdp;
 pub mod test_rpc;

@@ -20,8 +20,8 @@
 //! decision point's of [`programs::PDP_TEST`],
 //! [`programs::PDP_SERVES_TEST`] and [`programs::PDP_PRODUCTION_TEST`], for a
 //! manager that checks tokens of [`programs::ENFORCE_TEST`], for that with the
-//! real authorization service of [`programs::CHAIN_TEST`], for the IP
-//! server's of
+//! real authorization service of [`programs::CHAIN_TEST`], for the node
+//! manager's of [`programs::NODE_TEST`], for the IP server's of
 //! [`programs::NET_TEST`], or for the key service's of
 //! [`programs::KEYS_TEST`], with a manifest of its own. A test
 //! build's stub waives the whole image's digest, so an image can be changed
@@ -181,6 +181,8 @@ enum Images {
     /// A manager that checks its clients' tokens, with the policy decision
     /// point, and a client (C39a).
     Enforce,
+    /// People who use a node through the node manager (C39a).
+    Node,
     /// The IP server, what it needs, and its clients (C75).
     Net,
     /// A node without a clock, and `network-time`, which asks the tests' time
@@ -288,6 +290,7 @@ impl Images {
             | Images::PdpRestore
             | Images::Enforce
             | Images::Chain
+            | Images::Node
             | Images::Screen
             | Images::ScreenMemory
                 if when == When::Change =>
@@ -319,6 +322,7 @@ impl Images {
             | Images::AuthzMemory
             | Images::KeysRoot
             | Images::Chain
+            | Images::Node
                 if when == When::Nightly =>
             {
                 4
@@ -397,6 +401,7 @@ impl Images {
             Images::PdpRestore => "pdp-restore",
             Images::PdpProduction => "pdp-production",
             Images::Enforce => "enforce",
+            Images::Node => "node",
             Images::Net => "net",
             Images::Nts => "nts",
             Images::NtsKept => "nts-kept",
@@ -451,6 +456,7 @@ impl Images {
             // The policy decision point is the other flavor's ([`Images::build`]).
             Images::PdpProduction => programs::PDP_PRODUCTION_TEST,
             Images::Enforce => programs::ENFORCE_TEST,
+            Images::Node => programs::NODE_TEST,
             Images::Net => programs::NET_TEST,
             Images::Nts => programs::NTS_TEST,
             Images::NtsKept => programs::NTS_KEPT_TEST,
@@ -5950,6 +5956,19 @@ const RUNS: &[Run] = &[
         when: When::Nightly,
         ..ENFORCE
     },
+    NODE,
+    Run {
+        name: "node-2-cores",
+        smp: 2,
+        when: When::Nightly,
+        ..NODE
+    },
+    Run {
+        name: "node-8-cores",
+        smp: 8,
+        when: When::Nightly,
+        ..NODE
+    },
     KEY,
     FULL,
     Run {
@@ -8772,6 +8791,77 @@ const ENFORCE: Run = Run {
     ..EMPTY
 };
 
+/// Two people who use a node through the node manager (C39a), in the realm that
+/// the ceremony founds: its first administrator, and a guest without a group.
+/// `p-people` signs their tokens, does each task of the shell's with a session of
+/// its own, and panics if anybody may do what isn't theirs, or may not do what
+/// is. In the end the guest can't shut the node down, and the administrator
+/// does.
+///
+/// How long each task takes is for people to read, and so is what the node
+/// manager has of its heap and its stack. Its share is the one that is proposed
+/// for production, and the other servers have production's.
+const NODE: Run = Run {
+    name: "node",
+    images: Images::Node,
+    config: "max-v3",
+    require: &[
+        "p-people: strangers get nothing",
+        "p-people: a guest, date: a session after ",
+        "p-people: a guest, netstat: a session after ",
+        "p-people: a guest, pst: a session after ",
+        "p-people: a guest, calendar: bind_refused",
+        "p-people: a guest, logs: bind_refused",
+        "p-people: a guest, shut: bind_refused",
+        "p-people: a guest who may read the time sets no clock",
+        "p-people: the administrator, date: a session after ",
+        "p-people: the administrator, netstat: a session after ",
+        "p-people: the administrator, pst: a session after ",
+        "p-people: the administrator, calendar: a session after ",
+        "p-people: the administrator, logs: a session after ",
+        "p-people: the administrator, logs: the answer after ",
+        "p-people: the administrator, shut: a session after ",
+        "p-people: the administrator sets the clock, and going back is a second question",
+        "p-people: all of it was as it should be, and now the node goes off",
+        " asks to turn the node off: it begins",
+        "shutdown: off, reason 1 (an operator), asked for by node; ",
+        "node: at most ",
+    ],
+    order: &[
+        ("the condition gate holds", "started pdp run 1"),
+        ("started pdp run 1", "started node run 1"),
+        ("shutdown: phase 2 workloads", "shutdown: phase 3 servers"),
+        ("shutdown: phase 3 servers", "shutdown: node: finished"),
+    ],
+    reject: &[
+        " panicked: ",
+        " panics: ",
+        "started pdp run 2",
+        "started tree run 2",
+        "started node run 2",
+        "pdp: its tree is too old",
+        "pdp: denies everything",
+        "not started ",
+        "late ",
+        "no answer from ",
+    ],
+    script: &[
+        // Steps on the way, as in `enforce`, and the node manager's pages.
+        ("the condition gate holds", ""),
+        ("started pdp run 1 ", ""),
+        (
+            "p-people: a guest who may read the time sets no clock",
+            "jobs",
+        ),
+    ],
+    also: &["jobs of node: "],
+    end: End::Off(OPERATOR),
+    off_within_s: 20,
+    limit_s: 240,
+    here_s: 120,
+    ..EMPTY
+};
+
 /// The kernel's last line before `test.panic=reset`'s reset, and before
 /// `test.on-panic=halt`'s halt.
 const RESETTING: &str = "panic: resetting, as test.panic=reset asks";
@@ -9407,6 +9497,7 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::PdpRestore
         | Images::PdpProduction
         | Images::Enforce
+        | Images::Node
         | Images::Net
         | Images::Nts
         | Images::NtsKept
@@ -11533,10 +11624,11 @@ mod tests {
         let both = |r| (limit(r, true), limit(r, false));
         assert_eq!(both(&PDP_ENDS), (180, 60));
         assert_eq!(both(&PDP_SERVES), (240, 60));
-        for r in RUNS
-            .iter()
-            .filter(|r| !["pdp-", "enforce"].iter().any(|n| r.name.starts_with(n)))
-        {
+        for r in RUNS.iter().filter(|r| {
+            !["pdp-", "enforce", "node"]
+                .iter()
+                .any(|n| r.name.starts_with(n))
+        }) {
             assert_eq!(limit(r, false), limit(r, true), "{}", r.name);
         }
     }

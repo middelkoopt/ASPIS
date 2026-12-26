@@ -3,9 +3,10 @@
 
 //! What a test build knows of the realm that `programs/test-tree` makes: the
 //! enterprise number of its certificates, and the roles of the clients that the
-//! boot tests have. None of these roles ships.
+//! boot tests have. Of these roles only the node manager's ships.
 
-use aspis_policy::roles::{Managed, Role, Roles};
+use aspis_object_id::well_known;
+use aspis_policy::roles::{Managed, NODE_MANAGER, Role, Roles};
 use aspis_test_tree::{largest, who};
 use aspis_x509::EnterpriseNumber;
 
@@ -36,7 +37,19 @@ const BOXES: &[Managed<'static>] = &[
     },
 ];
 
-static ROLES: [Role<'static>; 3] = [
+/// The node manager's, as its row has it that ships.
+const NODES: &[Managed<'static>] = &[Managed {
+    name: "aspis.node",
+    id: Some(well_known::node_type()),
+}];
+
+static ROLES: [Role<'static>; 4] = [
+    Role {
+        number: NODE_MANAGER,
+        types: NODES,
+        may_search: false,
+        may_place: false,
+    },
     Role {
         number: who::MAY_SEARCH,
         types: ITEMS,

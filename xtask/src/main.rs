@@ -4440,6 +4440,7 @@ fn lint() {
                 groups.push(vec![programs::NETWORK_TIME]);
                 groups.push(vec![programs::TEST_TREE]);
                 groups.push(vec![programs::TEST_ENTRY_ENFORCE]);
+                groups.push(vec![programs::NODE_MANAGER]);
                 groups.push(vec![programs::NETWORK_SERVER]);
                 groups.push(vec![programs::NETWORK_SERVER_NODE]);
                 groups.push(vec![programs::TEST_ENTRY_AUTHZ]);

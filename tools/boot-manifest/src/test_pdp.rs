@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The stand-in: its entry and the endpoint, and its executable.
-const TREE: &str = "tree";
+pub const TREE: &str = "tree";
 const TEST_TREE: &str = "test-tree";
 /// Its interface `org.example.orders`.
 pub const ORDERS_ID: &str =
@@ -172,7 +172,7 @@ fn with(tree: Entry, pdp: Entry, clients: Vec<(&'static str, Entry)>) -> Vec<Ent
 
 /// The stand-in for the authorization service. Until the first question it
 /// makes some signatures, each with a key of RSA too.
-fn stand_in() -> Entry {
+pub fn stand_in() -> Entry {
     let read = allows(time::ID, time::META.major, Some(&["read"]));
     let confirm = allows(control::ID, control::META.major, Some(&["confirm"]));
     let endpoint = aspis_time::service::ENDPOINT;
@@ -193,15 +193,12 @@ fn asks(e: Entry, name: &str, role: u32) -> Entry {
 }
 
 /// May say what the stand-in serves.
-fn orders(e: Entry) -> Entry {
+pub fn orders(e: Entry) -> Entry {
     let all = vec![allows(id(ORDERS_ID), 1, None)];
     e.grant("orders", TREE, TREE, None, all)
 }
 
-pub(crate) fn client(
-    name: &'static str,
-    with: impl FnOnce(Entry) -> Entry,
-) -> (&'static str, Entry) {
+pub fn client(name: &'static str, with: impl FnOnce(Entry) -> Entry) -> (&'static str, Entry) {
     let e = Entry::server(name, PROGRAM)
         .thread(Thread::on(0).budget_us(1_000, 20_000))
         .route("log", Resource::LogWrite)

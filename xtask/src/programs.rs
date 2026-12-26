@@ -180,6 +180,10 @@ pub const DISPLAY_SVG: Program = program("aspis-display-svg-program", "display-s
 /// The name service (C23).
 pub const NAME_SERVICE: Program = program("aspis-name-service", "name-service");
 
+/// The node manager (C39a), which only the boot test's table `node` starts so
+/// far.
+pub const NODE_MANAGER: Program = program("aspis-node-manager-program", "node-manager");
+
 /// The key service (C25), which only the boot test's tables start so far.
 pub const KEY_SERVICE: Program = program("aspis-key-service", "key-service");
 
@@ -200,6 +204,7 @@ const HEAP_PROGRAMS: &[Program] = &[
     KEY_SERVICE,
     TEST_ENTRY_KEYS,
     TEST_ENTRY_ENFORCE,
+    NODE_MANAGER,
     NETWORK_TIME,
     TEST_TREE,
     NETWORK_SERVER,
@@ -489,6 +494,23 @@ pub const ENFORCE_TEST: &[Program] = &[
     TEST_TREE,
     TEST_ENTRY_ENFORCE,
     PDP,
+];
+
+/// Those of the run in which people use a node through the node manager
+/// (C39a).
+pub const NODE_TEST: &[Program] = &[
+    ROOT_SERVER,
+    ENTROPY_SERVICE,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_NET,
+    VIRTIO_RNG,
+    TIME_SERVICE,
+    IP_SERVER,
+    TEST_TREE,
+    PDP,
+    NODE_MANAGER,
+    TEST_ENTRY_ENFORCE,
 ];
 
 /// The programs of the boot test's device runs (C20b): production's, with the
@@ -815,6 +837,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(PDP_TEST)
         .chain(PDP_SERVES_TEST)
         .chain(ENFORCE_TEST)
+        .chain(NODE_TEST)
         .chain(NET_TEST)
         .chain(TIME_TEST)
         .chain(CLOCK_TEST)
@@ -908,6 +931,7 @@ const ALONE: &[Program] = &[
     NETWORK_TIME,
     TEST_TREE,
     TEST_ENTRY_ENFORCE,
+    NODE_MANAGER,
     NETWORK_SERVER,
     NETWORK_SERVER_NODE,
     AUTHZ_SERVER,

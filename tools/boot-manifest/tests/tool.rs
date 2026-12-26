@@ -18,7 +18,7 @@ use aspis_storage::calls::LONGEST_TURN_MS;
 use boot_manifest::entries::bootfb::{BOOTFB, bootfb_with};
 use boot_manifest::entries::display_svg::{DISPLAY_SVG, display_svg};
 use boot_manifest::entries::time::TIME;
-use boot_manifest::entries::{authz, devices, pdp};
+use boot_manifest::entries::{authz, devices, node, pdp};
 use boot_manifest::table::{
     Allowed, Class, Entry, Memory, PHASES_MS, Resource, StopPhase, Systype, Thread, Wait, allows,
     condition, manifest, manifest_with, ready, role,
@@ -411,6 +411,7 @@ fn the_boot_tests_tables_pass() {
         test_screen::PROGRAM,
         PDP,
         "test-tree",
+        "node-manager",
         "ip-server",
         entries::net::NETWORK_SERVER,
         test_rpc::PROGRAM,
@@ -1881,6 +1882,56 @@ fn the_test_interfaces_ids() {
     assert!(text.contains(&format!("object_id({})", test_pdp::SHELF_ID)));
 }
 
+/// The node manager's row says what the program itself expects (C39a), and that
+/// the program may do no more than its interface needs.
+#[test]
+fn the_node_managers_row() {
+    // It needs the policy decision point, which no production table has.
+    let m = manifest(entries::production());
+    assert!(m.entries.iter().all(|e| *e.executable != *"node-manager"));
+
+    let m = Table::Node.manifest();
+    let e = find(&m, node::NODE);
+    let main = programs_dir().join("node-manager/src/main.rs");
+    let main = std::fs::read_to_string(main).expect("read");
+    let grants = e.grants.iter().map(|g| g.name.to_string());
+    let names = grants.chain(e.routes.iter().map(|r| r.name.to_string()));
+    for name in names.filter(|name| name != "log") {
+        assert!(main.contains(&format!("p.named(\"{name}\")")), "{name}");
+    }
+    assert!(main.contains(&format!("endpoint: p.named(\"{}\")", node::ENDPOINT)));
+
+    // Whom it may call, for what, and as whom.
+    let may = e.grants.iter().map(|g| {
+        let allowed = g.allows.iter().next().expect("one");
+        assert_eq!(g.allows.iter().count(), 1);
+        let groups = allowed.groups.as_ref().expect("names its groups");
+        let groups: Vec<String> = groups.iter().map(|g| g.to_string()).collect();
+        (g.manager.to_string(), g.role, groups.join(" "))
+    });
+    let of = |manager: &str, role, groups: &str| (manager.to_owned(), role, groups.to_owned());
+    assert_eq!(
+        may.collect::<Vec<_>>(),
+        [
+            of("pdp", Some(node::ROLE), "decide follow"),
+            of("time", None, "read"),
+            of("time", None, "confirm"),
+            of("ip-server", None, "observe"),
+            of("entropy", None, "draw"),
+        ]
+    );
+    let roles = programs_dir().join("../crates/policy/src/roles.rs");
+    let roles = std::fs::read_to_string(roles).expect("read");
+    let row = format!("pub const NODE_MANAGER: u32 = {};", node::ROLE);
+    assert!(roles.contains(&row));
+    // It reads the log, so nothing may read its memory.
+    assert!(e.never_debug);
+    // Whoever it calls serves above it.
+    for g in e.grants.iter() {
+        assert!(find(&m, &g.manager).thread.priority > e.thread.priority);
+    }
+}
+
 /// The policy decision point's row says what the program itself expects, and
 /// its clients in the boot test have the roles that the test build knows.
 #[test]
@@ -1924,6 +1975,7 @@ fn the_policy_decision_points_row() {
         Table::PdpProduction,
         Table::Enforce,
         Table::Chain,
+        Table::Node,
     ] {
         let m = table.manifest();
         let e = find(&m, PDP);
@@ -2018,9 +2070,10 @@ fn the_chain_runs_on_three_cores_and_more() {
         };
         assert_eq!(left_out, want, "{cores} cores");
     }
-    // That is this table's own choice. The row says nothing of cores, and with
-    // the stand-in one is enough.
-    for t in Table::ALL.into_iter().filter(|&t| t != Table::Chain) {
+    // That is this table's own choice, and `node` asks for two. The row says
+    // nothing of cores, and with the stand-in one is enough elsewhere.
+    let choose = [Table::Chain, Table::Node];
+    for t in Table::ALL.into_iter().filter(|t| !choose.contains(t)) {
         let m = t.manifest();
         let mut all = m.entries.iter().filter(|e| *e.name == *PDP);
         assert!(all.all(|e| e.fewest_cores <= 1), "{}", t.name());
