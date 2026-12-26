@@ -195,7 +195,7 @@ pub const MIN_KEPT_PHASE_MS: u32 = 500;
 /// their pieces aside: 160 MiB. A shutdown ends their jobs, with no deadline.
 /// 96 MiB are the display server's limit (C45a), of which it borrows nearly all,
 /// and only for the pictures of the windows that are there. With each of its
-/// limits reached it has 82 MiB, which took up to 3.3 s to clear in QEMU on the
+/// limits reached it has 82 MiB, which took up to 3.8 s to clear in QEMU on the
 /// development machine. [`WORK_MS`](crate::shutdown::WORK_MS) has room for that
 /// beside the other servers'. **Whoever raises this looks at that one again.**
 ///

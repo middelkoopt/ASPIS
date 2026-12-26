@@ -324,7 +324,7 @@ const LONGEST_STOPS_MS: [(&str, u32); 11] = [
 
 /// The most that a shutdown's own work took there beside those, in milliseconds,
 /// with the display server at each of its limits (the boot test `full-screen`).
-const LONGEST_WORK_MS: u64 = 4_748;
+const LONGEST_WORK_MS: u64 = 5_569;
 
 /// Every limit of a shutdown has room for a machine that is 1.6 times slower,
 /// three times over. So has each phase, for all who are asked in it. The work
