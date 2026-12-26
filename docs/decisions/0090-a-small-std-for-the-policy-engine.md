@@ -4,7 +4,7 @@
 # 0090. A small std for the policy engine
 
 - **Status:** Proposed
-- **Date:** 2026-12-23, updated 2026-12-25
+- **Date:** 2026-12-23, updated 2026-12-26
 
 ## Context
 
@@ -80,7 +80,7 @@ Options weighed:
      - The program reads the count of restores before it draws the key. It compares that count before a decision, and again before the answer is given out. The count from before the draw is the one that counts, or a restore between the draw and the first decision would go unseen.
      - If the count moved, there is no answer, and the process ends. The same holds if the entropy service is gone, since nobody would then see a restore. The count outlives the service, so the program also looks at the page with the service's generation. The kernel reads that page for it, and says when it is gone, where a read of its own would be a fault. A resume from sleep moves the same count and ends it too, because a saved state that is resumed twice gives two machines. MH's power management (D164) looks at that again when it brings suspend.
      - Whoever starts the process again gives it a new key, new maps and policies that are read afresh.
-   - **The root server starts it again,** by its entry's restart class, `restart` ([0082](0082-supervision-of-system-servers.md), rules 1 and 2). An end after a restore doesn't count toward the bound. In a boot test each new run answers with another key. No production manifest has the entry yet, since no node has an authorization service. While a PDP is down, or stays down past its bound on restarts, nothing is permitted.
+   - **The root server starts it again,** by its entry's restart class, `restart` ([0082](0082-supervision-of-system-servers.md), rules 1 and 2). An end after a restore doesn't count toward the bound. In a boot test each new run answers with another key. No production manifest has the entry yet, since no production image has the authorization service. While a PDP is down, or stays down past its bound on restarts, nothing is permitted.
    - **Nothing else random is kept.** If C32 keeps other octets from the generator, they need the same care.
    - **A test build has a key that everybody knows** where its entry has no grant for the entropy service, so that a run repeats. It carries a marker, which `check-production` refuses in an image.
    - **The process says by its status why it ended:**
@@ -125,7 +125,7 @@ Options weighed:
      | Parts of the context's type | 64 | |
 
      - All but the last three are checked before Cedar gets a text, and these three before it joins them. A string in a fragment holds names and numbers alone, so one with a bracket, a backslash, two slashes or the end of a line is refused. Then nothing can hide from the count.
-     - 11 levels are what the IDL compiler writes at most. What is committed today has 49 fragments, 33,125 octets and 2,713 words. **The compiler can write a fragment of over 4,000 words, which is refused here.** It doesn't say so.
+     - 11 levels are what the IDL compiler writes at most. What is committed today has 49 fragments, 34,570 octets and 2,997 words. **The compiler can write a fragment of over 4,000 words, which is refused here.** It doesn't say so.
      - **A form that the compiler doesn't write is refused, with the name of the declaration and the reason.** A method may only be in groups of its own interface and major, and a value's name has at most 63 octets.
      - **Strict validation of a policy** goes through this crate too, and stops at the first error. A type, an action or an attribute's name that can't be right is refused before Cedar sees it: Cedar looks for the known name that is most like it, in a table of 8 octets for each pair of letters. For two names of 24,000 octets that is 4.6 GB.
    - **A context** is a JSON text of at most 65,536 octets, with at most 2,560 values, lists and objects included, 9 levels, and 4,096 octets in one string or name. All of that is checked before anything is made of the text. 9 levels are an object and, in it, attributes that nest 8 deep. The limits on values and on a string hold for a whole request ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 6), and `aspis-authzen` refuses to write one over them. `aspis-policy`, which reads a PDP's requests, checks them again.

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The entry of the policy decision point (ADR 0092, proposed; C32). **It isn't
-//! in production's table yet:** no node has an authorization service, and ASPIS
-//! has no enterprise number to check a realm's certificates with. The boot
-//! test's tables have it (`crate::test_pdp`).
+//! in production's table yet:** no production image has the authorization
+//! service, and ASPIS has no enterprise number to check a realm's certificates
+//! with. The boot test's tables have it (`crate::test_pdp`).
 //!
 //! It draws the secret key of its hash maps from the entropy service, so it
 //! waits for that service's gate. It is ready before it has a tree, and answers
