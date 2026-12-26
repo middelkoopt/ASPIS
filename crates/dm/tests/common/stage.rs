@@ -361,7 +361,13 @@ impl Stage {
                 Half::Real(real) => {
                     let turn = real.0.turn(&mut real.1);
                     if matches!(turn, Turn::Frame { .. }) {
-                        real.0.presented();
+                        // One from before the last word of who may be seen
+                        // isn't put on the screen, as in the program.
+                        if real.0.may_put() {
+                            real.0.presented();
+                        } else {
+                            real.0.drop_frame();
+                        }
                     }
                     turn != Turn::Idle
                 }
