@@ -1273,6 +1273,24 @@ impl Desk {
         })
     }
 
+    /// A session of what is served at this place, which the server gives out
+    /// by itself.
+    pub fn give(&mut self, served: u8, remote: bool) -> Got {
+        let payer = aspis_call::accounts::Payer::SERVER;
+        let groups = aspis_call::grants::Groups::All;
+        let object = Object::Unnamed;
+        let made = (self.reg).issue(
+            payer, None, served, groups, object, remote, "root", &self.port,
+        );
+        let made = made.unwrap();
+        Got {
+            badge: made.badge,
+            id: made.session,
+            number: self.reg.session(made.session).unwrap().number,
+            ends: None,
+        }
+    }
+
     /// A request on this session. None if it is no longer there.
     pub fn call(&mut self, session: &Got) -> GoesOn {
         let (id, row) = match self.reg.lookup(session.badge) {

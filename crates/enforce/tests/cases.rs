@@ -186,6 +186,41 @@ fn a_manager_hears_who_uses_it() {
     assert_eq!(used(), []);
 }
 
+/// The server gives the root server a session by itself, of something that then
+/// nobody can bind, not even by tokens that the policies are content with.
+#[test]
+fn what_only_the_server_gives_out() {
+    let (town, mut desk) = desk();
+    let by_ann = Ask {
+        meta: many(),
+        ..Ask::new(ANN, file(1))
+    };
+    let below = Ask {
+        grant: 4,
+        person: None,
+        ..by_ann
+    };
+    // Without the server's word it is a session like any other's.
+    let given = desk.give(1, false);
+    assert_eq!(desk.call(&given), GoesOn::Over(SessionEnd::UNKNOWN));
+    assert!(desk.bind(&by_ann).is_ok());
+    assert!(desk.bind_with(&below, None).is_ok());
+
+    desk.guard.keep(1);
+    let given = desk.give(1, false);
+    town.borrow_mut().used.clear();
+    assert_eq!(desk.call(&given), GoesOn::Yes);
+    assert_eq!(town.borrow().used, [None]);
+    let refused = Err("bind_refused".to_string());
+    assert_eq!(desk.bind(&by_ann).map(drop), refused);
+    assert_eq!(desk.bind_with(&below, None).map(drop), refused);
+    // It holds for that place alone, and for this node alone.
+    let other = desk.give(0, false);
+    assert_eq!(desk.call(&other), GoesOn::Over(SessionEnd::UNKNOWN));
+    let remote = desk.give(1, true);
+    assert_eq!(desk.call(&remote), GoesOn::Over(SessionEnd::UNKNOWN));
+}
+
 /// Each thing that a proof is for, and the key that it is made with.
 #[test]
 fn a_proof_is_for_this_bind() {

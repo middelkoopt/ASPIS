@@ -239,6 +239,8 @@ pub struct Enforcer<N, P, T> {
     news: Option<u64>,
     rows: Vec<Row>,
     trusted: Vec<SessionId>,
+    /// What only the server itself gives a session of ([`Enforcer::keep`]).
+    kept: Option<u8>,
     logins: BTreeMap<u64, Login>,
     next_login: u64,
     paths: Paths,
@@ -344,6 +346,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
             news: None,
             rows: Vec::new(),
             trusted: Vec::new(),
+            kept: None,
             logins: BTreeMap::new(),
             next_login: 0,
             paths: Paths::new(bounds.paths, bounds.tags),
@@ -354,6 +357,14 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
             room: alloc::vec![0; aspis_authzen::MAX_TEXT],
             counts: Counts::default(),
         })
+    }
+
+    /// Says that the server itself gives out the sessions of what it serves at
+    /// this place, by `aspis_call::server::Core::issue`, such as the root
+    /// server's of `aspis.lifecycle`. **No bind gives one then,** to nobody, so
+    /// whoever has one was given it, and nothing is asked about it.
+    pub const fn keep(&mut self, place: u8) {
+        self.kept = Some(place);
     }
 
     pub const fn counts(&self) -> Counts {
@@ -1209,6 +1220,14 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
         if session.of == Of::Minter || self.trusted.contains(&id) {
             return GoesOn::Yes;
         }
+        // Only this node's root server gets one that the server gave out.
+        if self
+            .kept
+            .is_some_and(|place| session.of == Of::Served(place))
+            && !session.remote
+        {
+            return GoesOn::Yes;
+        }
         let Some(i) = self.row(id) else {
             return GoesOn::Over(SessionEnd::UNKNOWN);
         };
@@ -1272,6 +1291,9 @@ impl<N: Node, P: Pdp, T: Things> Authorizer for Enforcer<N, P, T> {
             self.served = served.to_vec();
         }
         let (decision, coming) = self.bind(grant, req, served, objects)?;
+        if self.kept == Some(decision.served) {
+            return Err(refused(None));
+        }
         self.coming = Some(coming);
         Ok(decision)
     }
