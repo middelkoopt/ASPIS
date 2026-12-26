@@ -173,7 +173,7 @@ Claude drafted this record from the options set out for the project owner, who a
    | 0x022b | reserved | interface | interface | `aspis.directory.record` | The types of a stored directory ([0078](0078-the-realm-namespace-and-path-resolution.md), rule 11), an interface with no methods. C23 writes it |
    | 0x022c | reserved | interface | interface | `aspis.rpc.peers` | Through which a program of this node reaches another node: a bind capability for it, and whether it can be reached ([0093](0093-the-secure-rpc-transport.md), proposed). C29 writes it |
    | 0x022d | reserved | interface | interface | `aspis.keys.root` | The realm's root key, which the key service holds for one session: it is made or opened, signs, is saved encrypted, and is erased ([0086](0086-key-records-and-the-key-service.md), proposed). C35 writes it |
-   | 0x022e | reserved | interface | interface | `aspis.ceremony.record` | What the realm ceremony reads and writes on its disk: the questions' facts, the answers and the results ([0029](0029-founding-node-self-signed-certificate.md)). It has no methods. C35 writes it |
+   | 0x022e | reserved | interface | interface | `aspis.ceremony.record` | What the realm ceremony reads and writes on its disk: the questions' facts, the answers, the results, and the secrets for a person, encrypted ([0094](0094-the-realm-ceremony-on-one-node.md), proposed). It has no methods. C35 writes it |
    | 0x022f | reserved | interface | interface | `aspis.crash.record` | What stands in the open before an encrypted copy of a crashed server's memory ([0061](0061-debugging.md), rule 5). It has no methods. M4's crash copies write it |
    | 0x0230 | reserved | interface | spare | — | System interfaces |
    | 0x0231 | reserved | interface | interface | `aspis.identity` | A node's own side of its place in the realm: joining, its certificate, and what it trusts ([0020](0020-realm-certificate-authority.md), rule 6). C36 writes it |
@@ -206,7 +206,7 @@ Claude drafted this record from the options set out for the project owner, who a
    | 0xf002 | node | general | node object | — | The time service's stored record ([0088](0088-time-on-a-node-and-between-nodes.md), proposed) |
    | 0xf003 | node | general | node object | — | The authorization service's state (C30a) |
    | 0xf004 | node | general | node object | — | The node's log, which the log service keeps (C74a) |
-   | 0xf005 | node | general | node object | — | What the provider keeps of the realm's logins ([0099](0099-the-token-profile-and-login.md), rule 16, proposed). C38 names it |
+   | 0xf005 | node | general | node object | — | What the provider keeps of the realm's logins ([0099](0099-the-token-profile-and-login.md), rule 16, proposed). C38 names it, and the realm's ceremony stores its first contents |
    | 0xf006–0xffff | node | — | spare | — | Per-node well-known objects |
 
    - **The kernel interfaces.** C17a confirmed the list (D29): one interface for each kind of capability a program uses, except frames, plus `aspis.kernel.clock`, which names no object. Each is bound above. C20a added `aspis.kernel.device`, which two kinds share: a device and device control. C72 added `aspis.kernel.power`, for M3's other new kind, the power object. A frame has no interface: DMA (direct memory access) uses memory objects ([0075](0075-the-device-manager-the-smmuv3-and-dma.md), rule 4), and whether the kind is kept is C63's. The chunk that confirms a held name binds it by editing this table in place.
