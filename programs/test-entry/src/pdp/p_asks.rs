@@ -7,17 +7,26 @@
 
 use aspis_authzen::{MAX_RESULTS, Principal, Resource, Semantic};
 use aspis_call::MAX_INLINE;
-use aspis_interfaces::aspis::pdp::v1::types::Fault;
+use aspis_interfaces::aspis::pdp::v1::{
+    methods as m,
+    types::{Fate, Fault},
+};
 use aspis_object_id::ObjectId;
+use aspis_rt::slots::CSlot;
+use aspis_session::Kernel as _;
+use idl_rt::{
+    channel::CallOptions,
+    view::{Array, Seq, Unknown},
+};
 
 use super::{
     Asker, By, LONG, Method, No, Orders, REQUEST, Thing, WAIT_MS, context, now, one, permits,
     who::{
         ANN, BOB, BOOK, BOX, CASE, ENDED, EVE, GIVEN, ITEM, LOOK, MANY, SHELF, TAKEN, WHOLE,
-        may_look, one_of_many,
+        may_look, object, one_of_many,
     },
 };
-use crate::{Process, sleep_ms, stay};
+use crate::{Process, sleep_ms, stay, until_ms};
 
 /// The questions of the batch.
 const BATCH: usize = 64;
@@ -78,9 +87,21 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
         other => panic!("an unknown role: {other:?}"),
     }
 
+    // A manager that keeps what it was told.
+    let mut keeper: Asker<'_> = Asker::new(p, ("searcher", &["follow", "place"]));
+    let points = keeps(p, &mut keeper);
+    let told = p.caller.kernel.count(points);
+
     // An epoch without the grant.
     orders.serve(p, TAKEN);
     let ms = is_heard(p, &mut searcher, ANN, TAKEN);
+    let is_told = p.caller.kernel.count(points) > told;
+    assert!(is_told, "the eventcount didn't advance");
+    assert_eq!(follows(p, &mut keeper, WHOLE), TAKEN);
+    say!(
+        p,
+        "a manager hears of the new epoch, and what became of a path"
+    );
     say!(p, "ann looks at the book, whose grant is gone: deny");
     say!(p, "that was heard after {ms} ms, without a word of ours");
 
@@ -101,6 +122,122 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     say!(p, "bob looks at the book no more: deny, after {ms} ms");
     say!(p, "all of it was as it should be");
     stay()
+}
+
+/// The realm's own record, and one of its keys for tokens, which this one
+/// doesn't have (ADR 0084, rule 1: the tree's number, and the key).
+const PATHS: [[u8; 33]; 2] = {
+    let mut paths = [[0; 33]; 2];
+    paths[0][1] = 1;
+    paths[1][1] = 2;
+    paths[1][2] = 1;
+    paths
+};
+
+/// A manager's directories. The decision point's test build has the first 64
+/// objects in its table, which are no role's.
+const DIRECTORIES: [ObjectId; 2] = [object(200), object(201)];
+
+/// What a manager asks besides its questions, and says of its directories. It
+/// returns the eventcount.
+fn keeps<'p>(p: &Process<'p, '_>, asker: &mut Asker<'p>) -> CSlot {
+    if let Err(e) = asker.bind(p) {
+        panic!("no session to follow: {e:?}");
+    }
+    assert_eq!(follows(p, asker, WHOLE), WHOLE);
+    let Some(session) = &mut asker.session else {
+        panic!("no session");
+    };
+    let options = CallOptions::new(until_ms(WAIT_MS).deadline());
+    let unknown_ = Unknown::default;
+    let wait_points = m::wait_points::Request {
+        unknown_: unknown_(),
+    };
+    let points = match session.wait_points(&options, wait_points) {
+        Ok(mut got) => got.caps.take(got.reply.changed),
+        Err(e) => panic!("no eventcount: {:?}", e.outcome),
+    };
+    let points: CSlot = match points {
+        Some(points) => points,
+        None => panic!("no eventcount came"),
+    };
+    // It is there to read alone.
+    let count = p.caller.kernel.count(points);
+    assert!(count.is_some_and(|n| n > 0) && !p.caller.kernel.advance(points));
+
+    let place = |parent: Option<ObjectId>| m::place::Request {
+        directory: DIRECTORIES[0].octets(),
+        kind: ITEM.into(),
+        parent: parent.map(|id| id.octets()),
+        unknown_: unknown_(),
+    };
+    let begin_again = m::begin_again::Request {
+        unknown_: unknown_(),
+    };
+    let done = m::done::Request {
+        unknown_: unknown_(),
+    };
+    assert!(session.begin_again(&options, begin_again).is_ok());
+    if let Err(e) = session.place(&options, place(None)) {
+        panic!("a new directory: {:?} {:?}", e.outcome, e.app());
+    }
+    assert!(
+        session
+            .place(&options, place(Some(DIRECTORIES[0])))
+            .is_err()
+    );
+    assert!(session.done(&options, done).is_ok());
+    // A new one is no move, and a move is one more to hear of.
+    assert_eq!(p.caller.kernel.count(points), count);
+    assert!(session.place(&options, place(Some(DIRECTORIES[1]))).is_ok());
+    // The answer comes before the server's next step.
+    let by = By::ms(HEARD_MS);
+    while p.caller.kernel.count(points) == count {
+        assert!(!by.is_over(), "nobody heard of the move");
+        sleep_ms(10);
+    }
+    say!(p, "a manager places its directories, and a move is told");
+    points
+}
+
+/// The newest epoch, with what became of [`PATHS`] since an earlier one.
+fn follows<'p>(p: &Process<'p, '_>, asker: &mut Asker<'p>, since: u64) -> u64 {
+    let Some(session) = &mut asker.session else {
+        panic!("no session");
+    };
+    let options = CallOptions::new(until_ms(WAIT_MS).deadline());
+    let unknown_ = Unknown::default;
+    let newest = m::newest::Request {
+        unknown_: unknown_(),
+    };
+    let epoch = match session.newest(&options, newest) {
+        Ok(newest) => newest.epoch,
+        Err(e) => panic!("no newest tree: {:?}", e.outcome),
+    };
+    let realm = m::realm::Request {
+        unknown_: unknown_(),
+    };
+    match session.realm(&options, realm) {
+        Ok(realm) => {
+            assert_eq!((realm.epoch, realm.keys.len()), (epoch, 0));
+            say!(p, "the realm at epoch {epoch}: {}", &*realm.domain);
+        }
+        Err(e) => panic!("no realm: {:?}", e.outcome),
+    }
+    let paths = PATHS.each_ref().map(|path| Array(Seq::from(&path[..])));
+    let fates = m::fates::Request {
+        since,
+        paths: Seq::from(&paths[..]),
+        unknown_: unknown_(),
+    };
+    match session.fates(&options, fates) {
+        Ok(got) => {
+            assert_eq!((got.epoch, got.rules), (epoch, false));
+            assert!(got.fates.iter().eq([Fate::SAME, Fate::GONE]));
+        }
+        Err(e) => panic!("no fates: {:?}", e.outcome),
+    }
+    epoch
 }
 
 /// How long the decision point may take to hear by itself that the tree changed.
