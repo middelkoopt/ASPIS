@@ -44,7 +44,8 @@ use crate::record::{LOG, NAME};
 use crate::setup::{Points, SERVER_STACK};
 
 /// How deep the work with a key went below [`clear`], in octets (measured in
-/// QEMU on 2026-12-24, on a painted stack).
+/// QEMU on 2026-12-24, on a painted stack). A realm's root key goes no deeper:
+/// making or opening one took 306,056, and a signature 99,416 (2026-12-26).
 const DEEPEST: usize = 315_800;
 /// How much of the stack is cleared after it. The thread's stack is
 /// [`SERVER_STACK`].

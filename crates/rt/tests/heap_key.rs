@@ -352,7 +352,10 @@ fn seven_open_keys_and_a_certificate_fit_the_main_threads_heap() {
 
 /// The service itself, with six live keys, a root key's session and a spare: no
 /// method of the session needs more than the heap has, and an eighth stays
-/// free. `make` and `open` take the most.
+/// free. `make` and `open` take the most. In QEMU, with one stored key beside
+/// it, a root key's session had 454,912 octets live at the most, and reached
+/// 482,784 into the arena (2026-12-26): 207 KB over what the node had without
+/// it while the key is made or opened, and 165 KB while it is there.
 #[test]
 fn a_root_keys_session_fits_the_main_threads_heap() {
     const US: Client = Client(1);

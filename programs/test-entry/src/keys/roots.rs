@@ -54,7 +54,8 @@ const MINE: u64 = 2;
 /// How long a search takes at the least (`programs/key-service/src/test_keys.rs`).
 const SEARCH_MS: u64 = 2_000;
 
-/// How much of the stack is overwritten at the end. The thread has 256 KiB.
+/// How much of the stack is overwritten at the end. The work goes 65,704 octets
+/// deep (measured in QEMU on 2026-12-26), and the thread has 256 KiB.
 const WIPED: usize = 192 << 10;
 /// The complement of the 16 octets that are before the recovery keys'
 /// complements in this process's memory (`xtask/src/root_key.rs`). The marker
