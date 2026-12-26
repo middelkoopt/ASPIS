@@ -18,6 +18,7 @@
 //! - [`root`]: the document of the whole screen, and [`paint`], that of a pad.
 //! - [`screen`]: what dm asks of Display SVG, with one change of a surface
 //!   under way at most.
+//! - [`person`]: who is there, and what the attention key leads to.
 //! - [`look`]: every color and every size.
 //! - [`limits`]: every bound, with its reason.
 //!
@@ -37,6 +38,7 @@ pub mod line;
 pub mod look;
 pub mod pads;
 pub mod paint;
+pub mod person;
 mod rate;
 pub mod root;
 pub mod scene;
