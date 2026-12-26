@@ -41,7 +41,7 @@ use aspis_pad::{
 };
 
 use crate::{
-    limits::{CHANGE, DRAW_EVERY, LEAST_LINE, PADS, PROGRAMS, TITLE, WRITES},
+    limits::{CHANGE, DRAW_EVERY, LEAST_LINE, PADS, PAGE, PROGRAMS, TITLE, WRITES},
     rate::Meter,
     typed::{Key, Keys, Typed, WrongNumber},
 };
@@ -64,6 +64,8 @@ pub enum For {
     Shell,
     /// This one, again and again.
     Program(Program),
+    /// None: it is a page of dm's own, such as its help, and only read.
+    Nobody,
 }
 
 /// Where a person's typing goes.
@@ -175,6 +177,8 @@ pub struct OnePad {
     /// The place of the run that has it.
     run: Option<usize>,
     written: Meter,
+    /// How often its programs wrote.
+    writes: u64,
     /// The picture may be another one than when it was drawn last.
     changed: bool,
     /// When that was.
@@ -206,6 +210,12 @@ impl OnePad {
 
     pub fn mode(&self) -> Mode {
         self.talk.mode
+    }
+
+    /// How often its programs have written into it. What dm says there doesn't
+    /// count.
+    pub fn writes(&self) -> u64 {
+        self.writes
     }
 
     /// Whether a program runs in it.
@@ -359,12 +369,15 @@ impl Pads {
             return Err(NotMade::TooMany);
         }
         let make = || -> Result<_, NoMemory> {
-            let text = Pad::new(
-                text::Transcript::PAD,
-                Some(text::Input::PAD),
-                size,
-                Wraps::PAD,
-            )?;
+            let text = match whose {
+                For::Nobody => page(size)?,
+                _ => Pad::new(
+                    text::Transcript::PAD,
+                    Some(text::Input::PAD),
+                    size,
+                    Wraps::PAD,
+                )?,
+            };
             Ok((text, Keys::new()?))
         };
         let (text, keys) = make().map_err(|_| NotMade::NoMemory)?;
@@ -381,6 +394,7 @@ impl Pads {
             keys,
             run: None,
             written: Meter::default(),
+            writes: 0,
             changed: true,
             drawn: None,
         };
@@ -388,6 +402,26 @@ impl Pads {
         self.pads.push(pad);
         self.pair();
         Ok(self.number)
+    }
+
+    /// Puts other text into a page of dm's own, and shows its beginning. If
+    /// there is no memory, it is as it was.
+    pub fn turn_page(
+        &mut self,
+        number: u32,
+        title: String,
+        write: impl FnOnce(&mut Pad),
+    ) -> Result<(), NoMemory> {
+        let Some(pad) = self.get_mut(number).filter(|p| p.whose == For::Nobody) else {
+            return Ok(());
+        };
+        pad.text = page(pad.text.view().size())?;
+        pad.title = title;
+        pad.dm(aspis_version::NAME);
+        write(&mut pad.text);
+        // Going to the beginning copies nothing and is never refused.
+        let _ = pad.text.act(Action::Top, &mut Copied::new());
+        Ok(())
     }
 
     /// 0 is dm's own, and the highest is the console's.
@@ -653,6 +687,7 @@ impl Pads {
                 let whose = match pad.whose {
                     For::Shell => run.shell,
                     For::Program(program) => run.by.program == program,
+                    For::Nobody => false,
                 };
                 whose && run.has == Has::Nothing
             };
@@ -715,6 +750,7 @@ impl Pads {
         for line in lines {
             pad.text.write(line);
         }
+        pad.writes += 1;
         pad.changed = true;
         Ok(first)
     }
@@ -734,6 +770,7 @@ impl Pads {
             .replace(first, lines)
             .map_err(Refusal::NotReplaced)?;
         pad.written.count(now, cost, WRITES);
+        pad.writes += 1;
         pad.changed = true;
         Ok(())
     }
@@ -870,6 +907,16 @@ impl OnePad {
     fn due(&self) -> u64 {
         self.drawn.map_or(0, |at| at.saturating_add(DRAW_EVERY))
     }
+}
+
+/// Text to read. Its long lines go on in the next row, since nobody compares
+/// columns there.
+fn page(size: Size) -> Result<Pad, NoMemory> {
+    let wraps = Wraps {
+        transcript: true,
+        ..Wraps::PAD
+    };
+    Pad::new(PAGE, None, size, wraps)
 }
 
 fn state(pad: &OnePad, closed: bool) -> State {

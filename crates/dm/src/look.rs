@@ -126,6 +126,14 @@ pub const INSIDE_BOTTOM: i32 = 1;
 /// The text cursor's height. It is as wide as what is under it.
 pub const CURSOR_HIGH: i32 = 16;
 
+/// The login and lock pads, and dm's own after F12: the cells of their text, and
+/// the room around it. A default.
+pub const ENTRY_COLUMNS: i32 = 64;
+pub const ENTRY_LINES: i32 = 12;
+pub const ENTRY_ROOM: i32 = 14;
+pub const ENTRY_WIDE: i32 = ENTRY_COLUMNS * LETTERS.width + 2 * ENTRY_ROOM;
+pub const ENTRY_HIGH: i32 = ENTRY_LINES * LETTERS.line + 2 * ENTRY_ROOM;
+
 /// The large column on the left where windows are placed: for 80 characters
 /// with the fonts to come. The narrow one has the rest.
 pub const LARGE: i32 = 725;

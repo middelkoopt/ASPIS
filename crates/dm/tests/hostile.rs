@@ -170,6 +170,7 @@ impl World {
             let fits = |p: &Program| match pad.whose {
                 For::Shell => p.shell,
                 For::Program(n) => p.by.program == n,
+                For::Nobody => false,
             };
             let all = self.programs.iter().enumerate();
             let next = all

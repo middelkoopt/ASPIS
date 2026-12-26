@@ -46,6 +46,18 @@ pub const DRAWS: u32 = 30;
 /// The time between two drawings of a pad.
 pub const DRAW_EVERY: u64 = SECOND.div_ceil(DRAWS as u64);
 
+/// Octets of one change of a surface at most. Display SVG takes 65,536, and
+/// what dm counts is no less than what an operation takes.
+pub const BATCH: usize = 48 << 10;
+/// Pixels of all windows' surfaces together, which is Display SVG's limit. A
+/// window for which nothing is left keeps its document and has a surface of one
+/// pixel until there is room.
+pub const PIXELS: i64 = 6_291_456;
+/// When something is tried again that Display SVG refused.
+pub const RETRY: u64 = SECOND / 5;
+/// When dm asks for an answer that nobody told it of.
+pub const WAITED: u64 = SECOND;
+
 /// Octets of what one key types, as Display SVG has it.
 pub const KEY_TEXT: usize = surface::MAX_KEY_TEXT as usize;
 /// Keys that wait for a program. A quick typist makes some 20 a second, with
@@ -53,6 +65,16 @@ pub const KEY_TEXT: usize = surface::MAX_KEY_TEXT as usize;
 pub const KEYS_WAIT: usize = consts::MAX_WAITING_KEYS as usize;
 /// Keys in one answer. An answer with more wouldn't fit into a message.
 pub const KEYS_AT_ONCE: usize = consts::MAX_KEYS as usize;
+
+/// Octets of the name that somebody logs in with.
+pub const PERSON: usize = 48;
+/// What a page of help may have, in octets and in lines.
+pub const PAGE: text::Transcript = text::Transcript {
+    octets: 64 << 10,
+    lines: 1_000,
+};
+/// Rows that dm's output takes at most, until somebody presses a key.
+pub const SAID_ROWS: usize = 6;
 
 /// How far one command scrolls at most, in pages, lines or columns. A transcript
 /// has 10,000 lines.
