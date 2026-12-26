@@ -325,8 +325,8 @@ const LONGEST_TURN: u64 = LONGEST_TURN_MS * 1_000_000;
 /// How long the part of a turn may take that reads, checks and writes. Before
 /// each page, each change and each call the service looks at the clock, and
 /// it begins no commit after this. In QEMU a usual set took 0.2 s of it on a
-/// full tree, 64 records of 2 KB took 6.8 to 10.3, and the 50 deepest deletions
-/// 8.7 to 9.9. **So a machine that is 1.6 times slower may have too little for
+/// full tree, 64 records of 2 KB took 6.8 to 10.4, and the 50 deepest deletions
+/// 8.7 to 10.5. **So a machine that is 1.6 times slower may have too little for
 /// these.** Such a set is refused with `not_now`, and if more tries don't help,
 /// its client has to send it in parts. More isn't left: a commit, a signature
 /// and its check come after.

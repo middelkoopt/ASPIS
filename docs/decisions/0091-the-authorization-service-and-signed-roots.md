@@ -189,13 +189,13 @@ Options weighed:
 
   | What | First part | Commit | Signature | Whole turn |
   |---|---|---|---|---|
-  | A usual set, small tree (5 to 10 pages, 121 sets) | 2 to 436 ms | 66 to 435 ms | 120 to 585 ms | 0.2 to 1.0 s |
-  | The founding (47 pages, 17 times) | 0.9 to 1.4 s | 0.6 to 1.6 s | 0.2 to 1.0 s | 1.8 to 3.4 s, and 2.5 to 4.0 s as the client sees it |
-  | A usual set, full tree (8 or 9 pages, 8 sets) | 0.2 to 0.8 s | 0.3 to 0.4 s | 0.2 to 0.9 s | 0.6 to 1.9 s |
-  | 64 records of 2 KB, full tree (268 pages, 4 sets) | 6.8 to 10.3 s | 4.7 to 7.1 s | 0.2 to 0.8 s | 11.7 to 18.2 s |
-  | The 50 deepest deletions, full tree (424 pages, 3 sets) | 8.7 to 9.9 s | 9.9 to 10.1 s | 0.7 to 1.3 s | 19.6 to 20.6 s |
+  | A usual set, small tree (5 to 10 pages, 202 sets) | 2 to 489 ms | 66 to 703 ms | 109 to 585 ms | 0.2 to 1.3 s |
+  | The founding (47 pages, 31 times) | 0.9 to 1.4 s | 0.6 to 1.7 s | 0.2 to 1.1 s | 1.8 to 3.5 s, and 2.5 to 4.0 s as the client sees it |
+  | A usual set, full tree (8 or 9 pages, 12 sets) | 0.2 to 0.8 s | 0.3 to 0.4 s | 0.2 to 1.3 s | 0.6 to 2.0 s |
+  | 64 records of 2 KB, full tree (268 pages, 6 sets) | 6.8 to 10.4 s | 4.7 to 7.1 s | 0.2 to 1.1 s | 11.7 to 18.2 s |
+  | The 50 deepest deletions, full tree (424 pages, 5 sets) | 8.7 to 10.5 s | 9.1 to 10.1 s | 0.7 to 1.3 s | 19.6 to 20.6 s |
 
-- **The largest sets have little room on a slower machine.** The storage server has 20 s to write a commit back. At 24 ms for each page, 610 pages take 14.6 s here, and 23.4 s on a machine that is 1.6 times slower. The most that a real set was made to change is 448 pages, which take 10.7 and 17.2 s. The first part of the largest sets, up to 10.3 s here, would take 16.5 s there, and it has 15. A set that doesn't fit is refused with `not_now` and nothing of it is kept. Another try goes faster, since pages stay in memory, and the runtime of a call makes up to three by itself. A writer that is refused after them sends its set in parts. `authz-full` does so too.
+- **The largest sets have little room on a slower machine.** The storage server has 20 s to write a commit back. At 24 ms for each page, 610 pages take 14.6 s here, and 23.4 s on a machine that is 1.6 times slower. The most that a real set was made to change is 448 pages, which take 10.7 and 17.2 s. The first part of the largest sets, up to 10.5 s here, would take 16.7 s there, and it has 15. A set that doesn't fit is refused with `not_now` and nothing of it is kept. Another try goes faster, since pages stay in memory, and the runtime of a call makes up to three by itself. A writer that is refused after them sends its set in parts. `authz-full` does so too.
 - **A tree that has grown needs the memory server.** The storage server's own 256 pages are too few for a tree near its limit, and the service then ends with a memory fault. Its own memory was 370 pages at the most, with 358 KiB of its heap in use.
 - **After a start** the first root of a full tree is there within 1.2 to 3.1 s.
 - **A revocation holds at the service when it is answered,** and at a replica on the same node a moment later. A cut-off node learns of it after the bound at the latest, by refusing.
