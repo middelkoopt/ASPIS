@@ -210,6 +210,9 @@ enum Images {
     KeysPurposes,
     /// The same with a key service that the script starts, and its clients.
     KeysWait,
+    /// The key service with a second disk, and two clients that have a realm's
+    /// root key one after the other (C35).
+    KeysRoot,
     /// Production's own table with the key service too (C25).
     Full,
     /// The drivers of a keyboard and of a tablet, with a test's server (C86).
@@ -237,7 +240,7 @@ const FORGED: &str = "test-entry-forged";
 impl Images {
     /// The shard whose job boots them, for every row that does. Shard 1 has all
     /// else that its command runs, so shard 2 has more of the rows, in seconds:
-    /// 17 of a change's 48 minutes on the development Mac. On CI's runners a
+    /// 17 of a change's 50 minutes on the development Mac. On CI's runners a
     /// row takes 1.0 to 3.3 times as long, by how busy it keeps the guest's
     /// cores, and that is what the shards go by. A change's third has what
     /// needs the network, time servers, the policy engine or the key service,
@@ -248,9 +251,10 @@ impl Images {
     /// longest there. Its third has the IP server's rows, the calls between two
     /// nodes, the authorization service's and the rows of production's own
     /// table, and the fourth those of the time from public servers, the policy
-    /// decision point's and the full tree. The name service's rows with images
-    /// of their own for one core, a full store and a late authority and the key
-    /// service's client with every purpose are in shard 1, for the balance.
+    /// decision point's, the root key's and the full tree. The name service's
+    /// rows with images of their own for one core, a full store and a late
+    /// authority and the key service's client with every purpose are in shard
+    /// 1, for the balance.
     /// `ci.yml` and `nightly.yml` say what each job takes.
     fn shard(self, when: When) -> usize {
         match self {
@@ -262,6 +266,7 @@ impl Images {
             | Images::Keys
             | Images::KeysPurposes
             | Images::KeysWait
+            | Images::KeysRoot
             | Images::PdpServes
             | Images::PdpEnds
             | Images::PdpRestore
@@ -293,6 +298,7 @@ impl Images {
             | Images::PdpProduction
             | Images::Enforce
             | Images::AuthzMemory
+            | Images::KeysRoot
                 if when == When::Nightly =>
             {
                 4
@@ -316,7 +322,8 @@ impl Images {
             | Images::EntropyLoad
             | Images::Keys
             | Images::KeysPurposes
-            | Images::KeysWait => 2,
+            | Images::KeysWait
+            | Images::KeysRoot => 2,
             _ => 1,
         }
     }
@@ -384,6 +391,7 @@ impl Images {
             Images::Keys => "keys",
             Images::KeysPurposes => "keys-purposes",
             Images::KeysWait => "keys-wait",
+            Images::KeysRoot => "keys-root",
             Images::Full => "full",
             Images::Input => "input",
             Images::InputShow => "input-show",
@@ -428,7 +436,9 @@ impl Images {
             Images::Clock => programs::CLOCK_TEST,
             Images::TimeKept => programs::TIME_KEPT_TEST,
             Images::KeyTwice | Images::KeyWaits => programs::BOOT_TEST_KEY,
-            Images::Keys | Images::KeysPurposes | Images::KeysWait => programs::KEYS_TEST,
+            Images::Keys | Images::KeysPurposes | Images::KeysWait | Images::KeysRoot => {
+                programs::KEYS_TEST
+            }
             Images::Full => programs::FULL_TEST,
             Images::Input => programs::INPUT_TEST,
             Images::InputShow => programs::SHOW_KEYS,
@@ -3657,6 +3667,85 @@ const KEYS_WAIT: Run = Run {
 const NO_KEY_YET: &str = "waits: waits for entropy, with no identity and no key for 10 s";
 const HAS_IDENTITY: &str = "waits: the node has an identity: ";
 
+/// A realm's root key over sessions of the real service (C35; ADR 0086, rules
+/// 16 to 18). `leaves` makes one, and `roots` its own after that
+/// (`programs/test-entry/src/keys/roots.rs`). The second disk is the
+/// ceremony's, and the first boot finds it all zeros.
+///
+/// - While `leaves` has a root key, `roots` is refused by each method. The
+///   script then stops `leaves`, which has no chance to end its session, and
+///   the key goes with it.
+/// - `roots` makes a root key, saves it, reads the file back through another
+///   session with the disk's driver, and closes the key. A wrong recovery key
+///   opens nothing, and says no more than a changed file does. The right one
+///   gives the same key.
+/// - The service is started again while that key is open. Its next run has no
+///   root key and nothing staged, and opens the file too.
+/// - Then the machine is restored, by the count alone, while the key is open.
+///   The key is gone at the next call.
+///
+/// The service says each time that a root key is open, and that it no longer
+/// is, but for the one that its own restart cut off.
+const KEYS_ROOT: Run = Run {
+    name: "keys-root",
+    images: Images::KeysRoot,
+    require: &[
+        "keys: has identity 1 of this disk, at its start 1",
+        "leaves: its root key is ",
+        "roots: its root key is ",
+        "ended leaves run 1: stopped",
+        "shutdown: keys: finished, after ",
+        "shutdown: storage: finished, after ",
+    ],
+    order: &[
+        (HELD, IS_REFUSED),
+        (IS_REFUSED, "ended leaves run 1: stopped"),
+        // The root server ends its sessions first, and says so after that.
+        (IS_REFUSED, "roots: the root key went with its client"),
+        (SAVED, "roots: a wrong recovery key opens nothing"),
+        (HOLDS, "ready keys run 2"),
+        ("ready keys run 2", CUT_OFF),
+        (CUT_OFF, "roots: the machine was restored"),
+    ],
+    // One run is stopped, so not `KEYS_REJECT` whole, as in `keys-restart`.
+    reject: &[
+        " panicked: ",
+        "ended roots ",
+        "started leaves run 2",
+        "ended storage run 1: ",
+        "ended virtio-blk-1 ",
+        "storage: the volume has stopped",
+        "started keys run 3",
+        " no more signatures",
+        "keys: the searches find no key",
+        "the node starts again, for a new identity",
+    ],
+    // The first step waits for the boot and for three keys, one after the
+    // other.
+    script_step: LONG - 10,
+    script: &[
+        (IS_REFUSED, "stop leaves"),
+        (HOLDS, "restart keys"),
+        ("ready keys run 2", ""),
+        ("roots: all of it is done, after ", "poweroff"),
+    ],
+    times: &[
+        ("keys: a realm's root key is open", 6),
+        ("keys: no realm's root key is open any more", 5),
+        (HELD, 1),
+        (SAVED, 1),
+    ],
+    scratch: true,
+    store: Some(Store::Once),
+    same: &[],
+    ..KEYS_FIRST
+};
+const HELD: &str = "leaves: has a root key, and keeps it";
+const IS_REFUSED: &str = "roots: is refused everything while somebody has a root key";
+const SAVED: &str = "octets is on the disk, and the root key is closed";
+const HOLDS: &str = "roots: holds its root key, open";
+const CUT_OFF: &str = "roots: the service's next run has no root key, and no file";
+
 /// The authorization service, from a new disk to a realm that has had some
 /// changes (C30a). The client (`programs/test-entry/src/authz/`) is the realm
 /// ceremony, three writers and the readers, and checks what each of them gets.
@@ -5339,6 +5428,9 @@ const RUNS: &[Run] = &[
     KEYS_WAIT,
     keys("keys-wait-1-core", 1, KEYS_WAIT),
     keys("keys-wait-8-cores", 8, KEYS_WAIT),
+    KEYS_ROOT,
+    keys("keys-root-1-core", 1, KEYS_ROOT),
+    keys("keys-root-8-cores", 8, KEYS_ROOT),
     AUTHZ,
     keys("authz-1-core", 1, AUTHZ),
     keys("authz-8-cores", 8, AUTHZ),
@@ -8455,6 +8547,7 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::Keys
         | Images::KeysPurposes
         | Images::KeysWait
+        | Images::KeysRoot
         | Images::Full
         | Images::Input
         | Images::InputShow
@@ -9854,6 +9947,7 @@ mod tests {
                 Images::Keys,
                 Images::KeysPurposes,
                 Images::KeysWait,
+                Images::KeysRoot,
                 Images::Full,
                 Images::Authz,
                 Images::AuthzMemory
@@ -10017,7 +10111,7 @@ mod tests {
             longest = longest.max(1 + rest.len());
         }
         // The eleven that boot production's own table draw too.
-        assert_eq!((draw, given, longest), (58, 10, 3));
+        assert_eq!((draw, given, longest), (61, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");

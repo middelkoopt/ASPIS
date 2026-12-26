@@ -149,16 +149,16 @@ jobs:
     # server's, the calls between two nodes, the authorization service's but
     # one, and the rows of production's own table. Shard 4 is those of the
     # time from servers, the policy decision point's, with the manager that
-    # checks tokens, and the full tree of the authorization service's
-    # (`Images::shard` in `xtask/src/boot_test.rs`).
+    # checks tokens, the two of a realm's root key, and the full tree of the
+    # authorization service's (`Images::shard` in `xtask/src/boot_test.rs`).
     #
-    # Estimated at 90, 97, 92 and 85 min: 34 of shard 1's for the 26 runs of the
+    # Estimated at 90, 97, 92 and 90 min: 34 of shard 1's for the 26 runs of the
     # kernel's tests, two of which took 76 and 81 s here on 2026-12-24, 6 to 7
     # of each for the builds, and the rest for the rows. Those take 34, 55, 47
-    # and 44 on the development Mac, the boots of production images in shard
+    # and 47 on the development Mac, the boots of production images in shard
     # 1's among them, and 1.4, 1.65, 1.8 and 1.8 times that here, by the rows
     # that a run has shown. By the older estimates, 1.6 for all of them, it is
-    # 96, 95, 85 and 76. A runner of the slower kind would take about 108, which
+    # 96, 95, 85 and 80. A runner of the slower kind would take about 108, which
     # leaves a sixth of the limit free.
     timeout-minutes: 130
     strategy:
