@@ -201,12 +201,30 @@ fn serve(p: &mut Process<'_, '_>, points: Points) -> ! {
             asked = ask_for_a_reboot(p, reason);
         }
         let until = p.caller.timing.counts(again.0);
-        // A message, a key that was found, or the time: all call for work.
-        if let Turn::Stop(why) = sessions.turn_until(&mut service, &mut buf, Some(until)) {
+        let turn = turn(&mut sessions, &mut service, &mut buf, until);
+        if let Turn::Stop(why) = turn {
             panic!("the server stopped: {why:?}");
         }
-        service.end_turn(sessions.split().0.registry(), &mut buf);
+        service.end_turn(&turn, sessions.split().0.registry(), &mut buf);
     }
+}
+
+/// One turn, which ends at the count `until` at the latest.
+///
+/// **It has a frame of its own.** A message is copied several times on its way
+/// to a method, and so is an answer, and either may have a recovery key in it.
+/// Those copies lie below [`serve`]'s frame only because this isn't a part of
+/// it, and [`clear`], which `serve` calls after the turn, reaches nothing else
+/// (the boot test `keys-root-memory`).
+#[inline(never)]
+fn turn<'k, 'b, 'p>(
+    sessions: &mut Sessions<'b, Binds<'k, Outside<'p>, Composite>>,
+    service: &mut Serve<'k, Outside<'p>, Composite>,
+    buf: &mut [u8],
+    until: u64,
+) -> Turn {
+    // A message, a key that was found, or the time: all call for work.
+    sessions.turn_until(service, buf, Some(until))
 }
 
 /// Makes the tables of the sessions, on the heap. They come by value, and are

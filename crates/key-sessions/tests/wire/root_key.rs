@@ -414,7 +414,7 @@ fn a_new_run_of_a_client_has_nothing_of_the_last() {
 // ---- What is left --------------------------------------------------------------
 
 /// Every method that has a private key or a recovery key has the stack cleared
-/// after it, and every message of the interface once it was answered.
+/// after it, and so has every message once it was answered.
 #[test]
 fn each_root_call_is_cleared_after() {
     let desk = Desk::with_roots();
@@ -448,17 +448,48 @@ fn each_root_call_is_cleared_after() {
     twice("open");
 }
 
+/// The call runtime refuses some messages before any method hears of them, such
+/// as one on a session of another interface that has no method of this number.
+/// It may have a recovery key too.
+#[test]
+fn what_no_method_hears_of_is_cleared_after() {
+    let desk = Desk::with_roots();
+    let mut to = root::Client {
+        channel: desk.key(1).unwrap().channel,
+    };
+    cleared();
+    let key = [0x5a; 32];
+    let recovery = || Array(Seq::Slice(&key));
+    let open = m::open::Request {
+        length: 700,
+        recovery: recovery(),
+        unknown_: u(),
+    };
+    let check = m::check::Request {
+        length: 700,
+        recovery: recovery(),
+        unknown_: u(),
+    };
+    let refused = |what: &str, why: String| {
+        assert!(why.contains("Rpc("), "{what}: {why}");
+        assert_eq!(cleared(), 1, "{what}");
+        assert!(desk.buf.borrow().iter().all(|o| *o == 0));
+    };
+    let why = to.open(&opts(), open).map(drop).unwrap_err();
+    refused("open", format!("{why:?}"));
+    let why = to.check(&opts(), check).map(drop).unwrap_err();
+    refused("check", format!("{why:?}"));
+}
+
 /// The recovery key goes out of the buffer in which the answers are written.
-/// Another answer stays there until the next, so the look finds what is there.
 #[test]
 fn no_recovery_key_stays_in_the_answers_buffer() {
     let desk = Desk::with_roots();
-    let mut client = desk.key(1).unwrap();
     let mut to = desk.root_key(ROOTS);
     make(&mut to).unwrap();
-    let public = public_key(&mut client).unwrap();
-    assert!(desk.holds(&public[1_000..1_016]), "a public answer stays");
     seal(&mut to).unwrap();
+    // The buffer is the one that the service answers in.
+    desk.buf.borrow_mut().fill(0x5a);
     let key = recovery(&mut to).unwrap();
     for half in key.chunks(16) {
         assert!(!desk.holds(half));

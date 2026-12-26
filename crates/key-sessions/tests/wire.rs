@@ -71,7 +71,8 @@ type KeyClient = keys::Client<On>;
 type Manager = manage::Client<Session<'static, Thread, REQUEST>>;
 
 thread_local! {
-    /// How often the stack was cleared.
+    /// How often the stack was cleared: once after each message, and once
+    /// before that by a method that had a secret in its hands.
     static CLEARED: Cell<u32> = const { Cell::new(0) };
 }
 
@@ -270,9 +271,9 @@ impl Desk {
             let mut buf = buf.borrow_mut();
             loop {
                 match server.turn(&mut service, &mut buf) {
-                    Turn::Message => {
+                    turn @ Turn::Message => {
                         let registry = server.split().0.registry();
-                        service.0.end_turn(registry, &mut buf);
+                        service.0.end_turn(&turn, registry, &mut buf);
                         if works.get() {
                             service.work();
                         }
@@ -496,9 +497,9 @@ fn a_client_waits_for_the_key_and_signs() {
     cleared();
     let signature = sign(&mut client).unwrap();
     assert!(signature.len() > MAX_INLINE);
-    assert_eq!(cleared(), 1, "after the signature");
+    assert_eq!(cleared(), 2, "after the signature");
     let public = public_key(&mut client).unwrap();
-    assert_eq!(cleared(), 0, "which is no secret");
+    assert_eq!(cleared(), 1, "which is no secret");
     let context = Purpose::Operational.context();
     let signature = signature.try_into().unwrap();
     assert!(cheap_verify(&public, context, &DIGEST, &signature).is_some());
@@ -681,7 +682,7 @@ fn the_node_is_certified() {
     assert_ne!(genesis, key);
     cleared();
     let made = certify(&mut manager, "example.org", 5).unwrap();
-    assert_eq!(cleared(), 1);
+    assert_eq!(cleared(), 2);
     assert_eq!(made, cheap_certificate(&genesis, &key, "example.org"));
     let say = |e: &str| Err(e.to_string());
     assert_eq!(certify(&mut manager, "example.net", 0), say("OtherRealm"));
@@ -743,7 +744,7 @@ fn a_node_changes_its_key_and_gives_its_identity_up() {
     assert_eq!(make(&mut manager), Ok(next));
     let (request, asking) = ask(&mut manager, Which::NEXT).unwrap();
     let (statement, earlier, signature) = succeed(&mut manager).unwrap();
-    assert_eq!(cleared(), 4);
+    assert_eq!(cleared(), 2 * 4);
     let req = m::public_key::Request {
         key: Some(next),
         unknown_: u(),
@@ -884,7 +885,7 @@ fn a_stop_forgets_the_keys() {
     cleared();
     let stop = lifecycle::methods::stop::Request { unknown_: u() };
     root.stop(&opts(), stop).unwrap();
-    assert_eq!(cleared(), 1);
+    assert_eq!(cleared(), 2);
     assert_eq!(desk.keys.borrow().phase(), Phase::Stopping);
     assert_eq!(sign(&mut client), Err("Stopped".into()));
     assert_eq!(create(&mut manager, Purpose::Tree), Err("Stopped".into()));

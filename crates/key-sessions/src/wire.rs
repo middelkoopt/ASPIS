@@ -56,6 +56,7 @@ use aspis_keys::{
 };
 use aspis_object_id::{ObjectId, Uuid};
 use aspis_rt::slots::CSlot;
+use aspis_session::Turn;
 use idl_rt::{
     cap::CapArg,
     channel::{Ctx, Fail, Request, Responder},
@@ -374,8 +375,6 @@ pub struct Serve<'k, W: World, S: Scheme> {
     called: bool,
     /// Who called `aspis.keys.root` last while it was theirs.
     root: Option<Payer>,
-    /// There was such a call this turn, whoever made it.
-    root_called: bool,
 }
 
 /// Whose the root key's session is, by the account that pays for it. Every
@@ -394,7 +393,6 @@ impl<'k, W: World, S: Scheme> Serve<'k, W, S> {
             clear,
             called: false,
             root: None,
-            root_called: false,
         }
     }
 
@@ -404,23 +402,29 @@ impl<'k, W: World, S: Scheme> Serve<'k, W, S> {
     ///
     /// - A root key goes, with all that belongs to it, if its client has no
     ///   session of the interface left.
-    /// - After a call about the root key, `buf`, where the turn's answer was
-    ///   written, is cleared, and what `clear` clears. The answer went through
-    ///   the IPC buffer after the method had returned, and the request lay on
-    ///   the stack above it.
+    /// - After each message, `buf`, where the turn's answer was written, is
+    ///   cleared, and what `clear` clears. Any may have had a recovery key in it,
+    ///   whichever method took it: the call runtime refuses some before a method
+    ///   hears of them, and a client may send one on the wrong session. It costs
+    ///   little beside a signature. The answer went through the IPC buffer after
+    ///   the method had returned, and the request lay on the stack above it.
+    ///   **So the turn has to be over in a frame below the one that calls
+    ///   this,** or `clear` doesn't reach it.
     pub fn end_turn<const G: usize, const A: usize, const N: usize>(
         &mut self,
+        turn: &Turn,
         registry: &Registry<CSlot, G, A, N>,
         buf: &mut [u8],
     ) {
         let left = self.let_go(registry);
-        if core::mem::take(&mut self.root_called) {
+        let message = matches!(turn, Turn::Message);
+        if message {
             buf.fill(0);
             black_box(buf);
-        } else if !left {
-            return;
         }
-        (self.clear)();
+        if left || message {
+            (self.clear)();
+        }
     }
 
     /// Whether a root key's session was ended.
@@ -505,8 +509,6 @@ impl<W: World, S: Scheme> Service<CSlot> for Serve<'_, W, S> {
             KEYS => keys::dispatch(&mut on, req, resp),
             MANAGE => manage::dispatch(&mut on, req, resp),
             ROOT => {
-                // Even one that can't be read may have a recovery key in it.
-                self.root_called = true;
                 root::dispatch(&mut on, req, resp);
                 if on.keys.root_client() == Some(on.client) {
                     self.root = Some(payer);
