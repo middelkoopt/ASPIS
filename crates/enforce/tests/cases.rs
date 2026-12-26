@@ -790,6 +790,56 @@ fn an_owner_is_removed_who_was_needed() {
     assert_eq!(desk.guard.counts().denied, 1);
 }
 
+/// Bob is suspended. That changes his record and leaves no marker, so both
+/// sessions on his file are asked about, and do nothing until the answer. Then
+/// Ann's goes on, also where a file has to have an owner, and Bob's own ends.
+/// The end of the suspension doesn't bring it back: he binds again.
+#[test]
+fn an_owner_is_suspended() {
+    for wants_owner in [false, true] {
+        let (town, mut desk) = desk();
+        town.borrow_mut().wants_owner = wants_owner;
+        let ann = desk.bind(&Ask::new(ANN, file(1))).unwrap();
+        let bob = desk.bind(&Ask::new(BOB, file(1))).unwrap();
+        {
+            let mut t = town.borrow_mut();
+            t.undecided = Some(Away::Overloaded(SECOND / 2));
+            t.tree(|t| t.suspend(BOB, true));
+        }
+        for session in [&bob, &ann] {
+            assert!(matches!(desk.call(session), GoesOn::NotNow(_)));
+        }
+        desk.idle(5);
+        assert!(desk.is_open(&bob) && desk.is_open(&ann));
+        town.borrow_mut().undecided = None;
+        desk.idle(2);
+        assert_eq!(desk.why(&bob), Some(SessionEnd::REVOKED));
+        assert_eq!(desk.call(&ann), GoesOn::Yes);
+        let counts = desk.guard.counts();
+        assert_eq!((counts.kept, counts.revoked, counts.denied), (1, 0, 1));
+        assert_eq!(
+            desk.bind(&Ask::new(BOB, file(1))),
+            Err("no_such_object".to_string())
+        );
+        // Who comes only now gets in too, and the next tree asks nobody.
+        let late = desk.bind(&Ask::new(ANN, file(1))).unwrap();
+        town.borrow_mut().tree(|_| {});
+        for session in [&ann, &late] {
+            assert_eq!(desk.call(session), GoesOn::Yes);
+        }
+        assert_eq!(desk.guard.counts().kept, 1);
+
+        town.borrow_mut().tree(|t| t.suspend(BOB, false));
+        for session in [&ann, &late] {
+            assert_eq!(desk.call(session), GoesOn::Yes);
+        }
+        assert_eq!(desk.guard.counts().kept, 3);
+        assert_eq!(desk.call(&bob), REVOKED);
+        let bob = desk.bind(&Ask::new(BOB, file(1))).unwrap();
+        assert_eq!(desk.call(&bob), GoesOn::Yes);
+    }
+}
+
 /// Bob's whole branch is revoked. Nobody can say what else that meant, so
 /// Ann's session ends, and she may bind anew.
 #[test]

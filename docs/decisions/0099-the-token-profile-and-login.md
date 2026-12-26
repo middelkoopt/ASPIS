@@ -314,7 +314,7 @@ What was read, on 2026-12-24:
     - The client hears `expired` where a time was over, and `revoked` otherwise. If the session ended while the manager was idle, its capability is gone, and the client hears `unknown`. For all three it does the same: it binds anew.
     - **How the manager hears of a new tree:** the PDP has an eventcount that advances with each one. A manager with sessions looks at it before each use of a session, and once a second when it is idle. Then it asks what became of its paths, up to 512 in one call (`fates`).
     - *Open:* **a suspended program isn't noticed.** The PDP is asked about the person, and a suspension is only a change of the program's record. So a program that is suspended while a person uses it goes on, and may bind again, until its WIT ends. A removed one ends at once.
-    - *Open:* the project owner's decision that a **suspended** owner closes nothing to others is built on another branch. The managers' check needs no change for it, by reading, and a joined test is owed.
+    - **A suspended owner closes nothing to others** (the project owner's decision of 2026-12-24; [0085](0085-cedar-schemas-and-the-authzen-profile.md), rules 8 and 13, proposed). A suspension is a change of a record, so the manager asks again about every session on that owner's things. Those of others go on after the yes, and the suspended person's own end on the no. The check needed nothing more for it, and is tested with a model of the PDP and with the real one.
 
 27. **While the manager asks, and when nobody answers.** *Built. The times are Claude's defaults, each a constant in `crates/enforce/src/limits.rs`, but for the one that is the realm's.*
 

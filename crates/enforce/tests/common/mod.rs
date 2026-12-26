@@ -364,6 +364,8 @@ pub struct Town {
     pub moves: u64,
     pub keys: Vec<&'static str>,
     pub records: BTreeMap<TreeKey, Record>,
+    /// Whose record says that they are suspended.
+    pub suspended: BTreeSet<ObjectId>,
     pub rules: u64,
     /// What was revoked, at which epoch, and whether with a branch.
     pub events: Vec<(u64, TreeKey, bool)>,
@@ -428,6 +430,7 @@ impl Town {
             moves: 0,
             keys: vec![TOKEN_KEY],
             records: BTreeMap::new(),
+            suspended: BTreeSet::new(),
             rules: 1,
             events: Vec::new(),
             wants_owner: false,
@@ -475,6 +478,17 @@ impl Town {
             record.revoked = Some((epoch, with_a_branch));
             self.events.push((epoch, path, with_a_branch));
         }
+    }
+
+    /// Suspends somebody, or ends that. It is a change of the record, and no
+    /// marker.
+    pub fn suspend(&mut self, who: u64, is: bool) {
+        let who = person(who);
+        self.put(principal(&who));
+        match is {
+            true => self.suspended.insert(who),
+            false => self.suspended.remove(&who),
+        };
     }
 
     /// Another tree, with what `change` does to it.
@@ -535,7 +549,8 @@ impl Town {
     }
 
     /// Whether `who` may use `object` now, and on what that rests. `parents`
-    /// are as the server says them.
+    /// are as the server says them. Somebody suspended may do nothing, and is
+    /// an owner like any other.
     pub fn allows(
         &self,
         who: &ObjectId,
@@ -546,7 +561,7 @@ impl Town {
     ) -> Option<Basis> {
         let mut basis = Basis::default();
         let subject = principal(who);
-        if !self.good(&subject) {
+        if !self.good(&subject) || self.suspended.contains(who) {
             return None;
         }
         basis.paths.insert(subject);

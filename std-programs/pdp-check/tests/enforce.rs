@@ -48,7 +48,7 @@ use aspis_token::Now;
 use aspis_tree::{
     Hash, Key, Path, Prefix,
     key::TokenSlot,
-    record::{Entry, TokenKey, encode},
+    record::{Entry, PrincipalKind, PrincipalState, TokenKey, encode},
 };
 use common::*;
 use idl_fixtures::org::example::shelf::v1::{
@@ -161,10 +161,12 @@ fn revoked(tree: &mut Flat, prefix: Prefix, epoch: u64) {
 
 // ---- The manager ------------------------------------------------------------
 
-/// What the manager has: each thing, and the box that it is in.
+/// What the manager has: each thing, the box that it is in, and whose it is, if
+/// it is somebody's.
 #[derive(Default)]
 struct Store {
     things: BTreeMap<ObjectId, ObjectId>,
+    owners: BTreeMap<ObjectId, ObjectId>,
     changed: VecDeque<ObjectId>,
     /// How often somebody looked.
     looked: usize,
@@ -172,7 +174,7 @@ struct Store {
 
 type Shared = Rc<RefCell<Store>>;
 
-struct Thing(ObjectId, [Parent<'static>; 1]);
+struct Thing(ObjectId, [Parent<'static>; 1], Option<ObjectId>);
 
 impl Resource for Thing {
     fn kind(&self) -> &str {
@@ -183,8 +185,12 @@ impl Resource for Thing {
         self.0
     }
 
-    /// Its owner is left out: nobody has it.
-    fn attributes(&self, _: &mut Attributes<'_, '_>) {}
+    fn attributes(&self, w: &mut Attributes<'_, '_>) {
+        if let Some(id) = self.2 {
+            let kind = "aspis.principal";
+            w.entity("owner", Parent { kind, id });
+        }
+    }
 
     fn parents(&self) -> &[Parent<'_>] {
         &self.1
@@ -195,10 +201,13 @@ struct Own(Shared);
 
 impl Things for Own {
     fn show(&mut self, object: &ObjectId, see: &mut dyn FnMut(&dyn Resource)) -> bool {
-        let Some(id) = self.0.borrow().things.get(object).copied() else {
+        let store = self.0.borrow();
+        let Some(id) = store.things.get(object).copied() else {
             return false;
         };
-        see(&Thing(*object, [Parent { kind: BOX, id }]));
+        let owner = store.owners.get(object).copied();
+        drop(store);
+        see(&Thing(*object, [Parent { kind: BOX, id }], owner));
         true
     }
 
@@ -762,6 +771,56 @@ fn a_new_tree_ends_the_right_sessions() {
     comes(&site, &copied, &tree, 11);
     assert_eq!(bob.looks(&shop.k), REVOKED);
     assert_eq!(shop.binds(BOB).err(), Some("token_rejected"));
+}
+
+/// The owner of the thing is suspended, and later active again. Nobody else's
+/// session ends, whoever else has a right gets in, and the owner has nothing
+/// while it lasts (ADR 0085, rules 8 and 13). Removed, he closes nothing to
+/// the others either.
+#[test]
+fn an_owner_is_suspended() {
+    let mut realm = people();
+    let looks = looks(&mut realm);
+    for (n, who) in [(1, ANN), (2, BOB)] {
+        realm.grant_on(object(FAR), Place(1, n, 0, 0), person(who), looks, 0, None);
+    }
+    let bob_is = |state| principal(person(BOB), PrincipalKind::PERSON, state, &[]);
+    let mut tree = realm.tree;
+    let (site, copied) = ready(tree.clone(), 7);
+    let _names = placed(&site, &BOXES);
+    let mut shop = Shop::new(&site, NEAR);
+    let owner = (object(THING), person(BOB));
+    shop.store.borrow_mut().owners = BTreeMap::from([owner]);
+    let mut ann = shop.binds(ANN).unwrap();
+    let mut bob = shop.binds(BOB).unwrap();
+    assert_eq!(bob.looks(&shop.k), Got::Seen);
+
+    tree.put(bob_is(PrincipalState::SUSPENDED));
+    comes(&site, &copied, &tree, 8);
+    assert_eq!(ann.looks(&shop.k), Got::Seen);
+    assert_eq!(bob.looks(&shop.k), REVOKED);
+    let counts = shop.counts();
+    assert_eq!((counts.kept, counts.denied, counts.revoked), (1, 1, 0));
+    assert_eq!(shop.binds(BOB).err(), Some("no_such_object"));
+    let mut late = shop.binds(ANN).unwrap();
+    assert_eq!(late.looks(&shop.k), Got::Seen);
+
+    tree.put(bob_is(PrincipalState::ACTIVE));
+    comes(&site, &copied, &tree, 9);
+    let mut bob = shop.binds(BOB).unwrap();
+    for session in [&mut ann, &mut late, &mut bob] {
+        assert_eq!(session.looks(&shop.k), Got::Seen);
+    }
+    assert_eq!((shop.counts().kept, shop.counts().denied), (3, 1));
+
+    revoked(&mut tree, Prefix::whole(&path(person(BOB))), 10);
+    comes(&site, &copied, &tree, 10);
+    for session in [&mut ann, &mut late] {
+        assert_eq!(session.looks(&shop.k), Got::Seen);
+    }
+    assert_eq!(bob.looks(&shop.k), REVOKED);
+    let counts = shop.counts();
+    assert_eq!((counts.kept, counts.denied, counts.revoked), (5, 1, 1));
 }
 
 /// A policy changes, and all of 64 sessions have to be asked about again. That
