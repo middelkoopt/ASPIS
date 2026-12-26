@@ -217,7 +217,8 @@ fn rows_are_consistent() {
     // binds 0x0004, which M3 held, and one of its own. C33 binds the policy
     // service. C36 binds the certificate authority's, the registry's and a
     // node's identity's. C38 binds the provider's two. C45a binds a surface
-    // of Display SVG and the screen, and C86 the input drivers' interface.
+    // of Display SVG and the screen, C86 the input drivers' interface, and
+    // C46a a pad of dm's.
     assert_eq!(well_known::name_of(0x021f), Some("aspis.policy"));
     assert_eq!(well_known::name_of(0x0220), Some("aspis.ca"));
     assert_eq!(well_known::name_of(0x0221), Some("aspis.registry"));
@@ -225,6 +226,7 @@ fn rows_are_consistent() {
     assert_eq!(well_known::name_of(0x0232), Some("aspis.surface"));
     assert_eq!(well_known::name_of(0x0233), Some("aspis.screen"));
     assert_eq!(well_known::name_of(0x0234), Some("aspis.input.source"));
+    assert_eq!(well_known::name_of(0x0235), Some("aspis.pad"));
     assert_eq!(well_known::name_of(0x0236), Some("aspis.login"));
     assert_eq!(well_known::name_of(0x0237), Some("aspis.people"));
     assert_eq!(well_known::name_of(0x0004), Some("aspis.rpc.node"));
@@ -247,12 +249,7 @@ fn rows_are_consistent() {
     assert_eq!(well_known::name_of(0x0224), Some("aspis.tree.record"));
     assert_eq!(well_known::name_of(0x0228), Some("aspis.time.control"));
     assert_eq!(well_known::name_of(0x0229), Some("aspis.time.date"));
-    for (first, last) in [
-        (0x0223, 0x0223),
-        (0x0230, 0x0230),
-        (0x0235, 0x0235),
-        (0x0238, 0x0fff),
-    ] {
+    for (first, last) in [(0x0223, 0x0223), (0x0230, 0x0230), (0x0238, 0x0fff)] {
         assert_eq!(well_known::lookup(first).usage, Use::Spare, "{first:#06x}");
         assert_eq!(well_known::lookup(first).last, last);
     }

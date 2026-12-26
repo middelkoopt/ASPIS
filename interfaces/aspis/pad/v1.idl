@@ -1,0 +1,414 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+edition 2026;
+
+//! A pad, for the program that runs in it: what the program writes, what a
+//! person types there, and for a shell the sessions of the person who is
+//! logged in (ADR 0011). dm, the display manager, serves it.
+//!
+//! **There is no terminal here.** A program writes lines, and says what each
+//! part of one means. It can choose no color, move no cursor, and follow no
+//! escape sequence: a control character is shown as a mark. Whatever a program
+//! writes stays in its own pad.
+//!
+//! **Which program.** A session is dm's as a whole, and the program's grant
+//! says which program it is. `open` makes a session the program's current one.
+//! A newer session that calls it takes over, so that a program that starts
+//! again isn't kept out by its own dead run: the older session is refused from
+//! then on, and dm deals with that run as ended. So a program with several
+//! threads calls `open` once, and gives the others copies of that session.
+//!
+//! **Which pad.** A program has one pad or none. A shell has none until a
+//! person opens one, and asking for it is no error: `state` has no `pad`. When a
+//! shell ends, its pad stays, and the next shell gets that one, with all that is
+//! written there. The program doesn't choose.
+//!
+//! **Waiting.** `wait_points` gives an eventcount. It advances when there is a
+//! line or a key, when the pad comes, closes or has another size, when somebody
+//! presses STOP or Tab, and when `session` has an answer. To miss nothing, a
+//! program reads the count first, then asks, then waits for a higher count.
+//!
+//! **What a person typed** is taken by number: a call names the last one that
+//! the program has. Asking again gives the same again, and asking past it wipes
+//! it here. People type passphrases into the wrong line, so all of it is
+//! [sensitive]. **No program can hide what is typed,** so none may ask for a
+//! passphrase. The function keys never come here, nor does F12, which leads to
+//! the real login.
+//!
+//! **Nobody waits for a manager.** `session` takes a question, and `later` says
+//! that the answer isn't there yet.
+//!
+//! **The two groups.** `program` is for every program with a pad. `shell` has
+//! what acts for the person beyond the pad: sessions, the end of the login, and
+//! what belongs to the line that is being typed. A program's grant names the
+//! groups that it may have.
+//!
+//! Step dm 4 of C46a writes this draft. It is published once dm has served it
+//! to the shell.
+//!
+//! Its object ID is `reserved(0x0235)`, its number in ADR 0070's well-known
+//! table (rule 5).
+
+use aspis.surface/1.0.{key};
+
+[id(aspis.pad), object_id(reserved(0x0235)), version(1.0), local, groups(program, shell)]
+interface pad {
+    /// Most entries of one call.
+    const max_entries: u32 = 32;
+    /// Most octets of the text of one line.
+    const max_text: u32 = 4096;
+    /// Most spans of one line.
+    const max_spans: u32 = 64;
+    /// Most octets of all that the spans of one line name.
+    const max_names: u32 = 4096;
+    /// Most octets of what one span names.
+    const max_name: u32 = 1024;
+    /// Most octets of a line that a person enters, and of the text that is
+    /// being typed.
+    const max_line: u32 = 65536;
+    /// Most octets of a prompt. dm shows at most half of a row of it.
+    const max_prompt: u32 = 128;
+    /// Most octets of a title.
+    const max_title: u32 = 256;
+    /// Most octets of what a completion puts in.
+    const max_completion: u32 = 4096;
+    /// Most octets of what a change says of itself.
+    const max_change: u32 = 512;
+    /// Most keys of one answer.
+    const max_keys: u32 = 12;
+    /// Most keys that wait for the program.
+    const max_waiting_keys: u32 = 128;
+    /// Most action groups of one session.
+    const max_groups: u32 = 8;
+
+    /// What a part of a line means. dm decides how it looks, and shows a
+    /// meaning that it doesn't know as plain text.
+    enum meaning: u8 {
+        plain = 1,
+        /// Less important.
+        dim = 2,
+        strong = 3,
+        heading = 4,
+        warning = 5,
+        error = 6,
+        command = 7,
+        path = 8,
+        /// An object, by its ID or its name.
+        object = 9,
+    }
+
+    /// The next part of a line.
+    [closed]
+    struct span {
+        meaning: meaning,
+        /// How many octets of the line's text it has, after those of the spans
+        /// before it.
+        octets: u32,
+        /// How many octets of the line's names it has, after those of the spans
+        /// before it. They are what the part names, such as a path or a
+        /// command. If a person chooses the part, they go into the input line,
+        /// as they are, and nothing runs. With 0 it names nothing. So it does if
+        /// they are longer than `max_name`, or dm would have to show a mark in
+        /// their place.
+        names: u32,
+    }
+
+    /// One line. What follows its last span is plain.
+    [closed]
+    struct line {
+        /// Any octets. A line end in it is shown as a mark, and so is what isn't
+        /// UTF-8.
+        [sensitive] text: bytes<max_text>,
+        spans: seq<span, max_spans>,
+        [sensitive] names: bytes<max_names>,
+    }
+
+    /// What a transcript is made of. Drawings come in a later minor.
+    union entry {
+        @1 line: line,
+    }
+
+    /// Where a person's typing goes. There is none that hides it.
+    enum mode: u8 {
+        /// Into the pad's input line, which dm edits. Enter hands lines to
+        /// `read`. A program begins with this.
+        line = 1,
+        /// To the program, key by key, with `keys`. Function keys stay dm's,
+        /// and all other keys are the program's, also with Control and Alt.
+        keys = 2,
+    }
+
+    /// The program's pad now.
+    struct pad_state {
+        /// dm's number for the pad, which its frame shows. No program can
+        /// change it.
+        number: u32,
+        /// Letters side by side, and rows of the whole pad with its input line.
+        columns: u32,
+        rows: u32,
+        /// The pad is gone, with its transcript. Only this method and `open`
+        /// answer still. A shell ends then.
+        closed: bool,
+        mode: mode,
+        /// The modes that dm has.
+        modes: seq<mode, 8>,
+        /// How often STOP was pressed since this session called `open`. The
+        /// program ends what it does, and lines that wait stay.
+        stops: u64,
+        /// The same for Tab, which asks for a completion ([aspis.pad/1.input]).
+        tabs: u64,
+        /// How many lines wait for `read`.
+        waiting: u32,
+    }
+
+    /// A key, or that none is held any more.
+    union typed {
+        @1 key: key,
+        /// The pad has lost the focus, or F12 was pressed: every key that was
+        /// told down is up.
+        @2 all_up: all_up,
+    }
+
+    struct all_up {
+        /// Keys were lost, since the program didn't ask for them in time.
+        lost: bool,
+    }
+
+    /// What is wrong with an entry.
+    enum entry_problem: u8 {
+        /// Its spans have more octets than its text, or its names.
+        spans = 1,
+        /// dm doesn't know this kind of entry.
+        unknown = 2,
+    }
+
+    /// Why lines can't be replaced.
+    enum replace_problem: u8 {
+        /// The first of them is no longer kept.
+        gone = 1,
+        /// There is no such line yet.
+        not_there = 2,
+        /// One of them is a person's or dm's, or a program's that ran before.
+        not_yours = 3,
+        /// It is a later part of a long line.
+        middle = 4,
+    }
+
+    /// This session isn't the program's current one: it never called `open`, or
+    /// a newer one has.
+    [refused]
+    error not_current = 1;
+
+    /// The program has no pad yet. The eventcount says when it has.
+    [refused, retry(later)]
+    error no_pad = 2;
+
+    /// The pad is closed.
+    [refused]
+    error closed = 3;
+
+    /// The program has written what it may for now. Nothing was taken. After
+    /// this time the same call would be.
+    [refused, retry(later)]
+    error held_back = 4 { after_nanoseconds: u64 };
+
+    /// Nothing was written: this entry, counted from 0, can't be.
+    [refused]
+    error bad_entry = 5 { entry: u32, problem: entry_problem };
+
+    /// Nothing was replaced.
+    [refused]
+    error cannot_replace = 6 { problem: replace_problem };
+
+    /// The number is neither the last one that was given nor the one before.
+    [refused]
+    error wrong_number = 7 { last: u64 };
+
+    /// The question was taken, and its answer isn't there yet. The same call
+    /// again gets it, after the eventcount has advanced. The time is a guess.
+    [refused, retry(later)]
+    error later = 8 { after_nanoseconds: u64 };
+
+    /// Nobody is logged in.
+    [refused]
+    error nobody_is_logged_in = 9;
+
+    /// The person may not do this.
+    [refused]
+    error denied = 10;
+
+    /// There is no such object, or the person may not know of it.
+    [refused]
+    error no_such_object = 11;
+
+    /// The object's manager doesn't have this interface at this version, or
+    /// one of the action groups.
+    [refused]
+    error not_served = 12;
+
+    /// The object's manager didn't answer in time.
+    [refused, retry(later)]
+    error no_answer = 13;
+
+    /// Too many questions wait for managers already.
+    [refused, retry(later)]
+    error too_many_wait = 14;
+
+    /// The object's manager had no room for a session, or failed.
+    [refused, retry(later)]
+    error manager_failed = 15;
+
+    /// The input line has changed since the program asked for it, or its cursor
+    /// has moved.
+    [refused]
+    error input_changed = 16;
+
+    /// The place isn't in the input line, or in the text that goes in. Or the
+    /// input line would be too long.
+    [refused]
+    error bad_completion = 17;
+
+    /// A change has begun already, with this number.
+    [refused]
+    error change_is_open = 18 { number: u64 };
+
+    /// No change of this number was begun in this session.
+    [refused]
+    error no_such_change = 19;
+
+    /// Makes this session the program's current one, and tells what the program
+    /// may write: `burst` octets at once, and then `per_second`. dm draws a pad
+    /// at most `draws` times in a second, and only its newest state.
+    ///
+    /// Everything begins anew then: `read` and `keys` count from 0, the mode is
+    /// `line`, and there is no title and no prompt. If it is this session's
+    /// already, nothing changes.
+    [group(program), idempotent]
+    @1 open() -> (burst: u32, per_second: u32, draws: u32) error(not_current);
+
+    /// What the program's pad is now, or none if it has none yet.
+    [group(program), readonly]
+    @2 state() -> (pad: pad_state?) error(not_current);
+
+    /// The eventcount that advances whenever there is something to ask for.
+    /// It is the program's, and stays when it gets a pad.
+    [group(program), readonly]
+    @3 wait_points() -> (changed: cap<aspis.kernel.eventcount/1, read>) error(not_current);
+
+    /// Writes lines below all others, all of them or none. `first` is the
+    /// number of the first one, for `replace`. An empty call writes nothing, and
+    /// `first` is the number that the next line will have.
+    ///
+    /// A line that is longer than `max_text` once each broken octet is a mark
+    /// goes on in the next one, and counts as two.
+    [group(program)]
+    @4 write(entries: seq<entry, max_entries>) -> (first: u64)
+        error(not_current, no_pad, closed, held_back, bad_entry);
+
+    /// Puts lines in the place of the program's own last ones, from number
+    /// `first` on to the end, for progress. The number of lines may differ. It
+    /// never reaches above what a person entered, what dm wrote, or what another
+    /// run of the program did.
+    [group(program)]
+    @5 replace(first: u64, entries: seq<entry, max_entries>)
+        error(not_current, no_pad, closed, held_back, bad_entry, cannot_replace);
+
+    /// Sets what stands before the input line. dm cleans it, and cuts what is
+    /// too long.
+    [group(program), idempotent]
+    @6 prompt(text: bytes<max_prompt>) error(not_current, no_pad, closed);
+
+    /// Sets what stands beside the pad's own name in its frame. dm cleans it,
+    /// and cuts what is too long. It isn't shown while a login or the lock is on
+    /// the screen, nor is anything else of the program's.
+    [group(program), idempotent]
+    @7 title(text: bytes<max_title>) error(not_current, no_pad, closed);
+
+    /// The next line that a person entered, or none. `after` is the number of
+    /// the last line that the program has, 0 before the first. The answer's
+    /// `number` is one more if there is a line, and else `after`.
+    ///
+    /// The line is in the transcript from now on, behind the prompt. A person
+    /// may enter lines before the program asks. They wait below what the program
+    /// writes.
+    [group(program), idempotent]
+    @8 read(after: u64) -> (number: u64, [sensitive] line: string<max_line>?)
+        error(not_current, no_pad, closed, wrong_number);
+
+    /// Says where a person's typing goes. What was typed into the input line
+    /// stays there.
+    [group(program), idempotent]
+    @9 mode(mode: mode) error(not_current, no_pad, closed);
+
+    /// The next keys of a pad whose mode is `keys`. `after` is how many the
+    /// program has had, and `number` how many it has with these. When it asks
+    /// past a key, dm wipes it.
+    ///
+    /// Of keys that nobody asks for, `max_waiting_keys` are kept. Then come no
+    /// more until all are taken, and the first after them is `all_up`, with
+    /// `lost`.
+    [group(program), idempotent]
+    @10 keys(after: u64) -> (number: u64, keys: seq<typed, max_keys>)
+        error(not_current, no_pad, closed, wrong_number);
+
+    /// Asks for a session with an object's manager, for the person who is logged
+    /// in. The manager decides whether they may. The arguments are those of
+    /// [aspis.bind/1.bind], and dm adds what proves who the person is.
+    ///
+    /// The answer is a copy, which is the shell's to close. dm keeps the session
+    /// until the person logs out, so the same question is answered sooner the
+    /// next time.
+    ///
+    /// **One question at a time.** The first answer is `later`, in most cases.
+    /// The same call again gets the answer, once. Another question takes the
+    /// place of the one before, whose answer goes. An answer that nobody asks
+    /// for goes after a while.
+    [group(shell)]
+    @11 session(
+        object: id?,
+        interface: id,
+        major: u16,
+        minimum_minor: u16,
+        groups: seq<string<63>, max_groups>?,
+    ) -> (session: cap<session>, minor: u16)
+        error(not_current, no_pad, closed, later, nobody_is_logged_in, denied, no_such_object,
+            not_served, no_answer, too_many_wait, manager_failed);
+
+    /// The shell has dealt with each STOP up to this count, and the pad says so.
+    [group(shell), idempotent]
+    @12 stopped(stops: u64) error(not_current, no_pad, closed, wrong_number);
+
+    /// The shell is about to send a change that a manager may make. If the shell
+    /// ends before `changed` with this number, dm writes `text` into the pad,
+    /// and that nobody knows whether it happened (ADR 0065, rule 5).
+    ///
+    /// `text` names the command, such as `crd lab/x`. It is one line of any
+    /// octets, as in [aspis.pad/1.line].
+    [group(shell)]
+    @13 changing([sensitive] text: bytes<max_change>) -> (number: u64)
+        error(not_current, no_pad, closed, change_is_open);
+
+    /// The shell knows how that change ended, and has written it. The last one
+    /// may be named again.
+    [group(shell), idempotent]
+    @14 changed(number: u64) error(not_current, no_pad, closed, no_such_change);
+
+    /// The text in the input line, and where its cursor is, in octets. For a
+    /// completion, after `tabs` has grown. `number` is another one once the text
+    /// changes or the cursor moves.
+    [group(shell), readonly]
+    @15 input() -> (number: u64, [sensitive] text: string<max_line>, cursor: u32)
+        error(not_current, no_pad, closed);
+
+    /// Puts `text` in the place of the octets from `from` up to `to` of the text
+    /// that `input` gave with this number. The cursor is then at `cursor`, in
+    /// octets of `text`. A person can undo it as one change.
+    [group(shell)]
+    @16 complete(number: u64, from: u32, to: u32, [sensitive] text: string<max_completion>, cursor: u32)
+        error(not_current, no_pad, closed, input_changed, bad_completion);
+
+    /// Ends the login: dm closes the person's sessions and all pads, and shows
+    /// the login. The answer comes first.
+    [group(shell), idempotent]
+    @17 log_out() error(not_current, nobody_is_logged_in);
+}

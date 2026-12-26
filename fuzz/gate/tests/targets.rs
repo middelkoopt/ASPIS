@@ -635,6 +635,9 @@ fn decode_frames_pick_what_c07_picks() {
 /// A bind and a renewal of `aspis.bind` 1.1 (C39a) bring three tokens.
 /// [`the_longest_tokens_of_a_bind_are_judged`] judges both sides of every
 /// bound. The type isn't in 1.0, whose layout names it all the same.
+///
+/// A pad's (C46a) are the requests with 32 lines and the answers with what a
+/// person typed. [`the_longest_texts_of_a_pad_are_judged`] judges them.
 const OUT_OF_REACH: &[&str] = &[
     "aspis.audit 1.0 t-change-set",
     "aspis.audit 1.0 r-change-set",
@@ -666,6 +669,10 @@ const OUT_OF_REACH: &[&str] = &[
     "aspis.ceremony.record 1.0 t-results",
     "aspis.ceremony.record 1.0 r-results",
     "aspis.log 1.0 read reply",
+    "aspis.pad 1.0 write request",
+    "aspis.pad 1.0 replace request",
+    "aspis.pad 1.0 read reply",
+    "aspis.pad 1.0 input reply",
     "aspis.identity 1.0 credentials reply",
     "aspis.identity 1.0 t-stored-certificate",
     "aspis.identity 1.0 t-stored",
@@ -1277,6 +1284,88 @@ fn the_longest_batch_of_a_surface_is_judged() {
     assert_eq!(judge(&body(65_536)), Judged::Accepted);
     assert_eq!(judge(&body(65_537)), Judged::Refused);
     assert_eq!(judge(&cut), Judged::Refused);
+}
+
+/// A pad's longest writes, and the longest texts that a person typed, past what
+/// `idl-decode` reads: the binding and the dynamic codec take each list and each
+/// run of octets at its bound, and refuse one more and one cut short. The
+/// grammar judges what fits its limit.
+#[test]
+fn the_longest_texts_of_a_pad_are_judged() {
+    let i = idl_repo::LOADED
+        .iter()
+        .find(|i| i.repo.name == "aspis.pad")
+        .unwrap();
+    let mut modules = idl_repo::MODULES.iter();
+    let m = *modules.find(|m| m.name == "aspis.pad").unwrap();
+    let s = Schema::new(&i.checked, 0);
+    let opts = LoadOptions {
+        limits: ORACLE_LIMITS,
+        kind: Kind::Strict,
+    };
+    let grammar = Grammar::load("v1.0", i.repo.wire[0].abnf, &mut repo::resolve, &opts).unwrap();
+    let run = |n: usize, octet: u8| [&(n as u32).to_be_bytes()[..], &vec![octet; n]].concat();
+    // A line, as the first arm of an entry: its text, its spans, its names.
+    let line = |text: usize, spans: usize, names: usize| {
+        let span = [&[1][..], &64u32.to_be_bytes(), &64u32.to_be_bytes()].concat();
+        let count = (spans as u32).to_be_bytes();
+        let body = [
+            &run(text, 0x5a)[..],
+            &count,
+            &span.repeat(spans),
+            &run(names, 0x5a),
+        ]
+        .concat();
+        [&[0, 1][..], &(body.len() as u32).to_be_bytes(), &body].concat()
+    };
+    let entries = |n: usize, one: &[u8]| {
+        let count = (n as u32).to_be_bytes();
+        [&count[..], &one.repeat(n), &[0; 4]].concat()
+    };
+    let longest = line(4_096, 64, 4_096);
+    let write = entries(32, &longest);
+    assert_eq!(write.len(), 281_160);
+    let number = [7u8; 8];
+    let replace = [&number[..], &write].concat();
+    let text = |n: usize| run(n, b'a');
+    // The line may be absent, so it is in the tail: one field, its number, its
+    // length and the field.
+    let read = |n: usize| {
+        let line = text(n);
+        let long = (line.len() as u32).to_be_bytes();
+        [&number[..], &[0, 0, 0, 1, 0, 2], &long, &line].concat()
+    };
+    let input = |n: usize| [&number[..], &text(n), &[0; 4], &[0; 4]].concat();
+    let cases = [
+        ("m-write--req", write, true),
+        ("m-write--req", entries(33, &line(1, 0, 0)), false),
+        ("m-write--req", entries(1, &line(4_097, 0, 0)), false),
+        ("m-write--req", entries(1, &line(1, 65, 0)), false),
+        ("m-write--req", entries(1, &line(1, 0, 4_097)), false),
+        ("m-replace--req", replace, true),
+        ("m-read--rep", read(65_536), true),
+        ("m-read--rep", read(65_537), false),
+        ("m-input--rep", input(65_536), true),
+        ("m-input--rep", input(65_537), false),
+    ];
+    for (rule, octets, taken) in cases {
+        let mut tops = s.tops().into_iter();
+        let rule = tops
+            .find_map(|t| Some(s.top_rule(t)).filter(|r| r.starts_with(rule)))
+            .unwrap_or_else(|| panic!("no rule {rule}"));
+        let judge = |octets: &[u8]| {
+            let fits = octets.len() <= 1 << 16;
+            idl_targets::differential_of(m, &s, fits.then_some(&grammar), &rule, 0, octets)
+        };
+        let want = if taken {
+            Judged::Accepted
+        } else {
+            Judged::Refused
+        };
+        assert_eq!(judge(&octets), want, "{rule}: {} octets", octets.len());
+        let cut = &octets[..octets.len() - 1];
+        assert_eq!(judge(cut), Judged::Refused, "{rule}, cut short");
+    }
 }
 
 /// The octets that a node's first call takes through its network server, past

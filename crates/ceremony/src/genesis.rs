@@ -152,6 +152,7 @@ pub const FRAGMENTS: &[Fragment] = fragments! {
     "aspis.memory.reclaim", memory::reclaim, "memory/reclaim";
     "aspis.net.link", net::link, "net/link";
     "aspis.net.udp", net::udp, "net/udp";
+    "aspis.pad", pad, "pad";
     "aspis.page_error", page_error, "page_error";
     "aspis.pci", pci, "pci";
     "aspis.pdp", pdp, "pdp";

@@ -64,8 +64,9 @@
 //! Display SVG and gets its keys, and `aspis.screen`, `[local]`, through
 //! which the window manager makes the surfaces and moves the focus (ADR
 //! 0010); C86's `aspis.input.source`, `[local]`, through which the drivers
-//! of keyboards and pointers push what happened; the `[local]`
-//! interfaces of messages the kernel sends (`aspis.kernel.fault`,
+//! of keyboards and pointers push what happened; C46a's `aspis.pad`,
+//! `[local]`, through which a program writes into its window of dm's and
+//! gets what is typed there (ADR 0011); the `[local]` interfaces of messages the kernel sends (`aspis.kernel.fault`,
 //! `aspis.kernel.pager` and `aspis.kernel.memory_request`); and C17a's
 //! `[kernel]` interfaces, one
 //! per kernel object and the clock, whose modules hold plain values, a

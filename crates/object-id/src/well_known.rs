@@ -256,6 +256,9 @@ pub const SCREEN: u16 = 0x0233;
 /// `aspis.input.source`, through which the drivers of keyboards and pointers
 /// push what happened. C86 names it.
 pub const INPUT_SOURCE: u16 = 0x0234;
+/// `aspis.pad`, a pad of dm's for the program that runs in it (ADR 0011).
+/// C46a names it.
+pub const PAD: u16 = 0x0235;
 /// `aspis.login`, by which a person logs in (ADR 0099, rules 15 to 21;
 /// proposed). C38 names it.
 pub const LOGIN: u16 = 0x0236;
@@ -503,7 +506,7 @@ pub const TABLE: &[Assignment] = &[
     bound(SURFACE, "aspis.surface"),
     bound(SCREEN, "aspis.screen"),
     bound(INPUT_SOURCE, "aspis.input.source"),
-    spare(0x0235, 0x0235),
+    bound(PAD, "aspis.pad"),
     bound(LOGIN, "aspis.login"),
     bound(PEOPLE, "aspis.people"),
     spare(0x0238, 0x0fff),
