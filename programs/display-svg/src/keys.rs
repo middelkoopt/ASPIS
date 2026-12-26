@@ -466,6 +466,8 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
         "ASPIS-TEST-SEAM!: it takes keys from a test's stand-in"
     );
 
+    #[cfg(aspis_test_build)]
+    let mut meter = crate::meter::Meter::new(p);
     let mut buf = [0; MAX_INLINE];
     let mut full = false;
     loop {
@@ -521,6 +523,11 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
         }
         if core::mem::take(&mut program.key) {
             wipe(&mut buf);
+        }
+        #[cfg(aspis_test_build)]
+        if meter.look() {
+            // The driver says what its threads used whenever it is asked.
+            let _ = ask(p, grant);
         }
     }
 }

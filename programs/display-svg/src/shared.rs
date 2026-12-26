@@ -116,11 +116,15 @@ static AT_WORK: AtomicU64 = AtomicU64::new(0);
 
 /// The thread that draws begins a pass, or a part of one.
 pub fn works() {
+    #[cfg(aspis_test_build)]
+    crate::meter::passed(AT_WORK.load(Ordering::Relaxed));
     AT_WORK.store(now().max(1), Ordering::Relaxed);
 }
 
 /// It waits for something that has an end of its own.
 pub fn waits() {
+    #[cfg(aspis_test_build)]
+    crate::meter::passed(AT_WORK.load(Ordering::Relaxed));
     AT_WORK.store(0, Ordering::Relaxed);
 }
 

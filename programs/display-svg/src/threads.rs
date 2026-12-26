@@ -68,6 +68,8 @@ pub fn start<T>(
     let Some(context) = p.start.slot(made.sc.address()) else {
         panic!("its context is in no slot");
     };
+    #[cfg(aspis_test_build)]
+    crate::meter::drawing_thread(context.address, made.stack.slot().0);
     share(p, context);
     let Some(slots) = space.with(|s| s.split_off(slots)) else {
         panic!("no {slots} slots, of {}", space.available());

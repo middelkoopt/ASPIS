@@ -28,6 +28,8 @@ use core::sync::atomic::Ordering::Acquire;
 
 use crate::display::{Display, Output, PIXEL, Screen, Why};
 use crate::letters::{Letters, letters};
+#[cfg(aspis_test_build)]
+use crate::meter;
 use crate::shared::{
     AGAIN_NS, Bells, DRAWING_ARENA, FromDrawing, HEAP, Receives, STOPS, Sends, now, ring, waits,
     works,
@@ -191,12 +193,20 @@ impl<'c> Way<'c> {
             window: &self.window,
             size: self.size,
         };
+        #[cfg(aspis_test_build)]
+        let from = now();
         let damage = pictures.put(arrow, &mut pane);
+        #[cfg(aspis_test_build)]
+        meter::put(from);
         if damage.is_empty() {
             return true;
         }
         waits();
+        #[cfg(aspis_test_build)]
+        let from = now();
         let mut shown = screen.present(damage.rects());
+        #[cfg(aspis_test_build)]
+        meter::called(from);
         if shown == Err(Why::BufferLost) {
             shown = screen.import(&self.memory).and(Err(Why::BufferLost));
         }
@@ -262,6 +272,8 @@ fn run(calls: &Calls<'_>, g: Given) {
             studio.take(m, &mut pictures);
         }
         let wakes = studio.time(now());
+        #[cfg(aspis_test_build)]
+        meter::seen(studio.work());
 
         if let Some(way) = &mut way {
             let arrow = studio.arrow();
@@ -271,12 +283,21 @@ fn run(calls: &Calls<'_>, g: Given) {
                 && core::mem::take(&mut frame)
             {
                 studio.presented();
+                #[cfg(aspis_test_build)]
+                meter::presented(studio.work());
             }
         } else if core::mem::take(&mut frame) {
             studio.presented();
         }
 
+        #[cfg(aspis_test_build)]
+        let (from, before) = (now(), studio.work());
         let turn = studio.turn(&mut pictures);
+        #[cfg(aspis_test_build)]
+        if turn != Turn::Idle {
+            let (all, frame) = (studio.work(), matches!(turn, Turn::Frame { .. }));
+            meter::turned(from, all - before, all, frame);
+        }
         if let Turn::Frame { .. } = turn {
             frame = true;
             if let Some(way) = &mut way {

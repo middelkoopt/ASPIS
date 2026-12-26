@@ -31,6 +31,8 @@
 //! would take as many seconds. The entry's row in the manifest says
 //! `serves_on_another_thread`.
 
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
 use aspis_interfaces::aspis::manager::v1::errors::Error;
 use aspis_rt::handoff::Handoff;
 use aspis_rt::interfaces::thread::v1 as thread;
@@ -164,6 +166,15 @@ struct Contexts {
 }
 
 static GIVEN: Handoff<Given> = Handoff::new();
+
+/// The slots of the worker's scheduling context and of its stack's memory.
+static MADE: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
+/// Those slots, for a program that measures its worker: how long it ran, and
+/// how deep its stack went. 0 if there is no worker.
+pub fn made() -> [u64; 2] {
+    MADE.each_ref().map(|n| n.load(Relaxed))
+}
 
 extern "C" fn worker(_: u64) -> ! {
     let Some(g) = GIVEN.take() else {
@@ -342,6 +353,9 @@ fn make(
         main: in_slot(p, own),
         worker: in_slot(p, made.sc.address()),
     };
+    let [context, memory] = &MADE;
+    context.store(contexts.worker.address, Relaxed);
+    memory.store(made.stack.slot().0, Relaxed);
     // The main thread gives up first what the worker gets.
     let core = configure_first(p, share.core, contexts.main, share.half());
     configure(p, core, contexts.worker, share.half());

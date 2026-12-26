@@ -18,6 +18,9 @@ pub use types::SurfaceKind as Kind;
 /// HID's page of keys, and F12 in it, which is the attention key.
 const KEYBOARD: u16 = 7;
 const F12: u16 = 0x45;
+/// F24, with which this program asks a test build of Display SVG for what it
+/// measured.
+pub const ASKS: u16 = 0x73;
 
 pub struct Screen<'p> {
     client: screen::Client<Session<'p, Rt>>,

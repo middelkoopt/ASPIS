@@ -175,7 +175,8 @@ impl Floods {
     }
 
     pub fn shows(&self, ops: &mut Vec<Op<'_>>) {
-        for (element, (surface, at)) in (FREE..).zip(self.shown) {
+        // Beside what a program may have at the first.
+        for (element, (surface, at)) in (FREE + 1..).zip(self.shown) {
             shows(ops, element, surface, at);
         }
     }

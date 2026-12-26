@@ -55,6 +55,8 @@ mod drawing;
 mod input;
 mod keys;
 mod letters;
+#[cfg(aspis_test_build)]
+mod meter;
 mod shared;
 mod threads;
 mod waker;

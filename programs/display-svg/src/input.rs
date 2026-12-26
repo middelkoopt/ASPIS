@@ -32,6 +32,7 @@ use idl_rt::channel::{Ctx, Fail, Request, Responder};
 use idl_rt::view::Unknown;
 use zeroize::Zeroize;
 
+use crate::meter;
 use crate::shared::now;
 
 pub const SERVED: Served = Served {
@@ -142,6 +143,7 @@ fn give(desk: &mut Desk<u16>, state: &mut State, event: &Output) {
             key(state, *usage, Action::Up, "");
         }
         Output::Attention => {
+            meter::pressed();
             // All that was down is up.
             state.held = usage::Modifiers::NONE;
             for action in [Action::Down, Action::Up] {
@@ -331,6 +333,10 @@ impl source::Server for Call<'_, '_> {
         req: submit::Request<'a>,
     ) -> Answer<'a, submit::Reply<'a>> {
         let session = self.session;
+        let is_asked = |e: source::types::Event| (e.usage, e.value) == (meter::ASKS, 1);
+        if req.events.iter().any(is_asked) {
+            meter::ask();
+        }
         let lights: Lights = self
             .inputs
             .with(self.desk, self.payer, |d, input, now, mut out| {

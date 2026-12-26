@@ -5227,6 +5227,7 @@ const RUNS: &[Run] = &[
     SCREEN_RESTARTS,
     SCREEN_PANIC,
     SCREEN_FLOOD,
+    SCREEN_TIMES,
     // The IP server on QEMU's user network, on a node with no card, and on a
     // link with two routers and a neighbor.
     Run {
@@ -6691,6 +6692,23 @@ const SCREEN_FLOOD: Run = Run {
     )],
     look: Some(|_| screens::the_pad_in_a_flood(&out().join("run-screen-flood"))),
     end: End::Line("test-screen: the attention key was heard each time"),
+    off_within_s: 0,
+    qemu: &[],
+    ..SCREEN
+};
+
+/// How long Display SVG takes for a letter, a row, a window that scrolls, the
+/// whole screen, and from the attention key to the pad, quiet and flooded
+/// (`programs/test-screen/src/times.rs`). Nothing judges the numbers.
+const SCREEN_TIMES: Run = Run {
+    name: "screen-times",
+    images: Images::ScreenMemory,
+    when: When::ByHand,
+    args: "root.test-screen.does=times",
+    require: &["display-svg: measured: ", "bootfb: measured: "],
+    script: &[],
+    look: None,
+    end: End::Line("test-screen: all is measured"),
     off_within_s: 0,
     qemu: &[],
     ..SCREEN

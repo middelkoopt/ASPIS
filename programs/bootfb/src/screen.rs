@@ -160,6 +160,9 @@ pub struct Screen<'c> {
     /// again.
     pub presented: LentCount<'c>,
     pub released: LentCount<'c>,
+    /// The main thread's context, whose processor time a test build says.
+    #[cfg(aspis_test_build)]
+    main: u64,
 }
 
 impl<'c> Screen<'c> {
@@ -178,6 +181,28 @@ impl<'c> Screen<'c> {
             areas,
             presented: LentCount::make(p),
             released: LentCount::make(p),
+            #[cfg(aspis_test_build)]
+            main: p.start.block.self_.main_sc,
+        }
+    }
+
+    /// Logs the processor time of the two threads since this was called last,
+    /// for whoever measures the driver from outside (C45a). The kernel adds to
+    /// it when a thread leaves its core, so the call under way isn't in it.
+    #[cfg(aspis_test_build)]
+    pub fn says_what_it_used(&self) {
+        use aspis_rt::interfaces::sched_context::v1 as sched_context;
+        use aspis_rt::kernel::SchedContext;
+        let used = |context: &SchedContext| {
+            let counts = sched_context::Calls::consumed(context).unwrap_or(0);
+            aspis_rt::time::to_nanos(counts).unwrap_or(0) / 1_000
+        };
+        if let Some(view) = &self.view {
+            let main = used(&SchedContext::from(Slot(self.main)));
+            let copier = used(&view.copier.context());
+            self.log.say(format_args!(
+                "measured: processor time: calls {main} us, copies {copier} us"
+            ));
         }
     }
 

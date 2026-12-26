@@ -120,6 +120,8 @@ impl display::Server for Call<'_, '_> {
         _: &Ctx<'a, CSlot>,
         _: methods::outputs::Request<'a>,
     ) -> Answer<'a, methods::outputs::Reply<'a>> {
+        #[cfg(aspis_test_build)]
+        self.driver.screen.says_what_it_used();
         self.list = self.driver.output.shape().map(|s| types::Output {
             number: OUTPUT,
             width: s.width(),
