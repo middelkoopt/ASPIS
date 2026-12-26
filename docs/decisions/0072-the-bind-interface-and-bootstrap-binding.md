@@ -85,7 +85,7 @@ Claude drafted this record from the options set out for the project owner, who a
      - The grant still bounds what can be bound. Tokens never widen it: the bind has to be allowed by the grant and by the realm's policies.
      - A manager that takes tokens refuses a bind without them, with `bind_refused`. The exception is a grant whose role is on a list of the manager's own, for its clients below the line. The list is empty unless the manager fills it.
      - `word()` gives the manager's word: 16 octets that it draws at each start, and that every proof is made for. It needs no credentials, and tells nothing else.
-     - `renew(number, credentials)` shows new tokens for an open session, on the bind capability that it was bound with, and gives its new end. A refusal leaves the session as it was. A number that isn't a session of that capability and of the same person and program gets `session_ended`.
+     - `renew(number, credentials)` shows new tokens for an open session, on the bind capability that it was bound with, and gives its new end. A refusal leaves the session as it was. A number that isn't a session of that capability gets `session_ended`. If the tokens are another person's or another program's, the answer is `bind_refused`.
      - Binds from another node are at 1.0 and carry no tokens yet. How they will is open (D89, D92).
    - The entropy service is reached the same way, by its consumers and its sources alike ([0076](0076-the-entropy-service.md), rule 5).
    - Two capabilities reach another server without a bind:
