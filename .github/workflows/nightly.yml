@@ -89,8 +89,10 @@
 # again, six boots of 15 to 70 s each and about 4 minutes together, and with
 # people at the node manager and at the name service (C39a), on 2 and 8 cores,
 # and at a name service with production's share of a core, five boots of 64 to
-# 250 s and about 10 minutes together, which haven't run on CI yet. Four jobs
-# share all of it.
+# 250 s and about 10 minutes together, which haven't run on CI yet,
+# and with the shell and its commands (C87), beside stand-ins for dm and the
+# node manager: on 1 core, and on 8 of the second configuration, what runs on 4
+# with each change, two boots of 90 to 145 s each. Four jobs share all of it.
 #
 # Beside it, the nightly fuzzing (C71; ADR 0068, rule 8): every fuzz target
 # for 10 minutes, or its share of its shard's budget, on the merged, cached
@@ -127,7 +129,8 @@
 # (C45a), crates/input's keyboards and pointers (C86), crates/pad's windows,
 # crates/words's lines and filters (C46), and crates/enforce's sessions of a
 # manager (C39a), and at 5 times crates/dm's pads, programs and windows
-# (C46a).
+# (C46a) and those of crates/commands and crates/shell, the commands and the
+# shell that runs them (C87).
 
 name: Nightly
 
@@ -166,15 +169,15 @@ jobs:
     # realm's root key, and the full tree of the authorization service's
     # (`Images::shard` in `xtask/src/boot_test.rs`).
     #
-    # Estimated at 97, 100, 92 and 96 min: 34 of shard 1's for the 26 runs
+    # Estimated at 104, 100, 92 and 96 min: 34 of shard 1's for the 26 runs
     # of the kernel's tests, two of which took 76 and 81 s here on
     # 2026-12-24, 6 to 7 of each for the builds, and the rest for the rows.
-    # Those take 38, 57, 47 and 50 on the development Mac, the boots of
+    # Those take 43, 57, 47 and 50 on the development Mac, the boots of
     # production images in shard 1's among them, and 1.4, 1.65, 1.8 and 1.8
     # times that here, by the rows that a run has shown. By the older
-    # estimates, 1.6 for all of them, it is 103, 98, 85 and 86. A runner of
-    # the slower kind would take about 111, which leaves a seventh of the
-    # limit free.
+    # estimates, 1.6 for all of them, it is 110, 98, 85 and 86. The shell's two
+    # rows (C87) are 5 and 7 of shard 1's. A runner of the slower kind would
+    # take about 118, which leaves a tenth of the limit free.
     timeout-minutes: 130
     strategy:
       fail-fast: false
@@ -516,9 +519,9 @@ jobs:
   # with many more runs than a change has, in a matrix of four shards. Each
   # step says what it has and where its number comes from. They ran before
   # TLC, in its job, until M4's made that job too long. The steps' limits
-  # come to 51, 51, 49 and 41 of the job's 55 minutes. Shard 4 has the
-  # screen's, the managers' check and the display manager's logic, for which
-  # the others have no room.
+  # come to 51, 51, 49 and 47 of the job's 55 minutes. Shard 4 has the
+  # screen's, the managers' check, the display manager's logic and the
+  # shell's, for which the others have no room.
   seeded:
     name: Seeded host tests (shard ${{ matrix.shard }}/4)
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'seeded' }}
@@ -886,6 +889,20 @@ jobs:
         if: matrix.shard == 4
         timeout-minutes: 8
         run: cargo test --locked --release -p aspis-dm
+        env:
+          KSCHED_RUNS_SCALE: "5"
+      # The commands and the shell that runs them (C87): names of any octets
+      # that go round, a server of names whose answers get lost, lines that
+      # somebody types while the pad closes or a program dies, and Tab. They
+      # took 17 seconds on a developer's busy machine, nearly all of it on one
+      # thread, so a bit over a minute on a core that is 4 times slower, and
+      # the build 43 seconds there, so 3 minutes. Not 10 times: the fake nodes
+      # of a run are never freed, so at 5 times one process already grows to 6
+      # of the runner's 16 GB. Unmeasured on CI.
+      - name: Seeded runs of the commands and the shell, 5 times the per-change count
+        if: matrix.shard == 4
+        timeout-minutes: 6
+        run: cargo test --locked --release -p aspis-commands -p aspis-shell --test names --test servers --test orders --test tab
         env:
           KSCHED_RUNS_SCALE: "5"
 
