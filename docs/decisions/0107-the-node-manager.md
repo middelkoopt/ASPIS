@@ -55,8 +55,9 @@ The ways that were compared:
    - A line's date is the time service's best guess from the line's count. A search by date is refused with `no_date` while the node has none.
    - The ring holds what was written since the node started. The log collector's store will hold more ([0096](0096-logs-crash-records-and-health-on-one-node.md), C74).
 10. **One thread serves everybody,** so no caller may hold it for long.
-    - Each call to another server has 3 s. After that the answer is `no_answer`, which says that what was asked may have been done. The node manager never repeats a change by itself.
+    - Each call to another server has 3 s, and all that one request makes have 10 s together. After that the answer is `no_answer`, which says that what was asked may have been done. The node manager never repeats a change by itself. `servers` answers with the entries that it has by then, and the caller asks for the rest.
     - It has 2 grants and 16 sessions at most, and 4 buffers for long answers.
+    - **One person has at most 6 of the sessions.** The next one ends that person's session that was used least recently ([0099](0099-the-token-profile-and-login.md), rule 28, proposed).
 11. **A node goes on without it.** It is restarted when it ends, it isn't critical, and a boot doesn't wait for it ([0082](0082-supervision-of-system-servers.md), rule 2). The power key and the boot monitor still turn the node off.
 12. **`aspis.node/1` can be called on the same node alone** (`[local]`), since its times are values of the node's count. It stays unpublished until the shell's commands have used it.
 
@@ -66,7 +67,7 @@ The ways that were compared:
 - **It has much of what matters on a node.** A fault in it could shut the node down, set its clock or show its log. It has no storage and no way to the network.
 - **Its share is a proposal,** 1 ms in every 20 ms of core 1, which is 5%. In QEMU on the development Mac, with 4 cores, a bind took 0.34 to 0.63 s, and 0.22 to 0.41 s of that was the client's own signature. The administrator's first call on a session took up to 0.16 s, and the first page of the log 0.34 to 0.51 s. The guest's took up to 0.26 s, since they were the first of all. Nothing was measured on hardware.
 - **It used 480,128 of its 1,048,576 octets of heap and 464,232 of its 786,432 octets of stack** in the boot test.
-- **Its longest turn is some 25 s,** by its limits and not by a measurement: 15 s for a policy decision point that hangs, and then its own calls to the other servers. So the root server waits 60 s for its answer that it still takes calls.
+- **Its longest turn is 18 s,** by its limits and not by a measurement: a question about the session to a policy decision point that hangs, the date, and then 10 s for its own calls to the other servers. A bind takes up to 16 s. So the root server waits 60 s for its answer that it still takes calls.
 - **Every other manager notices a clock that was set up to 5 s later** ([0099](0099-the-token-profile-and-login.md)). A person who binds something else just then may be refused, and a second try works.
 - **Records that change with this one,** each by a proposed edit: 0036, rule 5; 0070, rule 5; 0073, rules 2, 5, 6 and 8; 0081, rule 3; 0082, rules 2 and 7; 0085, rule 9; 0088, rule 3; 0092, rules 2 to 4 and 11; 0096, rule 11; and 0099, rule 27.
 - **Still open:**
