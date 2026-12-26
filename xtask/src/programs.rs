@@ -201,6 +201,15 @@ pub const AUTHZ_SERVER: Program = program("aspis-authz-server", "authz-server");
 /// That number, which a test build alone has.
 const AUTHZ_NUMBER: &str = "aspis-authz-server/example-number";
 
+/// The program that founds a realm (C36). It is in the image of `cargo xtask
+/// found` alone, never in an everyday one, and no production image has it.
+///
+/// **It is built by a cargo of its own** ([`apart`]), for the same number.
+pub const CEREMONY: Program = program("aspis-ceremony-program", "ceremony");
+/// That number, which a test build alone has. Without it the program founds no
+/// realm.
+const CEREMONY_NUMBER: &str = "aspis-ceremony-program/example-number";
+
 /// **The programs with a heap** ([`aspis_rt::heap`]; C25). They are built by a
 /// cargo of their own: one build has one set of features for each library, and
 /// a library that uses `alloc` can't be linked into a program without an
@@ -218,6 +227,7 @@ const HEAP_PROGRAMS: &[Program] = &[
     DISPLAY_SVG,
     TEST_PICTURE,
     AUTHZ_SERVER,
+    CEREMONY,
     TEST_ENTRY_AUTHZ,
     TEST_SCREEN,
     TEST_ENTRY_CHAIN,
@@ -673,6 +683,54 @@ pub const AUTHZ_TEST_MEMORY: &[Program] = &[
     TEST_ENTRY_AUTHZ,
 ];
 
+/// Those of a node that founds its realm (C36): the authorization service's,
+/// with a clock that keeps its record, and the ceremony.
+pub const FOUNDING: &[Program] = &[
+    ROOT_SERVER,
+    ENTROPY_SERVICE,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_RNG,
+    VIRTIO_BLK,
+    STORAGE_SERVER,
+    KEY_SERVICE,
+    TIME_SERVICE,
+    PL031,
+    AUTHZ_SERVER,
+    CEREMONY,
+];
+
+/// Those of its everyday image, which has no ceremony.
+pub const FOUNDED: &[Program] = &[
+    ROOT_SERVER,
+    ENTROPY_SERVICE,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_RNG,
+    VIRTIO_BLK,
+    STORAGE_SERVER,
+    KEY_SERVICE,
+    TIME_SERVICE,
+    PL031,
+    AUTHZ_SERVER,
+];
+
+/// The same with the client that looks at the realm.
+pub const FOUNDED_ASKED: &[Program] = &[
+    ROOT_SERVER,
+    ENTROPY_SERVICE,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_RNG,
+    VIRTIO_BLK,
+    STORAGE_SERVER,
+    KEY_SERVICE,
+    TIME_SERVICE,
+    PL031,
+    AUTHZ_SERVER,
+    TEST_ENTRY_AUTHZ,
+];
+
 /// Those of the run with every server that a node of M4 has so far (C25):
 /// production's, and the key service.
 pub const FULL_TEST: &[Program] = &[
@@ -931,6 +989,8 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(AUTHZ_TEST)
         .chain(CHAIN_TEST)
         .chain(AUTHZ_TEST_MEMORY)
+        .chain(FOUNDING)
+        .chain(FOUNDED_ASKED)
         .chain(POWER_KEY_TEST)
         .chain(FULL_TEST)
         .chain(FULL_SCREEN_TEST)
@@ -959,8 +1019,8 @@ fn all() -> impl Iterator<Item = &'static Program> {
 /// - the key service's clients in the program of the tests' entries, the
 ///   manager that checks tokens with the client that signs them, the
 ///   authorization service's client, and all of these together;
-/// - the enterprise number for examples in the authorization service (ADR 0083,
-///   rule 9);
+/// - the enterprise number for examples in the authorization service and in the
+///   ceremony (ADR 0083, rule 9);
 /// - the name service's check of people (C39a), which knows its node by a
 ///   kernel argument alone.
 ///
@@ -983,6 +1043,7 @@ pub fn features(flavor: Flavor, list: &[Program]) -> Vec<&'static str> {
         (NETWORK_SERVER_NODE, TEST_IDENTITY),
         (NAME_SERVICE_PEOPLE, CHECKS_PEOPLE),
         (AUTHZ_SERVER, AUTHZ_NUMBER),
+        (CEREMONY, CEREMONY_NUMBER),
         (TEST_ENTRY_AUTHZ, AUTHZ_CLIENT),
         (TEST_ENTRY_CHAIN, WHOLE_CHAIN),
     ];
@@ -1025,6 +1086,7 @@ const ALONE: &[Program] = &[
     NETWORK_SERVER,
     NETWORK_SERVER_NODE,
     AUTHZ_SERVER,
+    CEREMONY,
     TEST_ENTRY_AUTHZ,
     TEST_ENTRY_CHAIN,
 ];
@@ -1580,6 +1642,11 @@ mod tests {
                     WHOLE_CHAIN,
                 ],
             ),
+            (
+                FOUNDING,
+                &[SEED_HOOK, TIME_HOOK, AUTHZ_NUMBER, CEREMONY_NUMBER],
+            ),
+            (FOUNDED, &[SEED_HOOK, TIME_HOOK, AUTHZ_NUMBER]),
         ] {
             let network = list.iter().any(|p| p.package == IP_SERVER.package);
             let always = if network { &[TIME_FLOWS][..] } else { &[] };
@@ -1589,8 +1656,8 @@ mod tests {
     }
 
     /// `network-time` is alone in its command, whatever is built beside it, and
-    /// so are the network server, the authorization service with its client, and
-    /// the stand-in for it. So aspis-crypto's `outside` and `quic`, and aspis-x509's
+    /// so are the network server, the authorization service with its client, the
+    /// stand-in for it, and the ceremony. So aspis-crypto's `outside` and `quic`, and aspis-x509's
     /// `example-number`, reach no other program, and aspis-rt's `heap` none
     /// without a heap.
     #[test]
@@ -1602,7 +1669,7 @@ mod tests {
             all
         };
         let every: Vec<Program> = all().filter(|p| !p.has_std()).copied().collect();
-        for (list, of) in [(PRODUCTION, 3), (&every, 12)] {
+        for (list, of) in [(PRODUCTION, 3), (&every, 13)] {
             let groups = apart(list);
             assert_eq!(groups.len(), of);
             for alone in ALONE.iter().map(|p| p.name) {

@@ -384,6 +384,8 @@ fn main(start: &mut Start<'_>) -> u64 {
         b"authz/founder" => authz::founder::run(p),
         #[cfg(feature = "authz")]
         b"authz/realm" => authz::realm::run(p),
+        #[cfg(feature = "authz")]
+        b"authz/asked" => authz::asked::run(p),
         b"big" => big::run(p),
         b"borrow" => borrow::run(p),
         b"cache" => cache::run(p),

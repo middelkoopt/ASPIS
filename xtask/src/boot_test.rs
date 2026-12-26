@@ -247,6 +247,13 @@ enum Images {
     Shell,
     /// Every server that a node has so far, with all of that.
     FullScreen,
+    /// The ceremony that founds a realm, with a second disk (C36). `cargo xtask
+    /// found` boots the same.
+    Founding,
+    /// The everyday image of a node whose realm was founded so.
+    Founded,
+    /// The same with a client that looks at the realm.
+    FoundedAsked,
 }
 
 /// The jobs that CI gives the rows of a change, to run at the same time:
@@ -451,6 +458,9 @@ impl Images {
             Images::Shell => "shell",
             Images::ScreenInput => "screen-input",
             Images::FullScreen => "full-screen",
+            Images::Founding => "founding",
+            Images::Founded => "founded",
+            Images::FoundedAsked => "founded-asked",
         }
     }
 
@@ -506,6 +516,9 @@ impl Images {
             Images::Shell => programs::SHELL_TEST,
             Images::ScreenInput => programs::SCREEN_INPUT_TEST,
             Images::FullScreen => programs::FULL_SCREEN_TEST,
+            Images::Founding => programs::FOUNDING,
+            Images::Founded => programs::FOUNDED,
+            Images::FoundedAsked => programs::FOUNDED_ASKED,
             _ => programs::BOOT_TEST,
         }
     }
@@ -10164,6 +10177,11 @@ pub fn authz_image() -> Vec<u8> {
     image(Images::Authz)
 }
 
+/// The same of the image that founds a realm.
+pub fn founding_image() -> Vec<u8> {
+    image(Images::Founding)
+}
+
 /// The same of the key service's runs.
 pub fn keys_image() -> Vec<u8> {
     image(Images::Keys)
@@ -10268,7 +10286,10 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::Chain
         | Images::Shell
         | Images::ScreenInput
-        | Images::FullScreen => tool_manifest(&dir, &["--table", images.name()], &built),
+        | Images::FullScreen
+        | Images::Founding
+        | Images::Founded
+        | Images::FoundedAsked => tool_manifest(&dir, &["--table", images.name()], &built),
     };
     let mut img = initfs(&dir, Flavor::Test, manifest, &built, None);
     let flipped = match images {

@@ -10,6 +10,7 @@
 //! - [`again`]: a disk that boots a second time, or in another machine.
 //! - [`founder`]: whoever founds a realm for others, and changes it for them,
 //!   only with the feature `chain`.
+//! - [`asked`]: a node whose realm a person founded.
 //! - [`full`]: the largest sets, on a tree near its limit.
 //! - [`power`]: many sets, for a loss of power at each write.
 //! - [`papers`]: the realm's certificates, by the committed test root.
@@ -18,6 +19,7 @@
 //! - [`reads`]: the replica, a certificate's status and the audit log.
 
 mod again;
+pub mod asked;
 #[cfg(feature = "chain")]
 pub mod founder;
 mod founding;

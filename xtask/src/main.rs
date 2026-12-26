@@ -992,6 +992,18 @@ const TEST_MARKERS: [&[u8]; 28] = [
 /// the policy decision point's test build are built with the number too.
 const EXAMPLE_NUMBER: [u8; 8] = [0x2b, 0x06, 0x01, 0x04, 0x01, 0x81, 0xfd, 0x59];
 
+/// What a record of a realm's recovery key in the open would begin with. The
+/// ceremony wrote one before it encrypted what it hands over
+/// (`crates/ceremony/src/disk.rs`). **Nothing may hold it again,** and no test
+/// image does.
+const OPEN_KEY: &[u8] = b"ASPISCEY";
+/// What the ceremony's answers and its encrypted hand-over begin with. Of a
+/// production build's programs, the ceremony alone may hold them.
+const CEREMONY_AREAS: [&[u8]; 2] = [b"ASPISCEA", b"ASPISCEH"];
+/// The words with which a build that has no enterprise number refuses to found
+/// a realm (`programs/ceremony/src/rounds.rs`).
+const NO_REALM: &[u8] = b"This build can't found a realm.";
+
 /// The keys of `crates/x509`'s tests, private halves included. The nodes of the
 /// boot test have them (C29), and nobody else may.
 const X509_TEST_KEYS: &str = include_str!("../../crates/x509/tests/data/keys.json");
@@ -1412,6 +1424,12 @@ fn check_test_markers() {
     }
     let authz = programs::AUTHZ_SERVER.entry;
     check_marked(&boot_test::authz_image(), authz, &EXAMPLE_NUMBER).unwrap_or_else(|e| fail(e));
+    let founding = boot_test::founding_image();
+    let ceremony = programs::CEREMONY.entry;
+    check_marked(&founding, ceremony, &EXAMPLE_NUMBER).unwrap_or_else(|e| fail(e));
+    if has_marker(&founding, OPEN_KEY) {
+        fail("the image that founds a realm holds the mark of a recovery key in the open");
+    }
     let pdp = boot_test::pdp_image();
     for (name, marker) in [
         ("pdp", FIXED_KEY_MARKER),
@@ -1440,9 +1458,10 @@ fn check_test_markers() {
 /// 0073, rule 10) or no real time server ([`asks_the_real_servers`]).
 ///
 /// **The production builds of the key service (C25), of the authorization
-/// service (C30a), of Display SVG (C45a) and of the shell (C87) are checked
-/// too,** though no production image has them yet. Wherever the key service is, it must seal its
-/// record ([`seals_its_slot`]).
+/// service (C30a), of Display SVG (C45a), of the shell (C87) and of the ceremony
+/// (C36) are checked too,** though no production image has them yet. Wherever the
+/// key service is, it must seal its record ([`seals_its_slot`]), and the ceremony
+/// must refuse to found a realm.
 fn check_production() {
     let out = Flavor::Production.out();
     for name in ["aspis.efi", "kernel.elf", "initfs.img"] {
@@ -1457,10 +1476,14 @@ fn check_production() {
         programs::AUTHZ_SERVER,
         programs::DISPLAY_SVG,
         programs::SHELL,
+        programs::CEREMONY,
     ];
     for p in programs::build(Flavor::Production, &to_come) {
         let bytes = fs::read(&p.file).unwrap();
         production_image(p.entry, &bytes).unwrap_or_else(|e| fail(e));
+        if p.entry == programs::CEREMONY.entry && !has_marker(&bytes, NO_REALM) {
+            fail("the ceremony of a production build doesn't say that it founds no realm");
+        }
     }
     eprintln!("xtask: production images hold no test code");
 }
@@ -1481,6 +1504,15 @@ fn production_image(name: &str, bytes: &[u8]) -> Result<(), String> {
         return Err(format!(
             "{name} holds 1.3.6.1.4.1.32473, the enterprise number for documentation"
         ));
+    }
+    if has_marker(bytes, OPEN_KEY) {
+        return Err(format!(
+            "{name} holds the mark of a realm's recovery key in the open"
+        ));
+    }
+    let of_the_ceremony = CEREMONY_AREAS.iter().any(|area| has_marker(bytes, area));
+    if of_the_ceremony && name != programs::CEREMONY.entry {
+        return Err(format!("{name} holds a part of the realm ceremony"));
     }
     if x509_test_keys().iter().any(|k| has_marker(bytes, k)) {
         return Err(format!("{name} holds a key of crates/x509's tests"));
@@ -4465,14 +4497,15 @@ fn lint() {
     // code, and its test trap module exists only in test builds
     // (`cfg(aspis_test_build)`). The time service reads the build's date.
     // `network-time`, the network server, the authorization service, its client
-    // and its stand-in, the managers that check tokens, and that client with
-    // one of those managers each on its own, as they are built
+    // and its stand-in, the ceremony, the managers that check tokens, and that
+    // client with one of those managers each on its own, as they are built
     // (`programs::apart`).
     for (flavor, list) in [Flavor::Production, Flavor::Test]
         .into_iter()
         .flat_map(|flavor| {
             let mut groups = programs::apart(programs::programs(flavor));
             groups.push(vec![programs::AUTHZ_SERVER]);
+            groups.push(vec![programs::CEREMONY]);
             if flavor == Flavor::Test {
                 groups.push(vec![programs::NETWORK_TIME]);
                 groups.push(vec![programs::TEST_TREE]);
@@ -5193,6 +5226,31 @@ mod tests {
         assert_eq!(
             production_image("initfs.img", &image_with(w.build())),
             Ok(())
+        );
+
+        // The mark of a recovery key in the open, wherever it is, and those of
+        // the ceremony's other areas anywhere but in its own program.
+        let mut w = Writer::program();
+        w.patch(layout::DATA + 0x900, OPEN_KEY);
+        let planted = w.build();
+        for name in [programs::CEREMONY.entry, "kernel.elf"] {
+            let e = production_image(name, &planted).unwrap_err();
+            assert!(e.contains("recovery key in the open"), "{e}");
+        }
+        let e = production_image("initfs.img", &image_with(planted)).unwrap_err();
+        assert!(e.contains("recovery key in the open"), "{e}");
+        for area in CEREMONY_AREAS {
+            let mut w = Writer::program();
+            w.patch(layout::DATA + 0x900, area);
+            let planted = w.build();
+            let its_own = production_image(programs::CEREMONY.entry, &planted);
+            assert_eq!(its_own, Ok(()));
+            let e = production_image("initfs.img", &image_with(planted)).unwrap_err();
+            assert!(e.contains("a part of the realm ceremony"), "{e}");
+        }
+        assert!(
+            include_str!("../../programs/ceremony/src/rounds.rs")
+                .contains(str::from_utf8(NO_REALM).unwrap())
         );
 
         // An image initfs refuses.

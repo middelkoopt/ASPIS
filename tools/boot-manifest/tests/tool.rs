@@ -163,6 +163,11 @@ fn who_holds_secrets_is_never_debugged() {
             assert_eq!(tables.len(), 1);
             continue;
         }
+        if *program == entries::ceremony::PROGRAM {
+            // That of a node that founds its realm, and no everyday one.
+            assert_eq!(tables, ["founding"]);
+            continue;
+        }
         assert!(tables.len() > 1, "{program} is in no table");
     }
     for file in secret_packages::FILES {
@@ -519,6 +524,7 @@ fn the_boot_tests_tables_pass() {
         entries::net::NETWORK_TIME,
         entries::names::PROGRAM,
         entries::authz::PROGRAM,
+        entries::ceremony::PROGRAM,
     ];
     // An image has the storage server's program and the key service's exactly
     // when its table has their entries.
@@ -981,9 +987,10 @@ fn the_storage_server_draws_from_the_entropy_service() {
     }
     // Production's, `store-start`, the four with stored names, `servers`,
     // `key`, `full`, `full-screen`, `nts-kept`, the key service's four, the
-    // authorization service's two, `chain` and the two in which the name service
-    // checks people; and those that measure, with the time service's `time-kept`.
-    assert_eq!((with, without), (20, 5));
+    // authorization service's two, `chain`, the two in which the name service
+    // checks people and the ceremony's three; and those that measure, with the
+    // time service's `time-kept`.
+    assert_eq!((with, without), (23, 5));
 }
 
 /// The key service's row (C25; ADR 0086): what a node with its keys can't do
@@ -1076,7 +1083,7 @@ fn the_key_services_row() {
         assert_eq!(is("SEQUENCE"), Some(&b"1"[..]));
         assert_eq!(is("NO_TEST_AUTHORITY"), Some(&b"1"[..]));
     }
-    assert_eq!(seen, 9);
+    assert_eq!(seen, 12);
 }
 
 /// The authorization service's row (C30a): that no production image has it,
@@ -1131,12 +1138,13 @@ fn the_authorization_services_row() {
     }
 }
 
-/// A realm's root key is for two clients of one table of the boot test (C35).
-/// Each has the management in the same grant. No other table gives it to
-/// anybody, and production's least of all. The file of a root key goes through
+/// A realm's root key is for the ceremony (C36), and for two clients of one
+/// table of the boot test (C35). Each has the management in the same grant. No
+/// other table gives it to anybody, a founded node's everyday one and
+/// production's least of all. The file of a root key goes through
 /// both disks' drivers, so no debugger attaches to them.
 #[test]
-fn a_realms_root_key_is_for_two_clients_of_one_table() {
+fn a_realms_root_key_is_for_the_ceremony_and_two_clients() {
     use aspis_interfaces::aspis::keys::{manage::v1 as manage, root::v1 as root};
 
     let tables = Table::ALL.map(|t| (t.name(), t.manifest()));
@@ -1156,11 +1164,82 @@ fn a_realms_root_key_is_for_two_clients_of_one_table() {
             }
         }
     }
-    assert_eq!(seen, ["keys-root: leaves", "keys-root: roots"]);
-    let m = Table::KeysRoot.manifest();
-    for name in [devices::VIRTIO_BLK, "virtio-blk-1"] {
-        assert!(find(&m, name).never_debug, "{name}");
+    let want = [
+        "keys-root: leaves",
+        "keys-root: roots",
+        "founding: founding",
+    ];
+    assert_eq!(seen, want);
+    for m in [Table::KeysRoot, Table::Founding].map(Table::manifest) {
+        for name in [devices::VIRTIO_BLK, "virtio-blk-1"] {
+            assert!(find(&m, name).never_debug, "{name}");
+        }
     }
+}
+
+/// The ceremony's row (C36): what it may call, and as whom. The program knows
+/// each grant by the row's name. It runs to its end once, and nobody waits for
+/// it. An everyday table has neither it nor its disk.
+#[test]
+fn the_ceremonys_row() {
+    use aspis_interfaces::aspis::authz::v1::types::Role;
+    use aspis_interfaces::aspis::keys::record::v1::types::Purpose;
+    use aspis_object_id::well_known;
+    use entries::ceremony::{CEREMONY, DISK_SERIAL, DRIVE, PROGRAM};
+
+    let m = Table::Founding.manifest();
+    let e = find(&m, CEREMONY);
+    assert_eq!((&*e.executable, e.class), (PROGRAM, Class::Once));
+    assert!(e.never_debug && !e.critical && e.serves.is_empty());
+    let mut all = m.entries.iter();
+    assert!(all.all(|e| e.waits.iter().all(|w| w != ready(CEREMONY))));
+
+    let grants: Vec<_> = e
+        .grants
+        .iter()
+        .map(|g| (g.name.to_string(), g.manager.to_string(), g.role))
+        .collect();
+    let want = [
+        ("manage", "keys", None),
+        ("rpc_ca", "keys", Some(Purpose::RPC_CA.0.into())),
+        ("https_ca", "keys", Some(Purpose::HTTPS_CA.0.into())),
+        ("authz", "authz", Some(Role::CEREMONY.0)),
+        ("time", "time", None),
+        ("clock", "time", None),
+        ("store", "storage", Some(well_known::LOGIN.into())),
+        ("entropy", "entropy", None),
+        ("block", DRIVE, None),
+    ];
+    let want = want.map(|(name, by, role)| (name.to_owned(), by.to_owned(), role));
+    assert_eq!(grants, want);
+
+    let folder = programs_dir().join(PROGRAM).join("src/node");
+    let mut text = String::new();
+    for file in ["mod", "keys", "authz", "time", "store", "drive"] {
+        let file = folder.join(format!("{file}.rs"));
+        text += &std::fs::read_to_string(file).expect("read");
+    }
+    let names = grants.into_iter().map(|(name, ..)| name);
+    for name in names.chain(["numbers".into(), "DISK_SERIAL".into()]) {
+        assert!(text.contains(&format!(": &str = \"{name}\";")), "{name}");
+    }
+    // What a disk's serial number can hold.
+    let serial = env::get(&e.environment, "DISK_SERIAL").expect("a serial number");
+    assert_eq!(serial, DISK_SERIAL.as_bytes());
+    assert!(serial.len() <= 20);
+
+    // The everyday tables are the same without the two.
+    let names = |m: &Manifest<'_>| -> Vec<String> {
+        m.entries.iter().map(|e| e.name.to_string()).collect()
+    };
+    let mut founded = names(&Table::Founded.manifest());
+    let asked = names(&Table::FoundedAsked.manifest());
+    assert_eq!(
+        asked.strip_suffix(&["asked".to_owned()]),
+        Some(&founded[..])
+    );
+    founded.extend([DRIVE.to_owned(), CEREMONY.to_owned()]);
+    assert_eq!(names(&m), founded);
 }
 
 /// The boot test's client with every purpose has one grant for each, whose

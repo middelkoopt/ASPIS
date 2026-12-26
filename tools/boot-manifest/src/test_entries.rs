@@ -85,6 +85,10 @@
 //! - [`Table::Chain`]: that service and the policy decision point, which reads
 //!   the tree from it, with whoever founds the realm and changes it, a manager
 //!   that checks tokens, and its client (`crate::test_chain`).
+//! - [`Table::Founding`]: a node that founds its realm, with the ceremony's
+//!   program; [`Table::Founded`], the everyday image of such a node, and
+//!   [`Table::FoundedAsked`], the same with a client that looks at the realm
+//!   (`crate::test_ceremony`; C36).
 //! - [`Table::Input`]: the drivers of a keyboard and of a tablet, with a test's
 //!   server in Display SVG's place (`crate::test_input`; C86).
 //!   [`Table::InputShow`] shows a person which keys arrive.
@@ -132,9 +136,9 @@ use crate::table::{
     condition, ready,
 };
 use crate::{
-    test_authz, test_chain, test_devices, test_display, test_input, test_keys, test_names,
-    test_net, test_node, test_nts, test_pdp, test_people, test_rpc, test_screen, test_shell,
-    test_store, test_time,
+    test_authz, test_ceremony, test_chain, test_devices, test_display, test_input, test_keys,
+    test_names, test_net, test_node, test_nts, test_pdp, test_people, test_rpc, test_screen,
+    test_shell, test_store, test_time,
 };
 
 /// The program's name in the image.
@@ -230,6 +234,9 @@ pub enum Table {
     Shell,
     ScreenInput,
     FullScreen,
+    Founding,
+    Founded,
+    FoundedAsked,
 }
 
 /// The phases of a shutdown of 14 s: 3 s for the servers, 2 s for the
@@ -239,7 +246,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 72] = [
+    pub const ALL: [Table; 75] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -312,6 +319,9 @@ impl Table {
         Table::Shell,
         Table::ScreenInput,
         Table::FullScreen,
+        Table::Founding,
+        Table::Founded,
+        Table::FoundedAsked,
     ];
 
     pub fn name(self) -> &'static str {
@@ -388,6 +398,9 @@ impl Table {
             Table::Shell => "shell",
             Table::ScreenInput => "screen-input",
             Table::FullScreen => "full-screen",
+            Table::Founding => "founding",
+            Table::Founded => "founded",
+            Table::FoundedAsked => "founded-asked",
         }
     }
 
@@ -461,6 +474,8 @@ impl Table {
             Table::Chain => test_chain::clients(),
             Table::Shell => test_shell::clients(),
             Table::ScreenInput => test_screen::for_a_person(),
+            Table::Founding | Table::Founded => Vec::new(),
+            Table::FoundedAsked => test_ceremony::asked(),
         }
     }
 
@@ -597,6 +612,9 @@ impl Table {
             Table::Shell => test_shell::table(),
             Table::ScreenInput => test_screen::with_input(),
             Table::FullScreen => test_screen::full(),
+            Table::Founding => test_ceremony::founding(),
+            Table::Founded => test_ceremony::founded(),
+            Table::FoundedAsked => test_ceremony::founded_asked(),
             _ => self.whole().into_iter().map(|(_, e)| e).collect(),
         }
     }
@@ -671,7 +689,10 @@ impl Table {
             | Table::ScreenMemory
             | Table::Chain
             | Table::Shell
-            | Table::ScreenInput => PHASES_MS,
+            | Table::ScreenInput
+            | Table::Founding
+            | Table::Founded
+            | Table::FoundedAsked => PHASES_MS,
             Table::FullScreen => test_screen::PHASES_WITH_SCREEN_MS,
             Table::Power => servers(4_500),
             Table::Hang => servers(LONG_FAULTY_MS + 3_000),

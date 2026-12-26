@@ -7,6 +7,7 @@
 
 pub mod authz;
 pub mod bootfb;
+pub mod ceremony;
 pub mod devices;
 pub mod display_svg;
 pub mod entropy;

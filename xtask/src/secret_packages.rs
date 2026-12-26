@@ -18,6 +18,8 @@
 /// person typed into a window, where people type passphrases by mistake, and the
 /// line that a passphrase is typed into, and `aspis-dm` hands both on to programs.
 /// `aspis-commands` has the words of such a line, and `aspis-shell` the line.
+/// The ceremony has a new realm's recovery key and the first administrator's
+/// code.
 pub const PACKAGES: &[&str] = &[
     "crates/ceremony",
     "crates/commands",
@@ -38,6 +40,7 @@ pub const PACKAGES: &[&str] = &[
     "crates/storage",
     "crates/unlock",
     "programs/display-svg",
+    "programs/ceremony",
     "programs/entropy-service",
     "programs/key-service",
     "programs/network-server",
@@ -54,6 +57,7 @@ pub const FILES: &[&str] = &["crates/driver/src/input.rs"];
 /// The executables among them that a table of the boot manifest has.
 pub const PROGRAMS: &[&str] = &[
     "display-svg",
+    "ceremony",
     "entropy-service",
     "key-service",
     "network-server",
