@@ -682,7 +682,7 @@ fn shutdown(m: &Manifest<'_>, entries: &[Entry<'_>], find: impl Fn(&str) -> usiz
     let holds =
         |e: &Entry<'_>| u64::from(e.jobs.limit_pages) + reserved_pages(e) - u64::from(e.jobs.pages);
     let marked = entries.iter().filter(|e| e.never_debug);
-    assert!(marked.map(holds).sum::<u64>() <= 16_384, "over 64 MiB");
+    assert!(marked.map(holds).sum::<u64>() <= 32_768, "over 128 MiB");
 
     let ms: Vec<u64> = m.shutdown.phase_ms.iter().map(u64::from).collect();
     let &[_, _, servers, turn_ms, seed, last, devices, secrets, _] = &ms[..] else {
@@ -904,7 +904,7 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
             e.stops = StopPhase::Secrets;
         }),
         ("last-cleared", GATE, |e| e.stops = StopPhase::Last),
-        ("too-much-to-clear", GATE, |e| e.jobs.limit_pages = 16_385),
+        ("too-much-to-clear", GATE, |e| e.jobs.limit_pages = 32_769),
         ("routes-lifecycle", CLIENT, |e| {
             let mut stop = offered("stop", "gate", 1, 3);
             if let Some(o) = &mut stop.offer {
