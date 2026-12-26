@@ -9,23 +9,28 @@
 //!
 //! **They fit on one core** beside a test build's root server, which has 34%
 //! of core 0 with its monitor: the entropy service has 4%, the drivers 10%,
-//! the storage server 10% and the key service 16%.
+//! the storage server 10% and the key service 16%. With the second disk's
+//! driver, which has 5%, the clients of `keys-root` have 17.5%.
 //!
 //! **The boot disk's driver is `never_debug` here,** since the keys go through
 //! its memory in the open: nothing seals them yet. The storage server and the
-//! entropy service always are.
+//! entropy service always are. The second disk's driver is too, as the
+//! ceremony's is to be: the file of a realm's root key goes through it.
 //!
 //! **The storage server has no authority of a test's** here
 //! (`NO_TEST_AUTHORITY`), so its volume is as a new node's: without one, until
 //! the key service makes the first.
 
 use aspis_devices::roles::role;
+use aspis_interfaces::aspis::block::v1 as block;
 use aspis_interfaces::aspis::entropy::v1 as entropy;
-use aspis_interfaces::aspis::keys::{manage::v1 as manage, record::v1::types::Purpose, v1 as keys};
+use aspis_interfaces::aspis::keys::{
+    manage::v1 as manage, record::v1::types::Purpose, root::v1 as root, v1 as keys,
+};
 
 use crate::entries::keys::{ENDPOINT, KEYS, SEQUENCE, server, server_with};
 use crate::entries::{devices, entropy as service, production, storage};
-use crate::table::{Entry, Resource, Thread, allows};
+use crate::table::{Entry, Resource, Thread, allows, ready};
 use crate::test_entries::PROGRAM;
 
 /// The variable that leaves the storage server without a test's authority
@@ -103,6 +108,29 @@ pub fn purposes() -> Vec<(&'static str, Entry)> {
     vec![("purposes", all)]
 }
 
+/// The driver of the second disk, on which `roots` saves its root key.
+const SCRATCH: &str = "virtio-blk-1";
+
+/// The two clients that make a realm's root key, one after the other (C35).
+/// Each has one grant for the management and the root key together, as the
+/// ceremony is to have. `roots` also has the second disk, and says that the
+/// machine was restored.
+pub fn roots() -> Vec<(&'static str, Entry)> {
+    let both = |name, budget_us| {
+        let allowed = vec![
+            allows(manage::ID, manage::META.major, None),
+            allows(root::ID, root::META.major, None),
+        ];
+        client(name, budget_us).grant("manage", KEYS, ENDPOINT, None, allowed)
+    };
+    let disk = vec![allows(block::ID, block::META.major, None)];
+    let roots = both("roots", 5_000)
+        .waits_for(ready(SCRATCH))
+        .grant(devices::BLOCK, SCRATCH, devices::BLOCK, None, disk)
+        .route("restore", Resource::RestoreSignal);
+    vec![("leaves", both("leaves", 2_000)), ("roots", roots)]
+}
+
 /// The clients of a node that has no entropy. The harness starts them.
 pub fn waits() -> Vec<(&'static str, Entry)> {
     let dry = client("dry", 2_000).on_request().grant(
@@ -130,6 +158,15 @@ pub fn table(clients: Vec<(&'static str, Entry)>) -> Vec<Entry> {
 /// The same with the share that production is to give the key service.
 pub fn as_production(clients: Vec<(&'static str, Entry)>) -> Vec<Entry> {
     behind(server(), clients)
+}
+
+/// The same with the second disk's driver.
+pub fn with_a_second_disk(clients: Vec<(&'static str, Entry)>) -> Vec<Entry> {
+    let scratch = devices::virtio_blk(SCRATCH, role::BLK_1).never_debug();
+    let mut all = behind(server_with(SERVER_US), Vec::new());
+    all.push(scratch);
+    all.extend(clients.into_iter().map(|(_, e)| e));
+    all
 }
 
 /// The same with a key service that the harness starts.

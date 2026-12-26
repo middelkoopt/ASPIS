@@ -70,9 +70,9 @@
 //!   decision point, which no production image has yet.
 //! - [`Table::Enforce`]: a manager that checks tokens and asks the policy
 //!   decision point, with a client that signs them (C39a).
-//! - [`Table::Keys`], [`Table::KeysPurposes`] and [`Table::KeysWait`]: the key
-//!   service with the storage server, the entropy service and its clients
-//!   (`crate::test_keys`).
+//! - [`Table::Keys`], [`Table::KeysPurposes`], [`Table::KeysWait`] and
+//!   [`Table::KeysRoot`]: the key service with the storage server, the entropy
+//!   service and its clients (`crate::test_keys`).
 //! - [`Table::Full`]: production's table with the key service too
 //!   ([`crate::test_keys::full`]).
 //! - [`Table::Authz`]: the authorization service with the servers that it
@@ -199,6 +199,7 @@ pub enum Table {
     Keys,
     KeysPurposes,
     KeysWait,
+    KeysRoot,
     Full,
     Input,
     InputShow,
@@ -213,7 +214,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 62] = [
+    pub const ALL: [Table; 63] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -271,6 +272,7 @@ impl Table {
         Table::Keys,
         Table::KeysPurposes,
         Table::KeysWait,
+        Table::KeysRoot,
         Table::Full,
         Table::Input,
         Table::InputShow,
@@ -337,6 +339,7 @@ impl Table {
             Table::Keys => "keys",
             Table::KeysPurposes => "keys-purposes",
             Table::KeysWait => "keys-wait",
+            Table::KeysRoot => "keys-root",
             Table::Full => "full",
             Table::Input => "input",
             Table::InputShow => "input-show",
@@ -404,6 +407,7 @@ impl Table {
             Table::Keys => test_keys::signs(),
             Table::KeysPurposes => test_keys::purposes(),
             Table::KeysWait => test_keys::waits(),
+            Table::KeysRoot => test_keys::roots(),
             Table::Full => Vec::new(),
             Table::Input => test_input::server(),
             Table::InputShow => test_input::shows(),
@@ -529,6 +533,7 @@ impl Table {
             }
             Table::Keys | Table::KeysPurposes => test_keys::table(self.whole()),
             Table::KeysWait => test_keys::on_request(self.whole()),
+            Table::KeysRoot => test_keys::with_a_second_disk(self.whole()),
             Table::Full => test_keys::full(),
             Table::Input => test_input::table(),
             Table::InputShow => test_input::show(),
@@ -595,6 +600,7 @@ impl Table {
             | Table::Keys
             | Table::KeysPurposes
             | Table::KeysWait
+            | Table::KeysRoot
             | Table::Full
             | Table::Input
             | Table::InputShow

@@ -775,9 +775,9 @@ fn the_storage_server_draws_from_the_entropy_service() {
         assert!(allows[1].groups.is_none());
     }
     // Production's, `store-start`, the four with stored names, `servers`,
-    // `key`, `full`, `nts-kept`, the key service's three and the authorization
+    // `key`, `full`, `nts-kept`, the key service's four and the authorization
     // service's two; and those that measure, with the time service's `time-kept`.
-    assert_eq!((with, without), (15, 5));
+    assert_eq!((with, without), (16, 5));
 }
 
 /// The key service's row (C25; ADR 0086): what a node with its keys can't do
@@ -868,7 +868,7 @@ fn the_key_services_row() {
         assert_eq!(is("SEQUENCE"), Some(&b"1"[..]));
         assert_eq!(is("NO_TEST_AUTHORITY"), Some(&b"1"[..]));
     }
-    assert_eq!(seen, 6);
+    assert_eq!(seen, 7);
 }
 
 /// The authorization service's row (C30a): that no production image has it,
@@ -920,6 +920,38 @@ fn the_authorization_services_row() {
     let served = e.serves.iter().map(|e| e.name.to_string());
     for name in grants.chain(served).chain(["numbers".into()]) {
         assert!(text.contains(&format!(": &str = \"{name}\";")), "{name}");
+    }
+}
+
+/// A realm's root key is for two clients of one table of the boot test (C35).
+/// Each has the management in the same grant. No other table gives it to
+/// anybody, and production's least of all. The file of a root key goes through
+/// both disks' drivers, so no debugger attaches to them.
+#[test]
+fn a_realms_root_key_is_for_two_clients_of_one_table() {
+    use aspis_interfaces::aspis::keys::{manage::v1 as manage, root::v1 as root};
+
+    let tables = Table::ALL.map(|t| (t.name(), t.manifest()));
+    let mut seen = Vec::new();
+    for (table, m) in tables
+        .into_iter()
+        .chain([("production", manifest(entries::production()))])
+    {
+        for e in m.entries.iter() {
+            for g in e.grants.iter() {
+                let of: Vec<_> = g.allows.iter().map(|a| a.interface).collect();
+                if of.contains(&root::ID) {
+                    assert_eq!(of, [manage::ID, root::ID], "{table}: {}", &*e.name);
+                    assert_eq!((&*g.manager, g.role), ("keys", None));
+                    seen.push(format!("{table}: {}", &*e.name));
+                }
+            }
+        }
+    }
+    assert_eq!(seen, ["keys-root: leaves", "keys-root: roots"]);
+    let m = Table::KeysRoot.manifest();
+    for name in [devices::VIRTIO_BLK, "virtio-blk-1"] {
+        assert!(find(&m, name).never_debug, "{name}");
     }
 }
 
