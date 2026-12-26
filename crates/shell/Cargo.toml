@@ -67,3 +67,7 @@ path = "tests/tab.rs"
 [[test]]
 name = "orders"
 path = "tests/orders.rs"
+
+[[test]]
+name = "guide"
+path = "tests/guide.rs"

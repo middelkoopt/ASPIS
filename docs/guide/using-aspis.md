@@ -5,7 +5,7 @@
 
 *2026-12-24, updated 2026-12-31. How to log in, work with windows and type commands on an ASPIS node. For the person who sits down at the machine. It rests on [ADR 0011](../decisions/0011-dm-window-system.md) (the window system), [0031](../decisions/0031-abnf-is-not-a-command-language.md) (the command language isn't a protocol grammar), [0105](../decisions/0105-the-command-language.md) (the command language, proposed), [0103](../decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md) (F12 and who gets the keys, proposed), [0106](../decisions/0106-dm-pads-and-keys.md) (windows, pads and dm's keys, proposed), [0099](../decisions/0099-the-token-profile-and-login.md) (the login, proposed) and [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) (the disk's passphrase, proposed). What the login pad looks like is still to be written down.*
 
-> **Nearly none of this can be typed yet.** ASPIS has no login, no windows and no commands today. Only three parts can be seen: the start in QEMU, the rights legend among the start messages, and the question for the disk's passphrase, which a node with a store on its disk asks at each start. What [part 3](#3-commands) says about the form of a line, the columns and the messages is built too, and so is what [part 2](#2-windows-and-pads) says about windows, pads and keys. But both are only libraries with tests: no program uses them yet, no window has been on a screen, and no command runs. This guide describes what is being built, so that you can see how it will work, and so that the builders have one text to follow. Where the finished system differs, this guide gets corrected. The [status in the README](../../README.md#status) says what runs today.
+> **Nearly none of this can be typed yet.** ASPIS has no login and no windows today. Only three parts can be seen: the start in QEMU, the rights legend among the start messages, and the question for the disk's passphrase, which a node with a store on its disk asks at each start. Two more parts are built, and wait for the login. What [part 2](#2-windows-and-pads) says about windows, pads and keys is a library with tests: no program uses it for a screen yet, and no window has been on one. The commands of [part 3](#3-commands) run, but only in a test, where a program types them and compares what comes back. This guide describes what is being built, so that you can see how it will work, and so that the builders have one text to follow. Where the finished system differs, this guide gets corrected. The [status in the README](../../README.md#status) says what runs today.
 
 **The marks.** Each command, key and feature has one of these:
 
@@ -202,7 +202,7 @@ So write both passphrases down, and keep the paper in a safe place away from the
 
 ## 2. Windows and pads
 
-> **dm doesn't run yet, so none of this can be tried.** What decides about the windows, the keys, the pads and dm's commands is built and tested. The program around it, and the shell that takes commands in a pad, are still to come. The table of dm's commands and that of the function keys are compared with what is built, so that they stay true to it. What is said in words is compared with nothing.
+> **dm doesn't run yet, so none of this can be tried.** What decides about the windows, the keys, the pads and dm's commands is built and tested. The program around it is still to come. The shell, which takes commands in a pad, is built too, and runs only in a test ([part 3](#3-commands)). The table of dm's commands and that of the function keys are compared with what is built, so that they stay true to it. What is said in words is compared with nothing.
 
 **dm** is ASPIS's window system. It is named after Apollo's Display Manager, and [looks like it](#colors-and-pointer-first).
 
@@ -412,7 +412,7 @@ F1 to F12 reach ASPIS in QEMU's window, alone and with Shift. That was tried on 
 
 A program that hangs doesn't stop dm. You can always go to another window.
 
-1. **Press Shift-F8, or Control-Q.** This cancels the command. If it hasn't ended 2 seconds later, the part that takes commands is stopped and started again. The pad and its text stay.
+1. **Press Shift-F8, or Control-Q.** This cancels the command. If it hasn't ended 2 seconds later, the shell, which is the part that takes commands, is stopped and started again. The pad and its text stay. Your working directory is `/` again.
 2. **Read how it ended.** If the command was changing something, the pad says whether it happened, or that nobody knows. See [`??`](#how-a-command-ends-first).
 3. A command waits at most 10 seconds for an answer in any case.
 
@@ -420,13 +420,19 @@ A program that hangs doesn't stop dm. You can always go to another window.
 |---|---|
 | A program writes without end | Its pad turns over quickly. Other pads go on. Stop it |
 | A program crashes | Its pad stays, and the last line says how it ended |
-| The part that takes commands ends | A line says so, and a new one starts in the same pad. Whether you must press Enter for that isn't settled **(open)** |
+| The shell ends | A line says so. A few seconds later a new one takes the same pad by itself. Lines that you had typed ahead aren't run, and the pad says so. If a change was under way, it says that nobody knows whether it happened |
 | The login service ends | The screen locks. Press F12, and your passphrase opens it again |
 | dm itself hangs or crashes | It is started again, and the login pad comes back. Your pads and what was in them are gone |
 
 ## 3. Commands
 
-> **No shell runs yet, so none of this can be typed.** What reads a line, checks it, and makes the columns, the messages and the help is built and tested. The program around it, and the commands themselves, are still to come. The lines, tables, options and messages below are compared with what is built, so that they stay true to it. What is said in words, such as what an option does, is compared with nothing. The rows, names and times are made up.
+> **These commands are built, and you can't type them yet.** Each one that is marked **(first)** works, in the *shell*, the program that will take what you type in a pad. So far the shell is in test images alone, without a login, a window or a keyboard. A program of the tests stands in for dm there, types the lines of a long list, and compares what comes back, to the letter. On the development machine, `cargo xtask boot-test shell` runs that test. It gives you nothing to type into.
+>
+> - **The commands about names** ask ASPIS's own name service there.
+> - **The commands about the node, and `lusr`,** get made-up answers from a stand-in. The server that will answer them, the *node manager*, isn't joined with the shell yet.
+> - **Who may do what** is the stand-in's too. What this guide says about it is the plan.
+>
+> The lines, tables, options and messages below are compared with what is built, so that they stay true to it. What is said in words, such as what an option does, is compared with nothing. The rows, names and times are made up.
 
 ### The form of a line (first)
 
@@ -465,7 +471,7 @@ This is a language for people. It has nothing to do with the notation in which A
 |---|---|
 | `-usage` | The form of the command, in a line |
 | `-help` | The form, each option and column, the errors, and examples |
-| `-version` | Which build of ASPIS this is |
+| `-version` | Which version of ASPIS this is, such as `ASPIS SR β1.0` |
 
 **Every command that prints a table also has** `-col` and `-tab`. See [Columns](#columns-and--col-first).
 
@@ -547,9 +553,11 @@ The columns that always show never change. New ones come only with `-a` or by na
 
 ### Tab (first)
 
-Press Tab at the end of a word to complete it. Press it again to see the choices, 200 at most. A name that needs quotes gets them.
+Press Tab at the end of a word to complete it. If several fit, it adds what they have in common. If it can add nothing, it shows the choices, 200 at most. A name that needs quotes gets them.
 
 It completes command names, options after `-`, values from a list, column names after `-col`, servers' names and paths. It only looks, and never changes anything. It shows only what you may see. If the line before the cursor has a mistake, it does nothing: press Enter, and the message says what is wrong.
+
+**It takes at most a third of a second,** and uses what it has found by then. If a busy node was too slow, nothing changes. Press Tab again. While a command runs, Tab does nothing.
 
 ### Help (first)
 
@@ -569,8 +577,8 @@ ld [path ...] [-a] [-c] [-ent] [-lt] [-nhd] [-col name,name] [-tab]
 
 A path names something in the tree of names, with `/` between two names, such as `/services/names`.
 
-- A path that begins with one `/` starts at the node's root. One that begins with `//` starts above all nodes: `//` lists realms, and a realm's name after it leads to that realm's root. What of this works at the first login isn't settled **(open)**.
-- Any other path starts at your **working directory**, which `wd` shows and sets. Where you start after a login isn't settled **(open)**.
+- A path that begins with one `/` starts at the node's root. One that begins with `//` starts above all nodes: `//` lists realms, and a realm's name after it leads to that realm's root **(later)**. The first commands know only your own node's names. For a path with `//` they say that one of its names isn't there.
+- Any other path starts at your **working directory**, which `wd` shows and sets. After a login you start at `/`. A directory of your own comes **(later)**.
 - `..` is the directory above.
 - A name can have nearly any character but `/`. Quote it if it has a blank or a special character.
 - The full rules are in [ADR 0078](../decisions/0078-the-realm-namespace-and-path-resolution.md).
@@ -585,19 +593,19 @@ Each time a command needs a part of the system, that part asks whether you have 
 - **Everybody else** can see the time, the network's state, which servers run and their own login, and can use what they were given. At first they can list no directory, not even `/`.
 - Giving rights to others comes **(later)**.
 
-If you lack a right, the command says so, and nothing happens.
+If you lack a right, nothing happens, and the command says that you may not do it. Or it says that the thing isn't there, or that you may not see it. It doesn't say which of the two.
 
 ### Commands about names
 
 #### `ld`: list a directory (first)
 
-`ld [path ...]`. For something that isn't a directory, it describes the thing itself. *Name: Apollo's.*
+`ld [path ...]`. For something that isn't a directory, it describes the thing itself. If a path is a link, it shows what the link leads to. With several paths, each name has its path before it, as you typed it. *Name: Apollo's.*
 
 | Option | Does |
 |---|---|
 | `-a` | Shows all columns |
 | `-c` | Names alone, in one column. Not with `-a` or `-lt` |
-| `-ent` | Shows the entry itself, not what is in it |
+| `-ent` | Shows the entry itself, not what is in it, and a link as a link |
 | `-lt` | Shows where links lead, in one more column |
 | `-nhd` | No header |
 
@@ -662,7 +670,9 @@ s      symbolic_link   /services
 $ dll /lab/s
 ```
 
-What isn't a link has `-` there. The target needn't exist. `crl`, `dll`, `obty` and `calendar` may come a little after the first login, if time is short.
+What isn't a link has `-` there. The target needn't exist.
+
+If the target has `$(` in it, as in `'/$(NODE)/lab'`, the link is a *variant link*: the name in the parentheses is replaced each time somebody follows it. No such name has a value for you yet, so for now these links lead nowhere **(later)**.
 
 #### `obty`: show what something is (first)
 
@@ -674,7 +684,7 @@ path   type
 /lab   aspis.directory
 ```
 
-Some objects can't answer at first. Then it says that the object doesn't describe itself yet.
+Some objects can't answer at first. Then it says that the object doesn't describe itself yet, and doesn't go on to the next path.
 
 #### `wd`: working directory (first)
 
@@ -685,6 +695,8 @@ $ wd /lab
 $ wd
 /lab
 ```
+
+It shows where you really are: if you went through a link, that is where the link led. So `wd ..` always goes to the directory above the one that `wd` shows.
 
 ### Commands about the node
 
@@ -697,11 +709,23 @@ $ date
 2026-12-24 14:02:11 UTC
 ```
 
-If nobody has vouched for a time, it says that the node has no date. It never shows a made-up one. All times are in UTC, since there are no time zones yet. What `-a` adds to this line isn't settled **(open)**.
+If nobody has vouched for a time, it says that the node has no date. It never shows a made-up one. If the time is too unsure to rely on, it shows it with a warning. All times are in UTC, since there are no time zones yet.
+
+`-a` says more:
+
+```text
+$ date -a
+2026-12-24 14:02:11 UTC
+It may be wrong by 0.120 s.
+A clock that the node trusts agreed a moment ago.
+It isn't before 2026-12-23 09:00:00 UTC.
+```
+
+The third line is another one if no clock confirms the time now. The last has a date that has passed for sure, as far as the node knows. Its clock never goes back before it by itself.
 
 #### `calendar`: vouch for the date (first)
 
-`calendar date time`. *Name: Apollo's, where it was a tool for a machine that wasn't running normally.* You say what the time is, and the node believes you. To go back before a time that it already knew, it asks once more. Type `y` or `yes` to say yes.
+`calendar date time`. *Name: Apollo's, where it was a tool for a machine that wasn't running normally.* You say what the time is, and the node believes you. To go back before a time that it already knew, it names that time and asks once more. Type `y` or `yes` to say yes.
 
 ```text
 $ calendar 2026-12-24 14:05:00
@@ -715,10 +739,10 @@ Shows the network connection, the node's addresses and its name servers. It has 
 
 ```text
 $ netstat
-what          value             state
-link          up                -
-address       2001:db8::52/64   preferred
-name server   2001:db8::1       -
+what          value          state
+link          up             -
+address       2001:db8::52   preferred
+name server   2001:db8::1    -
 ```
 
 These addresses are IPv6, version 6 of the Internet Protocol. The older IPv4 comes **(later)**. `preferred` means that the address is in use. `tentative` means that the node still checks whether another machine has it.
@@ -731,7 +755,7 @@ Shows the processes, which are the programs that run. At first these are the nod
 |---|---|---|
 | `-s` | Servers alone | Ours |
 | `-a` | All columns | Ours |
-| `-r n` | Again every `n` seconds, from 1 to 3,600. Stop it with Control-Q | Apollo's |
+| `-r n` | Again and again, with `n` seconds between two rounds, from 1 to 3,600. Stop it with Control-Q | Apollo's |
 
 ```text
 $ pst -s
@@ -744,7 +768,13 @@ network-time   waiting   14:02:11   network
 
 `waiting` isn't an error. The note says what the server waits for. A time of today is shown without its date.
 
-Whether `-r` may stand before a `|` isn't settled **(open)**. The list never ends then, so `srf` and `flen` would show nothing.
+**`-r` may stand before a `|`,** as in `pst -r 5 | fpat -x running`. But a list that is shown again and again has no end, and `srf`, `flen` and `fpat -c` show nothing before the end. So they are refused:
+
+```text
+$ pst -s -r 5 | srf
+? (shell) - srf shows nothing before the end, and with -r none comes. Leave one out.
+  nothing happened
+```
 
 #### `logs`: the log (first)
 
@@ -755,7 +785,7 @@ Whether `-r` may stand before a `|` isn't settled **(open)**. The list never end
 | `-last n` | The newest `n` lines. **20 if you leave it out,** also in a pipe. At most 10,000 |
 | `-level word` | By how serious a message is. The levels are `debug`, `info`, `notice`, `warning`, `error` and `panic`. **You see that level and worse ones** |
 | `-since time` | From a time on, in UTC: `14:02` or `14:02:11` for today, a date such as `2026-12-24`, or both in one word, `2026-12-24T14:02:11Z` |
-| `-r n` | Again every `n` seconds |
+| `-r n` | Again and again, with `n` seconds between, as for `pst` |
 
 ```text
 $ logs network-time -last 2
@@ -763,6 +793,9 @@ time       level     writer         text
 14:02:11   warning   network-time   no answer from the network
 14:03:11   warning   network-time   no answer from the network
 ```
+
+- **A time without a date means today.** If the node has no date, or you may not see it, write the date too.
+- **If lines were overwritten** while it read them, it shows the others and says so.
 
 **At first only what this run of the node still has in memory.** Older days, and each server's full log, come **(later)**. Only administrators may read logs, unless somebody was given the right.
 
@@ -772,10 +805,12 @@ time       level     writer         text
 
 ```text
 $ lusr
-name   node    since
-ada    first   13:59:40
+name   node                                   since
+ada    01234567-89ab-4cde-8f01-23456789abcd   13:59:40
 1 person
 ```
+
+`node` is the node's lasting number, since nodes have no names yet. Somebody who is logged in twice has two rows, and counts as two people. A person without a name is shown by the number of the account.
 
 #### `shut`: shut the node down (first)
 
@@ -788,7 +823,7 @@ $ shut
 This node starts again only when somebody types its passphrase. Shut down?
 ```
 
-Type `y` or `yes`, and press Enter. Everything else means no, and nothing happens.
+Type `y` or `yes`, and press Enter. Everything else means no, and nothing happens. **Only what you enter after the question counts.** A `y` that you typed ahead is taken for the next line.
 
 ### Commands about the pad and the login
 
@@ -798,7 +833,30 @@ See [Help](#help-first). *Name: Apollo's.*
 
 #### `stcode`: explain the last error (first)
 
-Shows everything about the last error: the interface that said it, the error, the request's number and the time. `-u` lists everything in this login that ended with `??`. *Name: Apollo's, where it turned a number into words. `-u` is ours.* What the two look like isn't settled **(open)**.
+Shows everything about the last error: the command, how it ended, the interface that said it with the error's name, what that means, and the time. *Name: Apollo's, where it turned a number into words. `-u` is ours.*
+
+```text
+$ stcode
+command   ld /nowhere
+ended     error
+error     aspis.directory/1.no_such_entry
+says      One of the path's names isn't there.
+time      2026-12-24 14:02:11 UTC
+```
+
+Where nobody knows whether something changed, a line says so. If the request has a number that a server may know, there is a line with it.
+
+`-u` lists what ended with `??`, the newest last:
+
+```text
+$ stcode -u
+2026-12-24 14:02:11 UTC   crd /lab/x
+```
+
+- It keeps the last 32 of them, and says how many older ones are gone.
+- **It keeps no line that couldn't be read,** and no other words of a command than the names that it worked on. You may have typed a passphrase at the wrong place.
+- **It knows only what this shell has seen.** After a new login, or if the shell ended, it begins anew.
+- Without a date it says how many seconds ago it was.
 
 #### `lo`: log out (first)
 

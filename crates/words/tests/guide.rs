@@ -7,8 +7,9 @@
 //! and no command's work.**
 //!
 //! Exceptions: the lines of dm, whose table is dm's own (only the names of its
-//! commands are compared), and a table's line with `...`, which stands for rows
-//! that are left out. **What the guide says in words, such as what an option
+//! commands are compared), a table's line with `...`, which stands for rows that
+//! are left out, and what commands without a table show, such as `date`, which
+//! `crates/shell/tests/guide.rs` holds. **What the guide says in words, such as what an option
 //! does, is compared with nothing.** Of the record, ADR 0105, the names, the kept
 //! characters and the bounds are.
 
@@ -30,7 +31,6 @@ use aspis_words::{
     shell::SHELL,
     table::{Column, Command, Holds, Place, Shown},
     taste,
-    when::Moment,
     written::decoded,
 };
 use common::node::{moment, now, text};
@@ -278,21 +278,17 @@ fn every_line_after_a_dollar_gives_what_the_guide_shows() {
             } else if !asked[0].command.prints.is_empty() {
                 is_as_on_the_screen(line, &asked, shown);
                 tables += 1;
-            } else if last.command.name == "date" {
-                // As the shell is to show it. No code of this crate makes it.
-                let shown = shown[0].strip_suffix(" UTC").unwrap();
-                let shown = format!("{}Z", shown.replace(' ', "T"));
-                assert!(Moment::read(shown.as_bytes()).is_some(), "{line}");
             } else {
-                // These show a path or a question. The shell makes both.
-                assert!(["dlt", "shut", "wd"].contains(&last.command.name), "{line}");
-                assert_eq!(shown.len(), 1, "{line}");
+                // These show no table. The guide's test in `crates/shell` compares
+                // them with what the commands say.
+                let others = ["date", "dlt", "shut", "stcode", "wd"];
+                assert!(others.contains(&last.command.name), "{line}");
             }
         }
     }
     assert!(lines >= 30, "{lines}");
     assert!(tables >= 12, "{tables}");
-    assert_eq!((messages, faults), (3, 2));
+    assert_eq!((messages, faults), (3, 3));
 }
 
 /// The recipes, and the lines within the text.
