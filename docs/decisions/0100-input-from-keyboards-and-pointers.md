@@ -55,11 +55,12 @@ Three things make input harder than it looks:
    - Whoever holds a key for 30 seconds without the device saying so has to press it again. That is the price.
 5. **Keys repeat by the server's clock.** *Built.* The last key pressed repeats after 500 ms, 30 times a second. The host's or the device's own repeats are dropped. No second repeat is made before the first was taken, so a slow program never gets a backlog.
 6. **What a key types comes from a layout,** a table from usages to signs, with dead keys in its form. *Built, with the American layout alone.* A client gets the usage, the modifiers that count for it, and the text. Text never has a control character in it: Enter, Tab and Backspace are usages. A key pressed with Control, Alt or the GUI key types nothing. A third sign on a key, which many European layouts need, isn't in the form yet.
-7. **The system's keys are in one table,** and no program gets any of them. *Decided by the project owner on 2026-12-24. Built.*
+7. **The system's keys are in one table,** `aspis_input::system::KEYS`, and no program gets any of them. *Decided by the project owner on 2026-12-24. Built.*
    - **F12 is the attention key.** It always leads to the real login. All keys go up first, dm hears of it, and what is typed behind it, even in the same batch, comes after that.
    - **F1 to F11 and F13 to F24 are dm's,** for commands on windows.
    - **It makes no difference what else is held.** So a modifier that is stuck can't keep anybody from the real login.
    - All other keys are the programs', also with Control and Alt.
+   - **No other place names them.** dm makes from this table the keys that it asks Display SVG for ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 11). Display SVG still has F12 as a number of its own, `ATTENTION` in `crates/display-svg/src/limits.rs`, which its program is to take from the table. What each of dm's keys does is dm's matter ([0106](0106-dm-pads-and-keys.md), rule 7, proposed).
    - A key whose press went to dm goes up at dm, whatever has the focus by then.
 8. **When the focus moves, nothing goes along.** *Built.* All keys go up where they went down. A key that is still held counts for nobody until it is pressed again, also over a loss that follows, but dm sees with its own keys that Shift is still held. In [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md) each key carries its modifiers, so nothing is missing there.
 9. **What was typed leaves no trace here.** *Built.*
