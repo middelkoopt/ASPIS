@@ -46,6 +46,7 @@
 //! (`aspis_storage::test_start`). It also gives the authority of the test's
 //! objects its row, but for an entry with `NO_TEST_AUTHORITY=1` in its
 //! environment: its volume has no authority until the key service stores one.
+//! `AUTHORITY`, in hexadecimal, gives it one more.
 //!
 //! **The key service's slot goes through this program** a piece at a time
 //! (`aspis_storage::genesis`), with private keys in it, which the key service
@@ -458,8 +459,13 @@ fn run<'a, 'p: 'a>(
     }
 
     #[cfg(aspis_test_build)]
-    if p.text("NO_TEST_AUTHORITY") != "1" {
-        match store.add_authority(&test_start::AUTHORITY) {
+    let own = (p.text("NO_TEST_AUTHORITY") != "1").then_some(test_start::AUTHORITY);
+    #[cfg(aspis_test_build)]
+    for authority in own
+        .into_iter()
+        .chain(test_start::authority(p.text("AUTHORITY")))
+    {
+        match store.add_authority(&authority) {
             // It has its row since the first start.
             Ok(()) | Err(Error::Exists) => {}
             Err(e) => {

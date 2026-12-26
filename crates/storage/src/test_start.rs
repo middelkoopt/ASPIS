@@ -48,6 +48,14 @@ pub const AUTHORITY: Uuid = Uuid::from_octets(*b"aspis-\x80t\x80est-aut");
 
 const _: () = assert!(AUTHORITY.is_v8());
 
+/// An authority that an entry's `AUTHORITY` names, for a boot whose node is one
+/// of a test realm: 32 hexadecimal digits.
+pub fn authority(text: &str) -> Option<Uuid> {
+    let number = u128::from_str_radix(text, 16).ok()?;
+    let authority = Uuid::from_octets(number.to_be_bytes());
+    Some(authority).filter(|a| text.len() == 32 && a.is_v8())
+}
+
 /// What an image has that this authority is in. It is a marker of its own,
 /// since a build could have one of the two and not the other.
 pub const AUTHORITY_MARKER: &[u8; 20] = b"ASPIS-TEST-AUTHORITY";
