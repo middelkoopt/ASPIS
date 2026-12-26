@@ -782,7 +782,7 @@ fn the_storage_server_draws_from_the_entropy_service() {
 
 /// The key service's row (C25; ADR 0086): what a node with its keys can't do
 /// without, and that nobody else reaches the genesis slot. No production
-/// image has it yet, since nothing seals that slot.
+/// image has it yet (`entries::keys`).
 #[test]
 fn the_key_services_row() {
     use aspis_interfaces::aspis::store::genesis::v1 as genesis;
@@ -796,13 +796,14 @@ fn the_key_services_row() {
     assert_eq!(entries::keys::ROLE, aspis_storage::genesis::ROLE);
 
     let source = programs_dir().join(program).join("src");
-    let text = ["server.rs", "record.rs"].map(|f| std::fs::read_to_string(source.join(f)).unwrap());
+    let files = ["server.rs", "record.rs", "slot_key.rs"];
+    let text = files.map(|f| std::fs::read_to_string(source.join(f)).unwrap());
     let text = text.concat();
     let test_page = std::fs::read_to_string(source.join("test_page.rs")).unwrap();
     let mut seen = 0;
     for t in Table::ALL {
         let m = t.manifest();
-        // Whoever has the node's keys in the open passes them in no other way.
+        // The slot goes to nobody but the program that can open it.
         for e in m.entries.iter() {
             for g in e.grants.iter() {
                 let slot = g.allows.iter().any(|a| a.interface == genesis::ID);
@@ -845,7 +846,7 @@ fn the_key_services_row() {
             assert!(text.contains(&format!("p.named(\"{name}\")")), "{name}");
         }
         // The page with the slot's key, once, and to nobody else. The program
-        // doesn't use it yet: only a test build looks which page it got.
+        // reads it, and a test build looks besides which page it got.
         let of = |e: &types::Entry<'_>| {
             let mine = e.routes.iter().filter(|r| r.resource == Resource::SlotKey);
             mine.map(|r| r.name.to_string()).collect::<Vec<_>>()
@@ -858,8 +859,9 @@ fn the_key_services_row() {
             assert_eq!(is_read, r.resource != Resource::SlotKey, "{:?}", r.name);
         }
         let looks = format!("p.start.cap(\"{}\")", entries::keys::SLOT_KEY);
-        assert!(!text.contains(&looks) && test_page.contains(&looks));
-        // The keys go through both of these in the open.
+        assert!(text.contains(&looks) && test_page.contains(&looks));
+        // The rows go through both of these, and the storage server has the
+        // disk's key.
         for name in ["storage", devices::VIRTIO_BLK] {
             assert!(find(&m, name).never_debug, "{name}");
         }

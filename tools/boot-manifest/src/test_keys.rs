@@ -12,9 +12,9 @@
 //! the storage server 10% and the key service 16%. With the second disk's
 //! driver, which has 5%, the clients of `keys-root` have 17.5%.
 //!
-//! **The boot disk's driver is `never_debug` here,** since the keys go through
-//! its memory in the open: nothing seals them yet. The storage server and the
-//! entropy service always are. The second disk's driver is too, as the
+//! **The boot disk's driver is `never_debug` here,** since the slot and the
+//! rows go through its memory, though both are encrypted. The storage server
+//! and the entropy service always are. The second disk's driver is too, as the
 //! ceremony's is to be: the file of a realm's root key goes through it.
 //!
 //! **The storage server has no authority of a test's** here

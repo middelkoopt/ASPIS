@@ -3,9 +3,10 @@
 
 //! The entry of the key service (C25; ADR 0086).
 //!
-//! **A production image has none yet,** since nothing seals the genesis slot,
-//! which lies open on the disk (ADR 0086, rule 6). So only the boot test's
-//! tables call [`server`] (`crate::test_keys`).
+//! **A production image has none yet.** The genesis slot is sealed now (ADR
+//! 0086, rule 6), but a node without a store and the clients of a real node
+//! have no place in the entry. So only the boot test's tables call [`server`]
+//! (`crate::test_keys`).
 //!
 //! **Nothing waits for a key.** The entry is ready once it takes calls, and a
 //! client is ready before it has its key: a search for one may take minutes,
@@ -31,8 +32,9 @@ pub const ENDPOINT: &str = "keys";
 /// (`programs/storage-server/src/main.rs`).
 pub const SEQUENCE: &str = "SEQUENCE";
 /// The route of the page with the genesis slot's key (the manifest's check
-/// 40). The program doesn't use it yet. A test build looks which page it got
-/// (`programs/key-service/src/test_page.rs`).
+/// 40), which the program reads once in each run
+/// (`programs/key-service/src/slot_key.rs`). A test build looks besides which
+/// page it got, and that it can't write there (`test_page.rs`).
 pub const SLOT_KEY: &str = "slot_key";
 const SEQUENCE_OFFER: u16 = 1;
 
@@ -80,7 +82,7 @@ const LIVENESS_MS: u32 = 110_000;
 /// ([`crate::table::PHASES_MS`]).
 const STOPS_MS: u32 = 6_000;
 
-/// None until something seals the genesis slot (module docs).
+/// None until the entry has what a real node needs (module docs).
 pub fn entries() -> Vec<Entry> {
     Vec::new()
 }
