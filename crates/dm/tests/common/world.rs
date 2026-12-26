@@ -129,7 +129,16 @@ impl World {
         for heard in self.stage.events() {
             self.hear(heard);
         }
-        self.with(|dm, cx| dm.turn(cx))
+        let next = self.with(|dm, cx| dm.turn(cx));
+        // Nobody can type a passphrase while anything else is up.
+        let takes_keys = matches!(self.stage.mode(), Mode::Waiting { .. } | Mode::Entry { .. });
+        // A new root document begins with nothing.
+        let root = self.dm.root().surface();
+        let has_root = root.is_some_and(|root| self.stage.document(root).is_some());
+        if takes_keys && has_root && self.dm.person().up() != Up::Windows {
+            assert!(self.pads_alone() <= 1);
+        }
+        next
     }
 
     /// Goes on until nothing is left to do, and lets time go by as dm needs it.
@@ -387,14 +396,18 @@ impl World {
         }
     }
 
-    /// The root document is what a full redraw gives, and while a pad of dm's is
-    /// up it has the bar and that pad, and nothing else.
+    /// The root document is what a full redraw gives.
     fn check_root(&self) {
         let (scene, _) = self.dm.picture(&self.pads);
         same(self.root(), &scene, "the root document");
-        if self.dm.person().up() == Up::Windows {
-            return;
+        if self.dm.person().up() != Up::Windows {
+            assert_eq!(self.pads_alone(), 1);
         }
+    }
+
+    /// The root document has the bar and dm's own pad, and nothing else. Returns
+    /// how often the pad is there.
+    fn pads_alone(&self) -> usize {
         let entry = self.dm.entry().surface().unwrap();
         let screen = self.dm.screen();
         let mut only = Scene::new();
@@ -412,11 +425,11 @@ impl World {
             }
             assert!(covers.y1 <= aspis_dm::look::BAR, "{look:?} is up too");
         }
-        assert_eq!(pads, 1);
         for surface in self.stage.desk.surfaces() {
             let is_dms = self.dm.root().is(surface) || surface == entry;
             assert!(is_dms || !self.stage.is_shown(surface));
         }
+        pads
     }
 
     /// Each pad that is shown has the newest state on the screen.
