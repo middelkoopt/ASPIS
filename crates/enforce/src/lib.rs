@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! What an object's manager does with tokens and permits (ADR 0099; ADR 0072,
-//! rules 1, 3 and 4; ADR 0085, rule 8). The enforcer is an
+//! rules 1, 3 and 4; ADR 0085, rule 8). [`Enforcer`] is an
 //! [`Authorizer`](aspis_call::authorize::Authorizer) for a server that asks
 //! who its client is: a policy enforcement point.
 //!
@@ -46,8 +46,14 @@
 
 extern crate alloc;
 
+mod ask;
+mod enforcer;
 pub mod limits;
+mod paths;
 mod pdp;
+mod tokens;
 
+pub use enforcer::{Config, Counts, Enforcer};
 pub use limits::Bounds;
+pub use paths::principal;
 pub use pdp::{Away, Fates, Heard, Newest, Node, Pdp, Realm, Things};

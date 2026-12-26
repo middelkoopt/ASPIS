@@ -52,3 +52,7 @@ aspis-time = { workspace = true, optional = true }
 aspis-call = { workspace = true, features = ["testing"] }
 # The reader of the policy decision point's requests, for the tests' own.
 aspis-policy = { path = "../policy" }
+
+[[test]]
+name = "cases"
+path = "tests/cases.rs"
