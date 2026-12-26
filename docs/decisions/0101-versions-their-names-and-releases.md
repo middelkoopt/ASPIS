@@ -4,7 +4,7 @@
 # 0101. Versions, their names, and what makes a release
 
 - **Status:** Proposed
-- **Date:** 2026-12-24
+- **Date:** 2026-12-24, updated 2026-12-26
 
 ## Context
 
@@ -58,8 +58,8 @@ Facts:
    |---|---|
    | The kernel: the console's title, and its first log record, on the serial port and the screen | Built |
    | The kernel: the name again, with the copyright line and the rights legend ([0023](0023-copyright-notices.md), rule 5), on the serial port and the screen, after its own first lines and before any server's | Built |
-   | dm: at the left of the bar at the top | Planned, with dm |
-   | dm: the first line of each pad, when it is opened | Planned, with dm |
+   | dm: at the left of the bar at the top | Built in `crates/dm`, on the host. No program runs it yet |
+   | dm: the first line of each pad, when it is opened | The same |
    | The login's first pad: the whole notice, before the first prompt, in place of the plain first line | Planned, with the login |
 
    - The kernel's log and the serial port carry UTF-8 ([0042](0042-log-ring-and-panic-path.md), rule 2), and the console's fonts have the β.

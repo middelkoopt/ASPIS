@@ -47,7 +47,7 @@ For the default that shapes the most others, how text passes through a pipe:
 
 ## Decision
 
-1. **There is one form of a line, in two places.** A pad's shell and dm's command line read lines by the same rules (2 to 5), each with a table of commands of its own. A command typed in the wrong place isn't run, and the message says where it belongs. Only `lo` is in both. dm's own table and what its line needs beyond this come with dm.
+1. **There is one form of a line, in two places.** A pad's shell and dm's command line read lines by the same rules (2 to 5), each with a table of commands of its own. A command typed in the wrong place isn't run, and the message says where it belongs. Only `lo` and `help` are in both, and `help` lists the commands of the place where it is typed. dm's own table, and what its line has beyond this, are in [0106](0106-dm-pads-and-keys.md), rule 8, proposed.
 
 2. **A line is a command's name, then options and arguments in any order.**
    - Blanks and tabs separate words. A name begins with a small letter, and has small letters, digits and `_`, at most 32 in all. Capitals aren't the same as small letters.
@@ -129,7 +129,7 @@ For the default that shapes the most others, how text passes through a pipe:
 
 ## Consequences
 
-- **None of this runs yet.** `crates/words` holds the reading and checking of a line, the pipe's text, the filters, the screen's tables, the endings, Tab and the help, tested on the host and by a fuzz target. The shell's program and the commands' work are to come, and so are dm's table and its line.
+- **None of this runs yet.** `crates/words` holds the reading and checking of a line, the pipe's text, the filters, the screen's tables, the endings, Tab and the help, tested on the host and by a fuzz target. dm's table and its line are in `crates/dm`, on the host too. The shell's program and the commands' work are to come.
 - **People have to learn the names.** Nobody guesses `ld` or `chn`.
 - **A changed column can still break a kept line** that doesn't use `-col`. Rule 7 makes such a change a deliberate one.
 - **No line can use files, variables, patterns or several commands.** Each can come later without changing what an old line does, since all of them are errors today.
