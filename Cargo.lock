@@ -1584,6 +1584,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "authz-replay"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-authz",
+ "aspis-crypto",
+ "aspis-gpt",
+ "aspis-interfaces",
+ "aspis-kfuzz",
+ "aspis-object-id",
+ "aspis-power-loss",
+ "aspis-store",
+ "aspis-tree",
+ "aspis-x509",
+ "idl-rt",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -2028,6 +2028,8 @@ fn services_tests() {
                 "-p",
                 "aspis-authz-sessions",
                 "-p",
+                "authz-replay",
+                "-p",
                 "aspis-tree-replica",
                 "-p",
                 "aspis-policy",
@@ -3555,6 +3557,7 @@ const X509_EXAMPLE_USERS: &[&str] = &[
     "std-programs/pdp-check/Cargo.toml",
     "std-programs/policy-service/Cargo.toml",
     "programs/network-server/Cargo.toml",
+    "tools/authz-replay/Cargo.toml",
     "tools/rpc-peer/Cargo.toml",
     "xtask/Cargo.toml",
 ];
@@ -3572,6 +3575,7 @@ const X509_EXAMPLE_TESTS: &[&str] = &[
     "crates/rpc/Cargo.toml",
     "std-programs/pdp-check/Cargo.toml",
     "std-programs/policy-service/Cargo.toml",
+    "tools/authz-replay/Cargo.toml",
 ];
 
 /// Whether the manifest `path` with this `text` may turn on aspis-x509's
@@ -3924,6 +3928,8 @@ fn lint() {
         "aspis-authz",
         "-p",
         "aspis-authz-sessions",
+        "-p",
+        "authz-replay",
         "-p",
         "aspis-tree-replica",
         "-p",
