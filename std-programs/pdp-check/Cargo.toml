@@ -48,6 +48,10 @@ idl-fixtures.workspace = true
 # (tests/node.rs).
 aspis-node-manager.workspace = true
 aspis-boot.workspace = true
+# The name service, over the store in memory that its own tests have
+# (tests/names.rs).
+aspis-checked-names.workspace = true
+aspis-names = { workspace = true, features = ["client", "server", "testing"] }
 # On one line and without features, as `cargo xtask lint` checks.
 aspis-token = { workspace = true }
 # The realm that the boot tests of the program have (tests/stand_in.rs), and
@@ -104,6 +108,11 @@ path = "tests/stops.rs"
 [[test]]
 name = "node"
 path = "tests/node.rs"
+
+# What people may do with directories, by the policies that ship.
+[[test]]
+name = "names"
+path = "tests/names.rs"
 
 # 10,000 questions about 1,000 realms, against an unmodified Cedar.
 [[test]]

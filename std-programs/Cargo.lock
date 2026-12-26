@@ -98,6 +98,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-checked-names"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-authzen",
+ "aspis-call",
+ "aspis-enforce",
+ "aspis-interfaces",
+ "aspis-names",
+ "aspis-object-id",
+ "aspis-session",
+ "idl-rt",
+]
+
+[[package]]
 name = "aspis-crypto"
 version = "1.0.0-beta.1"
 dependencies = [
@@ -154,11 +168,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-manager"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-call",
+ "aspis-interfaces",
+ "aspis-object-id",
+ "idl-rt",
+]
+
+[[package]]
 name = "aspis-names"
 version = "1.0.0-beta.1"
 dependencies = [
+ "aspis-call",
  "aspis-interfaces",
+ "aspis-manager",
+ "aspis-object-id",
+ "aspis-rt",
+ "aspis-session",
  "aspis-startup-block",
+ "idl-rt",
 ]
 
 [[package]]
@@ -223,9 +253,11 @@ dependencies = [
  "aspis-authzen",
  "aspis-boot",
  "aspis-call",
+ "aspis-checked-names",
  "aspis-crypto",
  "aspis-enforce",
  "aspis-interfaces",
+ "aspis-names",
  "aspis-node-manager",
  "aspis-object-id",
  "aspis-pdp",

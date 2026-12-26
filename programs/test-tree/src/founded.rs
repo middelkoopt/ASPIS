@@ -17,8 +17,10 @@
 //! and their dates alone, and nothing here asks for a certificate.
 //!
 //! **The node that founded it isn't the one that a boot test runs on,** which
-//! has the authority of the test builds' storage server. The policies are about
-//! every node of the realm.
+//! has the authority of the test builds' storage server. The policies on nodes are
+//! about every one of the realm. **The one on directories names the founder's
+//! root directory,** so the boot test of the name service has the founder's
+//! authority ([`founder`]).
 
 use alloc::{vec, vec::Vec};
 
@@ -49,9 +51,15 @@ pub const ADMINISTRATORS: ObjectId = group(1);
 pub const GUEST: ObjectId = person(2);
 /// The program that both use.
 pub const SHELL: ObjectId = person(50);
-/// What their tokens let it do: all that `aspis.node/1` has, and to be told of
-/// a node ([`SCOPES`](crate::tokens::SCOPES)).
-pub const SCOPES: [&str; 2] = ["aspis.catalog/1/discover", "aspis.node/1/*"];
+/// What their tokens let it do: all that the node manager and the name service
+/// have, and to be told of an object ([`SCOPES`](crate::tokens::SCOPES)).
+pub const SCOPES: [&str; 5] = [
+    "aspis.catalog/1/discover",
+    "aspis.node/1/*",
+    "aspis.directory/1/*",
+    "aspis.collection/1/*",
+    "aspis.base/1/*",
+];
 
 const RPC_CA: &[u8] = include_bytes!("../../../crates/x509/tests/data/rpc-ca.cer");
 const HTTPS_CA: &[u8] = include_bytes!("../../../crates/x509/tests/data/https-ca.cer");
@@ -63,6 +71,14 @@ const HTTPS_REQUEST: &[u8] = include_bytes!("../../../crates/x509/tests/data/htt
 
 /// The length of an emergency key. Nobody has this one's secret.
 const EMERGENCY: usize = 1_216;
+
+/// The node that founded the realm, as the tree's rules have it: its key says
+/// which one it is.
+pub fn founder() -> Result<ObjectId, Failed> {
+    let genesis_key = key("genesis").ok_or(Failed("a key"))?;
+    let authority = authority::node(&genesis_key.verifying_key().to_bytes());
+    well_known::node_object(authority).ok_or(Failed("the node"))
+}
 
 /// The ceremony's records.
 fn founding() -> Result<Vec<Change>, Failed> {
@@ -77,9 +93,7 @@ fn founding() -> Result<Vec<Change>, Failed> {
         administrators: ADMINISTRATORS,
         service: person(51),
         registry: person(52),
-        // As the tree's rules have it, its key says which node this is.
-        node: well_known::node_object(authority::node(&genesis_key.verifying_key().to_bytes()))
-            .ok_or(Failed("the node"))?,
+        node: founder()?,
     };
     let material = Material {
         domain: &need("the domain", RealmDomain::parse(DOMAIN))?,

@@ -38,9 +38,11 @@ aspis-authzen = { path = "product/crates/authzen" }
 aspis-boot = { path = "product/crates/boot" }
 aspis-call = { path = "product/crates/call" }
 aspis-ceremony = { path = "product/crates/ceremony" }
+aspis-checked-names = { path = "product/crates/checked-names" }
 aspis-crypto = { path = "product/crates/crypto", default-features = false }
 aspis-enforce = { path = "product/crates/enforce" }
 aspis-interfaces = { path = "product/crates/interfaces" }
+aspis-names = { path = "product/crates/names" }
 aspis-node-manager = { path = "product/crates/node-manager" }
 aspis-object-id = { path = "product/crates/object-id", default-features = false }
 aspis-policy = { path = "product/crates/policy" }

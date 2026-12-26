@@ -38,7 +38,7 @@ use aspis_pdp::{
 };
 use aspis_policy::{
     grants::Moment,
-    roles::{Managed, NODE_MANAGER, Role, Roles},
+    roles::{Managed, NAME_SERVICE, NODE_MANAGER, Role, Roles},
 };
 use aspis_rt::slots::CSlot;
 use aspis_session::{
@@ -91,9 +91,19 @@ pub static ROLES: &[Role<'static>] = &[
         may_search: false,
         may_place: false,
     },
+    // The same.
+    Role {
+        number: NAME_SERVICE,
+        types: &[Managed {
+            name: "aspis.directory",
+            id: Some(well_known::directory_type()),
+        }],
+        may_search: false,
+        may_place: true,
+    },
 ];
 /// What the clients' grants have, in this order.
-pub const GRANTS: [Option<u32>; 8] = [
+pub const GRANTS: [Option<u32>; 9] = [
     Some(9),
     Some(10),
     Some(11),
@@ -102,6 +112,7 @@ pub const GRANTS: [Option<u32>; 8] = [
     Some(10),
     Some(10),
     Some(NODE_MANAGER),
+    Some(NAME_SERVICE),
 ];
 
 const LIMITS: Limits = Limits {
@@ -114,12 +125,12 @@ const LIMITS: Limits = Limits {
     held: Bound { floor: 1, max: 4 },
     streams: Bound { floor: 0, max: 0 },
     cells: Table {
-        total: 28,
+        total: 30,
         floor: 2,
         max: 8,
     },
     marks: Table {
-        total: 24,
+        total: 26,
         floor: 2,
         max: 8,
     },
@@ -132,13 +143,13 @@ const LIMITS: Limits = Limits {
     expiry_per_message: 4,
 };
 const SHARES: Table = Table {
-    total: 20,
+    total: 22,
     floor: 2,
     max: 2,
 };
 
 type Pdps<R> = Pdp<'static, Thread, Model, R, Count>;
-type Serving = Server<'static, Thread, ByRole<'static>, 8, 11, 70, 1, 28, 24>;
+type Serving = Server<'static, Thread, ByRole<'static>, 9, 12, 80, 1, 30, 26>;
 
 /// How often the machine was restored.
 #[derive(Clone)]
