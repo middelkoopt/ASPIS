@@ -269,6 +269,19 @@ m-renounce--rep---tail = tail-count *m-renounce--rep---opt
     ; constraint: exactly tail-count m-renounce--rep---opt elements
 m-renounce--rep---opt = m-renounce--rep---unknown
 
+; method 16 "replace": the request, strict
+m-replace--req = object-id %x00.00.00.00
+
+; method 16 "replace": the reply
+m-replace--rep = object-id m-replace--rep---tail
+m-replace--rep---unknown = m-replace--rep---unknown-tag octets
+m-replace--rep---unknown-tag = %x00 %x02-FF / %x01-FF OCTET
+    ; constraint: at least 2
+m-replace--rep---tail = tail-count *m-replace--rep---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count m-replace--rep---opt elements
+m-replace--rep---opt = m-replace--rep---unknown
+
 ; error "not_now": its detail
 e-not-now = u1--t-waits-for e-not-now---tail
 e-not-now---unknown = e-not-now---unknown-tag octets

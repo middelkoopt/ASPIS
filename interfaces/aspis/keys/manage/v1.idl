@@ -13,7 +13,9 @@ edition 2026;
 //! - `certify`, to have the genesis key vouch for an operational one;
 //! - `rotate`, to change the operational key while the old one still works;
 //! - `emergency`, to store the realm's emergency public key;
-//! - `renounce`, to end the node's identity.
+//! - `renounce`, to end the node's identity;
+//! - `replace`, for the realm's OpenID provider, to have another key for its
+//!   tokens, and to touch no other key.
 //!
 //! No group brings another.
 //!
@@ -25,7 +27,7 @@ edition 2026;
 use aspis.keys/1.0.{key_state, waits_for};
 use aspis.keys.record/1.0.{algorithm, date, purpose};
 
-[id(aspis.keys.manage), object_id(reserved(0x0216)), version(1.0), local, groups(watch, make, confirm, certify, rotate, emergency, renounce)]
+[id(aspis.keys.manage), object_id(reserved(0x0216)), version(1.0), local, groups(watch, make, confirm, certify, rotate, emergency, renounce, replace)]
 interface manage {
     /// The rows of the key table.
     const max_rows: u32 = 8;
@@ -373,4 +375,23 @@ interface manage {
     @15 renounce(node: uuid)
         error(not_now, stopped, storage_offline, unfinished, other_node, has_realm_key,
               unreadable_key);
+
+    /// Has a new key take the place of the key `old`, and returns the new
+    /// one's ID once it is stored. The old key is ended as `destroy` does.
+    /// **That is one change on the disk,** so the purpose always has one key.
+    ///
+    /// **The caller names no purpose.** It is the one that the role of the
+    /// session's grant says, as for [aspis.keys/1], and it can only be `token`:
+    /// `old` is `no_such_key` for any other role, and so is a key of another
+    /// purpose, or one that is locked after a restore. An access token holds as
+    /// long as its key does, and the revocation of a login names a time. So
+    /// once a clock that ran ahead was set back, the provider needs another
+    /// key (ADR 0099, rule 6).
+    ///
+    /// If `old` is gone already, and the purpose has a key, it returns that
+    /// one's ID and changes nothing: a caller that heard no answer asks again.
+    [group(replace)]
+    @16 replace(old: id) -> (key: id)
+        error(not_now, stopped, no_spare, no_room, no_such_key, damaged, storage_offline,
+              unfinished);
 }

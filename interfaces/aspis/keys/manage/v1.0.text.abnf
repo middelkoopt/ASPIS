@@ -292,6 +292,22 @@ m-renounce--results---unknown-tag = json-uint
 m-renounce--results---unknowns = m-renounce--results---unknown *( "," m-renounce--results---unknown )
 m-renounce--reply = %s"ok" [ SP m-renounce--results ] / outcome-word SP error-ref
 
+; method 16 "replace": the request, strict
+m-replace--args = "{" m-replace--args--old "}"
+m-replace--args--old = %x22 %s"old" %x22 ":" json-id
+m-replace--call = %s"aspis.keys.manage/1/replace" SP object-id-text [ SP m-replace--args ]
+
+; method 16 "replace": the reply
+m-replace--results = "{" m-replace--results--key m-replace--results---a1 "}"
+m-replace--results--key = %x22 %s"key" %x22 ":" json-id
+m-replace--results---unknown = %x22 "@" m-replace--results---unknown-tag %x22 ":" json-bytes
+m-replace--results---unknown-tag = json-uint
+    ; constraint: in 2..65535
+m-replace--results---unknowns = m-replace--results---unknown *( "," m-replace--results---unknown )
+m-replace--results---a1 = *1( "," m-replace--results---unknowns )
+    ; constraint: ascending m-replace--results---unknown-tag
+m-replace--reply = %s"ok" [ SP m-replace--results ] / outcome-word SP error-ref
+
 ; error "not_now": its detail
 e-not-now = "{" e-not-now--waits-for e-not-now---a1 "}"
 e-not-now--waits-for = %x22 %s"waits_for" %x22 ":" u1--t-waits-for

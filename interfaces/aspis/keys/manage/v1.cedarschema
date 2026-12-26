@@ -10,6 +10,7 @@ namespace aspis {
   action "aspis.keys.manage/1/@emergency";
   action "aspis.keys.manage/1/@make";
   action "aspis.keys.manage/1/@renounce";
+  action "aspis.keys.manage/1/@replace";
   action "aspis.keys.manage/1/@rotate";
   action "aspis.keys.manage/1/@watch";
   action "aspis.keys.manage/1/status" in ["aspis.keys.manage/1/@watch"];
@@ -27,4 +28,5 @@ namespace aspis {
   action "aspis.keys.manage/1/switch_key" in ["aspis.keys.manage/1/@rotate"];
   action "aspis.keys.manage/1/take_emergency" in ["aspis.keys.manage/1/@emergency"];
   action "aspis.keys.manage/1/renounce" in ["aspis.keys.manage/1/@renounce"];
+  action "aspis.keys.manage/1/replace" in ["aspis.keys.manage/1/@replace"];
 }
