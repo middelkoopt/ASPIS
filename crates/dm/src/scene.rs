@@ -108,37 +108,43 @@ impl Shape {
     /// The operations that make `element` this from what it was, or from
     /// nothing.
     fn set<'a>(&'a self, element: Handle, was: Option<&Shape>, ops: &mut Vec<Op<'a>>) {
+        // What nobody says of an element: all numbers are 0, and it is black.
+        const NOWHERE: Area = Area::new(0, 0, 0, 0);
+        let black = Color::rgb(0, 0, 0);
         let mut set = |value| ops.push(Op::Set { element, value });
-        match (self, was) {
-            (Shape::Group(to), was) => {
+        let fill_with = |set: &mut dyn FnMut(Attribute<'a>), was: &Color, fill: &Color| {
+            if was != fill {
+                set(Attribute::Fill(Ink::Color(*fill)));
+            }
+        };
+        match self {
+            Shape::Group(to) => {
                 if !matches!(was, Some(Shape::Group(other)) if other == to) {
                     set(Attribute::Transform(List::new(to)));
                 }
             }
-            (Shape::Rect { at, fill }, was) => {
+            Shape::Rect { at, fill } => {
                 let (area, color) = match was {
-                    Some(Shape::Rect { at, fill }) => (Some(at), Some(fill)),
-                    _ => (None, None),
+                    Some(Shape::Rect { at, fill }) => (at, fill),
+                    _ => (&NOWHERE, &black),
                 };
                 placed(at, area, &mut set);
-                if color != Some(fill) {
-                    set(Attribute::Fill(Ink::Color(*fill)));
-                }
+                fill_with(&mut set, color, fill);
             }
-            (Shape::Surface { at, surface }, was) => {
+            Shape::Surface { at, surface } => {
                 let (area, other) = match was {
-                    Some(Shape::Surface { at, surface }) => (Some(at), Some(surface)),
-                    _ => (None, None),
+                    Some(Shape::Surface { at, surface }) => (at, Some(surface)),
+                    _ => (&NOWHERE, None),
                 };
                 placed(at, area, &mut set);
                 if other != Some(surface) {
                     set(Attribute::Surface(*surface));
                 }
             }
-            (Shape::Path { to, path, fill }, was) => {
+            Shape::Path { to, path, fill } => {
                 let (place, other, color) = match was {
-                    Some(Shape::Path { to, path, fill }) => (Some(to), Some(path), Some(fill)),
-                    _ => (None, None, None),
+                    Some(Shape::Path { to, path, fill }) => (Some(to), Some(path), fill),
+                    _ => (None, None, &black),
                 };
                 if place != Some(to) {
                     set(Attribute::Transform(List::new(to)));
@@ -146,40 +152,33 @@ impl Shape {
                 if other != Some(path) {
                     set(Attribute::Path(List::new(path)));
                 }
-                if color != Some(fill) {
-                    set(Attribute::Fill(Ink::Color(*fill)));
-                }
+                fill_with(&mut set, color, fill);
             }
-            (
-                Shape::Text {
-                    x,
-                    y,
-                    fill,
-                    bold,
-                    text,
-                },
-                was,
-            ) => {
-                let old = match was {
+            Shape::Text {
+                x,
+                y,
+                fill,
+                bold,
+                text,
+            } => {
+                let (left, stand, color, heavy, old) = match was {
                     Some(Shape::Text {
                         x,
                         y,
                         fill,
                         bold,
                         text,
-                    }) => Some((x, y, fill, bold, text)),
-                    _ => None,
+                    }) => (*x, *y, fill, *bold, Some(text)),
+                    _ => (0, 0, &black, false, None),
                 };
-                if old.map(|o| o.0) != Some(x) {
+                if left != *x {
                     set(Attribute::X(px(*x)));
                 }
-                if old.map(|o| o.1) != Some(y) {
+                if stand != *y {
                     set(Attribute::Y(px(*y)));
                 }
-                if old.map(|o| o.2) != Some(fill) {
-                    set(Attribute::Fill(Ink::Color(*fill)));
-                }
-                match (old.is_some_and(|o| *o.3), *bold) {
+                fill_with(&mut set, color, fill);
+                match (heavy, *bold) {
                     (false, true) => set(Attribute::FontWeight(BOLD)),
                     (true, false) => ops.push(Op::Unset {
                         element,
@@ -187,7 +186,7 @@ impl Shape {
                     }),
                     _ => {}
                 }
-                if old.map(|o| o.4.as_str()) != Some(text.as_str()) {
+                if old != Some(text) {
                     ops.push(Op::Text {
                         element,
                         text: text.as_str(),
@@ -201,17 +200,17 @@ impl Shape {
 /// SVG's word for bold.
 const BOLD: u16 = 700;
 
-fn placed<'a>(at: &Area, was: Option<&Area>, set: &mut impl FnMut(Attribute<'a>)) {
-    if was.map(|a| a.x) != Some(at.x) {
+fn placed<'a>(at: &Area, was: &Area, set: &mut dyn FnMut(Attribute<'a>)) {
+    if was.x != at.x {
         set(Attribute::X(px(at.x)));
     }
-    if was.map(|a| a.y) != Some(at.y) {
+    if was.y != at.y {
         set(Attribute::Y(px(at.y)));
     }
-    if was.map(|a| a.wide) != Some(at.wide) {
+    if was.wide != at.wide {
         set(Attribute::Width(px(at.wide)));
     }
-    if was.map(|a| a.high) != Some(at.high) {
+    if was.high != at.high {
         set(Attribute::Height(px(at.high)));
     }
 }

@@ -15,6 +15,9 @@
 //!   typed.
 //! - [`scene`]: what a surface shows, what Display SVG has of it, and the
 //!   difference.
+//! - [`root`]: the document of the whole screen, and [`paint`], that of a pad.
+//! - [`screen`]: what dm asks of Display SVG, with one change of a surface
+//!   under way at most.
 //! - [`look`]: every color and every size.
 //! - [`limits`]: every bound, with its reason.
 //!
@@ -33,8 +36,11 @@ pub mod limits;
 pub mod line;
 pub mod look;
 pub mod pads;
+pub mod paint;
 mod rate;
+pub mod root;
 pub mod scene;
+pub mod screen;
 pub mod serve;
 pub mod typed;
 pub mod windows;
