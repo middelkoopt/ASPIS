@@ -33,7 +33,7 @@ Facts this decision relies on (details and sources in the [design note](../desig
 ## Decision
 
 1. **Each realm runs its own CA hierarchy.**
-   - **An offline root.** It signs only intermediate certificates, cross-certificates, the tree-signing key's certificate and its CRL, in a ceremony. Its key is used for nothing else, and is distinct from the realm's tree-signing and federation keys.
+   - **An offline root.** It signs only intermediate certificates, cross-certificates, the tree-signing key's certificate and its CRL, in a ceremony. Its key is used for nothing else, and is distinct from the realm's tree-signing and federation keys. "Offline" means that no node stores it. During a ceremony it is in the memory of the founding node's key service, and between ceremonies it is an encrypted file on removable media, which opens with a recovery key that a person keeps elsewhere ([0086](0086-key-records-and-the-key-service.md), rule 11, and [0094](0094-the-realm-ceremony-on-one-node.md), rule 4, both proposed).
    - **The tree-signing key's certificate** can issue nothing (`cA` is false) and is good for one purpose, signing the authorization tree's roots ([0016](0016-authorization-sparse-merkle-tree.md), rule 4). So a node trusts that key through its one anchor. It reads the certificate and the root's CRL from the authorization service, and checks both itself ([0091](0091-the-authorization-service-and-signed-roots.md), rule 5, proposed).
    - **One intermediate per purpose**, each with its own key:
      - the **RPC CA** certifies nodes and workloads, named by URI;
@@ -76,7 +76,7 @@ Facts this decision relies on (details and sources in the [design note](../desig
      - Revoking a principal's branch or a CA's branch revokes every certificate under it.
      - A tree can't revoke the key that signs it. So the root's CRL revokes the tree-signing key's certificate, inside ASPIS too. Every reader of the tree checks that CRL when its number goes up. A CRL or a certificate that a node has accepted doesn't stop it by ending. One that it never saw is refused once it has ended.
    - **Outside ASPIS:**
-     - the root publishes a CRL, generated from the tree, covering intermediates and cross-certificates, and the tree-signing key's certificate;
+     - the root publishes a CRL, generated from the tree, covering intermediates and cross-certificates, and the tree-signing key's certificate. The first one comes from the realm's ceremony, and lasts 366 days, which is Claude's default. A later one needs the root's key again, and no node can make it yet ([0094](0094-the-realm-ceremony-on-one-node.md), rule 10, proposed);
      - end-entity certificates rely on expiry;
      - there is no OCSP.
 8. **Intermediates are published as CSRs.**
@@ -88,6 +88,7 @@ Facts this decision relies on (details and sources in the [design note](../desig
      - the realm's certificate policy OID;
      - the subject key identifier and the extended key usage, so that every signer issues matching certificates;
      - for the RPC CA, its subjectAltName, `spiffe://<realm-domain>` ([0022](0022-spiffe-and-wimse-workload-identity.md), rule 3).
+   - The ceremony makes the first two and stores them with the realm's other files ([0094](0094-the-realm-ceremony-on-one-node.md), rules 2 and 4, proposed). Nothing serves them to the outside yet.
    - The realm publishes the CSRs over HTTPS, under its entity identifier, and in its ASPIS-native federation metadata, which the realm's federation key signs.
    - A CSR proves that the requester holds the key, not who owns it. The federation statement or the importer's own vetting supplies that.
    - The realm publishes a certificate policy in RFC 3647's framework, so that a signer can map its own policies onto the realm's.
