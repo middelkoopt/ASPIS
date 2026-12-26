@@ -728,6 +728,8 @@ methods! {
         trust [], file [],
     }
     audit { info [], links [], entry [] }
+    // 1.1's.
+    bind { word [], renew ["credentials"] }
 }
 
 /// The kinds of `call-text`.
@@ -1020,6 +1022,7 @@ pub const BIND_KINDS: &[&str] = &[
     "short",
     "malformed",
     "field_too_new",
+    "value_too_new",
     "token_rejected",
     "no_such_object",
     "bind_refused",
@@ -1149,14 +1152,18 @@ pub fn bind_with(data: &[u8], decide: Decide) -> Vec<&'static str> {
     let Some((&[objects, allows, held], body)) = data.split_first_chunk::<3>() else {
         return vec!["short"];
     };
-    // The generated decoder, the generated grammar and the dynamic codec.
+    // The generated decoder, the generated grammar and the dynamic codec, at
+    // the minor of a server that takes tokens and then at this one's, 1.0.
     let module = &bind::MODULE;
     let i = interface(module);
-    let s = Schema::new(&i.checked, bind::MINOR);
-    let grammar = i.wire_grammar(bind::MINOR);
-    let judged = idl_targets::differential_of(module, &s, grammar, "m-bind--req", 0, body);
-    assert_ne!(judged, Judged::Unjudged, "a verdict for every request");
-    let mut cx = DecodeCx::new(bind::MINOR, Mode::Strict, 0);
+    let [_, judged] = [bind::MINOR, 0].map(|minor| {
+        let s = Schema::new(&i.checked, minor);
+        let grammar = i.wire_grammar(minor);
+        let judged = idl_targets::differential_of(module, &s, grammar, "m-bind--req", 0, body);
+        assert_ne!(judged, Judged::Unjudged, "a verdict for every request");
+        judged
+    });
+    let mut cx = DecodeCx::new(0, Mode::Strict, 0);
     let q = decode_all(body, &mut cx, |r: &mut Reader<'_>, cx: &mut DecodeCx| {
         bound::Request::decode(r, cx)
     });
@@ -1216,6 +1223,7 @@ pub fn bind_with(data: &[u8], decide: Decide) -> Vec<&'static str> {
     let want = match &q {
         Err(DecodeError::Malformed) => Err("malformed"),
         Err(DecodeError::FieldTooNew(_)) => Err("field_too_new"),
+        Ok(_) if cx.value_too_new().is_some() => Err("value_too_new"),
         Ok(q) => decide(named, grant, allows, q),
     };
     let want = match want {
@@ -1281,11 +1289,11 @@ pub fn bind_kinds(data: &[u8]) -> Vec<&'static str> {
 /// each list of groups; and one past the sessions a grant may have.
 pub fn bind_seeds() -> Seeds {
     let mut out = Seeds::new();
-    for w in interface(&bind::MODULE).repo.wire {
+    for (minor, w) in interface(&bind::MODULE).repo.wire.iter().enumerate() {
         for v in seeds::wire_vectors(w) {
             if v.rule == "m-bind--req" {
                 let d = [&[0, 0, 0][..], &v.octets].concat();
-                out.push((format!("vectors-{}", v.line), d));
+                out.push((format!("vectors-{minor}-{}", v.line), d));
             }
         }
     }
@@ -1331,8 +1339,13 @@ pub fn bind_seeds() -> Seeds {
     let mut token = b.clone();
     let at = token.len() - 1;
     token[at] = 1;
-    token.extend([0, 6, 0, 0, 0, 6, 0, 1, 0, 0, 0, 0]);
+    let mut tokens = token.clone();
+    // An arm that no minor has, and the tokens of 1.1.
+    token.extend([0, 6, 0, 0, 0, 6, 0, 9, 0, 0, 0, 0]);
     out.push(("credentials".into(), [&[0, 0, 0][..], &token].concat()));
+    tokens.extend([0, 6, 0, 0, 0, 15, 0, 1, 0, 0, 0, 9]);
+    tokens.extend([0; 9]);
+    out.push(("tokens".into(), [&[0, 0, 0][..], &tokens].concat()));
     out.push(("short".into(), vec![0, 0]));
     let mut max = vec![0, 0, 0];
     max.resize(BIND_MAX, 0);

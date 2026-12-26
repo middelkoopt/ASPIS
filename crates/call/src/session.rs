@@ -335,6 +335,8 @@ pub struct Registry<C, const G: usize, const A: usize, const N: usize> {
     badges_per_session: u8,
     /// The server takes sessions that are used from other nodes.
     takes_remote: bool,
+    /// The minor of `aspis.bind` that the server speaks.
+    bind_minor: u16,
     /// Whose room is whose. The reply cache and the streams charge it too.
     pub accounts: Accounts<A>,
     sessions: [Option<Session>; N],
@@ -347,13 +349,6 @@ pub struct Registry<C, const G: usize, const A: usize, const N: usize> {
     /// The last badges given out, with the copies to give: how the runtime
     /// tells, when a reply carries one, whose it is ([`Registry::given`]).
     given: [Option<(Badge, C)>; MAX_CAPS as usize],
-}
-
-/// The rights a bind capability is given with: those of the newest minor of
-/// `aspis.bind` that this runtime serves, which is the one it speaks (ADR
-/// 0072, rule 1).
-pub(crate) fn grant_rights() -> Rights {
-    bind::META.rights_at(bind::MINOR)
 }
 
 impl<C: Clone + 'static, const G: usize, const A: usize, const N: usize> Registry<C, G, A, N> {
@@ -383,6 +378,7 @@ impl<C: Clone + 'static, const G: usize, const A: usize, const N: usize> Registr
             grant_rows: limits.grants,
             badges_per_session: limits.badges_per_session,
             takes_remote: false,
+            bind_minor: 0,
             accounts: Accounts::new(limits, shared),
             sessions: [None; N],
             opened: 0,
@@ -478,6 +474,24 @@ impl<C: Clone + 'static, const G: usize, const A: usize, const N: usize> Registr
         Ok(())
     }
 
+    /// The server takes credentials with a bind, and speaks the minor of
+    /// `aspis.bind` that has them. It says so before the first grant.
+    pub fn take_credentials(&mut self) {
+        self.bind_minor = bind::MINOR;
+    }
+
+    /// The minor of `aspis.bind` that every bind capability of this server
+    /// speaks: 0 for one that takes no credentials (ADR 0072, rule 1).
+    pub fn bind_minor(&self) -> u16 {
+        self.bind_minor
+    }
+
+    /// The rights that a bind capability is given with: grant too, if a bind
+    /// may be longer than a message.
+    pub(crate) fn grant_rights(&self) -> Rights {
+        bind::META.rights_at(self.bind_minor)
+    }
+
     pub fn grant(&self, id: GrantId) -> Option<&Grant<C>> {
         self.grants.get(usize::from(id.0))?.as_ref()
     }
@@ -544,6 +558,15 @@ impl<C: Clone + 'static, const G: usize, const A: usize, const N: usize> Registr
     pub fn has_session_on(&self, object: &Object, served: u8) -> bool {
         let mut all = self.sessions.iter().flatten();
         all.any(|s| s.object == *object && s.of == Of::Served(served))
+    }
+
+    /// The session with this number, if this account pays for it.
+    pub(crate) fn numbered(&self, payer: Payer, number: u64) -> Option<(SessionId, &Session)> {
+        let mut all = (0u16..).map(SessionId).zip(&self.sessions);
+        all.find_map(|(id, s)| {
+            let s = s.as_ref()?;
+            (s.number == number && s.payer == payer).then_some((id, s))
+        })
     }
 
     /// Whose message this badge brings. It is looked up before anything
@@ -722,7 +745,7 @@ impl<C: Clone + 'static, const G: usize, const A: usize, const N: usize> Registr
                 let (_, r) = self.row(badge)?;
                 Some(port.copy(&r.kept, r.rights))
             }
-            Lookup::Grant(g) => Some(port.copy(&self.grant(g)?.kept, grant_rights())),
+            Lookup::Grant(g) => Some(port.copy(&self.grant(g)?.kept, self.grant_rights())),
             Lookup::Kernel(_) | Lookup::Ended(_) => None,
         }
     }

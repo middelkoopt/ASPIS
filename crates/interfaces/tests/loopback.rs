@@ -3149,8 +3149,26 @@ impl bind::Server for Manager {
         Ok(bind::methods::bind::Reply {
             session: CapArg::Move(self.gives.clone().unwrap()),
             minor,
+            number: None,
+            ends: None,
             unknown_: u(),
         })
+    }
+
+    fn word<'a>(
+        &'a mut self,
+        _: &Ctx<'a, Cap>,
+        _: bind::methods::word::Request<'a>,
+    ) -> Result<bind::methods::word::Reply<'a>, BindFail<'a>> {
+        unreachable!("this manager speaks 1.0")
+    }
+
+    fn renew<'a>(
+        &'a mut self,
+        _: &Ctx<'a, Cap>,
+        _: bind::methods::renew::Request<'a>,
+    ) -> Result<bind::methods::renew::Reply<'a>, BindFail<'a>> {
+        unreachable!("this manager speaks 1.0")
     }
 }
 
@@ -3303,7 +3321,7 @@ fn a_client_binds_on_a_minted_grant() {
     // Credentials this manager doesn't know are refused, never ignored.
     let with_token = bind::methods::bind::Request {
         credentials: Some(bind::types::Credentials::Unknown_ {
-            tag: 1,
+            tag: 9,
             octets: Bytes::Borrowed(&[1, 2]),
         }),
         ..bind_req(Some(&discover))
@@ -3345,9 +3363,11 @@ fn a_client_binds_on_a_minted_grant() {
 #[test]
 fn a_bind_fits_one_message_and_refuses_a_newer_field() {
     let m = bind::META.method(1).unwrap();
-    assert!(!m.request.may_spill && !m.local);
-    assert_eq!(m.request.max, 704);
-    assert_eq!(bind::META.session_rights, FLOOR);
+    // The metadata is 1.1's, whose tokens spill, so that its sessions need
+    // grant. Those of 1.0 don't.
+    assert!(m.request.may_spill && !m.local);
+    assert_eq!(bind::META.grant_since, Some(1));
+    assert_eq!(bind::META.rights_at(0), FLOOR);
     assert!(!bind::META.local && grants::META.local && manager::META.local);
     // Nor does any of the minter's, so a manager that takes no spilled body
     // serves them too, and its session needs no grant.

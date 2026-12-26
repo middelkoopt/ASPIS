@@ -631,6 +631,10 @@ fn decode_frames_pick_what_c07_picks() {
 ///
 /// A surface's (C45a) is the request with a batch of 64 KiB, which
 /// [`the_longest_batch_of_a_surface_is_judged`] judges.
+///
+/// A bind and a renewal of `aspis.bind` 1.1 (C39a) bring three tokens.
+/// [`the_longest_tokens_of_a_bind_are_judged`] judges both sides of every
+/// bound. The type isn't in 1.0, whose layout names it all the same.
 const OUT_OF_REACH: &[&str] = &[
     "aspis.audit 1.0 t-change-set",
     "aspis.audit 1.0 r-change-set",
@@ -644,6 +648,11 @@ const OUT_OF_REACH: &[&str] = &[
     "aspis.authz 1.0 found request",
     "aspis.authz 1.0 replace_key request",
     "aspis.authz 1.0 set_crl request",
+    "aspis.bind 1.0 t-credentials",
+    "aspis.bind 1.1 bind request",
+    "aspis.bind 1.1 renew request",
+    "aspis.bind 1.1 t-tokens",
+    "aspis.bind 1.1 t-credentials",
     "aspis.boot.manifest 1.0 t-entry",
     "aspis.boot.manifest 1.0 t-manifest",
     "aspis.ca 1.0 enroll request",
@@ -1394,6 +1403,60 @@ fn the_longest_row_of_the_registry_is_judged() {
         }
     }
     assert_eq!(judged, 2 * 7);
+}
+
+/// A bind and a renewal with the longest tokens: the binding, the dynamic codec
+/// and the wire grammar take them, and refuse each token that is an octet
+/// longer.
+#[test]
+fn the_longest_tokens_of_a_bind_are_judged() {
+    let i = idl_repo::LOADED
+        .iter()
+        .find(|i| i.repo.name == "aspis.bind")
+        .unwrap();
+    let mut modules = idl_repo::MODULES.iter();
+    let m = *modules.find(|m| m.name == "aspis.bind").unwrap();
+    let s = Schema::new(&i.checked, 1);
+    let opts = LoadOptions {
+        limits: ORACLE_LIMITS,
+        kind: Kind::Strict,
+    };
+    let wire = &i.repo.wire[1];
+    let grammar = Grammar::load("v1.1", wire.abnf, &mut repo::resolve, &opts).unwrap();
+    let run = |n: usize| [&(n as u32).to_be_bytes()[..], &vec![b'a'; n]].concat();
+    let tokens = |[access, wit, proof]: [usize; 3]| {
+        let t = [vec![1], run(access), run(wit), run(proof)].concat();
+        let credentials = [&[0, 1][..], &(t.len() as u32).to_be_bytes(), &t].concat();
+        let field = [
+            &[0, 6][..],
+            &(credentials.len() as u32).to_be_bytes(),
+            &credentials,
+        ]
+        .concat();
+        let bind = [&[7; 32][..], &[0, 1, 0, 0], &run(6), &[0, 0, 0, 1], &field].concat();
+        let renew = [&[0; 8][..], &credentials, &[0; 4]].concat();
+        [
+            ("t-tokens", t),
+            ("t-credentials", credentials),
+            ("m-bind--req", bind),
+            ("m-renew--req", renew),
+        ]
+    };
+    let mut judged = [0; 2];
+    for (lengths, good) in [
+        ([11_770, 10_295, 5_526], true),
+        ([11_771, 10_295, 5_526], false),
+        ([11_770, 10_296, 5_526], false),
+        ([11_770, 10_295, 5_527], false),
+    ] {
+        for (rule, octets) in tokens(lengths) {
+            let got = idl_targets::differential_of(m, &s, Some(&grammar), rule, 0, &octets);
+            let want = [Judged::Refused, Judged::Accepted][usize::from(good)];
+            assert_eq!(got, want, "{rule}, {lengths:?}");
+            judged[usize::from(good)] += 1;
+        }
+    }
+    assert_eq!(judged, [3 * 4, 4]);
 }
 
 #[test]

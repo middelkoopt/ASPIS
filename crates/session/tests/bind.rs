@@ -205,6 +205,8 @@ fn gives(rights: Rights, minor: u16) -> (Plain, CSlot) {
         let rep = bind::Reply {
             session: CapArg::Move(out),
             minor,
+            number: None,
+            ends: None,
             unknown_: u(),
         };
         let mut sink = idl_rt::cap::Positions::new();

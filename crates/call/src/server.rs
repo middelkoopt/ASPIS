@@ -43,7 +43,7 @@ use idl_rt::{
 use crate::{
     Error, MAX_CAPS, MAX_INLINE, MAX_MESSAGE, VERSION,
     accounts::{Accounts, Payer},
-    authorize::{Authorizer, Binder, Objects},
+    authorize::{Authorizer, Binder, GoesOn, Objects},
     badge::Badge,
     cache::{self, Cache, ConfirmToken, Full, Kept, KeptCaps, Key, Lookup as Known, Slot, digest},
     grants::{Groups, Minter},
@@ -316,17 +316,24 @@ pub struct Config {
     pub takes_faults: bool,
 }
 
-/// What hangs on badges and sessions: the reply cache and the streams.
+/// What hangs on badges and sessions: the reply cache, the streams, and what
+/// the authorizer knows of a session.
 #[derive(Debug)]
-struct Rest<C, const N: usize, const S: usize, const CELLS: usize, const MARKS: usize> {
+struct Rest<C, U, const N: usize, const S: usize, const CELLS: usize, const MARKS: usize> {
     cache: Cache<C, CELLS, MARKS>,
     streams: StreamTable<C, S, N>,
+    authorizer: U,
 }
 
-impl<P, const A: usize, const N: usize, const S: usize, const CELLS: usize, const MARKS: usize>
-    Attached<P, A> for Rest<P::Cap, N, S, CELLS, MARKS>
-where
+impl<
     P: Port,
+    U: Authorizer,
+    const A: usize,
+    const N: usize,
+    const S: usize,
+    const CELLS: usize,
+    const MARKS: usize,
+> Attached<P, A> for Rest<P::Cap, U, N, S, CELLS, MARKS>
 {
     fn drop_badge(&mut self, badge: Badge, _: Payer, accounts: &mut Accounts<A>, port: &P) {
         self.cache.drop_badge(badge, accounts, port);
@@ -341,6 +348,7 @@ where
         port: &P,
     ) {
         self.streams.end_session(session, accounts, port);
+        self.authorizer.ended(session);
     }
 }
 
@@ -358,8 +366,7 @@ pub struct Core<
     const MARKS: usize,
 > {
     registry: Registry<C, G, A, N>,
-    rest: Rest<C, N, S, CELLS, MARKS>,
-    authorizer: U,
+    rest: Rest<C, U, N, S, CELLS, MARKS>,
     timing: Timing,
     budget: u8,
     spares: u8,
@@ -458,13 +465,17 @@ impl<
                 need: tables,
             }));
         }
+        let mut registry = Registry::new(&c.limits, &c.timing, tables, c.epoch, c.served)?;
+        if authorizer.word().is_some() {
+            registry.take_credentials();
+        }
         Ok(Core {
-            registry: Registry::new(&c.limits, &c.timing, tables, c.epoch, c.served)?,
+            registry,
             rest: Rest {
                 cache: Cache::new(&c.limits),
                 streams: StreamTable::new(&c.limits, c.timing.stream_idle),
+                authorizer,
             },
-            authorizer,
             timing: c.timing,
             budget: c.limits.expiry_per_message,
             spares: c.limits.spare_replies,
@@ -485,6 +496,16 @@ impl<
 
     pub fn streams(&self) -> &StreamTable<C, S, N> {
         &self.rest.streams
+    }
+
+    /// The authorizer that the server started with.
+    pub fn authorizer(&self) -> &U {
+        &self.rest.authorizer
+    }
+
+    /// The same, to tell it something.
+    pub fn authorizer_mut(&mut self) -> &mut U {
+        &mut self.rest.authorizer
     }
 
     /// How many reply objects unanswered kernel messages hold.
@@ -550,6 +571,39 @@ impl<
         let n = self.registry.end_grant(id, port, &mut self.rest);
         self.tell_ended(svc);
         Some(n)
+    }
+
+    /// Ends one session, with all its badges and streams. False when there is
+    /// none with this ID.
+    pub fn end_session<P: Port<Cap = C>, V: Service<C>>(
+        &mut self,
+        id: SessionId,
+        why: SessionEnd,
+        svc: &mut V,
+        port: &P,
+    ) -> bool {
+        let ended = self.registry.end_session(id, why, port, &mut self.rest);
+        self.tell_ended(svc);
+        ended
+    }
+
+    /// Has the authorizer do one piece of what is due, if anything is, and ends
+    /// the session that is over ([`Authorizer::tend`]). Returns when the next
+    /// is due, which may be past already.
+    ///
+    /// A server whose authorizer takes credentials calls it between two
+    /// messages, and waits for the next no longer than until then: an idle
+    /// one still ends its sessions in time.
+    pub fn tend<P: Port<Cap = C>, V: Service<C>>(&mut self, svc: &mut V, port: &P) -> Option<u64> {
+        let due = self.rest.authorizer.due()?;
+        let now = port.now();
+        if now < due {
+            return Some(due);
+        }
+        if let Some((id, why)) = self.rest.authorizer.tend(now) {
+            self.end_session(id, why, svc, port);
+        }
+        self.rest.authorizer.due()
     }
 
     /// Ends every session an account pays for, such as those of a job that
@@ -752,7 +806,10 @@ impl<
                 return Err(Refusal::Malformed.into());
             }
             return match who {
-                Who::Grant(_) => Err(no_such_protocol_method(r.head.method, bind::MINOR)),
+                Who::Grant(_) => {
+                    let minor = self.registry.bind_minor();
+                    Err(no_such_protocol_method(r.head.method, minor))
+                }
                 Who::Session(id, s) => self.protocol(
                     svc,
                     port,
@@ -763,6 +820,7 @@ impl<
                     r.body.inline(),
                     caps,
                     m.long,
+                    deadline,
                     now,
                     buf,
                 ),
@@ -772,6 +830,36 @@ impl<
         self.method(
             svc, port, badge, who, &r, deadline, caps, object, m.long, now, buf,
         )
+    }
+
+    /// Asks the authorizer whether a request on this session may run now, and
+    /// ends the session if it is over.
+    fn goes_on<P: Port<Cap = C>>(
+        &mut self,
+        port: &P,
+        id: SessionId,
+        s: &Session,
+        deadline: Option<u64>,
+    ) -> Result<(), No> {
+        match self.rest.authorizer.goes_on(id, s) {
+            GoesOn::Yes => {}
+            GoesOn::Over(why) => {
+                self.registry.end_session(id, why, port, &mut self.rest);
+                return Err(Refusal::SessionEnded(why).into());
+            }
+            GoesOn::NotNow(wait) => {
+                return Err(Refusal::Overloaded {
+                    retry_after: Some(wait),
+                }
+                .into());
+            }
+        }
+        // An authorizer that takes credentials may have asked somebody else.
+        let asks = self.registry.bind_minor() != 0;
+        if asks && deadline.is_some_and(|d| port.now() >= d) {
+            return Err(Refusal::Late.into());
+        }
+        Ok(())
     }
 
     /// A message the kernel sent. Nothing here refuses it, or answers for
@@ -828,6 +916,7 @@ impl<
         body: &[u8],
         caps: &[CapIn<C>],
         long: LongRoom<'_>,
+        deadline: Option<u64>,
         now: u64,
         buf: &mut [u8],
     ) -> Result<Step<C>, No> {
@@ -837,6 +926,15 @@ impl<
         if req == ProtocolRequest::SessionClose {
             // No answer is given again to a badge that is gone.
             self.end_unheard(port, now, Some(badge));
+        }
+        // What gives the client something. The rest only gives back.
+        if matches!(
+            req,
+            ProtocolRequest::SessionDup
+                | ProtocolRequest::StreamReady { .. }
+                | ProtocolRequest::StreamNext { .. }
+        ) {
+            self.goes_on(port, id, s, deadline)?;
         }
         let accounts = &mut self.registry.accounts;
         match req {
@@ -936,7 +1034,7 @@ impl<
             Who::Grant(g) => (
                 Some(&bind::META),
                 SessionState {
-                    minor: bind::MINOR,
+                    minor: self.registry.bind_minor(),
                     // Its answer may be lost between the nodes as any other
                     // may.
                     remote: self.registry.grant(*g).is_some_and(|g| g.remote),
@@ -974,10 +1072,13 @@ impl<
             return Err(Refusal::LocalOnly.into());
         }
 
-        // Every check that needs no copy comes before the copy.
+        // Every check that needs no copy comes before the copy. The metadata is
+        // the newest minor's, and a bind is short until the one that takes
+        // credentials.
+        let short = matches!(who, Who::Grant(_)) && state.minor == 0;
         let copy = match r.body.spill() {
             None => None,
-            Some(at) if !mm.request.may_spill || at.length > mm.request.max => {
+            Some(at) if short || !mm.request.may_spill || at.length > mm.request.max => {
                 return Err(Refusal::Malformed.into());
             }
             Some(at) => {
@@ -1047,6 +1148,9 @@ impl<
                     return Ok(step);
                 }
             }
+        }
+        if let Who::Session(id, s) = &who {
+            self.goes_on(port, *id, s, deadline)?;
         }
         let held = self.reserve(port, key, d, payer, mm, &who, deadline, now)?;
         // The place of a long answer, before the method runs. A method that
@@ -1176,7 +1280,7 @@ impl<
     ) {
         match who {
             Who::Grant(g) => {
-                let (reg, auth) = (&mut self.registry, &mut self.authorizer);
+                let (reg, auth) = (&mut self.registry, &mut self.rest.authorizer);
                 let mut b = Binder::new(reg, port, auth, svc.objects(), *g);
                 bind::dispatch(&mut b, req, resp);
             }
@@ -1880,6 +1984,7 @@ impl<P: Port> Responder for Capture<'_, P> {
 struct Hosted<
     'h,
     P: Port,
+    U,
     const G: usize,
     const A: usize,
     const N: usize,
@@ -1888,7 +1993,7 @@ struct Hosted<
     const MARKS: usize,
 > {
     registry: &'h mut Registry<P::Cap, G, A, N>,
-    rest: &'h mut Rest<P::Cap, N, S, CELLS, MARKS>,
+    rest: &'h mut Rest<P::Cap, U, N, S, CELLS, MARKS>,
     port: &'h P,
     id: SessionId,
     session: Session,
@@ -1896,13 +2001,14 @@ struct Hosted<
 
 impl<
     P: Port,
+    U: Authorizer,
     const G: usize,
     const A: usize,
     const N: usize,
     const S: usize,
     const CELLS: usize,
     const MARKS: usize,
-> Host<P::Cap> for Hosted<'_, P, G, A, N, S, CELLS, MARKS>
+> Host<P::Cap> for Hosted<'_, P, U, G, A, N, S, CELLS, MARKS>
 {
     fn session(&self) -> &Session {
         &self.session
@@ -1941,6 +2047,7 @@ impl<
             i.label,
             self.port,
         )?;
+        self.rest.authorizer.issued(s.session, self.id);
         Ok(s.cap)
     }
 }

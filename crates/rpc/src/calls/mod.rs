@@ -483,7 +483,8 @@ impl<L: Local> Calls<L> {
                 self.proxies.get(&badge).ok_or(NoNode::NoRoom)?.kept
             }
         };
-        let rights = bind::META.session_rights;
+        // It carries binds of 1.0, which take no credentials and no memory.
+        let rights = bind::META.rights_at(0);
         local.copy(kept, rights).ok_or(NoNode::NoRoom)
     }
 

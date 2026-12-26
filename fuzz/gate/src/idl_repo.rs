@@ -110,7 +110,7 @@ pub const INTERFACES: &[RepoInterface] = &[
     repo_interface!("aspis.authz", "interfaces/aspis/authz", 1, [0]),
     // The bind interface, which any client calls, and the grant minter's
     // `[local]` interface (C18).
-    repo_interface!("aspis.bind", "interfaces/aspis/bind", 1, [0]),
+    repo_interface!("aspis.bind", "interfaces/aspis/bind", 1, [0, 1]),
     repo_interface!("aspis.bind.grants", "interfaces/aspis/bind/grants", 1, [0]),
     // A disk driver's `[local]` interface (C20b).
     repo_interface!("aspis.block", "interfaces/aspis/block", 1, [0]),

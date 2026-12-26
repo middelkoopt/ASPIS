@@ -294,6 +294,8 @@ fn answer(
         let rep = bind::Reply {
             session: CapArg::Move(out),
             minor: 0,
+            number: None,
+            ends: None,
             unknown_: u(),
         };
         let mut sink = Positions::new();

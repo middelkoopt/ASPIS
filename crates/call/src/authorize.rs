@@ -7,14 +7,28 @@
 //! Below the bootstrap line the grant's badge is the authority, and
 //! [`Bootstrap`] checks a bind against what the grant allows. C39's policy
 //! enforcement point is another [`Authorizer`] (ADR 0079, rule 7).
+//!
+//! **An authorizer that takes credentials has more to say than yes or no.**
+//! It hears which session came of its yes and that one ended, is asked before
+//! each call on a session, and may end one between two messages. All of that
+//! does nothing unless the authorizer says otherwise, and one that takes no
+//! credentials needs none of it.
 
-use aspis_interfaces::aspis::bind::v1::{Server, errors::Error, methods::bind};
+use aspis_interfaces::aspis::bind::v1::{
+    self as v1, Server,
+    errors::Error,
+    methods::{bind, renew, word},
+    types::Credentials,
+};
 use idl_rt::{
     cap::CapArg,
     channel::{Ctx, Fail},
     error::RpcError,
-    rpc::v1::{errors::detail, types::TokenProblem},
-    view::Unknown,
+    rpc::v1::{
+        errors::detail,
+        types::{SessionEnd, TokenProblem},
+    },
+    view::{Array, Seq, Unknown},
 };
 
 use crate::{
@@ -22,8 +36,13 @@ use crate::{
     grants::{Allowed, Grant, Groups, Versions},
     limits::Served,
     port::Port,
-    session::{GrantId, Label, MethodSet, NotMade, Object, Of, Opening, Registry},
+    session::{
+        GrantId, Label, MethodSet, NotMade, Object, Of, Opening, Registry, Session, SessionId,
+    },
 };
+
+/// The length of a manager's word.
+pub const WORD_LEN: usize = v1::consts::WORD_LEN as usize;
 
 /// The objects a server has.
 pub trait Objects {
@@ -57,7 +76,22 @@ pub enum Denied {
     Later(RpcError<'static>, u64),
 }
 
-/// Decides binds.
+/// Whether a session may be used now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoesOn {
+    Yes,
+    /// It is over. The runtime ends it, and the client hears why.
+    Over(SessionEnd),
+    /// Nobody knows yet. The request is refused as `overloaded`, and nothing
+    /// runs. The client may send it again after so many nanoseconds.
+    NotNow(u64),
+}
+
+/// Decides binds, and what becomes of the sessions.
+///
+/// Whatever has a default here is for an authorizer that takes credentials.
+/// The runtime calls each from the server's own thread, one at a time, and a
+/// client waits meanwhile. So none may wait long.
 pub trait Authorizer {
     fn authorize<C>(
         &mut self,
@@ -66,12 +100,98 @@ pub trait Authorizer {
         served: &[Served],
         objects: &dyn Objects,
     ) -> Result<Decision, Denied>;
+
+    /// The manager's word, which a client's proof is made with (`aspis.bind`
+    /// 1.1). Each run of the server has another, and it may change meanwhile.
+    ///
+    /// **An authorizer with a word is one that takes credentials.** The
+    /// runtime asks once, as the server starts. With a word, the server speaks
+    /// `aspis.bind` 1.1: its grants may send memory along, since credentials
+    /// are longer than a message. Without one it speaks 1.0, and nothing below
+    /// is of use.
+    fn word(&self) -> Option<[u8; WORD_LEN]> {
+        None
+    }
+
+    /// The last yes opened this session. Answers at which value of the node's
+    /// count it ends if nobody renews it, or None if it needs no renewal.
+    ///
+    /// Every yes is followed at once by this or by
+    /// [`not_opened`](Authorizer::not_opened).
+    fn opened(&mut self, id: SessionId, session: &Session) -> Option<u64> {
+        let _ = (id, session);
+        None
+    }
+
+    /// The last yes opened nothing: there was no room, or the kernel refused.
+    fn not_opened(&mut self) {}
+
+    /// A method on the session `through` made the session `id`, which no bind
+    /// asked for. If the answer doesn't give it, it ends at once.
+    fn issued(&mut self, id: SessionId, through: SessionId) {
+        let _ = (id, through);
+    }
+
+    /// A session has ended, for whatever reason: any session of the server's,
+    /// those too that this authorizer never heard of. Its ID is another's
+    /// from now on.
+    fn ended(&mut self, id: SessionId) {
+        let _ = id;
+    }
+
+    /// A request came on this session, and is about to run. It is asked too
+    /// before a client gets another badge of the session, and before each pull
+    /// of a stream.
+    ///
+    /// It isn't asked before a badge or a stream is closed, nor before an
+    /// answer is given again whose request has run.
+    fn goes_on(&mut self, id: SessionId, session: &Session) -> GoesOn {
+        let _ = (id, session);
+        GoesOn::Yes
+    }
+
+    /// New credentials for a session that was bound on this grant. Answers at
+    /// which value of the node's count it ends now. A refusal leaves the
+    /// session as it was.
+    fn renew<C>(
+        &mut self,
+        grant: &Grant<C>,
+        id: SessionId,
+        session: &Session,
+        shown: &Credentials<'_>,
+    ) -> Result<u64, Denied> {
+        let _ = (grant, id, session, shown);
+        Err(unknown_credentials())
+    }
+
+    /// At which value of the node's count [`tend`](Authorizer::tend) has
+    /// something to do, if no message comes before. One that is past already
+    /// means at once.
+    fn due(&self) -> Option<u64> {
+        None
+    }
+
+    /// Does one piece of what is due at `now`, if anything is, and says which
+    /// session is over. The server calls it between two messages, and again
+    /// for as long as [`due`](Authorizer::due) is past.
+    fn tend(&mut self, now: u64) -> Option<(SessionId, SessionEnd)> {
+        let _ = now;
+        None
+    }
 }
 
 /// The authorizer below the bootstrap line: a grant allows what the
 /// server's spawner told it to, and shows no credentials.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Bootstrap;
+
+/// A refusal of credentials that this authorizer doesn't know.
+fn unknown_credentials() -> Denied {
+    Denied::Error(RpcError::TokenRejected(detail::TokenRejected {
+        reason: TokenProblem::OTHER,
+        unknown_: Unknown::default(),
+    }))
+}
 
 fn no_such_object() -> Denied {
     Denied::Error(RpcError::NoSuchObject(detail::NoSuchObject {
@@ -103,16 +223,10 @@ impl Authorizer for Bootstrap {
         served: &[Served],
         objects: &dyn Objects,
     ) -> Result<Decision, Denied> {
-        // 1.0 has no kind of credentials, so any is one that this server
-        // doesn't know. The client may count on what it showed, so it is
-        // never ignored.
+        // This server knows no credentials of any kind. The client may count
+        // on what it showed, so it is never ignored.
         if req.credentials.is_some() {
-            return Err(Denied::Error(RpcError::TokenRejected(
-                detail::TokenRejected {
-                    reason: TokenProblem::OTHER,
-                    unknown_: Unknown::default(),
-                },
-            )));
+            return Err(unknown_credentials());
         }
         let object = match (&grant.object, &req.object) {
             (Some(names), Some(asked)) if names != asked => None,
@@ -169,6 +283,8 @@ pub struct Binder<'m, P: Port, U, const G: usize, const A: usize, const N: usize
     objects: &'m dyn Objects,
     grant: GrantId,
     versions: Versions,
+    /// What the answer to `word` borrows.
+    word: [u8; WORD_LEN],
 }
 
 impl<'m, P: Port, U: Authorizer, const G: usize, const A: usize, const N: usize>
@@ -188,6 +304,7 @@ impl<'m, P: Port, U: Authorizer, const G: usize, const A: usize, const N: usize>
             objects,
             grant,
             versions: Versions::NONE,
+            word: [0; WORD_LEN],
         }
     }
 }
@@ -214,6 +331,7 @@ impl<P: Port, U: Authorizer, const G: usize, const A: usize, const N: usize> Ser
         // No authorizer can let another node in here (ADR 0066, rule 4).
         let local = served.get(usize::from(d.served)).map(|s| s.meta.local);
         if remote && local != Some(false) {
+            self.authorizer.not_opened();
             return Err(Fail::rpc(RpcError::LocalOnly(detail::LocalOnly {
                 unknown_: Unknown::default(),
             })));
@@ -232,23 +350,80 @@ impl<P: Port, U: Authorizer, const G: usize, const A: usize, const N: usize> Ser
         };
         let payer = Payer::of_grant(self.grant.0);
         match self.registry.open(payer, Some(payer), o, self.port) {
-            Ok(opened) => Ok(bind::Reply {
-                session: CapArg::Move(opened.cap),
-                minor: d.minor,
-                unknown_: Unknown::default(),
-            }),
-            Err(e) => Err(Fail::rpc(match e {
-                NotMade::Limit(l) => l.error(),
-                NotMade::Port(e) => e.error,
-                // An authorizer that allowed what the server doesn't serve.
-                NotMade::NotLive | NotMade::NotServed | NotMade::TooMany => {
-                    RpcError::Internal(detail::Internal {
-                        unknown_: Unknown::default(),
-                    })
-                }
-            })),
+            Ok(opened) => {
+                let s = self.registry.session(opened.session);
+                let ends = s.and_then(|s| {
+                    let at = self.authorizer.opened(opened.session, s)?;
+                    Some((s.number, at))
+                });
+                Ok(bind::Reply {
+                    session: CapArg::Move(opened.cap),
+                    minor: d.minor,
+                    number: ends.map(|(number, _)| number),
+                    ends: ends.map(|(_, at)| at),
+                    unknown_: Unknown::default(),
+                })
+            }
+            Err(e) => {
+                self.authorizer.not_opened();
+                Err(Fail::rpc(match e {
+                    NotMade::Limit(l) => l.error(),
+                    NotMade::Port(e) => e.error,
+                    // An authorizer that allowed what the server doesn't serve.
+                    NotMade::NotLive | NotMade::NotServed | NotMade::TooMany => internal(),
+                }))
+            }
         }
     }
+
+    fn word<'a>(
+        &'a mut self,
+        _: &Ctx<'a, P::Cap>,
+        _: word::Request<'a>,
+    ) -> Result<word::Reply<'a>, Fail<'a, Error<'a>>> {
+        // The runtime lets nobody get here without one, unless the authorizer
+        // has lost its word since the start.
+        self.word = self
+            .authorizer
+            .word()
+            .ok_or_else(|| Fail::rpc(internal()))?;
+        Ok(word::Reply {
+            word: Array(Seq::Slice(&self.word)),
+            unknown_: Unknown::default(),
+        })
+    }
+
+    fn renew<'a>(
+        &'a mut self,
+        _: &Ctx<'a, P::Cap>,
+        req: renew::Request<'a>,
+    ) -> Result<renew::Reply<'a>, Fail<'a, Error<'a>>> {
+        // Who holds this grant learns nothing of another's sessions.
+        let payer = Payer::of_grant(self.grant.0);
+        let of = self.registry.numbered(payer, req.number);
+        let (Some(grant), Some((id, s))) = (self.registry.grant(self.grant), of) else {
+            return Err(Fail::rpc(RpcError::SessionEnded(detail::SessionEnded {
+                reason: SessionEnd::UNKNOWN,
+                unknown_: Unknown::default(),
+            })));
+        };
+        match self.authorizer.renew(grant, id, s, &req.credentials) {
+            Ok(ends) => Ok(renew::Reply {
+                ends,
+                unknown_: Unknown::default(),
+            }),
+            // No version of an interface is asked for here.
+            Err(Denied::Version) => Err(Fail::rpc(internal())),
+            Err(Denied::Error(e)) => Err(Fail::rpc(e)),
+            Err(Denied::Later(e, nanoseconds)) => Err(Fail::rpc(e).after(nanoseconds)),
+        }
+    }
+}
+
+fn internal() -> RpcError<'static> {
+    RpcError::Internal(detail::Internal {
+        unknown_: Unknown::default(),
+    })
 }
 
 fn refusal<'a>(

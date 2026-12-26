@@ -288,6 +288,8 @@ fn answer(
         let rep = bind::Reply {
             session: CapArg::Move(out[0]),
             minor: 0,
+            number: None,
+            ends: None,
             unknown_: u(),
         };
         rep.encode(w, &EncodeCx::ANY, &mut Positions::new())

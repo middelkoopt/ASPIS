@@ -24,7 +24,7 @@ use crate::{
     badge::Badge,
     limits::{MAX_MAJORS, Served},
     port::Port,
-    session::{Attached, GrantId, Label, Registry, grant_rights},
+    session::{Attached, GrantId, Label, Registry},
 };
 
 /// Which action groups of an interface: each a bit, by its place in the
@@ -208,7 +208,7 @@ impl<P: Port, T: Attached<P, A>, const G: usize, const A: usize, const N: usize>
         let kept = port
             .mint(Badge::grant(req.number), None)
             .map_err(|e| Fail::rpc(e.error))?;
-        let grant = match port.copy(&kept, grant_rights()) {
+        let grant = match port.copy(&kept, self.registry.grant_rights()) {
             Ok(c) => c,
             Err(e) => {
                 port.release_badge(kept, Payer::SERVER);
