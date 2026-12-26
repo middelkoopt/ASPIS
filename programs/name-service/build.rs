@@ -14,10 +14,16 @@ fn main() {
 
 /// Asks for a main stack of 512 KiB, twice the default. The server's tables
 /// take 55 KiB and are returned by value, so while it starts there are four of
-/// them for a moment, and `main`'s frame alone is some 240 KiB.
+/// them for a moment, and `main`'s frame alone is some 240 KiB. With the check
+/// of people's tokens it is 1 MiB.
 fn stack() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none") {
-        println!("cargo:rustc-link-arg-bins=-zstack-size=0x80000");
+        let size = if env::var_os("CARGO_FEATURE_PEOPLE").is_some() {
+            0x10_0000
+        } else {
+            0x8_0000
+        };
+        println!("cargo:rustc-link-arg-bins=-zstack-size={size:#x}");
     }
 }
 

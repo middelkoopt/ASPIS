@@ -115,6 +115,7 @@ impl Program {
             (TEST_ENTRY_AUTHZ, TEST_ENTRY),
             (TEST_ENTRY_CHAIN, TEST_ENTRY),
             (NETWORK_SERVER_NODE, NETWORK_SERVER),
+            (NAME_SERVICE_PEOPLE, NAME_SERVICE),
         ];
         let first = twice.iter().find(|(again, _)| again.name == self.name);
         let name = first.map_or(self.name, |(_, first)| first.name);
@@ -205,6 +206,7 @@ const HEAP_PROGRAMS: &[Program] = &[
     TEST_ENTRY_KEYS,
     TEST_ENTRY_ENFORCE,
     NODE_MANAGER,
+    NAME_SERVICE_PEOPLE,
     NETWORK_TIME,
     TEST_TREE,
     NETWORK_SERVER,
@@ -382,6 +384,17 @@ pub const TEST_ENTRY_CHAIN: Program = Program {
 /// The feature that makes it so.
 const WHOLE_CHAIN: &str = "aspis-test-entry/chain";
 
+/// The name service that checks people's tokens, and has a heap for that
+/// (C39a). It asks for servers that no node has yet.
+///
+/// **It is built by a cargo of its own** ([`apart`]), like [`NODE_MANAGER`].
+pub const NAME_SERVICE_PEOPLE: Program = Program {
+    name: "name-service-people",
+    ..NAME_SERVICE
+};
+/// The feature that makes it so, which a test build alone has.
+const CHECKS_PEOPLE: &str = "aspis-name-service/people";
+
 /// The program that the clients of the drivers and of the IP server are.
 const TEST_DEVICE: Program = program("aspis-test-device", "test-device");
 
@@ -510,6 +523,22 @@ pub const NODE_TEST: &[Program] = &[
     TEST_TREE,
     PDP,
     NODE_MANAGER,
+    TEST_ENTRY_ENFORCE,
+];
+
+/// Those of the runs in which the name service checks people (C39a).
+pub const NAMES_PEOPLE_TEST: &[Program] = &[
+    ROOT_SERVER,
+    ENTROPY_SERVICE,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_BLK,
+    VIRTIO_RNG,
+    STORAGE_SERVER,
+    TIME_SERVICE,
+    TEST_TREE,
+    PDP,
+    NAME_SERVICE_PEOPLE,
     TEST_ENTRY_ENFORCE,
 ];
 
@@ -838,6 +867,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(PDP_SERVES_TEST)
         .chain(ENFORCE_TEST)
         .chain(NODE_TEST)
+        .chain(NAMES_PEOPLE_TEST)
         .chain(NET_TEST)
         .chain(TIME_TEST)
         .chain(CLOCK_TEST)
@@ -874,7 +904,9 @@ fn all() -> impl Iterator<Item = &'static Program> {
 ///   manager that checks tokens with the client that signs them, the
 ///   authorization service's client, and all of these together;
 /// - the enterprise number for examples in the authorization service (ADR 0083,
-///   rule 9).
+///   rule 9);
+/// - the name service's check of people (C39a), which knows its node by a
+///   kernel argument alone.
 ///
 /// Both flavors have the IP server's flows for `network-time`.
 ///
@@ -893,6 +925,7 @@ pub fn features(flavor: Flavor, list: &[Program]) -> Vec<&'static str> {
         (TEST_ENTRY_KEYS, KEYS_CLIENTS),
         (TEST_ENTRY_ENFORCE, ENFORCES),
         (NETWORK_SERVER_NODE, TEST_IDENTITY),
+        (NAME_SERVICE_PEOPLE, CHECKS_PEOPLE),
         (AUTHZ_SERVER, AUTHZ_NUMBER),
         (TEST_ENTRY_AUTHZ, AUTHZ_CLIENT),
         (TEST_ENTRY_CHAIN, WHOLE_CHAIN),
@@ -932,6 +965,7 @@ const ALONE: &[Program] = &[
     TEST_TREE,
     TEST_ENTRY_ENFORCE,
     NODE_MANAGER,
+    NAME_SERVICE_PEOPLE,
     NETWORK_SERVER,
     NETWORK_SERVER_NODE,
     AUTHZ_SERVER,
@@ -1454,6 +1488,18 @@ mod tests {
                 NTS_KEPT_TEST,
                 &[SEED_HOOK, TIME_HOOK, TEST_FLOWS, TEST_SERVERS],
             ),
+            (
+                NAMES_PEOPLE_TEST,
+                &[
+                    SEED_HOOK,
+                    TIME_HOOK,
+                    FIXED_KEY,
+                    TEST_REALM,
+                    TEST_TREE_PROGRAM,
+                    ENFORCES,
+                    CHECKS_PEOPLE,
+                ],
+            ),
             (TEST, &[]),
             (KERNEL_FUZZ, &[]),
             (BOOT_TEST, &[]),
@@ -1496,7 +1542,7 @@ mod tests {
             all
         };
         let every: Vec<Program> = all().filter(|p| !p.has_std()).copied().collect();
-        for (list, of) in [(PRODUCTION, 3), (&every, 11)] {
+        for (list, of) in [(PRODUCTION, 3), (&every, 12)] {
             let groups = apart(list);
             assert_eq!(groups.len(), of);
             for alone in ALONE.iter().map(|p| p.name) {

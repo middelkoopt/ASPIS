@@ -723,12 +723,16 @@ name = "aspis-name-service"
 version = "1.0.0-beta.1"
 dependencies = [
  "aspis-call",
+ "aspis-checked-names",
  "aspis-driver",
+ "aspis-enforce",
  "aspis-interfaces",
  "aspis-names",
  "aspis-object-id",
+ "aspis-random",
  "aspis-rt",
  "aspis-session",
+ "aspis-token",
  "idl-rt",
 ]
 

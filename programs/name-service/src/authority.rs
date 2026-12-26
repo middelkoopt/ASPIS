@@ -44,15 +44,20 @@ impl<'c> TestNode<'c> {
     /// one: 32 hexadecimal digits, of a UUID of version 8 (ADR 0070). `from`
     /// is the count at which a client had the first answer, for [`AFTER`].
     pub fn read(p: &Process<'_, '_>, from: &'c Cell<Option<u64>>) -> TestNode<'c> {
-        let node = digits(p.text(ARGUMENT)).map(Uuid::from_octets);
         let ms: Option<u64> = p.text(AFTER).parse().ok();
         TestNode {
-            node: node.filter(Uuid::is_v8),
+            node: known(p),
             after: ms.map(|ms| p.caller.timing.counts(ms.saturating_mul(1_000_000))),
             from,
             kernel: p.caller.kernel,
         }
     }
+}
+
+/// The authority that the arguments say, whether or not the node has it yet.
+pub fn known(p: &Process<'_, '_>) -> Option<Uuid> {
+    let node = digits(p.text(ARGUMENT)).map(Uuid::from_octets);
+    node.filter(Uuid::is_v8)
 }
 
 fn digits(text: &str) -> Option<[u8; 16]> {

@@ -25,6 +25,17 @@ path = "src/main.rs"
 test = false
 bench = false
 
+[features]
+# The check of people's tokens, and the heap that it takes (C39a). Only the test
+# build `name-service-people` has it, by a cargo of its own.
+people = [
+    "dep:aspis-checked-names",
+    "dep:aspis-enforce",
+    "dep:aspis-random",
+    "dep:aspis-token",
+    "aspis-rt/heap",
+]
+
 [dependencies]
 # The tree and the server.
 aspis-names = { workspace = true, features = ["server"] }
@@ -35,6 +46,12 @@ aspis-session.workspace = true
 # The entry point, the tree's place and the kernel's calls.
 aspis-rt.workspace = true
 idl-rt = { workspace = true, features = ["rpc"] }
+# The feature `people`: the check, its calls to the policy decision point and
+# the time service, and its random words.
+aspis-checked-names = { path = "../../crates/checked-names", optional = true }
+aspis-enforce = { path = "../../crates/enforce", features = ["client"], optional = true }
+aspis-token = { path = "../../crates/token", optional = true }
+aspis-random = { workspace = true, optional = true }
 
 # The directories in the node's store (`src/kept.rs`). Production has them once
 # the key service says which authority the node has, so until then only a test

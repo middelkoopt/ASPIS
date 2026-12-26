@@ -26,36 +26,40 @@
 //! it was made, and for a directory that can be read again. The client of that
 //! change has its answer by then.
 //!
+//! **`people` is the same with a check of who asks,** in a build of its own.
+//!
 //! **It logs what the start comes to, and what goes wrong, once each.** No
 //! line has a name in it, and none comes for each message: a client could
 //! fill the log otherwise. The boot test waits for some of these lines.
 
 use core::cell::Cell;
 
+use aspis_call::authorize::Authorizer;
 use aspis_driver::server::offer_lifecycle;
 use aspis_driver::{Process, limit, say};
 use aspis_interfaces::aspis::sequence::v1 as sequence;
 use aspis_names::kept::clients::{Drawn, LONG, Sequence, Store};
 use aspis_names::kept::serve::{self, News};
 use aspis_names::kept::{Kept, NoNumbers, Trouble};
-use aspis_names::server::{Directories, LIMITS, Names, Roles, SERVED};
+use aspis_names::server::{Directories, LIMITS, Names, SERVED, WATCHED};
 use aspis_names::start::{Told, Why};
+use aspis_names::tree::Tree;
 use aspis_rt::handoff::InPlace;
 use aspis_rt::kernel::Memory;
 use aspis_rt::slots::CSlot;
 use aspis_rt::untyped::Object;
 use aspis_rt::window::{Copier, Rw};
-use aspis_session::{Buffer, Kernel as _, Long, Parts, Rt, Session};
+use aspis_session::{Buffer, Kernel as _, Long, LongParts, Parts, Rt, Session};
 use idl_rt::cap::CapArg;
 use idl_rt::kernel::Slot;
 
+use crate::ENDPOINT;
 use crate::authority::TestNode;
-use crate::{ENDPOINT, TREE};
 
 /// The capabilities, by their names in the boot manifest
 /// (`tools/boot-manifest/src/entries/names.rs`).
 const STORE: &str = "store";
-const ENTROPY: &str = "entropy";
+pub const ENTROPY: &str = "entropy";
 const SEQUENCE: &str = "sequence";
 
 /// The pages of a long message.
@@ -63,9 +67,12 @@ const LONG_PAGES: u64 = LONG as u64 / 4_096;
 /// Where storage's long answers are copied to.
 static ANSWER: InPlace<[u8; LONG]> = InPlace::new([0; LONG]);
 
-type Backing<'s> = Kept<Store<'s, Rt>, Sequence<'s, Rt>, Drawn<'s, Rt>, Rt>;
+/// The directories that are served.
+type Served<'t, 's> = Directories<'t, 's, Rt, Backing<'s>>;
+pub type Backing<'s> = Kept<Store<'s, Rt>, Sequence<'s, Rt>, Drawn<'s, Rt>, Rt>;
 
 /// Whether this entry's directories are stored.
+#[cfg(not(feature = "people"))]
 pub fn is_given(p: &Process<'_, '_>) -> bool {
     p.start.cap(STORE).is_some()
 }
@@ -100,7 +107,7 @@ fn storage<'s>(p: &mut Process<'s, '_>) -> Store<'s, Rt> {
 }
 
 /// The store, over the three clients.
-fn backing<'s>(p: &mut Process<'s, '_>) -> Backing<'s> {
+pub fn backing<'s>(p: &mut Process<'s, '_>) -> Backing<'s> {
     let storage = storage(p);
     // The root server has it, for the next run too.
     let numbers = Session::borrowed(p.caller, p.named(SEQUENCE), sequence::MINOR);
@@ -109,45 +116,86 @@ fn backing<'s>(p: &mut Process<'s, '_>) -> Backing<'s> {
     Kept::new(storage, numbers, randoms, p.caller.kernel, p.caller.timing)
 }
 
-/// Starts the server, as the volatile form does, and is ready.
-fn server<'s>(p: &mut Process<'s, '_>) -> Names<'s> {
-    let parts = Parts {
-        endpoint: p.named(ENDPOINT),
-        reply: p.make(Object::Reply),
-        limits: LIMITS,
-        epoch: p.run,
-        served: &SERVED,
-        long: None,
-    };
-    let mut names = match Names::start(parts, p.caller, Roles) {
-        Ok(n) => n,
-        Err(e) => panic!("the server doesn't start: {e:?}"),
-    };
-    let (core, port) = names.split();
-    let minter: CSlot = match core.issue_minter(port) {
-        Ok(m) => m.cap,
-        Err(e) => panic!("no grant minter: {e:?}"),
-    };
-    if let Err(e) = p.manager().announce(CapArg::Move(minter), limit()) {
-        panic!("announce: {e:?}");
+/// What the server is made of.
+pub struct Server<'s> {
+    parts: Parts<'s, 's, Rt>,
+    /// Room for long requests, of which only one that checks people has any.
+    pub long: Option<LongParts<'s, 's, Rt>>,
+}
+
+impl<'s> Server<'s> {
+    pub fn new(p: &mut Process<'s, '_>) -> Self {
+        let parts = Parts {
+            endpoint: p.named(ENDPOINT),
+            reply: p.make(Object::Reply),
+            limits: LIMITS,
+            epoch: p.run,
+            served: &SERVED,
+            long: None,
+        };
+        Self { parts, long: None }
     }
-    offer_lifecycle(p, &mut names, &SERVED);
-    p.ready();
-    names
+
+    /// Starts it, as the volatile form does, and is ready. `check` decides
+    /// binds.
+    #[inline(never)]
+    pub fn start<A: Authorizer>(self, p: &Process<'s, '_>, check: A) -> Names<'s, Rt, A> {
+        let parts = Parts {
+            long: self.long,
+            ..self.parts
+        };
+        let mut names = match Names::start(parts, p.caller, check) {
+            Ok(n) => n,
+            Err(e) => panic!("the server doesn't start: {e:?}"),
+        };
+        let (core, port) = names.split();
+        let minter: CSlot = match core.issue_minter(port) {
+            Ok(m) => m.cap,
+            Err(e) => panic!("no grant minter: {e:?}"),
+        };
+        if let Err(e) = p.manager().announce(CapArg::Move(minter), limit()) {
+            panic!("announce: {e:?}");
+        }
+        offer_lifecycle(p, &mut names, &SERVED);
+        p.ready();
+        names
+    }
+}
+
+/// Those of watched directories.
+pub fn eventcounts(p: &mut Process<'_, '_>) -> [CSlot; WATCHED] {
+    core::array::from_fn(|_| p.make(Object::Eventcount))
 }
 
 /// Serves until something stops the server, or it has to end itself.
+#[cfg(not(feature = "people"))]
 #[inline(never)]
 pub fn serve(p: &mut Process<'_, '_>) {
-    let Some(tree) = TREE.take() else {
+    let Some(tree) = crate::TREE.take() else {
         panic!("the tree was taken before");
     };
     tree.start_waiting(p.caller.kernel.now());
-    let eventcounts = core::array::from_fn(|_| p.make(Object::Eventcount));
-    let mut names = server(p);
+    let eventcounts = eventcounts(p);
+    let names = Server::new(p).start(p, aspis_names::server::Roles);
     let backing = backing(p);
+    run(p, (tree, eventcounts), names, backing, |directories| {
+        directories
+    });
+}
+
+/// The same once it has started, over the store. `more` gives the directories
+/// what they have in one form alone.
+#[inline(never)]
+pub fn run<'t, 's, A: Authorizer>(
+    p: &Process<'s, '_>,
+    (tree, eventcounts): (&'t mut Tree, [CSlot; WATCHED]),
+    mut names: Names<'s, Rt, A>,
+    backing: Backing<'s>,
+    more: impl FnOnce(Served<'t, 's>) -> Served<'t, 's>,
+) {
     let (kernel, space) = (p.caller.kernel, p.caller.space);
-    let mut directories = Directories::stored(tree, backing, eventcounts, kernel, space);
+    let directories = Directories::stored(tree, backing, eventcounts, kernel, space);
+    let mut directories = more(directories);
     let from = Cell::new(None);
     let mut node = TestNode::read(p, &from);
     let free = (space.available(), p.start.untyped.free() >> 10);
@@ -172,6 +220,8 @@ fn say(p: &Process<'_, '_>, news: News) {
         News::Start(told) => tell(p, told),
         News::Strange => say!(p, "one of its objects is no directory"),
         News::Trouble(t) => trouble(p, t),
+        News::Services(Ok(())) => say!(p, "/services has the servers that run"),
+        News::Services(Err(why)) => say!(p, "/services is left as it is: {why:?}"),
     }
 }
 
