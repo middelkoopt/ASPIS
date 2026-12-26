@@ -205,6 +205,11 @@ impl<K: Kernel, P: Pdp + Placer> Told<K, P> {
         }
     }
 
+    /// Whether it is known which directories there are.
+    fn is_read(&self) -> bool {
+        self.inner.borrow().now.is_some()
+    }
+
     /// The count so many nanoseconds after another.
     fn after(&self, count: u64, nanoseconds: u64) -> u64 {
         count.saturating_add(self.timing.counts(nanoseconds))
@@ -640,7 +645,8 @@ impl<N: Node, K: Kernel, P: Pdp + Placer> Authorizer for Checked<'_, N, K, P> {
                 let error = RpcError::Internal(detail::Internal { unknown_ });
                 return Err(Denied::Error(error));
             }
-            Some(Object::Id(id)) if id != service() => {
+            // Such as a root, which is nobody's while the node has no authority.
+            _ if req.object.is_some_and(|id| id != service()) && !self.told.is_read() => {
                 let unknown_ = Unknown::default();
                 let error = RpcError::Overloaded(detail::Overloaded { unknown_ });
                 return Err(Denied::Later(error, TRY_AGAIN_NS));

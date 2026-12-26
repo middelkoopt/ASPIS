@@ -127,11 +127,12 @@ impl TheNode for Dated {
     }
 }
 
-struct Known;
+/// Whether the node has its authority already.
+struct Known(bool);
 
 impl Authority for Known {
     fn node(&mut self) -> Option<Uuid> {
-        Some(authority())
+        self.0.then(authority)
     }
 }
 
@@ -143,6 +144,7 @@ struct Run {
     names: Names<'static, Thread, Check>,
     directories: Directories<'static, 'static, Thread, Memory>,
     start: Start,
+    known: Known,
     buf: Vec<u8>,
 }
 
@@ -152,7 +154,7 @@ impl Run {
             &mut self.names,
             &mut self.directories,
             &mut self.start,
-            &mut Known,
+            &mut self.known,
             &mut self.buf,
         )
         .0
@@ -201,6 +203,7 @@ fn run(
     before: Option<&Service>,
     epoch: u16,
     mut store: Memory,
+    is_known: bool,
 ) -> Service {
     let manager = site.large_manager(GRANT);
     let caller = manager.caller();
@@ -270,6 +273,7 @@ fn run(
         names,
         directories,
         start: Start::new(T),
+        known: Known(is_known),
         buf: vec![0; MAX_INLINE],
     }));
     let of_node = run.clone();
@@ -381,7 +385,7 @@ impl Place {
     fn with(epoch: u64, store: Memory) -> Self {
         let (site, copied) = ready(tree(epoch), epoch);
         let root = process(&site, || Some(*b"rootserv"));
-        let service = run(&site, &root, None, 1, store);
+        let service = run(&site, &root, None, 1, store, true);
         let mut place = Self {
             shell: process(&site, || Some(*b"theshell")),
             trusted: process(&site, || Some(*b"trusted1")),
@@ -434,6 +438,11 @@ impl Place {
     }
 
     fn names_begin(&mut self) {
+        self.names_begin_on(true);
+    }
+
+    /// On a node that has its authority, or that has none yet.
+    fn names_begin_on(&mut self, is_known: bool) {
         let store = self.service.run.borrow().directories.backing().clone();
         self.runs += 1;
         self.service = run(
@@ -442,6 +451,7 @@ impl Place {
             Some(&self.service),
             self.runs,
             store,
+            is_known,
         );
         self.grants();
         self.settle();
@@ -807,6 +817,38 @@ fn everybody_else_is_refused() {
     place.comes(DISMISSED);
     assert!(is_over(&place.walks(&mut names, "/a")));
     assert_eq!(place.person(ADMINISTRATOR).err(), Some("no_such_object"));
+}
+
+/// **Before the directories are read nobody hears that one isn't there,** since
+/// nobody knows. Whoever it is comes again. That goes for the root too, while
+/// the node has no authority.
+#[test]
+fn who_comes_before_the_directories_are_read_comes_again() {
+    let mut place = Place::new(PEOPLED);
+    place.names_end();
+    place.names_begin_on(false);
+    for object in [root(), ObjectId::from_octets([0x77; 32])] {
+        let groups = Some(MOST);
+        for person in [ADMINISTRATOR, GUEST] {
+            let refused = place.once(Some(person), &directory::META, Some(object), groups);
+            let again = |e: &NotShown| {
+                matches!(
+                    e,
+                    NotShown::Call {
+                        retry_after: Some(_),
+                        ..
+                    }
+                )
+            };
+            assert!(refused.as_ref().is_err_and(again), "{object:?}");
+        }
+    }
+    place.service.run.borrow_mut().known = Known(true);
+    // It waits until it asks for the authority again, and then reads.
+    place.settle();
+    place.settle();
+    assert!(place.person(ADMINISTRATOR).is_ok());
+    assert_eq!(place.person(GUEST).err(), Some("no_such_object"));
 }
 
 /// Servers below the bootstrap line show nothing, and nobody is asked about
