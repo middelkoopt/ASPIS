@@ -16,6 +16,8 @@ autotests = false
 
 [dependencies]
 aspis-call.workspace = true
+# The buffer that clears itself.
+aspis-crypto.workspace = true
 aspis-interfaces.workspace = true
 # The traits that this implements.
 aspis-keys = { path = "../keys" }
@@ -27,7 +29,6 @@ idl-rt = { workspace = true, features = ["rpc"] }
 
 [dev-dependencies]
 # The model of what is around the key service, which its own tests have too.
-aspis-crypto.workspace = true
 aspis-x509 = { path = "../x509" }
 # The fake kernel.
 aspis-session = { workspace = true, features = ["testing"] }

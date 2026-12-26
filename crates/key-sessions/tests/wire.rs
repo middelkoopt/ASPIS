@@ -9,6 +9,9 @@
 
 #[path = "../../keys/tests/common/mod.rs"]
 mod common;
+/// The realm's root key.
+#[path = "wire/root_key.rs"]
+mod root_key;
 #[path = "../../storage/tests/common/site.rs"]
 mod site;
 
@@ -28,7 +31,7 @@ use aspis_call::{
 use aspis_crypto::hash::{sha3_256, sha512};
 use aspis_interfaces::aspis::{
     bind::grants::v1::{self as grants, methods as minting},
-    keys::{manage::v1 as manage, v1 as keys},
+    keys::{manage::v1 as manage, root::v1 as root, v1 as keys},
     lifecycle::v1 as lifecycle,
 };
 use aspis_key_sessions::wire::{ANSWER, BUFFER, Binds, LIFECYCLE, LIMITS, REQUEST, SERVED, SHARES};
@@ -153,12 +156,17 @@ struct Desk {
     works: Rc<Cell<bool>>,
     /// How many sessions the client has had.
     sessions: Cell<u64>,
+    /// Where the service writes its answers.
+    buf: Rc<RefCell<Vec<u8>>>,
+    /// The root server's session with the grant minter.
+    minter: RefCell<Option<grants::Client<On>>>,
 }
 
 /// The client's grant for `aspis.keys` with this purpose's number as its
 /// role, from 1 on. 0 has no role, and 7 is no purpose's.
 fn key_grant(role: u64) -> u64 {
     match role {
+        ROOTS | OTHERS => role,
         LAST => 22,
         WIDE => 23,
         role => 10 + role,
@@ -168,6 +176,10 @@ fn key_grant(role: u64) -> u64 {
 /// number of the purpose for tokens.
 const LAST: u64 = 255;
 const WIDE: u64 = 256 + 5;
+/// No roles: two clients whose grants are for the root key and the management.
+/// Each stands for its slot too.
+const ROOTS: u64 = 24;
+const OTHERS: u64 = 25;
 /// The root server's, and the client's, for all of the management.
 const MANAGE: u64 = 20;
 /// The session that the service offers.
@@ -197,6 +209,8 @@ impl Desk {
             client,
             works,
             sessions: Cell::new(0),
+            buf: Rc::new(RefCell::new(vec![0; ANSWER])),
+            minter: RefCell::new(None),
         };
         desk.serve(roles);
         desk
@@ -251,11 +265,14 @@ impl Desk {
         let world = keys.borrow_mut().world().clone();
         let mut service = Timed(Serve::new(keys, changed, clear), world, false);
         let works = self.works.clone();
-        let mut buf = vec![0; ANSWER];
+        let buf = self.buf.clone();
         node.serve(&k, endpoint, move || {
+            let mut buf = buf.borrow_mut();
             loop {
                 match server.turn(&mut service, &mut buf) {
                     Turn::Message => {
+                        let registry = server.split().0.registry();
+                        service.0.end_turn(registry, &mut buf);
                         if works.get() {
                             service.work();
                         }
@@ -276,11 +293,14 @@ impl Desk {
         let mut to = grants::Client {
             channel: Session::<_>::new(&caller, at, grants::MINOR),
         };
-        let all = roles.iter().map(|role| {
-            let number = (*role > 0).then_some(*role as u32);
-            (key_grant(*role), number, &keys::META)
+        let (of_keys, of_roots) = (&[&keys::META][..], &[&manage::META, &root::META][..]);
+        let all = roles.iter().map(|role| match *role {
+            ROOTS | OTHERS => (key_grant(*role), None, of_roots),
+            0 => (key_grant(0), None, of_keys),
+            n => (key_grant(n), Some(n as u32), of_keys),
         });
-        for (n, (at, role, meta)) in all.chain([(MANAGE, None, &manage::META)]).enumerate() {
+        let manages = (MANAGE, None, &[&manage::META][..]);
+        for (n, (at, role, metas)) in all.chain([manages]).enumerate() {
             let number = n as u32 + 1;
             let req = minting::mint::Request {
                 number,
@@ -292,20 +312,34 @@ impl Desk {
             };
             let mut got = to.mint(&opts(), req).unwrap();
             let cap = got.caps.take(got.reply.grant).unwrap();
-            let req = minting::allow::Request {
-                number,
-                allows: grants::types::Allowed {
-                    interface: meta.id,
-                    major: meta.major,
-                    groups: None,
+            for meta in metas {
+                let req = minting::allow::Request {
+                    number,
+                    allows: grants::types::Allowed {
+                        interface: meta.id,
+                        major: meta.major,
+                        groups: None,
+                        unknown_: u(),
+                    },
                     unknown_: u(),
-                },
-                unknown_: u(),
-            };
-            to.allow(&opts(), req).unwrap();
+                };
+                to.allow(&opts(), req).unwrap();
+            }
             let to = (&self.client.k, self.client.k.slot(at));
             self.node.give((&root.k, cap), to, Rights(15), 0);
         }
+        self.minter.replace(Some(to));
+    }
+
+    /// What the root server does when the run of a grant's client has ended.
+    fn end_sessions(&self, number: u32) {
+        let mut minter = self.minter.borrow_mut();
+        let req = minting::end_sessions::Request {
+            number,
+            unknown_: u(),
+        };
+        let done = minter.as_mut().unwrap().end_sessions(&opts(), req);
+        done.unwrap();
     }
 
     /// A service that has a key for each of the first three purposes.

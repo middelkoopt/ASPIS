@@ -204,6 +204,7 @@ fn serve(p: &mut Process<'_, '_>, points: Points) -> ! {
         if let Turn::Stop(why) = sessions.turn_until(&mut service, &mut buf, Some(until)) {
             panic!("the server stopped: {why:?}");
         }
+        service.end_turn(sessions.split().0.registry(), &mut buf);
     }
 }
 
@@ -318,6 +319,7 @@ fn ask_for_a_reboot(p: &Process<'_, '_>, reason: of_root::Reason) -> bool {
 struct Told {
     phase: Option<Phase>,
     waits_for: Option<WaitsFor>,
+    root_key: bool,
 }
 
 impl Told {
@@ -337,6 +339,13 @@ impl Told {
                 ),
                 // A note said why, or the root server asked for it.
                 Phase::Stopping | Phase::Failed => {}
+            }
+        }
+        if core::mem::replace(&mut self.root_key, s.root_key) != s.root_key {
+            if s.root_key {
+                fixed!(LOG, NOTICE, "a realm's root key is open");
+            } else {
+                fixed!(LOG, NOTICE, "no realm's root key is open any more");
             }
         }
         if matches!(s.phase, Phase::Stopping | Phase::Failed) {

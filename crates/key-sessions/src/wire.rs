@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! What clients call: `aspis.keys/1` and `aspis.keys.manage/1`, over
-//! [`Keys`]. And what the root server calls, on a session that the program
-//! offers it: `aspis.lifecycle/1`.
+//! What clients call: `aspis.keys/1`, `aspis.keys.manage/1` and
+//! `aspis.keys.root/1`, over [`Keys`]. And what the root server calls, on a
+//! session that the program offers it: `aspis.lifecycle/1`.
 //!
 //! **A session of `aspis.keys/1` is one key's.** The role of the grant that
 //! made it is the number of a purpose, and [`Binds`] looks up which key has
@@ -12,9 +12,12 @@
 //! stays with its key: once that is destroyed, it says so, and the client
 //! binds again for the next one.
 //!
-//! **`aspis.keys.root/1` isn't served.** The realm's root key needs a person
-//! at the node, and what asks for one comes with C35. Its handlers go beside
-//! [`On`]'s, its row at the end of [`SERVED`], and [`LIMITS`] is counted again.
+//! **The realm's root key belongs to a grant's account,** and lasts no longer
+//! than that account's sessions of `aspis.keys.root/1`. Nothing tells a
+//! service that a session has ended, so the program calls [`Serve::end_turn`]
+//! after each turn, which looks. It also clears where a message with a
+//! recovery key was: such a key comes with `open` and `check`, and goes with
+//! `recovery`.
 //!
 //! **No answer is kept for a repeat.** Those with a signature, a key or a
 //! certificate are of methods that may run twice (ADR 0071, rule 2). So none
@@ -22,28 +25,32 @@
 
 use alloc::{boxed::Box, vec::Vec};
 use core::cell::{RefCell, RefMut};
+use core::hint::black_box;
+use core::num::NonZeroU32;
 
 use aspis_call::{
     MAX_INLINE,
+    accounts::Payer,
     authorize::{Authorizer, Bootstrap, Decision, Denied, Objects},
     grants::Grant,
     header::ResponseHead,
     limits::{Bound, Limits, Served, Table},
     server::{Host, Service},
-    session::Object,
+    session::{Object, Registry},
     stream::{BatchWriter, EndReason},
     streams::{Pulled, Source},
 };
+use aspis_crypto::Zeroizing;
 use aspis_interfaces::aspis::{
     bind::v1::methods::bind,
-    keys::{manage::v1 as manage, record::v1::types as record, v1 as keys},
+    keys::{manage::v1 as manage, record::v1::types as record, root::v1 as root, v1 as keys},
     lifecycle::v1 as lifecycle,
 };
 use aspis_keys::{
-    Keys, Purpose, Scheme,
+    AboutRoot, Keys, Purpose, Scheme,
     asking::Asked,
     scheme::Signature,
-    service::{ManageError, SignError, Status, WaitsFor, Which},
+    service::{Client, ManageError, RootError, RootPublic, SignError, Status, WaitsFor, Which},
     succession::EarlierKey,
     world::{Time, World},
 };
@@ -59,6 +66,7 @@ use idl_rt::{
 // Each interface has its own copy of a type that it takes from another one,
 // with the same numbers. These are the management's.
 use manage::types::{u1 as of_keys, u2 as of_record};
+use root::types::u1 as of_root;
 
 use crate::stored::Clear;
 
@@ -67,9 +75,11 @@ const KEYS: u8 = 0;
 const MANAGE: u8 = 1;
 /// The place of `aspis.lifecycle/1`, which the program offers.
 pub const LIFECYCLE: u8 = 2;
+/// At the end, so that the others keep their places.
+const ROOT: u8 = 3;
 
 /// What the key service serves.
-pub static SERVED: [Served; 3] = [
+pub static SERVED: [Served; 4] = [
     Served {
         meta: &keys::META,
         highest_minor: keys::MINOR,
@@ -82,11 +92,15 @@ pub static SERVED: [Served; 3] = [
         meta: &lifecycle::META,
         highest_minor: lifecycle::MINOR,
     },
-    // C35: aspis.keys.root/1 (module docs).
+    Served {
+        meta: &root::META,
+        highest_minor: root::MINOR,
+    },
 ];
 
 /// Its limits, for eight grants and the session that it offers: a client for
-/// each of the six purposes, one for the management, and one to spare. **A node
+/// each of the six purposes, one for the management, and one to spare. One
+/// grant may be for the management and the root key together. **A node
 /// whose programs hold more grants on this service needs more here,** or the
 /// grant minter refuses the last ones.
 pub const LIMITS: Limits = Limits {
@@ -140,7 +154,8 @@ const _: () = {
 /// beside it is the longest answer.
 pub const BUFFER: usize = 12_288;
 /// The octets of the room for a request that is too long for a message: the
-/// realm's emergency public key, with the realm. It is no secret.
+/// realm's emergency public key, with the realm. No request with a secret goes
+/// there.
 pub const REQUEST: usize = 2_048;
 
 /// The octets of the longest answer, without its header.
@@ -184,9 +199,19 @@ const fn longest_request(served: &[Served]) -> u64 {
 // Every method's longest answer has room in a buffer, whatever is added to
 // the interfaces later.
 const _: () = assert!(longest(&SERVED) <= BUFFER as u64);
-// And so has every request in the room for one. With C35's interface it will
-// hold secrets.
+// And so has every request in the room for one.
 const _: () = assert!(longest_request(&SERVED) <= REQUEST as u64);
+// Nobody clears that room. Of the interface whose requests have secrets, one
+// method alone may use it: a piece of a root key's file, which is encrypted.
+const _: () = {
+    let methods = root::META.methods;
+    let mut m = 0;
+    while m < methods.len() {
+        let fill = methods[m].number == root::methods::fill::NUMBER;
+        assert!(fill || !methods[m].request.may_spill);
+        m += 1;
+    }
+};
 
 /// The octets in which the server's thread writes an answer.
 pub const ANSWER: usize = BUFFER + ResponseHead::OCTETS;
@@ -307,6 +332,35 @@ fn manage_says(e: ManageError) -> manage::errors::Error<'static> {
     }
 }
 
+type Rooted<'a, R> = Result<R, Fail<'a, root::errors::Error<'a>>>;
+
+fn root_error<'a>(e: RootError) -> Fail<'a, root::errors::Error<'a>> {
+    Fail::app(root_says(e))
+}
+
+fn root_says(e: RootError) -> root::errors::Error<'static> {
+    use root::errors::{Error, detail as own};
+    match e {
+        RootError::NotNow(what) => Error::NotNow(own::NotNow {
+            waits_for: of_root::WaitsFor(what.number().0),
+            unknown_: u(),
+        }),
+        RootError::Stopped => Error::Stopped(own::Stopped { unknown_: u() }),
+        RootError::NoSpare => Error::NoSpare(own::NoSpare { unknown_: u() }),
+        RootError::Busy => Error::Busy(own::Busy { unknown_: u() }),
+        RootError::NoRoot => Error::NoRoot(own::NoRoot { unknown_: u() }),
+        RootError::NotSealed => Error::NotSealed(own::NotSealed { unknown_: u() }),
+        RootError::AlreadySaved => Error::AlreadySaved(own::AlreadySaved { unknown_: u() }),
+        RootError::OutOfOrder { filled } => Error::OutOfOrder(own::OutOfOrder {
+            filled,
+            unknown_: u(),
+        }),
+        RootError::BadFile => Error::BadFile(own::BadFile { unknown_: u() }),
+        RootError::Unchecked => Error::Unchecked(own::Unchecked { unknown_: u() }),
+        RootError::UsedUp => Error::UsedUp(own::UsedUp { unknown_: u() }),
+    }
+}
+
 // ---- The service ----------------------------------------------------------
 
 /// The service, as the call runtime calls it.
@@ -318,6 +372,16 @@ pub struct Serve<'k, W: World, S: Scheme> {
     clear: Clear,
     /// A call has begun this turn.
     called: bool,
+    /// Who called `aspis.keys.root` last while it was theirs.
+    root: Option<Payer>,
+    /// There was such a call this turn, whoever made it.
+    root_called: bool,
+}
+
+/// Whose the root key's session is, by the account that pays for it. Every
+/// run of a program has the account of its grant.
+fn client_of(payer: Payer) -> Client {
+    Client(payer.number().into())
 }
 
 impl<'k, W: World, S: Scheme> Serve<'k, W, S> {
@@ -329,7 +393,53 @@ impl<'k, W: World, S: Scheme> Serve<'k, W, S> {
             changed,
             clear,
             called: false,
+            root: None,
+            root_called: false,
         }
+    }
+
+    /// What is left to do once a turn is over, before [`Serve::work`]. **After
+    /// each turn, whatever it was:** a client's sessions end by a message to the
+    /// grant minter, which no method hears of.
+    ///
+    /// - A root key goes, with all that belongs to it, if its client has no
+    ///   session of the interface left.
+    /// - After a call about the root key, `buf`, where the turn's answer was
+    ///   written, is cleared, and what `clear` clears. The answer went through
+    ///   the IPC buffer after the method had returned, and the request lay on
+    ///   the stack above it.
+    pub fn end_turn<const G: usize, const A: usize, const N: usize>(
+        &mut self,
+        registry: &Registry<CSlot, G, A, N>,
+        buf: &mut [u8],
+    ) {
+        let left = self.let_go(registry);
+        if core::mem::take(&mut self.root_called) {
+            buf.fill(0);
+            black_box(buf);
+        } else if !left {
+            return;
+        }
+        (self.clear)();
+    }
+
+    /// Whether a root key's session was ended.
+    fn let_go<const G: usize, const A: usize, const N: usize>(
+        &mut self,
+        registry: &Registry<CSlot, G, A, N>,
+    ) -> bool {
+        let mut keys = self.keys.borrow_mut();
+        let Some(client) = keys.root_client() else {
+            self.root = None;
+            return false;
+        };
+        let stays = |p| client_of(p) == client && registry.has_session(p, ROOT);
+        if self.root.is_some_and(stays) {
+            return false;
+        }
+        keys.root_client_left(client);
+        self.root = None;
+        true
     }
 
     /// The service's own work ([`Keys::work`]), which the program has it do
@@ -377,11 +487,12 @@ impl<W: World, S: Scheme> Service<CSlot> for Serve<'_, W, S> {
         let mut keys = self.keys.borrow_mut();
         keys.begin_turn();
         self.called = true;
-        let object = host.session().object;
+        let (object, payer) = (host.session().object, host.session().payer);
         let mut on = On {
             keys,
             changed: &self.changed,
             object,
+            client: client_of(payer),
             used: false,
             said: None,
             signature: None,
@@ -393,6 +504,14 @@ impl<W: World, S: Scheme> Service<CSlot> for Serve<'_, W, S> {
         match served {
             KEYS => keys::dispatch(&mut on, req, resp),
             MANAGE => manage::dispatch(&mut on, req, resp),
+            ROOT => {
+                // Even one that can't be read may have a recovery key in it.
+                self.root_called = true;
+                root::dispatch(&mut on, req, resp);
+                if on.keys.root_client() == Some(on.client) {
+                    self.root = Some(payer);
+                }
+            }
             _ => lifecycle::dispatch(&mut on, req, resp),
         }
         if on.used {
@@ -407,6 +526,8 @@ struct On<'v, W: World, S: Scheme> {
     changed: &'v CSlot,
     /// The session's.
     object: Object,
+    /// Who pays for it.
+    client: Client,
     /// The method used a private key, or something as secret.
     used: bool,
     // What an answer gives, while it is sent.
@@ -725,6 +846,162 @@ impl<W: World, S: Scheme> manage::Server for On<'_, W, S> {
     }
 }
 
+/// A recovery key, in a buffer that clears itself.
+fn recovery(from: &Array<'_, u8, 32>) -> Zeroizing<[u8; 32]> {
+    let mut key = Zeroizing::new([0; 32]);
+    for (to, octet) in key.iter_mut().zip(from.iter()) {
+        *to = octet;
+    }
+    key
+}
+
+/// **Every method that has a private key or a recovery key in its hands is
+/// `used`.** The three others give or take what is encrypted or public.
+impl<W: World, S: Scheme> root::Server for On<'_, W, S> {
+    type Cap = CSlot;
+
+    fn make<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: root::methods::make::Request<'a>,
+    ) -> Rooted<'a, root::methods::make::Reply<'a>> {
+        // The decoder refuses 0.
+        let generation = NonZeroU32::new(req.generation).ok_or_else(|| Fail::rpc(malformed()))?;
+        let realm = ObjectId::from_octets(req.realm);
+        self.used = true;
+        let made = self
+            .keys
+            .make_root(self.client, AboutRoot { realm, generation });
+        let RootPublic {
+            public_key,
+            emergency,
+        } = made.map_err(root_error)?;
+        Ok(root::methods::make::Reply {
+            public_key: Bytes::Borrowed(public_key),
+            emergency: Array(Seq::Slice(emergency)),
+            unknown_: u(),
+        })
+    }
+
+    fn fill<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: root::methods::fill::Request<'a>,
+    ) -> Rooted<'a, root::methods::fill::Reply<'a>> {
+        let done = self.keys.fill_root(self.client, req.offset, &req.piece);
+        done.map_err(root_error)?;
+        Ok(root::methods::fill::Reply { unknown_: u() })
+    }
+
+    fn open<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: root::methods::open::Request<'a>,
+    ) -> Rooted<'a, root::methods::open::Reply<'a>> {
+        self.used = true;
+        let recovery = recovery(&req.recovery);
+        let opened = self.keys.open_root(self.client, req.length, &recovery);
+        let RootPublic {
+            public_key,
+            emergency,
+        } = opened.map_err(root_error)?;
+        Ok(root::methods::open::Reply {
+            public_key: Bytes::Borrowed(public_key),
+            emergency: Array(Seq::Slice(emergency)),
+            unknown_: u(),
+        })
+    }
+
+    fn sign<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: root::methods::sign::Request<'a>,
+    ) -> Rooted<'a, root::methods::sign::Reply<'a>> {
+        let mut digest = [0; 64];
+        for (to, octet) in digest.iter_mut().zip(req.digest.iter()) {
+            *to = octet;
+        }
+        self.used = true;
+        let signature = self.keys.sign_with_root(self.client, &digest);
+        let signature = signature.map_err(root_error)?;
+        let signature: &[u8] = &self.signature.insert(signature)[..];
+        Ok(root::methods::sign::Reply {
+            signature: Bytes::Borrowed(signature),
+            unknown_: u(),
+        })
+    }
+
+    fn seal<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: root::methods::seal::Request<'a>,
+    ) -> Rooted<'a, root::methods::seal::Reply<'a>> {
+        self.used = true;
+        self.keys.seal_root(self.client).map_err(root_error)?;
+        Ok(root::methods::seal::Reply { unknown_: u() })
+    }
+
+    fn sealed<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: root::methods::sealed::Request<'a>,
+    ) -> Rooted<'a, root::methods::sealed::Reply<'a>> {
+        let file = self.keys.sealed_root(self.client).map_err(root_error)?;
+        Ok(root::methods::sealed::Reply {
+            file: Bytes::Borrowed(file),
+            unknown_: u(),
+        })
+    }
+
+    /// The one answer with a secret. [`Serve::end_turn`] clears where it was.
+    fn recovery<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: root::methods::recovery::Request<'a>,
+    ) -> Rooted<'a, root::methods::recovery::Reply<'a>> {
+        self.used = true;
+        let key = self.keys.root_recovery(self.client).map_err(root_error)?;
+        Ok(root::methods::recovery::Reply {
+            key: Array(Seq::Slice(key)),
+            unknown_: u(),
+        })
+    }
+
+    fn check<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: root::methods::check::Request<'a>,
+    ) -> Rooted<'a, root::methods::check::Reply<'a>> {
+        self.used = true;
+        let recovery = recovery(&req.recovery);
+        let done = self.keys.check_root(self.client, req.length, &recovery);
+        done.map_err(root_error)?;
+        Ok(root::methods::check::Reply { unknown_: u() })
+    }
+
+    fn end<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: root::methods::end::Request<'a>,
+    ) -> Rooted<'a, root::methods::end::Reply<'a>> {
+        self.used = true;
+        self.keys.end_root(self.client).map_err(root_error)?;
+        Ok(root::methods::end::Reply { unknown_: u() })
+    }
+
+    fn emergency<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: root::methods::emergency::Request<'a>,
+    ) -> Rooted<'a, root::methods::emergency::Reply<'a>> {
+        let key = self.keys.root_emergency(self.client).map_err(root_error)?;
+        Ok(root::methods::emergency::Reply {
+            public_key: Bytes::Borrowed(key),
+            unknown_: u(),
+        })
+    }
+}
+
 impl<W: World, S: Scheme> lifecycle::Server for On<'_, W, S> {
     type Cap = CSlot;
 
@@ -798,6 +1075,22 @@ mod tests {
             M::UnreadableKey,
         ] {
             assert_eq!(name(manage_says(e)), name(e));
+        }
+        use RootError as R;
+        for e in [
+            R::NotNow(WaitsFor::Reseed),
+            R::Stopped,
+            R::NoSpare,
+            R::Busy,
+            R::NoRoot,
+            R::NotSealed,
+            R::AlreadySaved,
+            R::OutOfOrder { filled: 7 },
+            R::BadFile,
+            R::Unchecked,
+            R::UsedUp,
+        ] {
+            assert_eq!(name(root_says(e)), name(e));
         }
     }
 }
