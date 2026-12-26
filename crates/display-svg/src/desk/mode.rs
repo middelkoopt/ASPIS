@@ -62,6 +62,14 @@ impl<G: Copy + Eq> Desk<G> {
         }
     }
 
+    /// How often the keys went to somebody else than before, or the screen went
+    /// dark. **When it has changed, the input side has to let go of every key** before it gives
+    /// another event (`aspis_input`'s `Input::release_all`). Otherwise it goes on
+    /// repeating the one that is held, into the new surface.
+    pub fn moves(&self) -> u64 {
+        self.moves
+    }
+
     /// `focus`.
     pub fn focus(&mut self, badge: u64, to: Option<u64>) -> Result<(), NotDone> {
         self.managed_by(badge)?;
@@ -90,6 +98,7 @@ impl<G: Copy + Eq> Desk<G> {
                 self.lift();
                 self.mode = Mode::Open;
                 self.focus = Some(to);
+                self.moves = self.moves.saturating_add(1);
                 self.tell(to, surface::FOCUS);
                 self.begin_epoch();
                 self.look();
@@ -127,11 +136,10 @@ impl<G: Copy + Eq> Desk<G> {
         self.lift();
         // Reserved keys that are held go up as well: their own ups will be
         // dropped.
-        while let Some(usage) = self.keys.forget_one(Told::Manager) {
-            self.let_go(usage, Told::Manager);
-        }
+        self.let_go_all(Told::Manager);
         self.focus = None;
         self.mode = mode;
+        self.moves = self.moves.saturating_add(1);
         // A click from before says nothing about what is shown from now on.
         self.points.clear();
         self.events.unmark(screen::CLICKED);
@@ -156,6 +164,7 @@ impl<G: Copy + Eq> Desk<G> {
     pub(super) fn pad_shown(&mut self, surface: u64, epoch: u64) {
         if self.mode == (Mode::Waiting { pad: surface }) && epoch == self.epoch {
             self.mode = Mode::Entry { pad: surface };
+            self.moves = self.moves.saturating_add(1);
             self.tell(surface, surface::FOCUS);
         }
     }
@@ -163,6 +172,7 @@ impl<G: Copy + Eq> Desk<G> {
     fn move_focus(&mut self, to: Option<u64>) {
         self.lift();
         self.focus = to;
+        self.moves = self.moves.saturating_add(1);
         if let Some(to) = to {
             self.tell(to, surface::FOCUS);
         }
@@ -180,10 +190,19 @@ impl<G: Copy + Eq> Desk<G> {
                 live.events.wipe(held);
             }
         }
+        self.let_go_all(by);
+        self.tell(from, surface::FOCUS);
+    }
+
+    /// Tells this one that all is up that it was told is down. Whether there was
+    /// anything.
+    pub(super) fn let_go_all(&mut self, by: Told) -> bool {
+        let mut any = false;
         while let Some(usage) = self.keys.forget_one(by) {
             self.let_go(usage, by);
+            any = true;
         }
-        self.tell(from, surface::FOCUS);
+        any
     }
 
     /// Tells that a key is up that isn't known to be.
@@ -201,6 +220,7 @@ impl<G: Copy + Eq> Desk<G> {
             Mode::Entry { pad } if pad == surface => self.go_dark(Mode::Locked),
             Mode::Open if self.focus == Some(surface) => {
                 self.focus = None;
+                self.moves = self.moves.saturating_add(1);
                 self.keys.forget(Told::Surface(surface));
             }
             _ => {}

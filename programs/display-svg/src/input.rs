@@ -6,9 +6,11 @@
 //! gets to the desk ([`give`]).
 //!
 //! **Only a test build has it.** The boot tests' stand-in sends what a driver
-//! would. Step D4 has the drivers' entries, and then production has this too.
-//! What it still needs then is **`lost`:** the input side says that keys are
-//! missing. The desk has no call for that, so a pad doesn't hear it.
+//! would.
+//!
+//! **When the keys go to somebody else, every key goes up first**
+//! ([`Inputs::follow`]). A letter that is held over a click would be repeated
+//! into the new window otherwise, and a Shift that is held would count there.
 
 use aspis_call::accounts::Payer;
 use aspis_call::limits::Served;
@@ -54,6 +56,8 @@ pub struct Inputs {
     input: Input,
     devices: [Option<Device>; DRIVERS],
     state: State,
+    /// The desk's [`Desk::moves`] that the input side knows of.
+    moves: u64,
 }
 
 /// What a movement and a key have beside them.
@@ -165,8 +169,7 @@ fn give(desk: &mut Desk<u16>, state: &mut State, event: &Output) {
             desk.point(state.point(action, *number, 0));
         }
         Output::Wheel { steps } => desk.point(state.point(PointerAction::WHEEL, 0, *steps)),
-        // See the module's docs.
-        Output::Lost => {}
+        Output::Lost => desk.lost(),
     }
     octets.zeroize();
 }
@@ -182,6 +185,7 @@ impl Inputs {
             },
             input,
             devices: [const { None }; DRIVERS],
+            moves: 0,
         }
     }
 
@@ -211,10 +215,12 @@ impl Inputs {
         payer: Payer,
         f: impl FnOnce(&mut Device, &mut Input, u64, &mut dyn FnMut(Output)) -> R,
     ) -> R {
+        self.follow(desk);
         let Inputs {
             input,
             devices,
             state,
+            ..
         } = self;
         let is = |d: &Option<Device>| d.as_ref().is_some_and(|d| d.payer == payer);
         let free = |d: &Option<Device>| d.as_ref().is_none_or(|d| d.session.is_none());
@@ -239,6 +245,22 @@ impl Inputs {
         f(device, input, now(), &mut out)
     }
 
+    /// If the keys go to somebody else now, or to nobody, every key goes up
+    /// where its down went, and one that is still held counts for nobody until
+    /// it is pressed again. Whether that was so.
+    fn follow(&mut self, desk: &mut Desk<u16>) -> bool {
+        if desk.moves() == self.moves {
+            return false;
+        }
+        let state = &mut self.state;
+        self.input.release_all(now(), &mut |mut event: Output| {
+            give(desk, state, &event);
+            event.zeroize();
+        });
+        self.moves = desk.moves();
+        true
+    }
+
     /// When [`Inputs::after`] has something to do, if nobody calls before.
     pub fn next(&self) -> Option<u64> {
         self.input.next()
@@ -247,7 +269,7 @@ impl Inputs {
     /// Ends the sessions that `knows` doesn't know by their badge, and repeats
     /// a key that is held. Whether there was a key.
     pub fn after(&mut self, desk: &mut Desk<u16>, knows: impl Fn(u64) -> bool) -> bool {
-        let mut any = false;
+        let mut any = self.follow(desk);
         for at in 0..self.devices.len() {
             let Some(Some(d)) = self.devices.get(at) else {
                 continue;

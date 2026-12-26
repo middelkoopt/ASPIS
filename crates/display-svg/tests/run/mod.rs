@@ -59,6 +59,7 @@ pub const SEEN: &[&str] = &[
     "a-key-for-a-window",
     "a-key-for-the-pad",
     "a-key-that-is-dropped",
+    "a-key-that-is-missing",
     "a-key-without-a-focus",
     "a-last-word",
     "a-newer-stream",
@@ -87,6 +88,8 @@ enum Item {
     Pointer(Told),
     State(State),
     Lost(u64),
+    /// The input side says that keys are missing here.
+    Missing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -119,8 +122,7 @@ impl List {
     }
 
     fn places(&self) -> usize {
-        let takes =
-            |i: &&(u64, Item)| matches!(i.1, Item::Key(_) | Item::Repeat(_) | Item::Pointer(_));
+        let takes = |i: &&(u64, Item)| !matches!(i.1, Item::State(_) | Item::Lost(_));
         self.items.iter().filter(takes).count()
     }
 
@@ -157,6 +159,14 @@ impl List {
         }
         self.missed += 1;
         false
+    }
+
+    fn missing(&mut self) {
+        // Once is enough, if nothing came between.
+        let last = self.items.last();
+        if self.missed > 0 || last != Some(&(self.last, Item::Missing)) {
+            self.event(Item::Missing);
+        }
     }
 
     fn read_to(&mut self, number: u64) {
@@ -387,23 +397,45 @@ impl Model {
         if self.surfaces[&from].kind == Kind::Pad {
             let held = self.forget(to).len() as u64;
             self.surfaces.get_mut(&from).unwrap().list.wipe(held);
-        } else {
-            // If one is lost, no other is told either.
-            while let Some(row) = self.held.iter().position(|(_, t)| *t == to) {
-                self.held[row].1 = To::Nobody;
-                self.key(self.held[row].0, Action::Up, 0, "", to);
-                self.saw("a-held-key-goes-up-with-the-focus");
-            }
+        } else if self.up(to) {
+            self.saw("a-held-key-goes-up-with-the-focus");
         }
         self.state(from, State::Focus);
     }
 
+    /// All that this one was told is down goes up. Whether there was any.
+    fn up(&mut self, to: To) -> bool {
+        let mut any = false;
+        // If one is lost, no other is told either.
+        while let Some(row) = self.held.iter().position(|(_, t)| *t == to) {
+            self.held[row].1 = To::Nobody;
+            self.key(self.held[row].0, Action::Up, 0, "", to);
+            any = true;
+        }
+        any
+    }
+
+    /// The input side lost some keys.
+    fn lost(&mut self) {
+        if let Some(target) = self.target() {
+            let to = To::Surface(target);
+            if self.surfaces[&target].kind == Kind::Pad {
+                let held = self.forget(to).len() as u64;
+                self.surfaces.get_mut(&target).unwrap().list.wipe(held + 1);
+            } else {
+                self.up(to);
+                self.surfaces.get_mut(&target).unwrap().list.missing();
+            }
+            self.saw("a-key-that-is-missing");
+        }
+        if self.up(To::Manager) {
+            self.list.missing();
+        }
+    }
+
     fn dark(&mut self, mode: Keys) {
         self.lift();
-        while let Some(row) = self.held.iter().position(|(_, t)| *t == To::Manager) {
-            self.held[row].1 = To::Nobody;
-            self.key(self.held[row].0, Action::Up, 0, "", To::Manager);
-        }
+        self.up(To::Manager);
         self.focus = None;
         self.mode = mode;
         self.unclick();
@@ -654,6 +686,7 @@ impl Model {
             Item::Key(t) | Item::Repeat(t) | Item::Pointer(t) => t.clone(),
             Item::State(s) => self.value(whose, *s),
             Item::Lost(n) => Told::Lost(*n),
+            Item::Missing => Told::Lost(1),
         };
         list.items.iter().map(|(n, i)| (*n, told(i))).collect()
     }
@@ -1117,6 +1150,8 @@ pub struct Run {
     keys: u32,
     badges: u64,
     now: u64,
+    /// [`Desk::moves`] after the last step, and who had the keys then.
+    moves: (u64, Option<u64>),
 }
 
 const SIZES: [u32; 4] = [40, 100, 130, 200];
@@ -1145,6 +1180,7 @@ impl Run {
             keys: 1_000,
             badges: 0,
             now: 0,
+            moves: (0, None),
         }
     }
 
@@ -1199,6 +1235,10 @@ impl Run {
             88..90 => self.client_ends(),
             90..96 => self.strange_batch(),
             96..98 => self.set_cursor(),
+            98..99 => {
+                self.desk.lost();
+                self.model.lost();
+            }
             _ => {}
         }
         for _ in 0..self.rng.below(4) {
@@ -2015,6 +2055,10 @@ impl Run {
         };
         assert_eq!(mode, self.model.mode);
         assert_eq!(self.desk.target(), self.model.target());
+        // The input side lets go of all keys when this number changes.
+        let moves = (self.desk.moves(), self.desk.target());
+        assert!(moves.0 > self.moves.0 || moves == self.moves);
+        self.moves = moves;
         let surfaces: Vec<_> = self.desk.surfaces().collect();
         let surfaces: BTreeSet<_> = surfaces.into_iter().collect();
         assert!(surfaces.iter().eq(self.model.surfaces.keys()));

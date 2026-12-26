@@ -19,6 +19,11 @@
 //! told of. Nothing is kept of a key that was lost, so its reader is told of
 //! no key's up or repeat unless it was told of the down after that.
 //!
+//! # When keys are missing before they get here
+//!
+//! The input side says so. A `lost` entry then takes a place among the keys,
+//! where they are missing.
+//!
 //! # Reading
 //!
 //! A pull names the last position that its reader has. All up to there is
@@ -60,11 +65,15 @@ struct Slot {
     pointer: Option<Pointer>,
     usage: u32,
     /// 0 if there is no key, and then 1 for down, 2 for up, 3 for a repeat.
+    /// [`MISSING`] says that keys are missing here.
     action: u8,
     modifiers: u8,
     long: u8,
     text: [u8; KEY_TEXT],
 }
+
+/// A place's `action` that isn't a key's.
+const MISSING: u8 = 4;
 
 impl Slot {
     const FREE: Slot = Slot {
@@ -265,6 +274,21 @@ impl<const M: usize> Queue<M> {
         true
     }
 
+    /// Keys are missing before the next one, so the reader is told so there.
+    /// Twice with nothing between says no more than once.
+    pub(crate) fn missing(&mut self) {
+        let is_last = |s: &Slot| s.action == MISSING && s.position == self.last;
+        if self.missed == 0 && self.slots.iter().any(is_last) {
+            return;
+        }
+        if let Some((at, position)) = self.place(None)
+            && let Some(s) = self.slots.get_mut(at)
+        {
+            s.position = position;
+            s.action = MISSING;
+        }
+    }
+
     /// A free place, or this one, wiped. None if the event is lost.
     fn place(&mut self, older: Option<usize>) -> Option<(usize, u64)> {
         if self.missed == 0
@@ -350,15 +374,18 @@ impl<const M: usize> Queue<M> {
                 At::Mark(i) => out.item(position, &mut |w| write(Entry::State(i), w)),
                 At::Slot(i) => {
                     let Some(s) = self.slots.get(i) else { return };
-                    out.item(position, &mut |w| {
-                        write(
-                            match s.pointer {
-                                Some(p) => Entry::Pointer(p),
-                                None => Entry::Key(Waiting(s)),
-                            },
-                            w,
-                        )
-                    })
+                    match s.action {
+                        MISSING => out.lost(position, 1),
+                        _ => out.item(position, &mut |w| {
+                            write(
+                                match s.pointer {
+                                    Some(p) => Entry::Pointer(p),
+                                    None => Entry::Key(Waiting(s)),
+                                },
+                                w,
+                            )
+                        }),
+                    }
                 }
             };
             if written.is_err() {

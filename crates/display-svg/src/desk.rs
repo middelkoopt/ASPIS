@@ -211,6 +211,8 @@ pub struct Desk<G> {
     presses: u64,
     /// The surface that gets the keys while the screen is open.
     focus: Option<u64>,
+    /// See [`Desk::moves`].
+    moves: u64,
     /// The window that a button went down in last which didn't have it.
     clicked: u64,
     /// Where the pointer is, once it was moved on a screen that has a size.
@@ -254,6 +256,7 @@ impl<G: Copy + Eq> Desk<G> {
             epoch: 0,
             presses: 0,
             focus: None,
+            moves: 0,
             clicked: 0,
             pointer: None,
             cursor: None,

@@ -10,7 +10,7 @@ use Told::{Attention, Down, Focus, Lost, Pointer, Reserved, Shown, Up, Visible};
 use aspis_display_svg::{
     Action, Cursor, Desk, Key, Kind, Mode, NotDone, Owner, Point, Refusal, Size, ToDesk, ToStudio,
     Turn, Under,
-    limits::{CHORDS, HELD, SECOND},
+    limits::{CHORDS, EVENTS, HELD, SECOND},
 };
 use aspis_interfaces::aspis::{
     screen::v1::types::{Chord, Layout, u1::Modifiers as Beside},
@@ -274,6 +274,139 @@ fn the_systems_keys_reach_no_surface() {
     let mut s = Scene::open();
     s.w.down(0x9_003a, "");
     assert_eq!(s.read()[0], [Down(0x9_003a, 0, "".into())]);
+}
+
+/// The input side lost some keys. Whoever types there is told so, where they are
+/// missing, and nobody else is.
+#[test]
+fn keys_that_are_missing() {
+    // A window keeps what it had.
+    let mut s = Scene::open();
+    s.w.types("a");
+    s.w.down(B, "b");
+    s.w.desk.lost();
+    // Twice with nothing between is once.
+    s.w.desk.lost();
+    s.w.types("a");
+    s.w.desk.lost();
+    let once = [a_down(), Up(A, 0)];
+    let [a, b, pad] = s.read();
+    let mut want = once.to_vec();
+    want.extend([b_down(), Up(B, 0), Lost(1)]);
+    want.extend(once);
+    want.push(Lost(1));
+    assert_eq!((a, b, pad), (want, vec![], vec![]));
+    // No key is down any more, so its up is nobody's.
+    s.w.up(B);
+    s.w.repeat(B, "b");
+    assert_eq!(s.read().concat(), []);
+    // The next one is told anew, also if it was read.
+    s.w.desk.lost();
+    assert_eq!(s.read()[0], [Lost(1)]);
+    s.w.desk.lost();
+    assert_eq!(s.read()[0], [Lost(1)]);
+    assert_eq!(s.w.heard(), []);
+
+    // The window manager hears of it if a key of its own is held.
+    s.w.down(F1, "");
+    s.w.desk.lost();
+    let up = [Reserved(F1, 0, true), Reserved(F1, 0, false), Lost(1)];
+    assert_eq!(s.w.heard(), up);
+    assert_eq!(s.read()[0], [Lost(1)]);
+
+    // A pad has nothing left of what was typed.
+    s.press();
+    s.w.rest();
+    s.read();
+    s.w.types("secret");
+    s.w.down(A, "a");
+    s.w.desk.lost();
+    assert_eq!(s.w.desk.remains(), []);
+    s.w.desk.lost();
+    s.w.up(A);
+    s.w.types("a");
+    // Thirteen that waited, the key that was held, and one for each loss.
+    let [a, b, pad] = s.read();
+    assert_eq!((a, b), (vec![], vec![]));
+    assert_eq!(pad, [Lost(16), a_down(), Up(A, 0)]);
+
+    // Where no key goes, nobody is told.
+    for mode in 0..3 {
+        let mut s = into(mode);
+        s.read();
+        s.w.heard();
+        let target = s.w.desk.target();
+        s.w.desk.lost();
+        assert_eq!(target, None);
+        assert_eq!((s.read().concat(), s.w.heard()), (vec![], vec![]));
+    }
+    let mut s = Scene::open();
+    s.focus(None).unwrap();
+    s.read();
+    s.w.desk.lost();
+    assert_eq!(s.read().concat(), []);
+}
+
+/// A loss of input into a queue that is full is one more that is lost, and the
+/// reader is told once.
+#[test]
+fn keys_that_are_missing_in_a_full_queue() {
+    let mut s = Scene::open();
+    // The last place is free.
+    s.w.types(&"a".repeat(EVENTS / 2 - 1));
+    s.w.down(A, "a");
+    s.w.up(A);
+    s.w.desk.lost();
+    s.w.types("b");
+    s.w.desk.lost();
+    let a = s.read()[0].clone();
+    assert_eq!(a.len(), EVENTS + 1);
+    assert_eq!(a.last(), Some(&Lost(3)));
+}
+
+/// Nothing was typed, so the arrow stays.
+#[test]
+fn keys_that_are_missing_leave_the_arrow() {
+    let mut s = Scene::open();
+    while s.w.desk.next_message().is_some() {}
+    s.w.desk.lost();
+    assert!(s.w.desk.next_message().is_none());
+}
+
+/// The number that tells the input side to let go of every key.
+#[test]
+fn each_move_of_the_focus_is_counted() {
+    let mut s = Scene::open();
+    let mut last = s.w.desk.moves();
+    let mut moved = |s: &Scene, is: bool| {
+        let now = s.w.desk.moves();
+        assert_eq!(now > last, is);
+        last = now;
+    };
+    s.w.types("a");
+    s.focus(Some(s.a)).unwrap();
+    moved(&s, false);
+    s.focus(Some(s.b)).unwrap();
+    moved(&s, true);
+    s.focus(None).unwrap();
+    moved(&s, true);
+    s.focus(Some(s.a)).unwrap();
+    moved(&s, true);
+    // To nobody, and then to the pad.
+    s.press();
+    moved(&s, true);
+    s.w.rest();
+    assert!(matches!(s.mode(), Mode::Entry { .. }));
+    moved(&s, true);
+    s.focus(Some(s.a)).unwrap();
+    moved(&s, true);
+    // The surface ends.
+    s.w.desk.close(DM.badge, s.a).unwrap();
+    moved(&s, true);
+    s.w.desk.lock(DM.badge).unwrap();
+    moved(&s, true);
+    s.w.rest();
+    moved(&s, false);
 }
 
 /// What each mode does with each thing that the window manager may ask for.

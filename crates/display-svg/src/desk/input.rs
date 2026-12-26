@@ -125,6 +125,35 @@ impl<G: Copy + Eq> Desk<G> {
         }
     }
 
+    /// Keys are missing: what a person typed up to here may not be all of it.
+    /// Whoever gets the keys has one `lost` entry next, and is told that no key
+    /// is down. What waits at a pad is wiped before that, since a passphrase with
+    /// a gap is good for nothing. If nobody gets the keys, nobody is told.
+    ///
+    /// Nothing was typed, so the arrow stays.
+    pub fn lost(&mut self) {
+        if let Some(to) = self.target() {
+            let by = Told::Surface(to);
+            if self.get(to).is_some_and(|l| l.kind == Kind::Pad) {
+                let held = self.keys.forget(by);
+                if let Some(live) = self.get_mut(to) {
+                    live.events.wipe(held.saturating_add(1));
+                }
+            } else {
+                self.let_go_all(by);
+                if let Some(live) = self.get_mut(to) {
+                    live.events.missing();
+                }
+            }
+            self.ring_surface(to);
+        }
+        // Its own keys are missing only if it was told that one is down.
+        if self.let_go_all(Told::Manager) {
+            self.events.missing();
+            self.ring_manager();
+        }
+    }
+
     fn stirred(&mut self, by: By) {
         let pixel = |v: Fixed| v.div_euclid(PIXEL);
         let pointer = self.pointer.map(|(x, y)| (pixel(x), pixel(y)));

@@ -73,6 +73,12 @@ edition 2026;
 //! (`focus`, `resized`, `shown`, `visible`, `answered`) is never lost, and only
 //! its newest is kept.
 //!
+//! **Keys can also be missing before they get to the server,** such as when a
+//! keyboard's driver is slow or ends. If the server hears of it, the surface that
+//! gets the keys then has a `lost` entry at that place, whose count says nothing.
+//! At a pad, all that waited is wiped and counted too, since a passphrase with a
+//! gap is good for nothing.
+//!
 //! **Order.** Keys come in the order in which they were typed, and so does the
 //! focus among them. A pointer event waits until the server knows which
 //! element it hit, so **it has no fixed order against keys.** It goes to the
