@@ -118,7 +118,7 @@ fn a_grant_and_its_tokens() {
     let below = desk.bind_with(&ask(4), None).unwrap();
     assert_eq!(below.ends, None);
     assert_eq!(desk.call(&below), GoesOn::Yes);
-    let made = desk.issue(&below, Object::Local(3));
+    let made = desk.issue(&below, Object::Local(3)).unwrap();
     assert_eq!(desk.call(&made), GoesOn::Yes);
     assert_eq!(calls(&town), [""; 0]);
     // Even there there is no file 9.
@@ -914,10 +914,10 @@ fn a_method_gives_a_session() {
     let ask = Ask::new(ANN, file(1));
     let ann = desk.bind(&ask).unwrap();
     let object = |n| Object::Id(file(n).octets());
-    let own = desk.issue(&ann, object(2));
+    let own = desk.issue(&ann, object(2)).unwrap();
     town.borrow_mut().things.insert(file(3), Thing::default());
-    let none = desk.issue(&ann, object(3));
-    let local = desk.issue(&ann, Object::Local(1));
+    let none = desk.issue(&ann, object(3)).unwrap();
+    let local = desk.issue(&ann, Object::Local(1)).unwrap();
     calls(&town);
     // Unused, it isn't asked about, not even after a new tree.
     town.borrow_mut().tree(|t| t.put(principal(&person(ANN))));
@@ -940,7 +940,7 @@ fn a_method_gives_a_session() {
     // It goes on without that one, and ends with Ann.
     desk.close(&ann);
     assert_eq!(desk.call(&own), GoesOn::Yes);
-    let unused = desk.issue(&own, object(1));
+    let unused = desk.issue(&own, object(1)).unwrap();
     town.borrow_mut()
         .tree(|t| t.revoke(principal(&person(ANN)), false));
     desk.idle(2);

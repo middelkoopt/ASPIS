@@ -121,6 +121,8 @@ pub const CARL: u64 = 3;
 pub const SHELL: u64 = 11;
 pub const EDITOR: u64 = 12;
 pub const THIS_NODE: u64 = 20;
+/// People who own files and never bind.
+pub const OWNERS_ONLY: [u64; 8] = [41, 42, 43, 44, 45, 46, 47, 48];
 /// Groups.
 pub const STAFF: u64 = 31;
 pub const FRIENDS: u64 = 32;
@@ -283,6 +285,10 @@ pub struct Told {
     pub epoch: u64,
     pub at: u64,
     pub paths: BTreeSet<TreeKey>,
+    /// Whom an attribute named.
+    pub owner: Option<ObjectId>,
+    /// Whether something was asked that writes.
+    pub writes: bool,
 }
 
 /// How the policy decision point does.
@@ -312,6 +318,12 @@ pub struct Town {
     /// The run that the manager has a session with, and which session it is.
     pub link: Option<(u64, u64)>,
     pub links: u64,
+    /// The session on which the newest tree was last asked for, and the
+    /// epoch of the answer.
+    pub asked_on: Option<(u64, u64)>,
+    pub known: u64,
+    /// How often it answered anything.
+    pub answered: u64,
     pub count: u64,
     /// What changed before this epoch is forgotten.
     pub remembers: u64,
@@ -319,6 +331,8 @@ pub struct Town {
     pub batch: usize,
     /// Every answer to a question can't be read.
     pub garbles: bool,
+    /// How often it did.
+    pub garbled: u64,
     pub calls: Vec<&'static str>,
     pub told: Vec<Told>,
     pub scopes: Vec<Vec<String>>,
@@ -332,6 +346,8 @@ pub struct Town {
     pub keys: Vec<&'static str>,
     pub records: BTreeMap<TreeKey, Record>,
     pub rules: u64,
+    /// What was revoked, at which epoch, and whether with a branch.
+    pub events: Vec<(u64, TreeKey, bool)>,
     /// The realm's policy asks whether a file's owner is still there.
     pub wants_owner: bool,
     pub rights: Vec<Right>,
@@ -370,10 +386,14 @@ impl Town {
             run: 1,
             link: None,
             links: 0,
+            asked_on: None,
+            known: 0,
+            answered: 0,
             count: 1,
             remembers: 0,
             batch: usize::MAX,
             garbles: false,
+            garbled: 0,
             calls: Vec::new(),
             told: Vec::new(),
             scopes: Vec::new(),
@@ -385,6 +405,7 @@ impl Town {
             keys: vec![TOKEN_KEY],
             records: BTreeMap::new(),
             rules: 1,
+            events: Vec::new(),
             wants_owner: false,
             rights: Vec::new(),
             members: Vec::new(),
@@ -392,7 +413,8 @@ impl Town {
             things: BTreeMap::new(),
             changed: VecDeque::new(),
         };
-        for n in [ANN, BOB, CARL, SHELL, EDITOR, THIS_NODE] {
+        let all = [ANN, BOB, CARL, SHELL, EDITOR, THIS_NODE];
+        for n in all.into_iter().chain(OWNERS_ONLY) {
             town.put(principal(&person(n)));
         }
         for n in [OWNERS, RIGHTS] {
@@ -407,16 +429,12 @@ impl Town {
             .unwrap()
     }
 
-    /// Writes a record into the tree that is being made.
+    /// Writes a record into the tree that is being made. What was revoked
+    /// stays so, whatever is written.
     pub fn put(&mut self, path: TreeKey) {
         let changed = self.epoch;
-        self.records.insert(
-            path,
-            Record {
-                changed,
-                ..Record::default()
-            },
-        );
+        let record = self.records.entry(path).or_default();
+        (record.changed, record.is_gone) = (changed, false);
     }
 
     pub fn remove(&mut self, path: TreeKey) {
@@ -428,7 +446,10 @@ impl Town {
     pub fn revoke(&mut self, path: TreeKey, with_a_branch: bool) {
         let epoch = self.epoch;
         let record = self.records.get_mut(&path).unwrap();
-        record.revoked.get_or_insert((epoch, with_a_branch));
+        if record.revoked.is_none() {
+            record.revoked = Some((epoch, with_a_branch));
+            self.events.push((epoch, path, with_a_branch));
+        }
     }
 
     /// Another tree, with what `change` does to it.
@@ -449,6 +470,7 @@ impl Town {
         self.remembers = self.epoch;
         self.moves = 0;
         self.places.clear();
+        self.link = None;
     }
 
     /// The server tells it that a directory is there.
@@ -586,7 +608,10 @@ impl Town {
                 Err(Away::Gone)
             }
             Mood::Says(away) => Err(away),
-            Mood::Well => Ok(()),
+            Mood::Well => {
+                self.answered += 1;
+                Ok(())
+            }
         }
     }
 
@@ -598,6 +623,7 @@ impl Town {
             return Err(Away::Limit);
         }
         if self.garbles {
+            self.garbled += 1;
             return Ok("{}".into());
         }
         if let Some(token) = &asked.context.token {
@@ -607,6 +633,7 @@ impl Town {
         let mut out = String::from("{\"evaluations\":[");
         let mut all = BTreeSet::new();
         let mut is_whole = true;
+        let mut named = None;
         for (i, question) in asked.questions.iter().enumerate() {
             let object = question.resource.object.id;
             let owner = question
@@ -615,6 +642,7 @@ impl Town {
                 .iter()
                 .find(|a| a.name == "owner");
             let owner = owner.map(|a| request::named(a.value).unwrap().id);
+            named = owner;
             let parents: Vec<_> = question.resource.parents.iter().map(|p| p.id).collect();
             let writes = question.action.ends_with("/put");
             // Without a token, the realm's ceiling denies.
@@ -662,6 +690,8 @@ impl Town {
                 epoch: self.epoch,
                 at: self.now,
                 paths: all,
+                owner: named,
+                writes: asked.questions.iter().any(|q| q.action.ends_with("/put")),
             });
         }
         Ok(out)
@@ -712,6 +742,7 @@ impl Pdp for Eyes {
     fn newest(&mut self) -> Result<Newest, Away> {
         let mut town = self.0.borrow_mut();
         town.call("newest")?;
+        (town.asked_on, town.known) = (town.link, town.epoch);
         if town.confirms {
             town.confirmed = town.now;
         }
@@ -1155,8 +1186,9 @@ impl Desk {
         }
     }
 
-    /// A method on `through` gives a session on another object.
-    pub fn issue(&mut self, through: &Got, object: Object) -> Got {
+    /// A method on `through` gives a session on another object, if
+    /// its client has room for one.
+    pub fn issue(&mut self, through: &Got, object: Object) -> Option<Got> {
         let payer = self.reg.session(through.id).unwrap().payer;
         let made = self.reg.issue(
             payer,
@@ -1168,14 +1200,14 @@ impl Desk {
             "made",
             &self.port,
         );
-        let made = made.unwrap();
+        let made = made.ok()?;
         self.guard.issued(made.session, through.id);
-        Got {
+        Some(Got {
             badge: made.badge,
             id: made.session,
             number: self.reg.session(made.session).unwrap().number,
             ends: None,
-        }
+        })
     }
 
     /// A request on this session. None if it is no longer there.

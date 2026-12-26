@@ -104,8 +104,9 @@
 # crates/tree-replica's lives at 10 times (C30a), crates/node-identity's lives
 # of a node at 6 times (C36), and the fourth, at 10 times, crates/svg's
 # documents (C44a), crates/display-svg's surfaces, focus and attention key
-# (C45a), crates/input's keyboards and pointers (C86), crates/pad's windows and
-# crates/words's lines and filters (C46).
+# (C45a), crates/input's keyboards and pointers (C86), crates/pad's windows,
+# crates/words's lines and filters (C46), and crates/enforce's sessions of a
+# manager (C39a).
 
 name: Nightly
 
@@ -490,8 +491,8 @@ jobs:
   # with many more runs than a change has, in a matrix of four shards. Each
   # step says what it has and where its number comes from. They ran before
   # TLC, in its job, until M4's made that job too long. The steps' limits
-  # come to 51, 51, 49 and 27 of the job's 55 minutes. Shard 4 has the
-  # screen's, for which the others have no room.
+  # come to 51, 51, 49 and 33 of the job's 55 minutes. Shard 4 has the
+  # screen's and the managers' check, for which the others have no room.
   seeded:
     name: Seeded host tests (shard ${{ matrix.shard }}/4)
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'seeded' }}
@@ -831,6 +832,16 @@ jobs:
         if: matrix.shard == 4
         timeout-minutes: 6
         run: cargo test --locked --release -p aspis-words
+        env:
+          KSCHED_RUNS_SCALE: "10"
+      # One manager with its sessions against a second reading of the rules
+      # (C39a), with real tokens. 800 runs took 73 seconds on four threads of a
+      # developer's machine, so these 400 about 2 minutes on four cores that
+      # are 2.5 to 4 times slower, with the build beside. Unmeasured on CI.
+      - name: Seeded runs of a manager's check, 10 times the per-change count
+        if: matrix.shard == 4
+        timeout-minutes: 6
+        run: cargo test --locked --release -p aspis-enforce --test model
         env:
           KSCHED_RUNS_SCALE: "10"
 

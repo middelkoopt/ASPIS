@@ -56,3 +56,7 @@ aspis-policy = { path = "../policy" }
 [[test]]
 name = "cases"
 path = "tests/cases.rs"
+
+[[test]]
+name = "model"
+path = "tests/model.rs"
