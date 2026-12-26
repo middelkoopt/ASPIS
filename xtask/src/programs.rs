@@ -171,6 +171,11 @@ pub const STORAGE_SERVER: Program = program("aspis-storage-server", "storage-ser
 /// The display driver of the firmware's framebuffer (C24).
 const BOOTFB: Program = program("aspis-bootfb", "bootfb");
 
+/// Display SVG, the display server (C45a), which only the boot test's tables
+/// start so far. The crate with its logic has the shorter name. It has the
+/// console's letters in it, as [`TEST_PICTURE`] has.
+pub const DISPLAY_SVG: Program = program("aspis-display-svg-program", "display-svg");
+
 /// The name service (C23).
 pub const NAME_SERVICE: Program = program("aspis-name-service", "name-service");
 
@@ -198,9 +203,11 @@ const HEAP_PROGRAMS: &[Program] = &[
     TEST_TREE,
     NETWORK_SERVER,
     NETWORK_SERVER_NODE,
+    DISPLAY_SVG,
     TEST_PICTURE,
     AUTHZ_SERVER,
     TEST_ENTRY_AUTHZ,
+    TEST_SCREEN,
 ];
 
 /// The policy decision point (C26a).
@@ -655,6 +662,13 @@ const TEST_PICTURE: Program = program("aspis-test-picture", "test-picture");
 /// The programs of the display run that draws one: the driver, and this.
 pub const PICTURE_TEST: &[Program] = &[ROOT_SERVER, BOOTFB, TEST_PICTURE];
 
+/// The window manager and its clients in one, for the runs of Display SVG
+/// (C45a).
+const TEST_SCREEN: Program = program("aspis-test-screen", "test-screen");
+
+/// The programs of those runs.
+pub const SCREEN_TEST: &[Program] = &[ROOT_SERVER, BOOTFB, DISPLAY_SVG, TEST_SCREEN];
+
 /// The programs of the boot test's runs with the name service (C23).
 pub const NAMES_TEST: &[Program] = &[ROOT_SERVER, TEST_ENTRY, NAME_SERVICE];
 
@@ -760,6 +774,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(STORE_TEST_MEMORY)
         .chain(DISPLAY_TEST)
         .chain(PICTURE_TEST)
+        .chain(SCREEN_TEST)
         .chain(NAMES_TEST)
         .chain(NAMES_KEPT_TEST)
         .chain(SERVERS_TEST)
@@ -897,7 +912,11 @@ pub fn build(flavor: Flavor, list: &[Program]) -> Vec<Built> {
             &target_dir(flavor),
             &rustflags(flavor, Code::Other),
         );
-        let has_letters = [TEST_PICTURE.package, TEST_INPUT.package];
+        let has_letters = [
+            TEST_PICTURE.package,
+            TEST_INPUT.package,
+            DISPLAY_SVG.package,
+        ];
         if list.iter().any(|p| has_letters.contains(&p.package)) {
             cmd.env("ASPIS_ATLAS_DIR", crate::atlases());
         }

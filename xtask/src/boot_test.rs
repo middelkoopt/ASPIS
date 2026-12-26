@@ -70,7 +70,7 @@ use crate::slot::{self, Inside, Other};
 use crate::store_disk::{Change, Numbers, Unlocked, Volume};
 use crate::{
     Flavor, KEY_ENDS, KEY_ENDS_DISKLESS, KEY_ENDS_STORELESS, build, build_dir, esp, fail, image,
-    initfs, names_kept, notice, power, programs, qemu, read_boot_manifest, root, rpc_peer,
+    initfs, names_kept, notice, power, programs, qemu, read_boot_manifest, root, rpc_peer, screens,
     store_disk, symbolize, typed, untouched_screen, whole_screen_report,
 };
 
@@ -226,6 +226,8 @@ enum Images {
     Authz,
     /// The same with the memory server, for a full tree.
     AuthzMemory,
+    /// Display SVG with a stand-in for the window manager and its clients (C45a).
+    Screen,
 }
 
 /// The jobs that CI gives the rows of a change, to run at the same time:
@@ -399,6 +401,7 @@ impl Images {
             Images::InputShow => "input-show",
             Images::Authz => "authz",
             Images::AuthzMemory => "authz-memory",
+            Images::Screen => "screen",
         }
     }
 
@@ -446,6 +449,7 @@ impl Images {
             Images::InputShow => programs::SHOW_KEYS,
             Images::Authz => programs::AUTHZ_TEST,
             Images::AuthzMemory => programs::AUTHZ_TEST_MEMORY,
+            Images::Screen => programs::SCREEN_TEST,
             _ => programs::BOOT_TEST,
         }
     }
@@ -5212,6 +5216,10 @@ const RUNS: &[Run] = &[
     DISPLAY_BUSY,
     DISPLAY_TREE,
     DISPLAY_SPEED,
+    SCREEN,
+    SCREEN_NOBODY,
+    SCREEN_LARGE,
+    SCREEN_ONE_CORE,
     // The IP server on QEMU's user network, on a node with no card, and on a
     // link with two routers and a neighbor.
     Run {
@@ -6459,6 +6467,114 @@ fn the_test_picture(p: &Ppm) -> Result<(), String> {
         false => Err(format!("the checksum is {is:#018x}, and not {want:#018x}")),
     }
 }
+
+/// Display SVG with a stand-in for the window manager and its clients (C45a;
+/// `programs/test-screen`). Until there is a root document the kernel's console
+/// stays. Then the screen has the stand-in's picture, with the console's surface
+/// in it, whose text is the kernel's, pixel for pixel. The kernel writes on
+/// until the machine is off, and draws nothing over it.
+///
+/// QEMU stays when the node goes off, for a last picture of the screen.
+const SCREEN: Run = Run {
+    name: "screen",
+    images: Images::Screen,
+    resolution: Some("1024x768"),
+    require: &[
+        "display-svg: ready, on a screen of 1024x768",
+        "display-svg: it has the display, 1024x768, with the kernel's console: 1",
+        "ready test-screen run 1",
+        "shutdown: display-svg: finished, after ",
+    ],
+    reject: SCREENS_REJECT,
+    script: &[
+        ("test-screen: there is no root document yet", DUMP_CONSOLE),
+        ("test-screen: its picture is on the screen", DUMP_PICTURE),
+        ("ever:boot complete: 3 entries", "poweroff"),
+        ("ever:power: off, reason 1", DUMP_AFTER),
+        ("ever:power: off, reason 1", "qemu:quit"),
+    ],
+    look: Some(|_| screens::the_picture(&out().join("run-screen"))),
+    end: End::Off(OPERATOR),
+    off_within_s: 60,
+    qemu: &["-no-shutdown"],
+    ..EMPTY
+};
+/// Writes QEMU's picture of the screen into the run's directory.
+const DUMP_CONSOLE: &str = r#"qemu:screendump {"filename": "console.ppm", "format": "ppm"}"#;
+const DUMP_PICTURE: &str = r#"qemu:screendump {"filename": "picture.ppm", "format": "ppm"}"#;
+const DUMP_AFTER: &str = r#"qemu:screendump {"filename": "after.ppm", "format": "ppm"}"#;
+
+/// No run of Display SVG's may lose it, its driver or its client.
+const SCREENS_REJECT: &[&str] = &[
+    " panicked: ",
+    ": fault ",
+    "ended bootfb ",
+    "late ",
+    "display-svg: the display's driver",
+    "display-svg: a batch of the console's text was refused",
+];
+
+/// A window manager that shows no root document. The kernel's console stays on
+/// the screen, and goes on writing until the machine is off.
+const SCREEN_NOBODY: Run = Run {
+    name: "screen-nobody",
+    args: "root.test-screen.does=wait",
+    require: &["display-svg: ready, on a screen of 1024x768"],
+    reject: &[
+        " panicked: ",
+        ": fault ",
+        "ended bootfb ",
+        "late ",
+        "display-svg: it has the display",
+    ],
+    script: &[
+        ("test-screen: it has the screen, and shows nothing", ""),
+        ("ever:boot complete: 3 entries", DUMP_CONSOLE),
+        ("ever:boot complete: 3 entries", "poweroff"),
+        ("ever:power: off, reason 1", DUMP_AFTER),
+        ("ever:power: off, reason 1", "qemu:quit"),
+    ],
+    look: Some(|_| screens::the_kernels(&out().join("run-screen-nobody"))),
+    ..SCREEN
+};
+
+/// A batch of exactly 64 KiB, which goes through a memory object, is shown. One
+/// that is longer is refused by the server and by the generated client.
+const SCREEN_LARGE: Run = Run {
+    name: "screen-large",
+    args: "root.test-screen.does=large",
+    require: &[
+        "test-screen: a batch of 65536 octets is taken",
+        "test-screen: one of 65600 is refused by its server: malformed",
+        "test-screen: one of 65600 is refused by its client: malformed",
+        "ready test-screen run 1",
+    ],
+    script: &[("test-screen: its picture is on the screen", "")],
+    look: None,
+    picture: Some(screens::large),
+    end: End::Line("boot complete: 3 entries"),
+    off_within_s: 0,
+    qemu: &[],
+    ..SCREEN
+};
+
+/// Display SVG needs a core of its own, so a node with one core leaves it and
+/// its client out, and the log says why. The kernel's console stays.
+const SCREEN_ONE_CORE: Run = Run {
+    name: "screen-1-core",
+    smp: 1,
+    require: &[
+        "not started display-svg: it needs 4 cores, and this node has fewer",
+        "not started test-screen: it needs 4 cores, and this node has fewer",
+    ],
+    script: &[],
+    look: None,
+    picture: Some(screens::kernels_console),
+    end: End::Line("boot complete: 1 entries"),
+    off_within_s: 0,
+    qemu: &[],
+    ..SCREEN
+};
 
 /// The IP server and its clients on QEMU's user network (C75), whose router
 /// announces `fec0::/64`.
@@ -8569,6 +8685,11 @@ pub fn input_image() -> Vec<u8> {
     image(Images::Input)
 }
 
+/// That of the runs of Display SVG.
+pub fn screen_image() -> Vec<u8> {
+    image(Images::Screen)
+}
+
 /// That of the image that shows which keys arrive.
 pub fn show_keys_image() -> Vec<u8> {
     image(Images::InputShow)
@@ -8686,7 +8807,8 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::Input
         | Images::InputShow
         | Images::Authz
-        | Images::AuthzMemory => tool_manifest(&dir, &["--table", images.name()], &built),
+        | Images::AuthzMemory
+        | Images::Screen => tool_manifest(&dir, &["--table", images.name()], &built),
     };
     let mut img = initfs(&dir, Flavor::Test, manifest, &built, None);
     let flipped = match images {

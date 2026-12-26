@@ -172,6 +172,7 @@ mod qemu;
 mod root_key;
 mod rpc_peer;
 mod screen_text;
+mod screens;
 mod secret_packages;
 mod slot;
 mod std_choices;
@@ -880,6 +881,9 @@ const TEST_IDENTITY_MARKER: &[u8] = b"ASPIS-TEST-IDENT";
 /// The marker of the boot test's server of the input devices' drivers, which
 /// logs what is typed (C86; `programs/test-input`), at its start.
 const TEST_INPUT_MARKER: &[u8] = b"ASPIS-TEST-INPUT";
+/// The marker of a Display SVG that takes keys from a boot test's stand-in for
+/// the keyboard's driver (C45a; `programs/display-svg/src/input.rs`).
+const TEST_SEAM_MARKER: &[u8] = b"ASPIS-TEST-SEAM!";
 
 /// The marker in ASPIS's build of Rust's `std` itself (C26a; ADR 0090, rule 3;
 /// `third_party/rust-std/aspis/pal.rs`): in what each of
@@ -889,7 +893,7 @@ pub const STD_MARKER: &[u8] = b"ASPIS-STD-1";
 
 /// The markers of the programs, which are in an `initfs.img` and in no
 /// kernel image.
-const PROGRAM_MARKERS: [&[u8]; 20] = [
+const PROGRAM_MARKERS: [&[u8]; 21] = [
     RT_TEST_MARKER,
     MONITOR_MARKER,
     PANIC_MARKER,
@@ -910,6 +914,7 @@ const PROGRAM_MARKERS: [&[u8]; 20] = [
     TEST_REALM_MARKER,
     TEST_TREE_MARKER,
     TEST_INPUT_MARKER,
+    TEST_SEAM_MARKER,
 ];
 
 /// The markers of the boot stub, which are in `aspis.efi` alone.
@@ -930,9 +935,10 @@ const STUB_MARKERS: [&[u8]; 1] = [WEAK_COST_MARKER];
 /// the tests' time servers' ([`TIME_SERVERS_MARKER`]), the test keys'
 /// ([`TEST_KEYS_MARKER`]), the test identity's ([`TEST_IDENTITY_MARKER`]), the
 /// test realm's ([`TEST_REALM_MARKER`]), that of the program that serves it
-/// ([`TEST_TREE_MARKER`]) and that of the server that logs what is typed
-/// ([`TEST_INPUT_MARKER`]): production images hold none of them.
-const TEST_MARKERS: [&[u8]; 27] = [
+/// ([`TEST_TREE_MARKER`]), that of the server that logs what is typed
+/// ([`TEST_INPUT_MARKER`]) and that of a display server that takes keys from a
+/// test ([`TEST_SEAM_MARKER`]): production images hold none of them.
+const TEST_MARKERS: [&[u8]; 28] = [
     b"ASPIS-TEST-BUILD",
     b"ASPIS-TEST-TRAP!",
     b"ASPIS-USER-TESTS",
@@ -960,6 +966,7 @@ const TEST_MARKERS: [&[u8]; 27] = [
     TEST_REALM_MARKER,
     TEST_TREE_MARKER,
     TEST_INPUT_MARKER,
+    TEST_SEAM_MARKER,
 ];
 
 /// The octets of 1.3.6.1.4.1.32473 in an object identifier: the enterprise
@@ -1371,6 +1378,8 @@ fn check_test_markers() {
     for image in [boot_test::input_image(), boot_test::show_keys_image()] {
         check_marked(&image, "test-input", TEST_INPUT_MARKER).unwrap_or_else(|e| fail(e));
     }
+    let name = programs::DISPLAY_SVG.entry;
+    check_marked(&boot_test::screen_image(), name, TEST_SEAM_MARKER).unwrap_or_else(|e| fail(e));
     let store = boot_test::store_image();
     check_storage(&store).unwrap_or_else(|e| fail(e));
     check_names(&boot_test::names_image()).unwrap_or_else(|e| fail(e));
@@ -1416,9 +1425,10 @@ fn check_test_markers() {
 /// ([`TEST_NAMES`], [`TEST_ROOTS`]), or if `initfs.img` has no root server (ADR
 /// 0073, rule 10) or no real time server ([`asks_the_real_servers`]).
 ///
-/// **The production builds of the key service (C25) and of the authorization
-/// service (C30a) are checked too,** though no production image has them yet.
-/// Wherever the key service is, it must seal its record ([`seals_its_slot`]).
+/// **The production builds of the key service (C25), of the authorization
+/// service (C30a) and of Display SVG (C45a) are checked too,** though no
+/// production image has them yet. Wherever the key service is, it must seal its
+/// record ([`seals_its_slot`]).
 fn check_production() {
     let out = Flavor::Production.out();
     for name in ["aspis.efi", "kernel.elf", "initfs.img"] {
@@ -1428,7 +1438,11 @@ fn check_production() {
             asks_the_real_servers(&bytes).unwrap_or_else(|e| fail(e));
         }
     }
-    let to_come = [programs::KEY_SERVICE, programs::AUTHZ_SERVER];
+    let to_come = [
+        programs::KEY_SERVICE,
+        programs::AUTHZ_SERVER,
+        programs::DISPLAY_SVG,
+    ];
     for p in programs::build(Flavor::Production, &to_come) {
         let bytes = fs::read(&p.file).unwrap();
         production_image(p.entry, &bytes).unwrap_or_else(|e| fail(e));
@@ -4469,10 +4483,11 @@ fn lint() {
         }
         // Those with a heap that no list above has (`programs::apart`).
         let heap: Vec<_> = match flavor {
-            Flavor::Production => vec![programs::KEY_SERVICE],
+            Flavor::Production => vec![programs::KEY_SERVICE, programs::DISPLAY_SVG],
             Flavor::Test => programs::KEYS_TEST
                 .iter()
                 .chain(programs::PICTURE_TEST)
+                .chain(programs::SCREEN_TEST)
                 .copied()
                 .filter(programs::Program::has_heap)
                 .collect(),
