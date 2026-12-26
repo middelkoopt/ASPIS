@@ -25,7 +25,9 @@ use aspis_crypto::xwing::XWingSecretKey;
 use aspis_keys::job::Found;
 use aspis_keys::secret::STACK;
 use aspis_keys::service::{Client, Keys, ROOT_PIECE, Which};
-use aspis_keys::{Composite, EmergencySecret, PrivateKey, RecoveryKey, RootFile, Scheme, root};
+use aspis_keys::{
+    Composite, EmergencySecret, PrivateKey, Purpose, RecoveryKey, RootFile, Scheme, root,
+};
 use common::model::*;
 use common::*;
 use used_stack::{depth, found, on_own_stack, want};
@@ -246,6 +248,15 @@ fn a_change_of_keys_needs_no_more_stack() {
         on("switch_key", &mut || {
             keys.switch_key(&next.unwrap()).unwrap()
         });
+        // The provider's, for the key of the realm's tokens.
+        settle(&mut keys);
+        let token = keys.create(Purpose::Token).unwrap();
+        settle(&mut keys);
+        let mut new = token;
+        on("replace", &mut || {
+            new = keys.replace(Purpose::Token, &token).unwrap()
+        });
+        keys.destroy(&new).unwrap();
         let authority = world.see().disk.slot().unwrap().authority();
         on("renounce", &mut || keys.renounce(&authority).unwrap());
         assert!(keys.wants_reboot());

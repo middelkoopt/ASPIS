@@ -679,6 +679,174 @@ fn a_node_with_the_realms_keys_keeps_its_identity() {
     }
 }
 
+// ---- Another key for the tokens ---------------------------------------------
+
+/// The new key's row, then one write of the slot, and then the old key's row
+/// is cleared. A caller that heard no answer names the old key again.
+#[test]
+fn a_token_key_is_replaced_in_one_write() {
+    let (world, mut keys) = member(30);
+    let old = keys.create(Purpose::Token).unwrap();
+    settle(&mut keys);
+    let secret = secret_of(&world, &old);
+    let row = row_of(&world, &old).unwrap();
+    let from = world.see().trace.len();
+    let new = keys.replace(Purpose::Token, &old).unwrap();
+    let by = row_of(&world, &new).unwrap();
+    let expected = [Op::WriteRow(by), Op::Replace, Op::WriteRow(row)];
+    assert_eq!(changes(&world, from), expected);
+    is_gone(&world, &secret, "replaced");
+    assert_eq!(tokens(&world), [new]);
+    assert_eq!(keys.bind(Purpose::Token), Ok(new));
+    assert_eq!(keys.sign(&old, &DIGEST), Err(SignError::NoKey));
+    let signature = keys.sign(&new, &DIGEST).unwrap();
+    assert!(cheap_verify(&public_key(&world, &new), b"", &DIGEST, &signature).is_some());
+    // Without a spare too, and in the next boot.
+    assert!(!keys.status().spare);
+    let from = world.see().trace.len();
+    assert_eq!(keys.replace(Purpose::Token, &old), Ok(new));
+    assert_eq!(changes(&world, from), []);
+    let mut keys = next_boot(&world, keys);
+    assert_eq!(keys.replace(Purpose::Token, &old), Ok(new));
+    assert_eq!(tokens(&world), [new]);
+    // Twenty more need no more rows.
+    let mut last = new;
+    for _ in 0..20 {
+        let next = keys.replace(Purpose::Token, &last).unwrap();
+        assert_ne!(next, last);
+        last = next;
+        settle(&mut keys);
+        assert_eq!(keys.list().len(), 2);
+    }
+}
+
+/// No grant for another purpose replaces anything, and nobody replaces a key
+/// of another purpose.
+#[test]
+fn no_other_key_is_replaced() {
+    let (world, mut keys) = member(31);
+    for purpose in REALMS_KEYS {
+        keys.create(purpose).unwrap();
+        settle(&mut keys);
+    }
+    let from = world.see().trace.len();
+    let no = Err(ManageError::NoSuchKey);
+    for purpose in Purpose::ALL {
+        for of in Purpose::ALL {
+            if (purpose, of) != (Purpose::Token, Purpose::Token) {
+                let key = keys.bind(of).unwrap();
+                assert_eq!(keys.replace(purpose, &key), no, "{purpose:?}, {of:?}");
+            }
+        }
+        if purpose != Purpose::Token {
+            let nobody = ObjectId::from_octets([9; 32]);
+            assert_eq!(keys.replace(purpose, &nobody), no, "{purpose:?}");
+        }
+    }
+    assert_eq!(changes(&world, from), []);
+    // With six live keys and a next one there is one row left, which is
+    // enough. Every other key stays as it was.
+    keys.make_next().unwrap();
+    settle(&mut keys);
+    let others = |keys: &Service| Purpose::ALL.map(|p| keys.bind(p).unwrap());
+    let before = others(&keys);
+    let old = keys.bind(Purpose::Token).unwrap();
+    most_open_keys();
+    let new = keys.replace(Purpose::Token, &old).unwrap();
+    assert!(most_open_keys() <= 7);
+    let expected = before.map(|key| if key == old { new } else { key });
+    assert_eq!(others(&keys), expected);
+    settle(&mut keys);
+    // And without a row there is no new key, and the old one signs on.
+    let mut keys = moved(&world, keys);
+    settle(&mut keys);
+    for purpose in REALMS_KEYS {
+        let locked = keys.bind(purpose).unwrap();
+        assert_eq!(keys.replace(purpose, &locked), no, "it is locked");
+        keys.confirm(&locked).unwrap();
+    }
+    keys.make_next().unwrap();
+    settle(&mut keys);
+    assert_eq!(keys.list().len(), ROWS);
+    assert_eq!(keys.replace(Purpose::Token, &new), Err(ManageError::NoRoom));
+    keys.sign(&new, &DIGEST).unwrap();
+}
+
+/// What is missing or damaged is found before anything changes, and the old
+/// key signs on.
+#[test]
+fn a_token_key_that_cannot_be_replaced_signs_on() {
+    let (world, mut keys) = member(32);
+    let old = keys.create(Purpose::Token).unwrap();
+    // The next search isn't over.
+    let from = world.see().trace.len();
+    let none = Err(ManageError::NoSpare);
+    assert_eq!(keys.replace(Purpose::Token, &old), none);
+    keys.sign(&old, &DIGEST).unwrap();
+    // The two halves of the next spare are no pair.
+    let mut damaged = cheap_key(b"one");
+    damaged.public = cheap_key(b"another").public;
+    world.sim().stock.push(damaged);
+    settle(&mut keys);
+    assert_eq!(keys.replace(Purpose::Token, &old), none);
+    assert!(!keys.status().spare, "it is given up");
+    assert_eq!(changes(&world, from), []);
+    keys.sign(&old, &DIGEST).unwrap();
+    // Beside a root key nothing is opened.
+    settle(&mut keys);
+    let us = Client(1);
+    keys.make_root(us, about_root()).unwrap();
+    let waits = Err(ManageError::NotNow(WaitsFor::RootKey));
+    assert_eq!(keys.replace(Purpose::Token, &old), waits);
+    keys.root_client_left(us);
+    // Its row is damaged: whoever knows better ends that by its number.
+    let row = row_of(&world, &old).unwrap();
+    world.sim().disk.table_mut()[row][2600] ^= 4;
+    let mut keys = next_boot(&world, keys);
+    let damaged = Err(ManageError::Damaged);
+    assert_eq!(keys.replace(Purpose::Token, &old), damaged);
+    keys.destroy_row(row as u8).unwrap();
+    let no = Err(ManageError::NoSuchKey);
+    assert_eq!(keys.replace(Purpose::Token, &old), no, "there is none");
+    let new = keys.create(Purpose::Token).unwrap();
+    assert_eq!(keys.replace(Purpose::Token, &old), Ok(new));
+}
+
+/// The disk fails between the slot's two copies, and nobody knows which key it
+/// is. Neither signs, and nobody hears of the new one before it is certain.
+#[test]
+fn nobody_hears_of_a_key_that_may_not_be() {
+    for comes in [false, true] {
+        let (world, mut keys) = member(33);
+        let old = keys.create(Purpose::Token).unwrap();
+        settle(&mut keys);
+        let mut armed = true;
+        world.sim().trouble = Some(Box::new(move |op| {
+            let trouble = Trouble::Never { made: comes };
+            (op == Op::Replace && std::mem::take(&mut armed)).then_some(trouble)
+        }));
+        let answer = keys.replace(Purpose::Token, &old);
+        assert_eq!(answer, Err(ManageError::Unfinished));
+        assert_eq!(keys.bind(Purpose::Token), Ok(old));
+        assert!(keys.sign(&old, &DIGEST).is_err());
+        let other = |a: &About| a.purpose == Purpose::Token && a.key != old;
+        let told = keys
+            .list()
+            .iter()
+            .any(|l| l.about.as_ref().is_some_and(other));
+        assert!(!told);
+        world.sim().now += 11 * STORAGE_LIMIT;
+        settle(&mut keys);
+        let holds = keys.bind(Purpose::Token).unwrap();
+        assert_eq!(holds != old, comes);
+        assert_eq!(tokens(&world), [holds]);
+        keys.sign(&holds, &DIGEST).unwrap();
+        let new = keys.replace(Purpose::Token, &old).unwrap();
+        assert_ne!(new, old);
+        assert_eq!(new == holds, comes);
+    }
+}
+
 // ---- Rows that don't hold what the slot says ----------------------------
 
 /// A next key's row is damaged, or can't be read for a while. It never takes
@@ -888,7 +1056,36 @@ fn switch(keys: &mut Service) -> Result<(), ManageError> {
     keys.switch_key(&key)
 }
 
-const METHODS: [Method; 9] = [
+thread_local! {
+    /// The token key that is to be replaced. Whoever asks again names the same.
+    static OLD: std::cell::Cell<Option<ObjectId>> = const { std::cell::Cell::new(None) };
+}
+
+/// The token keys that may sign, as the disk has it.
+fn tokens(world: &World) -> Vec<ObjectId> {
+    let live = world.see().disk.live();
+    let all = live.iter().map(|(_, row)| row.about());
+    let tokens = all.filter(|about| about.purpose == Purpose::Token);
+    tokens.map(|about| about.key).collect()
+}
+
+const METHODS: [Method; 10] = [
+    Method {
+        name: "replace",
+        before: |_, keys| OLD.set(Some(keys.create(Purpose::Token).unwrap())),
+        call: |k| {
+            let old = OLD.get().unwrap();
+            let new = k.replace(Purpose::Token, &old)?;
+            assert_ne!(new, old);
+            assert_eq!(k.bind(Purpose::Token), Ok(new));
+            assert_eq!(k.sign(&old, &DIGEST), Err(SignError::NoKey));
+            Ok(())
+        },
+        done: |world, keys| {
+            let new = keys.bind(Purpose::Token).unwrap();
+            tokens(world) == [new] && Some(new) != OLD.get()
+        },
+    },
     Method {
         name: "make_next",
         before: |_, _| {},
@@ -983,10 +1180,12 @@ fn before(method: &Method) -> (World, Service) {
     (world, keys)
 }
 
-/// Every key that the disk has, and had.
+/// Every operational key that the disk has, and had.
 fn known(world: &World) -> Vec<ObjectId> {
     let keys = world.see().disk.keys();
-    keys.iter().map(|k| k.1.about().key).collect()
+    let all = keys.iter().map(|k| k.1.about());
+    let operational = all.filter(|about| about.purpose == Purpose::Operational);
+    operational.map(|about| about.key).collect()
 }
 
 /// Calls until it succeeds. In between the service has a turn, and waits
@@ -1052,6 +1251,8 @@ fn a_crash_at_every_operation() {
                     }
                     world.sim().crash_at = None;
                     assert!(signers(&world).len() == 1, "{at}: on the disk");
+                    let keys = usize::from(method.name == "replace");
+                    assert_eq!(tokens(&world).len(), keys, "{at}: on the disk");
                     let mut keys = world.start(first_run);
                     ends_well(method, &world, &mut keys, &at);
                 }
@@ -1104,6 +1305,12 @@ fn trouble_at_every_operation() {
                     assert!(signing <= 1, "{at}");
                     if answer.is_ok() {
                         assert!((method.done)(&world, &keys), "{at}");
+                    }
+                    if method.name == "replace" {
+                        // Whatever it says, no key is told that isn't there.
+                        let told = keys.bind(Purpose::Token).unwrap();
+                        let old = OLD.get() == Some(told);
+                        assert!(old || tokens(&world) == [told], "{at}");
                     }
                     world.sim().scripts.clear();
                     if power_goes {

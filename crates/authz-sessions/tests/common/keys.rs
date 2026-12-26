@@ -215,7 +215,7 @@ impl manage::Server for False {
 
     never! {
         list create destroy confirm certify_node destroy_row public_key make_next request
-        succession switch_key take_emergency renounce
+        succession switch_key take_emergency renounce replace
     }
 }
 

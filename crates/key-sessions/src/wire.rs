@@ -242,10 +242,13 @@ pub struct Binds<'k, W: World, S: Scheme>(pub &'k RefCell<Keys<W, S>>);
 impl<W: World, S: Scheme> Binds<'_, W, S> {
     /// The key that a grant with this role is for now.
     fn key(&self, role: Option<u32>) -> Option<ObjectId> {
-        let number = u8::try_from(role?).ok()?;
-        let purpose = Purpose::from_number(record::Purpose(number))?;
-        self.0.borrow().bind(purpose).ok()
+        self.0.borrow().bind(of_role(role?)?).ok()
     }
+}
+
+/// The purpose that a grant with this role is for.
+fn of_role(role: u32) -> Option<Purpose> {
+    Purpose::from_number(record::Purpose(u8::try_from(role).ok()?))
 }
 
 impl<W: World, S: Scheme> Authorizer for Binds<'_, W, S> {
@@ -491,12 +494,14 @@ impl<W: World, S: Scheme> Service<CSlot> for Serve<'_, W, S> {
         let mut keys = self.keys.borrow_mut();
         keys.begin_turn();
         self.called = true;
-        let (object, payer) = (host.session().object, host.session().payer);
+        let session = host.session();
+        let (object, payer, role) = (session.object, session.payer, session.role);
         let mut on = On {
             keys,
             changed: &self.changed,
             object,
             client: client_of(payer),
+            role,
             used: false,
             said: None,
             signature: None,
@@ -530,6 +535,8 @@ struct On<'v, W: World, S: Scheme> {
     object: Object,
     /// Who pays for it.
     client: Client,
+    /// The role of the grant that it was bound on.
+    role: Option<u32>,
     /// The method used a private key, or something as secret.
     used: bool,
     // What an answer gives, while it is sent.
@@ -843,6 +850,25 @@ impl<W: World, S: Scheme> manage::Server for On<'_, W, S> {
         let done = self.keys.renounce(&Uuid::from_octets(req.node));
         done.map_err(manage_error)?;
         Ok(manage::methods::renounce::Reply { unknown_: u() })
+    }
+
+    /// The purpose is the grant's, and a client can name none.
+    fn replace<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: manage::methods::replace::Request<'a>,
+    ) -> Managed<'a, manage::methods::replace::Reply<'a>> {
+        let purpose = self.role.and_then(of_role);
+        let purpose = purpose.ok_or_else(|| manage_error(ManageError::NoSuchKey))?;
+        self.used = true;
+        let new = self
+            .keys
+            .replace(purpose, &ObjectId::from_octets(req.old))
+            .map_err(manage_error)?;
+        Ok(manage::methods::replace::Reply {
+            key: new.octets(),
+            unknown_: u(),
+        })
     }
 }
 

@@ -3,22 +3,27 @@
 
 //! What `aspis.keys.manage` does for a node that asks its realm for a
 //! certificate (ADR 0086, rules 10 and 11): the change of the operational
-//! key, the realm's emergency key, and the end of the node's identity.
+//! key, the realm's emergency key, and the end of the node's identity. And
+//! for the realm's OpenID provider, another key for its tokens (ADR 0099,
+//! rule 6).
 
 use alloc::boxed::Box;
 
-use aspis_crypto::{Zeroizing, composite, hash};
-use aspis_object_id::{ObjectId, Uuid};
+use aspis_crypto::{Zeroizing, aead, composite, hash};
+use aspis_object_id::{Class, ObjectId, Uuid};
 use aspis_x509::RealmDomain;
 
 use super::{
-    KeyState, Keys, ManageError, Place, Problem, ROWS, Stage, Trouble, WaitsFor, Which,
+    Entry, KeyState, Keys, ManageError, Place, Problem, ROWS, Stage, Trouble, UNDATED, WaitsFor,
+    Which,
     store::{Made, Then, open},
 };
 use crate::{
-    Purpose, Row, Scheme,
+    Purpose, Row, Scheme, WrappingKey,
     asking::{self, Asked, Asking},
     emergency::{Emergency, EmergencyKey},
+    job::Found,
+    row::About,
     scheme::Signature,
     succession::{self, EarlierKey, Succession},
     world::{Note, World},
@@ -290,6 +295,115 @@ impl<W: World, S: Scheme> Keys<W, S> {
         }
         self.due = self.rest;
         Ok(())
+    }
+
+    /// `replace`: a new key takes the place of the key `old` of this purpose,
+    /// in one write of the slot. **[`Purpose::Token`] alone has that,**
+    /// whatever `purpose` the caller's grant is for.
+    pub fn replace(&mut self, purpose: Purpose, old: &ObjectId) -> Result<ObjectId, ManageError> {
+        let replaced = self.try_replace(purpose, old);
+        self.tell();
+        replaced
+    }
+
+    fn try_replace(&mut self, purpose: Purpose, old: &ObjectId) -> Result<ObjectId, ManageError> {
+        self.may_open()?;
+        self.may_change()?;
+        if purpose != Purpose::Token {
+            return Err(ManageError::NoSuchKey);
+        }
+        let live = self.live(purpose);
+        let found = self.find(old);
+        let of = |row: Option<usize>| row.and_then(|row| self.places.get(row)?.about());
+        match (found, of(live)) {
+            // An earlier call came through.
+            (None, Some(about)) => return Ok(about.key),
+            (Some(row), _) if live == Some(row) => {}
+            (Some(row), _)
+                if self.state(row) == Some(KeyState::Damaged)
+                    && of(found).is_some_and(|about| about.purpose == purpose) =>
+            {
+                return Err(ManageError::Damaged);
+            }
+            _ => return Err(ManageError::NoSuchKey),
+        }
+        let Some(old) = found else {
+            return Err(ManageError::NoSuchKey);
+        };
+        if self.spare.is_none() {
+            return Err(ManageError::NoSpare);
+        }
+        // Whatever can be known is known before anything changes. A spare that
+        // can't sign takes nobody's place, and another one is looked for.
+        let opens = |spare: &Found| S::open(&spare.private, &spare.public[..]).is_some();
+        if !self.spare.as_ref().is_some_and(opens) {
+            self.spare = None;
+            self.due = self.rest;
+            return Err(ManageError::NoSpare);
+        }
+        let by = match self.free_row() {
+            None => return Err(ManageError::NoRoom),
+            Some((row, false)) => row,
+            Some((row, true)) => {
+                self.clear_row(row)?;
+                row
+            }
+        };
+        self.number()?;
+        let parts = [5, aead::KEY_LEN, aead::NONCE_LEN];
+        let mut octets = Zeroizing::new([0; 5 + aead::KEY_LEN + aead::NONCE_LEN]);
+        self.fresh(&mut octets[..], false, &parts)?;
+        let key = self.mint(&octets[..], Class::KEY).ok_or(Trouble::Offline)?;
+        let mut new = self.edited()?;
+        let about = About {
+            key,
+            purpose,
+            incarnation: new.incarnation,
+            created: UNDATED,
+        };
+        let wrapping_key = octets.get(5..5 + aead::KEY_LEN);
+        let wrapping_key = wrapping_key.and_then(WrappingKey::copied);
+        let row = self.spare.as_ref().and_then(|spare| {
+            let nonce = octets.last_chunk()?;
+            let (private, public) = (&spare.private, &spare.public[..]);
+            Row::seal_octets(about, private, public, wrapping_key.as_ref()?, nonce)
+        });
+        let row = row.ok_or(ManageError::NoSpare)?;
+        // **The row goes first,** and nobody's slot opens it yet. So a crash
+        // here leaves a row that a start takes for a destroyed key's, and the
+        // spare is still nobody's.
+        self.write_sealed(by, &row)?;
+        new.wrapping_keys.set(by, wrapping_key);
+        new.wrapping_keys.set(old, None);
+        // The new key is opened with the slot, and the old one is closed
+        // before that.
+        if let Some(Place::Key(entry)) = self.places.get_mut(old) {
+            entry.key = None;
+        }
+        self.put(by, Place::Key(Box::new(Entry { row, key: None })));
+        if let Err(e) = self.change_slot(new, Then::Replaced { old, by }) {
+            // **Until the slot is known to have the new key, nobody hears of
+            // it:** a caller could tell others of a key that never was.
+            self.put(by, Place::Destroyed);
+            if e == Trouble::Offline {
+                self.refresh();
+            } else {
+                // It may be the new key.
+                self.spare = None;
+            }
+            return Err(e.into());
+        }
+        self.spare = None;
+        self.ended(old);
+        let _ = self.clear_row(old);
+        self.due = self.rest;
+        Ok(key)
+    }
+
+    fn put(&mut self, row: usize, place: Place<S::Key>) {
+        if let Some(at) = self.places.get_mut(row) {
+            *at = place;
+        }
     }
 
     /// `take_emergency`: stores the realm's emergency public key.

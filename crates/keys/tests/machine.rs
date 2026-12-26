@@ -343,6 +343,19 @@ impl Judge {
                 let row = held.iter().find(|k| k.1.public_key() == by).unwrap();
                 assert_eq!(row.1.about().key.authority(), statement.earlier);
             }
+            10.. => {
+                let sim = self.world.see();
+                let live = sim.disk.live();
+                let mut all = live.iter().map(|(_, row)| row.about());
+                let token = all.find(|a| a.purpose == Purpose::Token).map(|a| a.key);
+                drop(sim);
+                let old = token.ok_or(ManageError::NoSuchKey)?;
+                let new = keys.replace(Purpose::Token, &old)?;
+                assert!(self.may_act());
+                assert_eq!(keys.bind(Purpose::Token), Ok(new));
+                assert_ne!(new, old);
+                self.ended.insert(old);
+            }
             _ => {
                 let Some(key) = next(keys) else {
                     return Err(ManageError::NoSuchKey);
@@ -743,10 +756,10 @@ fn something(rng: &mut Rng, judge: &mut Judge, keys: &mut Service, totals: &mut 
         }
         63..79 => {
             // Half of the changes go on with one that was begun.
-            let part = rng.below(10);
+            let part = rng.below(12);
             let answer = judge.rotate(keys, part);
             totals.rotated += u64::from(answer.is_ok());
-            totals.switched += u64::from(answer.is_ok() && part > 4);
+            totals.switched += u64::from(answer.is_ok() && (5..10).contains(&part));
             totals.count(answer.err());
         }
         79..81 => {

@@ -42,6 +42,10 @@ pub(super) enum Then {
     /// written with an answer, since a disk that failed may have the old slot
     /// in one of its copies.
     Destroyed(usize),
+    /// The same for the key in the row `old`, whose place the key in the row
+    /// `by` takes. That row was written before the slot, and is read once the
+    /// slot is known to have its wrapping key.
+    Replaced { old: usize, by: usize },
     /// A new identity, and what follows if it isn't there.
     Renewed(Otherwise),
     /// The identity is given up once it is there.
@@ -289,16 +293,22 @@ impl<W: World, S: Scheme> Keys<W, S> {
         if is_new {
             match then {
                 Then::Nothing => self.adopt(new),
-                Then::Destroyed(row) => match self.write_slot(&new, None) {
-                    Written::Done => {
-                        self.adopt(new);
-                        self.ended(row);
+                Then::Destroyed(row) | Then::Replaced { old: row, .. } => {
+                    match self.write_slot(&new, None) {
+                        Written::Done => {
+                            self.adopt(new);
+                            self.ended(row);
+                        }
+                        _ => {
+                            self.unsettled = Some(Unsettled::Slot { new, then });
+                            return Err(Trouble::Offline);
+                        }
                     }
-                    _ => {
-                        self.unsettled = Some(Unsettled::Slot { new, then });
-                        return Err(Trouble::Offline);
+                    if let Then::Replaced { by, .. } = then {
+                        self.unsettled = Some(Unsettled::Row(by));
+                        return self.settle();
                     }
-                },
+                }
                 Then::Renounced if matches!(self.stage, Stage::Serve) => {
                     self.renounced();
                     return Err(Trouble::Stopped);
@@ -451,16 +461,20 @@ impl<W: World, S: Scheme> Keys<W, S> {
         row: Row,
         key: Option<Box<S::Key>>,
     ) -> Result<(), Trouble> {
+        self.write_sealed(n, &row)?;
+        if let Some(place) = self.places.get_mut(n) {
+            *place = Place::Key(Box::new(Entry { row, key }));
+        }
+        Ok(())
+    }
+
+    /// Writes a row alone.
+    pub(super) fn write_sealed(&mut self, n: usize, row: &Row) -> Result<(), Trouble> {
         let (Some(table), Some(page)) = (self.table, row.page()) else {
             return Err(Trouble::Offline);
         };
         match self.storage(|w, until| w.write_row(&table, n, &page, until)) {
-            Ok(()) => {
-                if let Some(place) = self.places.get_mut(n) {
-                    *place = Place::Key(Box::new(Entry { row, key }));
-                }
-                Ok(())
-            }
+            Ok(()) => Ok(()),
             Err(StoreError::Unknown) => {
                 self.unsettled = Some(Unsettled::Row(n));
                 Err(Trouble::Unfinished)
@@ -531,7 +545,7 @@ impl<W: World, S: Scheme> Keys<W, S> {
     }
 
     /// A row for a new key, and whether a destroyed one is still in it.
-    fn free_row(&self) -> Option<(usize, bool)> {
+    pub(super) fn free_row(&self) -> Option<(usize, bool)> {
         let find = |state| (0..ROWS).find(|n| self.state(*n) == state);
         match find(None) {
             Some(row) => Some((row, false)),

@@ -169,7 +169,7 @@ struct Desk {
 /// role, from 1 on. 0 has no role, and 7 is no purpose's.
 fn key_grant(role: u64) -> u64 {
     match role {
-        ROOTS | OTHERS => role,
+        ROOTS | OTHERS | PROVIDER => role,
         LAST => 22,
         WIDE => 23,
         role => 10 + role,
@@ -179,6 +179,10 @@ fn key_grant(role: u64) -> u64 {
 /// number of the purpose for tokens.
 const LAST: u64 = 255;
 const WIDE: u64 = 256 + 5;
+/// The role of the grant of the realm's OpenID provider: for the token key, and
+/// of the management for the groups that it needs.
+const PROVIDER: u64 = 26;
+static OWN: [Str<'static>; 2] = [Str::Borrowed("watch"), Str::Borrowed("replace")];
 /// No roles: two clients whose grants are for the root key and the management.
 /// Each stands for its slot too.
 const ROOTS: u64 = 24;
@@ -301,7 +305,9 @@ impl Desk {
             channel: Session::<_>::new(&caller, at, grants::MINOR),
         };
         let (of_keys, of_roots) = (&[&keys::META][..], &[&manage::META, &root::META][..]);
+        let of_provider = &[&keys::META, &manage::META][..];
         let all = roles.iter().map(|role| match *role {
+            PROVIDER => (key_grant(PROVIDER), Some(5), of_provider),
             ROOTS | OTHERS => (key_grant(*role), None, of_roots),
             0 => (key_grant(0), None, of_keys),
             n => (key_grant(n), Some(n as u32), of_keys),
@@ -325,7 +331,8 @@ impl Desk {
                     allows: grants::types::Allowed {
                         interface: meta.id,
                         major: meta.major,
-                        groups: None,
+                        groups: (at == PROVIDER && meta.id == manage::META.id)
+                            .then_some(Seq::Slice(&OWN)),
                         unknown_: u(),
                     },
                     unknown_: u(),
@@ -849,6 +856,57 @@ fn a_node_changes_its_key_and_gives_its_identity_up() {
     let s = manager.status(&opts(), req).unwrap();
     assert_eq!(s.phase, manage::types::Phase::STOPPING);
     assert_eq!(s.problem, Some(manage::types::Problem::RENOUNCED));
+}
+
+/// The provider gets another key for its tokens, and can do nothing else to
+/// any key: its grant has no other group, and the role says whose key it is.
+#[test]
+fn the_provider_replaces_its_own_key_alone() {
+    let desk = Desk::with_grants(&[PROVIDER, 2, 5]);
+    settle(&mut desk.keys.borrow_mut());
+    let mut all = desk.manager();
+    for purpose in [Purpose::RpcCa, Purpose::Token] {
+        create(&mut all, purpose).unwrap();
+        settle(&mut desk.keys.borrow_mut());
+    }
+    let id = |purpose| desk.keys.borrow().bind(purpose).unwrap().octets();
+    let (ca, token) = (id(Purpose::RpcCa), id(Purpose::Token));
+    let want = Want {
+        groups: Some(&OWN),
+        ..Want::all(&manage::META, "the provider")
+    };
+    let channel = desk.bind_with(key_grant(PROVIDER), &want).unwrap();
+    let mut provider = Manager { channel };
+    let replace = |manager: &mut Manager, old| {
+        let req = manage::methods::replace::Request { old, unknown_: u() };
+        let done = manager.replace(&opts(), req);
+        done.map(|r| r.key).map_err(|e| own(&e))
+    };
+    let mut signer = desk.key(PROVIDER).unwrap();
+    sign(&mut signer).unwrap();
+    assert_eq!(replace(&mut provider, ca), Err("NoSuchKey".into()));
+    let other = manage::methods::destroy::Request {
+        key: ca,
+        unknown_: u(),
+    };
+    let e = provider.destroy(&opts(), other).map(drop).unwrap_err();
+    assert!(e.rpc().is_some(), "{e:?}");
+    // Whoever has every group and no role has none of the keys here.
+    assert_eq!(replace(&mut all, token), Err("NoSuchKey".into()));
+    assert_eq!((id(Purpose::RpcCa), id(Purpose::Token)), (ca, token));
+
+    cleared();
+    let new = replace(&mut provider, token).unwrap();
+    assert!(cleared() > 0, "it had private keys in its hands");
+    assert_ne!(new, token);
+    assert_eq!((id(Purpose::RpcCa), id(Purpose::Token)), (ca, new));
+    // Whoever heard no answer asks again. The session of the old key says that
+    // it is over.
+    assert_eq!(replace(&mut provider, token), Ok(new));
+    assert_eq!(sign(&mut signer), Err("NoKey".into()));
+    let mut signer = desk.key(PROVIDER).unwrap();
+    sign(&mut signer).unwrap();
+    assert_eq!(replace(&mut provider, new), Err("NoSpare".into()));
 }
 
 /// The eventcount comes with no more than the right to read it.
