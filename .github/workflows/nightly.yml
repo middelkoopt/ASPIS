@@ -100,7 +100,7 @@
 # person founds (C36), on 1 and 8 cores, a second time on one disk, ended behind
 # five of its steps, with a loss of power at each of its writes, and with a
 # search of the machine's memory for its secrets, six rows of 100 s to 12
-# minutes and about 27 minutes together. Five jobs share all of it.
+# minutes and about 25 minutes together. Five jobs share all of it.
 #
 # Beside it, the nightly fuzzing (C71; ADR 0068, rule 8): every fuzz target
 # for 10 minutes, or its share of its shard's budget, on the merged, cached
@@ -187,7 +187,7 @@ jobs:
     # estimates, 1.6 for all of them, it is 114, 98, 88 and 86. The shell's two
     # rows (C87) are 5 and 7 of shard 1's. A runner of the slower kind would
     # take about 122, which leaves a fifteenth of the limit free.
-    # Shard 5 has 27 on the Mac, so about 55 here with its builds.
+    # Shard 5 has 25 on the Mac, so about 50 here with its builds.
     timeout-minutes: 130
     strategy:
       fail-fast: false
