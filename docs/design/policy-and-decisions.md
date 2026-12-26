@@ -175,7 +175,7 @@ The PDP answers:
 
 Decided: [0072](../decisions/0072-the-bind-interface-and-bootstrap-binding.md). A bind is a call of `aspis.bind/1` on a badged bind capability (rule 1). It asks for action groups, or all of them, and the manager evaluates the methods they cover in one AuthZEN batch, all or nothing, and records the granted set with the session (rule 3). Before the node's first PDP (policy decision point) runs, there is no step 2: the root server hands each client one bind grant per manager its boot manifest allows, the client binds with no credentials, and the manager authorizes by the grant's badge ([0072](../decisions/0072-the-bind-interface-and-bootstrap-binding.md), rule 4; [0018](../decisions/0018-cedar-policy-language.md), rule 5).
 
-Built (C39a): `crates/enforce` does this for a manager. Only a test's manager uses it so far.
+Built (C39a): `crates/enforce` does this for a manager. The node manager and the name service use it, in test images so far ([0107](../decisions/0107-the-node-manager.md), proposed; [0078](../decisions/0078-the-realm-namespace-and-path-resolution.md), rule 6).
 
 ### 5.2 Revocation
 
