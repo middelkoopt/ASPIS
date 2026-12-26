@@ -21,12 +21,16 @@ use aspis_call::{
     streams::{Pulled, Source},
 };
 use aspis_enforce::Things;
-use aspis_interfaces::aspis::node::v1::{
-    self as node, consts::MAX_SERVERS, errors::Error, errors::detail as e, methods as m, types as t,
+use aspis_interfaces::aspis::{
+    lifecycle::v1 as lifecycle,
+    node::v1::{
+        self as node, consts::MAX_SERVERS, errors::Error, errors::detail as e, methods as m,
+        types as t,
+    },
 };
 use aspis_object_id::ObjectId;
 use aspis_rt::slots::CSlot;
-use aspis_session::Kernel;
+use aspis_session::{Kernel, lifecycle::Idle};
 use aspis_time::Date;
 use idl_rt::{
     channel::{Ctx, Fail, Request, Responder},
@@ -40,11 +44,22 @@ use crate::{
     logs::{Names, Page, Ring, Search, Unreadable},
 };
 
-/// What the node manager serves.
-pub static SERVED: [Served; 1] = [Served {
-    meta: &node::META,
-    highest_minor: node::MINOR,
-}];
+/// What the node manager serves: people's interface, and the root server's
+/// question whether it still takes calls (ADR 0082, rule 7), at [`LIFECYCLE`].
+pub static SERVED: [Served; 2] = [
+    Served {
+        meta: &node::META,
+        highest_minor: node::MINOR,
+    },
+    Served {
+        meta: &lifecycle::META,
+        highest_minor: lifecycle::MINOR,
+    },
+];
+/// The place of `aspis.lifecycle`. **Its one session is the root server's,**
+/// which the program gives out itself, so the check has to be told
+/// (`aspis_enforce::Enforcer::keep`).
+pub const LIFECYCLE: u8 = 1;
 
 /// Its limits, for two grants: the shell's, and one to spare. Everybody at the
 /// node comes through the shell, with up to 16 sessions at once.
@@ -52,7 +67,7 @@ pub const LIMITS: Limits = Limits {
     slots: 80,
     runtime_slots: 16,
     grants: 2,
-    issued: 0,
+    issued: 1,
     badges: Bound { floor: 2, max: 16 },
     held: Bound { floor: 1, max: 4 },
     streams: Bound { floor: 0, max: 0 },
@@ -78,7 +93,7 @@ pub const LIMITS: Limits = Limits {
 
 /// The call runtime's server, with the tables that [`LIMITS`] needs.
 pub type Sessions<'s, U, K = aspis_session::Rt> =
-    aspis_session::Server<'s, K, U, 2, 3, 48, 0, 24, 0>;
+    aspis_session::Server<'s, K, U, 2, 4, 64, 0, 24, 0>;
 
 /// The buffers for long answers: how many there are, how many each client
 /// keeps, and the most that one may have.
@@ -497,10 +512,14 @@ impl<K: Kernel, O: Outside> Service<CSlot> for Desk<'_, K, O> {
     fn dispatch(
         &mut self,
         _: &mut dyn Host<CSlot>,
-        _: u8,
+        served: u8,
         req: Request<'_, CSlot>,
         resp: &mut dyn Responder<Cap = CSlot>,
     ) {
+        if served == LIFECYCLE {
+            // A shutdown loses nothing of it.
+            return lifecycle::dispatch(&mut Idle, req, resp);
+        }
         node::dispatch(self, req, resp);
     }
 }
