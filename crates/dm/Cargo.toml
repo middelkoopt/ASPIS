@@ -3,7 +3,7 @@
 
 [package]
 name = "aspis-dm"
-description = "The logic of ASPIS's display manager: pads with their programs, and what is asked of managers for whoever is logged in (C46a; ADR 0011)"
+description = "The logic of ASPIS's display manager: windows, keys, commands and pads, and what is asked of managers for whoever is logged in (C46a; ADR 0011)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -22,6 +22,11 @@ workspace = true
 [dependencies]
 # A transcript above an input line, and what a person does there.
 aspis-pad.workspace = true
+# A line's form, dm's commands as a table, and the help on them.
+aspis-words.workspace = true
+# What Display SVG is told of a picture, and its numbers and colors.
+aspis-svg.workspace = true
+aspis-raster.workspace = true
 # Which keys are the system's.
 aspis-input.workspace = true
 # The types, the bounds and the errors of `aspis.pad`.
@@ -55,3 +60,7 @@ path = "tests/errands.rs"
 [[test]]
 name = "serve"
 path = "tests/serve.rs"
+
+[[test]]
+name = "windows"
+path = "tests/windows.rs"

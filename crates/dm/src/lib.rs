@@ -9,9 +9,9 @@
 //! - [`errands`]: what dm asks of managers for whoever is logged in, on a
 //!   second thread, so that the first never waits.
 //! - [`serve`]: `aspis.pad/1`, which programs call.
+//! - [`windows`]: where windows are, and which one has the focus.
+//! - [`look`]: every color and every size.
 //! - [`limits`]: every bound, with its reason.
-//!
-//! Windows, keys, commands and the picture come in the next step.
 //!
 //! **People type passphrases into the wrong line.** So nothing here logs what
 //! somebody typed, no `Debug` shows it, and it is wiped when it ends.
@@ -23,7 +23,9 @@ extern crate alloc;
 
 pub mod errands;
 pub mod limits;
+pub mod look;
 pub mod pads;
 mod rate;
 pub mod serve;
 pub mod typed;
+pub mod windows;

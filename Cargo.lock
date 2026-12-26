@@ -325,10 +325,13 @@ dependencies = [
  "aspis-input",
  "aspis-interfaces",
  "aspis-pad",
+ "aspis-raster",
  "aspis-rt",
  "aspis-session",
  "aspis-startup-block",
+ "aspis-svg",
  "aspis-version",
+ "aspis-words",
  "idl-rt",
  "zeroize",
 ]

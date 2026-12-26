@@ -15,6 +15,9 @@ const MILLISECOND: u64 = 1_000_000;
 /// Most pads at once. Each has a transcript of 1 MiB, so they are 16 MiB. It is
 /// a guess, to be measured.
 pub const PADS: usize = 16;
+/// Most windows at once. The console's is one of them, so the last pad may find
+/// no place while that is there.
+pub const WINDOWS: usize = 16;
 /// Most programs with a grant for `aspis.pad/1`: each pad has one at most.
 pub const PROGRAMS: usize = 16;
 
