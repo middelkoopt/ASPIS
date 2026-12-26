@@ -28,7 +28,7 @@ use aspis_words::{
 
 use crate::{
     hands::Hands,
-    limits::{TEXT, UNKNOWN},
+    limits::{KEPT, UNKNOWN},
 };
 
 /// What the shell remembers of a login, or of its own run if that was shorter.
@@ -52,11 +52,20 @@ enum Error {
     Line { at: u64 },
     Command {
         /// The command with the names that it worked on.
-        text: String,
+        text: Text,
         ending: Ending,
         request: Option<[u8; 16]>,
         at: u64,
     },
+}
+
+/// A command as it can be typed again, wherever the person is by then.
+#[derive(Clone, Default)]
+struct Text {
+    text: String,
+    /// Nothing is missing. **Only then it can be chosen:** without an option or a
+    /// name it would be another command.
+    is_whole: bool,
 }
 
 /// Where a person starts.
@@ -80,9 +89,10 @@ impl Memory {
         self.last = Some(Error::Line { at });
     }
 
-    /// How the commands of a line ended. The first that failed is the last
-    /// error, since the others follow from it.
-    pub fn ended(&mut self, line: &[Asked], each: &[Told], at: u64) {
+    /// How the commands of a line ended, which was entered in this working
+    /// directory. The first that failed is the last error, since the others
+    /// follow from it.
+    pub fn ended(&mut self, line: &[Asked], directory: &[u8], each: &[Told], at: u64) {
         let mut is_first = true;
         for (asked, told) in line.iter().zip(each) {
             if !told.ending.severity.is_told() {
@@ -90,7 +100,7 @@ impl Memory {
             }
             let error = Error::Command {
                 // Without memory it lacks its names.
-                text: named(asked).unwrap_or_default(),
+                text: named(asked, directory).unwrap_or_default(),
                 ending: told.ending,
                 request: told.request,
                 at,
@@ -109,21 +119,51 @@ impl Memory {
     }
 }
 
-/// A command with the names that it works on, as they can be typed. Other words
-/// of it aren't kept.
-fn named(asked: &Asked) -> Result<String, NoMemory> {
+/// A command with the names that it works on and the options that are only a
+/// name, such as `-r`. Those are the table's. **Other words of it aren't kept.**
+///
+/// A path is whole, since the working directory may be another one when somebody
+/// reads this. A name for which there is no room is left out, and never cut:
+/// what is left of it would name something else.
+fn named(asked: &Asked, directory: &[u8]) -> Result<Text, NoMemory> {
     let mut text = String::new();
+    let mut is_whole = true;
     add(&mut text, format_args!("{}", asked.command.name))?;
+    for given in &asked.options {
+        if given.value.is_none() {
+            add(&mut text, format_args!(" -{}", given.option.name))?;
+        } else {
+            is_whole = false;
+        }
+    }
+    let mut missing = 0;
     let each = &asked.command.arguments.each;
     for (n, value) in asked.arguments.iter().enumerate() {
         let kind = each.get(n).or(each.last()).map(|argument| argument.kind);
-        let is_name = matches!(kind, Some(Takes::Path | Takes::Target | Takes::Entry));
-        if let (true, Value::Octets(name)) = (is_name, value) {
-            add(&mut text, format_args!(" {}", word(name)?))?;
+        let name = match (kind, value) {
+            (Some(Takes::Path), Value::Octets(path)) => word(&path::whole(directory, path)?)?,
+            // Where a link leads, and an entry's new name, begin nowhere.
+            (Some(Takes::Target | Takes::Entry), Value::Octets(name)) => word(name)?,
+            _ => {
+                is_whole = false;
+                continue;
+            }
+        };
+        if missing > 0 || text.len() + 1 + name.len() > KEPT {
+            missing += 1;
+        } else {
+            add(&mut text, format_args!(" {name}"))?;
         }
     }
-    text.truncate(text.floor_char_boundary(TEXT));
-    Ok(text)
+    if missing > 0 {
+        is_whole = false;
+        let names = if missing == 1 { "name" } else { "names" };
+        add(
+            &mut text,
+            format_args!(" (and {missing} {names} too long to keep)"),
+        )?;
+    }
+    Ok(Text { text, is_whole })
 }
 
 fn add(to: &mut String, text: fmt::Arguments<'_>) -> Result<(), NoMemory> {
@@ -262,7 +302,10 @@ fn last(memory: &Memory, when: &When) -> Result<Vec<Line>, NoMemory> {
             at,
         }) => (text, ending, request, at),
     };
-    field(&mut lines, "command", text, Kind::Command)?;
+    lines.try_reserve(1)?;
+    let mut line = name("command")?;
+    line.push(command(text)?);
+    lines.push(line);
     field(&mut lines, "ended", ending.severity.word(), Kind::Plain)?;
     match ending.reason {
         Some(Reason::Error(key)) => match help::error(&key) {
@@ -333,27 +376,28 @@ fn unknown(memory: &Memory, when: &When) -> Result<Vec<Line>, NoMemory> {
     Ok(lines)
 }
 
-/// A command that can be chosen and typed again.
-fn command(text: &str) -> Result<Span, NoMemory> {
+/// A command, which can be chosen and typed again if it is whole.
+fn command(Text { text, is_whole }: &Text) -> Result<Span, NoMemory> {
     Ok(Span {
         text: copy(text)?,
         kind: Kind::Command,
-        names: Some(copy(text)?),
+        names: is_whole.then(|| copy(text)).transpose()?,
     })
 }
 
 /// The width of a field's name with what is behind it.
 const NAME: usize = 10;
 
-fn field(to: &mut Vec<Line>, name: &str, text: &str, kind: Kind) -> Result<(), NoMemory> {
+/// A field's name. There is room for one part more.
+fn name(name: &str) -> Result<Line, NoMemory> {
     let mut padded = String::new();
     add(&mut padded, format_args!("{name:NAME$}"))?;
-    let mut line = one(padded, Kind::Dim)?;
-    line.try_reserve(1)?;
-    line.push(match kind {
-        Kind::Command => command(text)?,
-        _ => Span::new(copy(text)?, kind),
-    });
+    one(padded, Kind::Dim)
+}
+
+fn field(to: &mut Vec<Line>, of: &str, text: &str, kind: Kind) -> Result<(), NoMemory> {
+    let mut line = name(of)?;
+    line.push(Span::new(copy(text)?, kind));
     to.try_reserve(1)?;
     to.push(line);
     Ok(())

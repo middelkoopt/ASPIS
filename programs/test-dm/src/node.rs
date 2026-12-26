@@ -154,6 +154,7 @@ impl arranges::Server for Node {
             "forbids" => stand.instead = Some(Instead::Forbids),
             "fails" => stand.instead = Some(Instead::Fails),
             "circles" => stand.instead = Some(Instead::Circles),
+            "no-answer" => stand.instead = Some(Instead::NoAnswer),
             "silent" => self.silent = true,
             "silent in a call" => self.silent_in_a_call = true,
             other => panic!("nothing is arranged as {other}"),

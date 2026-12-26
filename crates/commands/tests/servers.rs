@@ -24,7 +24,7 @@ use aspis_words::{
 };
 use common::{
     Rng, runs,
-    stand_in::Instead,
+    stand_in::{self, Instead},
     town::{Event, Town},
 };
 use idl_rt::{json::JsonWriter, meta::InterfaceMeta};
@@ -412,7 +412,12 @@ fn stopped_in_every_call() {
 #[test]
 fn a_server_that_refuses_or_fails() {
     for line in LINES {
-        for instead in [Instead::Forbids, Instead::Fails, Instead::Circles] {
+        for instead in [
+            Instead::Forbids,
+            Instead::Fails,
+            Instead::Circles,
+            Instead::NoAnswer,
+        ] {
             let mut town = town();
             town.stand.borrow_mut().instead = Some(instead);
             town.hands.may_no_names = instead == Instead::Forbids;
@@ -424,7 +429,15 @@ fn a_server_that_refuses_or_fails() {
                 Instead::Forbids => true,
                 Instead::Fails => !of_names,
                 Instead::Circles => is_paged,
+                Instead::NoAnswer => row_of(line).calls[0].interface == "aspis.node/1",
             };
+            if goes_wrong && instead == Instead::NoAnswer && row_of(line).changes {
+                // It was sent, and has happened. The person hears to look.
+                assert!(ending.is_unknown(), "{line}: {:?}", went.said);
+                assert_eq!(ending.changed, Changed::Unknown, "{line}");
+                assert_ne!(went.before, went.after, "{line}");
+                continue;
+            }
             let severity = if goes_wrong {
                 Severity::Error
             } else if line.contains("-r 5") {
@@ -510,6 +523,68 @@ fn changes_of_three_names_seeded() {
         }
     }
     assert!(unknown > 100, "{unknown}");
+}
+
+/// Somebody else leads a link on the path elsewhere, before each call of `dll`.
+/// It takes away the link that it has looked at, or nothing: never the object
+/// that has the same name there.
+#[test]
+fn dll_takes_no_objects_name_whatever_the_path_leads_to_by_then() {
+    let mut reached = [0; 2];
+    for n in 0..calls_of("dll lab/link") {
+        let mut town = Town::new();
+        for name in ["ours", "real", "victim"] {
+            town.maker.make_directory(&name).unwrap();
+        }
+        let mut dir = town.maker.open("ours").unwrap();
+        dir.link_symbolic(&"sub", &"/real").unwrap();
+        let mut real = town.maker.open("real").unwrap();
+        real.link_symbolic(&"x", &"/services").unwrap();
+        let mut victim = town.maker.open("victim").unwrap();
+        victim.link(&"x", stand_in::person(8)).unwrap();
+        town.at_call(n, move || {
+            dir.unlink(&"sub", false).unwrap();
+            dir.link_symbolic(&"sub", &"/victim").unwrap();
+            None
+        });
+        let ended = town.enter("dll ours/sub/x");
+        let said = town.said();
+        let has = |town: &mut Town, path: &[u8]| {
+            let mut all = town.entries(path).into_iter();
+            all.any(|(name, _)| name == b"x")
+        };
+        assert!(has(&mut town, b"/victim"), "{n}: {said:?}");
+        let is_done = ended.whole.severity == Severity::Ok;
+        assert_eq!(has(&mut town, b"/real"), !is_done, "{n}: {said:?}");
+        reached[usize::from(is_done)] += 1;
+    }
+    assert!(reached.iter().all(|n| *n > 0), "{reached:?}");
+}
+
+/// What `dll` says of a name with a `/` behind it, which means what the link
+/// leads to, and of a path that names no entry.
+#[test]
+fn dll_takes_a_links_own_name_alone() {
+    for line in ["dll lab/link/", "dll /", "dll .", "dll lab/.."] {
+        let mut town = town();
+        let went = go(&mut town, line);
+        let ending = went.ended.each[0].ending;
+        assert_eq!(ending.severity, Severity::Error, "{line}");
+        assert_eq!(ending.changed, Changed::No, "{line}");
+    }
+}
+
+/// If nobody knows when the line was entered, `calendar` can't say of which
+/// moment its time is.
+#[test]
+fn a_calendar_that_nobody_saw_come_sets_nothing() {
+    let mut town = town();
+    town.unseen = true;
+    let went = go(&mut town, "calendar 2026-12-24 14:05");
+    let ending = went.ended.each[0].ending;
+    assert_eq!(ending.severity, Severity::Error);
+    assert_eq!(went.before, went.after);
+    assert!(went.said[0].ends_with("Type it again."), "{:?}", went.said);
 }
 
 /// Nobody takes the news of a change, so it isn't sent.

@@ -79,11 +79,12 @@ impl<'a, K: Kernel + 'a> Worker<'a, K> {
         }
     }
 
-    fn line(&mut self, text: &str, entered: u64) {
+    fn line(&mut self, text: &str, entered: Option<u64>) {
         let line = match parse(text).and_then(|parsed| check(&parsed, &SHELL)) {
             Ok(line) => line,
             Err(fault) => {
-                self.memory.faulty(entered);
+                let now = self.hands.kernel().now();
+                self.memory.faulty(entered.unwrap_or(now));
                 match ending::fault("shell", &fault) {
                     Ok(lines) => _ = self.hands.write(&lines),
                     Err(_) => self.hands.has_no_memory(),
@@ -102,6 +103,6 @@ impl<'a, K: Kernel + 'a> Worker<'a, K> {
             own::call(run, memory, keys)
         });
         let now = self.hands.kernel().now();
-        self.memory.ended(&line, &ended.each, now);
+        self.memory.ended(&line, &directory, &ended.each, now);
     }
 }

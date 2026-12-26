@@ -16,7 +16,7 @@ use aspis_interfaces::aspis::{
     directory::v1::{self as directory, methods},
 };
 use aspis_names::{
-    client::Failed,
+    client::{Client, Failed},
     resolve::{End, Error},
 };
 use aspis_object_id::ObjectId;
@@ -259,7 +259,11 @@ pub fn dlt<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
 ) -> Result<(), Halt> {
     let mut names = Names::new(run, &["open", "unlink"])?;
     for typed in paths(run) {
-        unlink(run, &mut names, typed, true)?;
+        let path = whole(run.setting().directory, typed)?;
+        let (parent, name) = split(&path).map_err(|e| failed(run, e))?;
+        let parent = names.open(parent, run.until());
+        let mut parent = parent.map_err(|e| failed(run, e))?;
+        unlink(run, &mut parent, typed, name, true)?;
         if run.asked().has("l") {
             run.did_to(typed)?;
         } else {
@@ -269,18 +273,15 @@ pub fn dlt<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
     Ok(())
 }
 
-/// Takes a name away. The answer has come when this is over, and the command
-/// says so.
+/// Takes a name out of an open directory. The answer has come when this is over,
+/// and the command says so.
 fn unlink<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'r, 'a, K, W>,
-    names: &mut Names<'a, K>,
+    parent: &mut Client<'a, K>,
     typed: &'r [u8],
+    name: &[u8],
     directory: bool,
 ) -> Result<(), Halt> {
-    let path = whole(run.setting().directory, typed)?;
-    let (parent, name) = split(&path).map_err(|e| failed(run, e))?;
-    let parent = names.open(parent, run.until());
-    let mut parent = parent.map_err(|e| failed(run, e))?;
     let opts = run.sends(&[typed])?;
     let req = methods::unlink::Request {
         name: Bytes::Borrowed(name),
@@ -333,19 +334,29 @@ pub fn crl<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
 
 /// Deletes links. It looks first whether each is one: the server would take an
 /// object's name away too.
+///
+/// **Both calls go to the directory that was opened once,** so nobody can lead
+/// the second one elsewhere by a link on the path. What stays: whoever may
+/// change that same directory can put an object there under this name between
+/// the two. `unlink` can't be told that it is to take a link alone.
 pub fn dll<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
     run: &mut Run<'r, 'a, K, W>,
 ) -> Result<(), Halt> {
     let mut names = Names::new(run, &["walk", "open", "unlink"])?;
     for typed in paths(run) {
         let path = whole(run.setting().directory, typed)?;
-        let found = names.look(&path, false, run.until());
-        match found.map_err(|e| failed(run, e))?.end {
-            End::Link => {}
-            End::Directory => return Err(run.failure(at_a_directory())),
+        let (parent, name) = split(&path).map_err(|e| failed(run, e))?;
+        let parent = names.open(parent, run.until());
+        let mut parent = parent.map_err(|e| failed(run, e))?;
+        run.step()?;
+        let found = Names::entry(&mut parent, name, run.until());
+        match found.map_err(|e| failed(run, e))? {
+            // With a `/` behind it, what it leads to is meant.
+            End::Link if !path.ends_with(b"/") => {}
+            End::Link | End::Directory => return Err(run.failure(at_a_directory())),
             End::Object => return Err(said(NO_LINK)),
         }
-        unlink(run, &mut names, typed, false)?;
+        unlink(run, &mut parent, typed, name, false)?;
         run.did();
     }
     Ok(())

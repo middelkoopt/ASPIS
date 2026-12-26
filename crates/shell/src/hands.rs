@@ -286,6 +286,10 @@ impl<'a, K: Kernel + 'a> Hands<'a, K> {
     }
 }
 
+/// How often dm is called for the news of one change: once, or if the answer is
+/// lost, for the number of what it has open, and again. One more may be lost.
+const NEWS: usize = 4;
+
 const NO_MEMORY: &str = "? (shell) - There is no memory for a line that belongs here.";
 
 /// As much of a text as dm takes for a change.
@@ -408,7 +412,30 @@ impl<'a, K: Kernel + 'a> World<'a, K> for Hands<'a, K> {
         if self.owed.is_some() {
             return None;
         }
-        self.with_dm(|pad| pad.changing(cut(text))).ok()
+        // The answer may be lost though dm has the change open now. Nobody has
+        // sent it, so it is closed, and announced anew. Otherwise dm would refuse
+        // every later one.
+        let mut may_be_open = false;
+        for _ in 0..NEWS {
+            match self.with_dm(|pad| pad.changing(cut(text))) {
+                Ok(number) => return Some(number),
+                // There is one change at a time, and the last is closed.
+                Err(Trouble::Open(number)) => {
+                    self.changed(number);
+                    if self.owed.is_some() {
+                        return None;
+                    }
+                    may_be_open = false;
+                }
+                Err(Trouble::Refused(failure))
+                    if may_be_open || failure.outcome == Outcome::Indeterminate =>
+                {
+                    may_be_open = true;
+                }
+                Err(_) => return None,
+            }
+        }
+        None
     }
 
     fn changed(&mut self, number: u64) {

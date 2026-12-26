@@ -1030,6 +1030,39 @@ $ shut -nq
      it may or may not have happened
 = unknown, nobody knows whether changed
 
+== the node manager's own server gives it no answer
+! no-answer
+$ calendar 2026-12-24 14:05
+  ?? (calendar) - A server that this needs gave no answer. (aspis.node)
+     it may or may not have happened. Look with: date -a
+= unknown, nobody knows whether changed
+$ calendar 2020-01-01 00:00
+< y
+  The node's clock was at 2026-12-23 09:00:00 UTC already. If it goes back, dates that it gave since then lie in the future. Go back?
+  ?? (calendar) - A server that this needs gave no answer. (aspis.node)
+     it may or may not have happened. Look with: date -a
+= unknown, nobody knows whether changed
+$ shut -nq
+  ?? (shut) - A server that this needs gave no answer. (aspis.node)
+     it may or may not have happened
+= unknown, nobody knows whether changed
+$ shut -r
+< y
+  This node then starts again, and waits until somebody types its passphrase. Shut down?
+  ?? (shut) - A server that this needs gave no answer. (aspis.node)
+     it may or may not have happened
+= unknown, nobody knows whether changed
+$ date
+  ? (date) - A server that this needs gave no answer. (aspis.node)
+= error
+$ netstat
+  ? (netstat) - A server that this needs gave no answer. (aspis.node)
+= error
+$ pst | flen -l
+  ? (pst) - A server that this needs gave no answer. (aspis.node)
+  ? (flen) - What it got was cut, so it shows nothing.
+= error | output invalid
+
 == a reading that ends in the middle
 ! call 3 ends
 $ pst

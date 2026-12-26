@@ -24,8 +24,8 @@ use super::terms::{self, ADDRESS_STATE, LEVEL, SERVER_KIND, SERVER_STATE};
 use crate::{
     run::{Halt, Run, said, warned},
     sentences::{
-        BACK, HOLDOVER, LOST_LINES, MISTAKE, NO_DATE, NO_SENSE, NO_TODAY, OTHER_STATE, SHUT,
-        SHUT_AND_START, SYNCHRONIZED, UNSET, UNSURE_DATE, UNSYNCHRONIZED,
+        BACK, HOLDOVER, LOST_LINES, MISTAKE, NO_DATE, NO_MOMENT, NO_SENSE, NO_TODAY, OTHER_STATE,
+        SHUT, SHUT_AND_START, SYNCHRONIZED, UNSET, UNSURE_DATE, UNSYNCHRONIZED,
     },
     text::text,
     world::World,
@@ -120,9 +120,9 @@ pub fn calendar<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
         },
         _ => return Err(said(MISTAKE)),
     };
+    let at = run.setting().entered.ok_or_else(|| said(NO_MOMENT))?;
     let mut client = client(run, "set_time")?;
     let typed_text = text(format_args!("{typed}"))?;
-    let at = run.setting().entered;
     let set = |go_back| methods::set_time::Request {
         time: types::Date {
             seconds: typed.seconds(),

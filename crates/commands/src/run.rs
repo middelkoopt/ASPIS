@@ -19,7 +19,7 @@
 use alloc::{string::String, vec::Vec};
 use core::marker::PhantomData;
 
-use aspis_interfaces::aspis::rpc::v1 as rpc;
+use aspis_interfaces::aspis::{node::v1 as node, rpc::v1 as rpc};
 use aspis_session::{Kernel, Session, Until};
 use aspis_words::{
     NoMemory,
@@ -378,6 +378,14 @@ impl<'r, 'a, K: Kernel + 'a, W: World<'a, K>> Run<'r, 'a, K, W> {
             }
             return Halt(Why::Stopped);
         }
+        // The error itself says that the change may have been made, so its
+        // outcome is the one of a call without an answer.
+        if self.work.is_sent() && failure.key == no_answer() {
+            return Halt(Why::Failed(Failure {
+                outcome: Outcome::Indeterminate,
+                ..failure
+            }));
+        }
         Halt(Why::Failed(failure))
     }
 
@@ -701,6 +709,15 @@ const MAY_NOT: Why = Why::Said(Severity::InternalFatal, MISTAKE);
 /// The error of a call that somebody canceled.
 fn canceled() -> ErrorKey {
     RpcError::Canceled(rpc::errors::detail::Canceled {
+        unknown_: Unknown::default(),
+    })
+    .key()
+}
+
+/// The error of the node manager's that says of a change that nobody knows how
+/// it went: the server behind it gave no answer.
+fn no_answer() -> ErrorKey {
+    node::errors::Error::NoAnswer(node::errors::detail::NoAnswer {
         unknown_: Unknown::default(),
     })
     .key()

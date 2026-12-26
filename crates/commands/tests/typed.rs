@@ -70,6 +70,7 @@ fn arrange(town: &mut Town, directory: &mut String, text: &str) {
         }
         ("fails", []) => stand.instead = Some(Instead::Fails),
         ("circles", []) => stand.instead = Some(Instead::Circles),
+        ("no-answer", []) => stand.instead = Some(Instead::NoAnswer),
         ("silent", ["names"]) => {
             drop(stand);
             town.silence(true);

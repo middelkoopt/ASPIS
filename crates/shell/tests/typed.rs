@@ -29,6 +29,7 @@ fn arrange(desk: &mut Desk, what: &str) {
         }
         "fails" => stand.instead = Some(Instead::Fails),
         "circles" => stand.instead = Some(Instead::Circles),
+        "no-answer" => stand.instead = Some(Instead::NoAnswer),
         "silent names" => desk.shared.silent[0].set(true),
         "silent node" => desk.shared.silent[1].set(true),
         "rounds 2" => {}

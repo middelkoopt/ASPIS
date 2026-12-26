@@ -31,11 +31,12 @@ use aspis_session::Kernel;
 pub enum Work {
     /// The shell has a pad.
     Begin,
-    /// A line that a person entered, at this count.
+    /// A line that a person entered.
     Line {
         job: u64,
         text: String,
-        entered: u64,
+        /// The count at that moment, if the first thread saw it.
+        entered: Option<u64>,
     },
     /// Tab was pressed, and this is the input line.
     Tab {

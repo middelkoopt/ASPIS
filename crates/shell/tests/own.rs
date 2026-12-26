@@ -5,7 +5,11 @@
 
 mod common;
 
-use aspis_interfaces::aspis::node::v1::types::State;
+use aspis_interfaces::aspis::{
+    node::v1::{self as node, types::State},
+    pad::v1::methods as pad,
+};
+use aspis_pad::{taste::Action, transcript::Who};
 use aspis_session::testing::Fault;
 use aspis_shell::watch::End;
 use aspis_words::shell::SHELL;
@@ -147,6 +151,258 @@ fn what_nobody_knows_is_listed() {
     assert_eq!(shown.len(), 33);
 }
 
+/// The node manager's own word for a change that it can't say more of
+/// (`aspis.node/1.no_answer`).
+#[test]
+fn what_the_node_manager_cannot_say_is_unknown_too() {
+    let mut desk = Desk::new();
+    desk.town.stand.borrow_mut().instead = Some(Instead::NoAnswer);
+    for line in ["calendar 2026-12-24 14:05", "shut -nq"] {
+        let shown = desk.line(line);
+        assert!(shown[0].starts_with("?? ("), "{shown:?}");
+        let last = desk.line("stcode");
+        assert!(last.contains(&"ended     unknown".into()), "{last:?}");
+        assert!(last.contains(&"changed   nobody knows".into()), "{last:?}");
+    }
+    desk.town.stand.borrow_mut().instead = None;
+    let shown = desk.line("stcode -u");
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    assert!(shown[1].ends_with("   shut -nq"), "{shown:?}");
+}
+
+/// The spans of the pad's last line that a person can choose, with what each
+/// puts into the input line.
+fn chosen(desk: &Desk) -> Vec<String> {
+    let pads = desk.shared.pads.borrow();
+    let all = pads.pads.get(desk.pad).unwrap().text().transcript();
+    let line = all.line(all.end() - 1).unwrap();
+    let names = line.parts().filter_map(|part| part.names);
+    names.map(String::from).collect()
+}
+
+/// Whoever chooses a command that `stcode` shows gets the one that ran, on the
+/// object that it was about, or nothing.
+#[test]
+fn stcode_offers_the_command_that_ran_or_none() {
+    let long = "x".repeat(200);
+    let deep = format!("/{long}/{long}/{}", &long[..90]);
+    let mut desk = Desk::new();
+    desk.line("crd /lab /lab/x /x");
+    desk.line("wd /lab");
+    let lines = [
+        // Where it was typed, and not where the person is later.
+        ("dlt x", "dlt /lab/x", true),
+        ("dlt -l x /x", "dlt -l /lab/x /x", true),
+        ("chn x 'a b'", "chn /lab/x 'a b'", true),
+        ("crl l ../x", "crl /lab/l ../x", true),
+        ("shut -r -nq", "shut -nq -r", true),
+        ("shut -nq", "shut -nq", true),
+        // The time is over by then.
+        ("calendar 2026-12-24 14:05", "calendar", false),
+        ("logs -last 3", "logs", false),
+    ];
+    let lines = lines.map(|(line, text, whole)| (line.to_owned(), text.to_owned(), whole));
+    let paths = [&long[..]; 2].join("/");
+    let more = [
+        (
+            format!("dlt {paths}/no {paths}"),
+            format!("dlt /lab/{paths}/no /lab/{paths}"),
+            true,
+        ),
+        // dm takes no longer name than two such paths.
+        (
+            format!("dlt /x {deep} {deep} {deep} /lab"),
+            format!("dlt /x {deep} {deep} (and 2 names too long to keep)"),
+            false,
+        ),
+    ];
+    for (line, text, is_whole) in lines.into_iter().chain(more) {
+        // Every call of it is without an answer.
+        desk.at_call(0, |_| Some(Fault::TimeOutAfter));
+        let shown = desk.line(&line);
+        assert!(shown[0].starts_with('?'), "{line}: {shown:?}");
+        desk.line("wd /");
+        let last = desk.line("stcode");
+        assert_eq!(last[0], format!("command   {text}"), "{line}");
+        if shown[0].starts_with("??") {
+            let shown = desk.line("stcode -u");
+            assert!(shown.last().unwrap().ends_with(&format!("   {text}")));
+            let want = if is_whole { vec![text] } else { vec![] };
+            assert_eq!(chosen(&desk), want, "{line}");
+        }
+        desk.line("wd /lab");
+    }
+}
+
+/// dm has the news of a change, and its answer is lost. The change is sent all
+/// the same, once, and nothing stays open that would keep the next one back.
+#[test]
+fn a_change_whose_announcement_got_no_answer_is_announced_again() {
+    use Fault::{CancelAfter, CancelBefore, TimeOutAfter, TimeOutBefore};
+    for faults in [
+        &[TimeOutBefore][..],
+        &[TimeOutAfter],
+        &[CancelBefore],
+        &[CancelAfter],
+        &[TimeOutAfter, CancelAfter],
+        &[CancelAfter, CancelBefore, TimeOutBefore],
+    ] {
+        let mut desk = Desk::new();
+        desk.at_dm::<{ pad::changing::INFO.number }>(true, faults);
+        let shown = desk.line("crd a");
+        // Nothing was sent, or it was and nobody has to say anything.
+        let is_there = desk.town.truth().contains(&"/a 2".to_owned());
+        assert_eq!(shown.is_empty(), is_there, "{faults:?}: {shown:?}");
+        assert!(is_there || shown.len() == 2, "{faults:?}: {shown:?}");
+        assert_eq!(desk.line("crd b"), [""; 0], "{faults:?}");
+        // A shell that dies now leaves nothing that nobody knows of.
+        let pads = desk.shared.pads.borrow();
+        assert!(!pads.pads.get(desk.pad).unwrap().is_changing());
+        drop(pads);
+        desk.shared.kill();
+        desk.run();
+        let all = desk.transcript();
+        let is_open = |(_, text): &(Who, String)| text.starts_with("It may or may not");
+        assert!(!all.iter().any(is_open), "{faults:?}: {all:?}");
+        desk.start();
+        desk.run();
+        desk.enter("lo");
+        desk.run();
+        assert_eq!(desk.ends.last().unwrap().0, End::Closed);
+        assert!(!desk.shared.pads.borrow().errands.is_logged_in());
+    }
+}
+
+/// dm takes 512 octets for the news of a change, and a name can be longer once it
+/// is written so that it can be typed.
+#[test]
+fn a_change_with_a_long_name_is_announced_in_short() {
+    let name = "@:ff".repeat(200);
+    let mut desk = Desk::new();
+    assert_eq!(desk.line(&format!("crd \"/{name}\"")), [""; 0]);
+    assert!(desk.is_running());
+    let there = desk.town.entries(b"/");
+    assert!(there.iter().any(|(name, _)| *name == [0xff; 200]));
+}
+
+/// `calendar`'s time is that of the moment at which its line was entered, however
+/// long the line then waited for the one before it.
+#[test]
+fn a_calendar_that_was_typed_ahead_means_when_it_was_entered() {
+    for asks in [false, true] {
+        let mut desk = Desk::new();
+        desk.enter(if asks { "shut" } else { "pst -r 3600" });
+        let node = desk.shared.node.clone();
+        let began = node.now();
+        let (of, pad) = (desk.shared.clone(), desk.pad);
+        node.at(began + 5_000, move || {
+            of.enter(pad, "calendar 2026-12-24 15:00:00")
+        });
+        let (of, pad) = (desk.shared.clone(), desk.pad);
+        node.at(began + 605_000, move || match asks {
+            // The answer, which the other line isn't.
+            true => of.enter(pad, "n"),
+            false => of.acts(pad, Action::Stop),
+        });
+        if asks {
+            // Then it is an answer, which means no.
+            desk.run();
+            assert_eq!(desk.town.stand.borrow().set, None);
+            continue;
+        }
+        desk.run();
+        let (_, at) = desk.town.stand.borrow().set.expect("it was set");
+        assert!((5_000..5_010).contains(&(at - began)), "{}", at - began);
+    }
+    // Before a question: taken from dm early, and run once that is answered.
+    let mut desk = Desk::new();
+    let began = desk.shared.node.now();
+    desk.enter("shut");
+    desk.enter("calendar 2026-12-24 15:00:00");
+    let (of, pad) = (desk.shared.clone(), desk.pad);
+    let node = desk.shared.node.clone();
+    node.at(began + 600_000, move || of.enter(pad, "n"));
+    desk.run();
+    let (_, at) = desk.town.stand.borrow().set.expect("it was set");
+    assert!(at - began < 10, "{}", at - began);
+}
+
+/// If nobody saw when it was entered, `calendar` sets nothing: a shell that is new
+/// in a pad with a line, and one whose calls to dm got no answer.
+#[test]
+fn a_calendar_that_nobody_saw_come_is_to_be_typed_again() {
+    const LINE: &str = "calendar 2026-12-24 15:00:00";
+    let says = |desk: &mut Desk| {
+        desk.run();
+        let shown = desk.shown();
+        let line = shown.iter().find(|l| l.starts_with("? (calendar)"));
+        assert!(line.unwrap().ends_with("Type it again."), "{shown:?}");
+        assert_eq!(desk.town.stand.borrow().set, None);
+        // And then it works.
+        assert_eq!(desk.line(LINE), [""; 0]);
+        assert!(desk.town.stand.borrow().set.is_some());
+    };
+    let mut desk = Desk::new();
+    desk.shared.kill();
+    desk.run();
+    desk.enter(LINE);
+    desk.start();
+    says(&mut desk);
+    // One look at dm gets no answer.
+    let mut desk = Desk::new();
+    desk.at_dm::<{ pad::state::INFO.number }>(false, &[Fault::TimeOutBefore]);
+    desk.enter(LINE);
+    says(&mut desk);
+}
+
+/// The answer to `read` is lost, and dm has given the line. It runs, once, and so
+/// do those behind it.
+#[test]
+fn a_line_whose_answer_was_lost_runs_once() {
+    for fault in [Fault::TimeOutBefore, Fault::TimeOutAfter] {
+        for lines in [&["crd a"][..], &["crd a", "crd b"]] {
+            let mut desk = Desk::new();
+            desk.at_dm::<{ pad::read::INFO.number }>(false, &[fault]);
+            for line in lines {
+                desk.enter(line);
+            }
+            desk.run();
+            assert_eq!(desk.shown(), [""; 0], "{fault:?}");
+            let there = desk.town.entries(b"/").len();
+            assert_eq!(there, 1 + lines.len(), "{fault:?}");
+            assert_eq!(desk.line("wd"), ["/"]);
+        }
+    }
+}
+
+/// Beyond what a command's row names, the shell asks for the date alone: for a
+/// table with times, and for `stcode`.
+#[test]
+fn the_shell_asks_for_the_date_where_it_shows_times() {
+    for (line, asks) in [
+        ("lusr", true),
+        ("pst", true),
+        ("logs", true),
+        ("lusr -all", false),
+        ("ld", false),
+        ("crd a", false),
+        ("wd", false),
+        ("stcode", true),
+    ] {
+        let mut desk = Desk::new();
+        desk.line("ld /nowhere");
+        desk.shared.given.borrow_mut().clear();
+        desk.line(line);
+        let given = desk.shared.given.borrow();
+        let is_date = |(id, groups): &&([u8; 32], Vec<String>)| {
+            *id == node::ID && groups.iter().any(|g| g == "time")
+        };
+        let dates: Vec<_> = given.iter().filter(is_date).collect();
+        assert_eq!(dates.len(), usize::from(asks), "{line}: {given:?}");
+        assert!(dates.iter().all(|(_, groups)| groups.len() == 1), "{line}");
+    }
+}
+
 /// Such a line may be a passphrase.
 #[test]
 fn stcode_says_nothing_of_a_line_that_could_not_be_read() {
@@ -192,7 +448,7 @@ fn lo_ends_the_login_and_the_shell() {
 #[test]
 fn an_lo_whose_answer_is_lost_has_happened() {
     let mut desk = Desk::new();
-    desk.loses_the_log_out();
+    desk.at_dm::<{ pad::log_out::INFO.number }>(true, &[Fault::Exit]);
     desk.enter("lo");
     desk.run();
     assert_eq!(desk.ends[0].0, End::Closed);

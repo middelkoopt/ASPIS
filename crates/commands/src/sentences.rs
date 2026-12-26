@@ -29,6 +29,8 @@ pub const NOT_DESCRIBED: &str = "It doesn't describe itself yet.";
 pub const NO_DATE: &str = "The node has no date.";
 pub const UNSURE_DATE: &str = "The time is too unsure to rely on.";
 pub const NO_TODAY: &str = "A time alone means one of today, and the node has no date that you may see. Write the date too.";
+pub const NO_MOMENT: &str =
+    "Nobody knows when you entered this line, so its time may be wrong. Type it again.";
 pub const LOST_LINES: &str = "Some lines of the log were overwritten before they could be read.";
 
 /// What `shut` asks, and with `-r`.

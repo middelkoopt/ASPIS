@@ -18,8 +18,8 @@ pub struct Setting<'r> {
     /// The working directory: a path that begins with `/`.
     pub directory: &'r [u8],
     /// The node's virtual count when the line was entered. A time that somebody
-    /// typed is the time of that moment.
-    pub entered: u64,
+    /// typed is the time of that moment. None if nobody knows when that was.
+    pub entered: Option<u64>,
     /// Which build of ASPIS this is, for `-version`.
     pub build: &'r str,
 }

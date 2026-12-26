@@ -9,6 +9,7 @@ mod common;
 use std::collections::BTreeSet;
 
 use aspis_pad::{edit::Reach, taste::Action};
+use aspis_session::testing::Fault;
 use aspis_words::written::word;
 use common::{Rng, desk::Desk, runs};
 
@@ -161,6 +162,56 @@ fn a_silent_server_costs_300_ms() {
         assert!(desk.is_running());
         assert_eq!(desk.holds(), 0);
     }
+}
+
+/// The second page of a directory, or of the servers, doesn't come. What came is
+/// shown, and nothing goes into the line: a single name would look like the only
+/// one, and Enter would delete it.
+#[test]
+fn a_part_of_the_names_completes_nothing() {
+    let more = "There may be more. Press Tab again.";
+    for fault in [Fault::TimeOutAfter, Fault::Exit, Fault::Unreadable] {
+        for (typed, whole, shows) in [
+            ("dlt /da", "dlt /data-", "data-new/"),
+            ("logs st", "logs storage ", "storage"),
+        ] {
+            let mut reached = [0; 2];
+            // The first calls are for what holds the names.
+            for n in 0..6 {
+                let mut desk = Desk::new();
+                desk.line("crd d0 d1 data-new data-old data-older");
+                desk.at_call(n, move |_| Some(fault));
+                let (line, shown) = tab(&mut desk, typed);
+                assert!(desk.is_running(), "{typed} {n}");
+                if line == whole {
+                    // It was the close of a session, or came after all.
+                    reached[0] += 1;
+                    continue;
+                }
+                assert_eq!(line, typed, "{n} {fault:?}");
+                if !shown.is_empty() {
+                    assert_eq!(shown.last().unwrap(), more, "{n} {shown:?}");
+                    assert!(shown[0].starts_with(shows), "{n} {shown:?}");
+                    reached[1] += 1;
+                }
+                // The next press has them all.
+                desk.shared.acts(desk.pad, Action::Complete);
+                desk.run();
+                assert_eq!(desk.shared.input(desk.pad).0, whole, "{n}");
+            }
+            assert!(reached.iter().all(|n| *n > 0), "{typed} {reached:?}");
+        }
+    }
+}
+
+/// A server of the node's that is refused, or silent, leaves no choice, and not
+/// `kernel` as the only one.
+#[test]
+fn without_the_servers_there_is_no_kernel_either() {
+    let mut desk = Desk::new();
+    desk.shared.silent[1].set(true);
+    let (line, shown) = tab(&mut desk, "logs ");
+    assert_eq!((&line[..], &shown[..]), ("logs ", &[][..]));
 }
 
 /// Whoever types on isn't held up, and the line is theirs.

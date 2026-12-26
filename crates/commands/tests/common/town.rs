@@ -97,6 +97,8 @@ pub struct Town {
     /// The count of free slots at rest: the person's, and the two servers'.
     rest: [u64; 3],
     pub hands: Hands,
+    /// Nobody saw when the lines were entered.
+    pub unseen: bool,
 }
 
 /// The person's side: what a line's world is made of.
@@ -260,6 +262,7 @@ impl Town {
             maker,
             rest: [0; 3],
             hands,
+            unseen: false,
         };
         town.tidy();
         town.rest = town.free();
@@ -276,7 +279,7 @@ impl Town {
         self.hands.speaks.clear();
         let setting = Setting {
             directory: directory.as_bytes(),
-            entered: self.node.now(),
+            entered: (!self.unseen).then(|| self.node.now()),
             build: "0.1.0-test",
         };
         let ended = run(&mut self.hands, &asked, &setting, |_| None);

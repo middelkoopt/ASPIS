@@ -34,10 +34,16 @@ pub const FOUND: usize = 4_096;
 /// nobody can answer any more, and that means no.
 pub const HELD: usize = 32;
 
+/// Octets of a line that has surely come in a message, and not through the memory
+/// for long answers. That one is overwritten behind each line that is longer.
+pub const SHORT: usize = 512;
+
 /// How many changes `stcode -u` lists, the newest.
 pub const UNKNOWN: usize = 32;
-/// Octets of a command's text that is kept for `stcode`, and of what dm is told
-/// of a change.
+/// Octets of a command's text that is kept for `stcode`. That is as much as a part
+/// of a line can name in dm, so what is whole can be chosen.
+pub const KEPT: usize = 1_024;
+/// Octets of what dm is told of a change.
 pub const TEXT: usize = pad::consts::MAX_CHANGE as usize;
 
 /// Room for a request to dm, with its header: one line as long as they get, or

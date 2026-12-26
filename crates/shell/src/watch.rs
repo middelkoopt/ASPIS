@@ -11,6 +11,10 @@
 //!
 //! - **One job at a time.** Lines that were typed ahead wait in dm, in their
 //!   order.
+//! - **When a line was entered** is when a turn first sees it wait. dm rings for
+//!   each, also while another runs, and `read` doesn't say it. Of a line that
+//!   may have waited unseen, nobody knows it: after a call to dm that failed,
+//!   and when a new run of the shell gets a pad that has lines already.
 //! - **A STOP ends what runs when it is seen.** With nothing running it does
 //!   nothing, and no later line is stopped by it. Lines that wait stay.
 //! - **A job that doesn't end** within [`GRACE`] of a STOP, or of its own time,
@@ -28,7 +32,7 @@ use aspis_session::{Caller, Kernel};
 
 use crate::{
     between::{Bells, Between, Receives, Said, Sends, Work},
-    limits::{AGAIN, CANCEL_EVERY, GRACE, HELD, TAB},
+    limits::{AGAIN, CANCEL_EVERY, GRACE, HELD, SHORT, TAB},
     pad::{Now, Pad, Trouble},
 };
 
@@ -79,6 +83,9 @@ struct Question {
     before: u32,
 }
 
+/// A line, and the count at which it was entered, if somebody saw that.
+type Typed = (String, Option<u64>);
+
 /// See the [module](self).
 pub struct Watch<'a, K: Kernel + 'a> {
     parts: Parts<'a, K>,
@@ -86,8 +93,16 @@ pub struct Watch<'a, K: Kernel + 'a> {
     begun: bool,
     /// dm's number of the last line that was taken.
     after: u64,
-    /// Lines that were taken before their turn, with when.
-    held: VecDeque<(String, u64)>,
+    /// The answer to the last `read` was lost, so dm may have given a line that
+    /// nobody has.
+    unread: bool,
+    /// The last call of `state` had an answer, so whatever is new since came just
+    /// now.
+    looked: bool,
+    /// When each line was entered that waits in dm, if that is known.
+    came: VecDeque<Option<u64>>,
+    /// Lines that were taken before their turn, with the same.
+    held: VecDeque<Typed>,
     jobs: u64,
     job: Option<Job>,
     /// How many STOPs and Tabs were seen.
@@ -103,6 +118,9 @@ impl<'a, K: Kernel + 'a> Watch<'a, K> {
             parts,
             begun: false,
             after: 0,
+            unread: false,
+            looked: false,
+            came: VecDeque::with_capacity(HELD),
             held: VecDeque::with_capacity(HELD),
             jobs: 0,
             job: None,
@@ -193,12 +211,17 @@ impl<'a, K: Kernel + 'a> Watch<'a, K> {
     }
 
     fn asks_dm(&mut self) -> Result<(), Trouble> {
-        let Some(pad) = self.parts.pad.state()? else {
+        let state = self.parts.pad.state();
+        let looked = core::mem::replace(&mut self.looked, state.is_ok());
+        let Some(pad) = state? else {
             return Ok(());
         };
         if pad.closed {
             return Err(Trouble::Over);
         }
+        let came = looked.then(|| self.now());
+        let waiting = (pad.waiting as usize).min(HELD);
+        self.came.resize(waiting, came);
         if !core::mem::replace(&mut self.begun, true) {
             self.hands_over(Work::Begin);
         }
@@ -208,7 +231,7 @@ impl<'a, K: Kernel + 'a> Watch<'a, K> {
         if self.job.is_some() {
             return Ok(());
         }
-        let waits = !self.held.is_empty() || pad.waiting > 0;
+        let waits = !self.held.is_empty() || pad.waiting > 0 || self.unread;
         if waits {
             return self.takes_a_line();
         }
@@ -249,7 +272,7 @@ impl<'a, K: Kernel + 'a> Watch<'a, K> {
 
     /// Looks for the answer to a question among the lines that wait.
     fn answers(&mut self, pad: &Now) -> Result<(), Trouble> {
-        for _ in 0..pad.waiting {
+        for _ in 0..pad.waiting.saturating_add(self.unread.into()) {
             let Some(question) = self.question() else {
                 return Ok(());
             };
@@ -259,11 +282,11 @@ impl<'a, K: Kernel + 'a> Watch<'a, K> {
                 self.answer(number, false);
                 return Ok(());
             }
-            let Some(line) = self.read()? else {
+            let Some((line, came)) = self.read()? else {
                 return Ok(());
             };
             if is_early {
-                self.held.push_back((line, self.now()));
+                self.held.push_back((line, came));
                 if let Some(question) = self.question() {
                     question.before -= 1;
                 }
@@ -285,13 +308,24 @@ impl<'a, K: Kernel + 'a> Watch<'a, K> {
         self.hands_over(Work::Answer { question, yes });
     }
 
-    /// The next line, if one waits in dm.
-    fn read(&mut self) -> Result<Option<String>, Trouble> {
-        let Some((number, line)) = self.parts.pad.read(self.after)? else {
+    /// The next line, if one waits in dm, and when it was entered.
+    fn read(&mut self) -> Result<Option<Typed>, Trouble> {
+        let read = self.parts.pad.read(self.after);
+        // Until the next long answer it would lie where this one came.
+        if !matches!(&read, Ok(line) if line.as_ref().is_none_or(|(_, line)| line.len() <= SHORT)) {
+            self.parts.pad.wipe();
+        }
+        let was_lost = core::mem::replace(&mut self.unread, read.is_err());
+        if was_lost || self.unread {
+            // Nobody can say any more which of them it is that dm counts.
+            self.came.clear();
+            self.looked = false;
+        }
+        let Some((number, line)) = read? else {
             return Ok(None);
         };
         self.after = number;
-        Ok(Some(line))
+        Ok(Some((line, self.came.pop_front().flatten())))
     }
 
     /// Hands over the next line, of those that were typed first.
@@ -299,7 +333,7 @@ impl<'a, K: Kernel + 'a> Watch<'a, K> {
         let (text, entered) = match self.held.pop_front() {
             Some(held) => held,
             None => match self.read()? {
-                Some(line) => (line, self.now()),
+                Some(read) => read,
                 None => return Ok(()),
             },
         };
@@ -309,7 +343,11 @@ impl<'a, K: Kernel + 'a> Watch<'a, K> {
     }
 
     fn completes(&mut self, pad: &Now) -> Result<(), Trouble> {
-        let input = self.parts.pad.input()?;
+        let input = self.parts.pad.input();
+        if !matches!(&input, Ok(input) if input.text.len() <= SHORT) {
+            self.parts.pad.wipe();
+        }
+        let input = input?;
         let job = self.begins(true, TAB);
         self.hands_over(Work::Tab {
             job,

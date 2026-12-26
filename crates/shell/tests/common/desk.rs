@@ -43,7 +43,7 @@ use aspis_session::{
 use aspis_shell::{
     between::{Bells, Between},
     hands::{self, Hands},
-    limits::{COMMAND_ANSWER, PAD_ANSWER, REQUEST},
+    limits::{COMMAND_ANSWER, PAD_ANSWER, REQUEST, SHORT},
     pad::{Pad, bind},
     watch::{self, End, Next, Watch},
     work::Worker,
@@ -69,6 +69,8 @@ pub const SIZE: Size = Size {
     rows: 40,
 };
 const PAGE: usize = 4_096;
+// With its header, an answer with such a line is still a message.
+const _: () = assert!(SHORT + 128 < aspis_call::MAX_INLINE);
 /// The slot of the shell's grant, and those of its own objects.
 const GRANT: u64 = 1;
 const BELLS: [u64; 2] = [2, 3];
@@ -123,7 +125,8 @@ impl Process {
     fn long(&self, answer: usize, out: Option<u64>) -> Long<'static, Thread> {
         Long {
             copier: self.k.copier(pages(answer) as u64 + 1),
-            answer: Vec::leak(vec![0; answer]),
+            // The shell's own, as in its program.
+            answer: is_shells(true, || Vec::leak(vec![0; answer])),
             out: out.map(|index| self.buffer(index, REQUEST)),
         }
     }
@@ -244,6 +247,9 @@ fn is_shells<R>(yes: bool, does: impl FnOnce() -> R) -> R {
 /// What a test wants to happen.
 type Happens = Box<dyn FnOnce(&Rc<Shared>)>;
 
+/// Nobody may ever cancel there.
+static NOBODY: Between = Between::new();
+
 /// What a dead thread unwinds with.
 struct Dead;
 
@@ -356,9 +362,16 @@ impl Shared {
             run.due.set(at);
             let of = self.clone();
             self.node.at(at, move || {
-                if run.due.get() == at {
-                    of.turn(&run);
+                if run.due.get() != at {
+                    return;
                 }
+                if of.pads.try_borrow_mut().is_err() {
+                    // Time passes while dm answers, since that answer is to come
+                    // too late. dm takes no other call then.
+                    run.due.set(u64::MAX);
+                    return of.turn_at(at + 10);
+                }
+                of.turn(&run);
             });
         }
     }
@@ -594,15 +607,32 @@ impl Desk {
         self.transcript();
     }
 
-    /// The answer to the next call of `log_out` doesn't reach the shell.
-    pub fn loses_the_log_out(&self) {
+    /// The next calls of dm's method `N` by a thread of the shell's go wrong so,
+    /// one after the other: the second thread's, or the first's.
+    pub fn at_dm<const N: u16>(&self, is_second: bool, faults: &[Fault]) {
+        fn arm<const N: u16>(between: &'static Between, k: Thread, mut faults: Vec<Fault>) {
+            let next = k.clone();
+            k.before(
+                |op| matches!(op, Op::Call(sent) if sent.method() == N),
+                move || {
+                    // While somebody may cancel, it is a call of a command's.
+                    let fault = (!between.is_open()).then(|| faults.remove(0));
+                    if !faults.is_empty() {
+                        arm::<N>(between, next, faults);
+                    }
+                    fault
+                },
+            );
+        }
         let run = self.shared.run().expect("a shell");
-        let number = pad::methods::log_out::INFO.number;
-        assert_eq!(number, 17);
-        run.second.before(
-            |op| matches!(op, Op::Call(sent) if sent.method() == 17),
-            || Some(Fault::Exit),
-        );
+        let k = if is_second {
+            &run.second
+        } else {
+            // It calls nobody but dm, whatever the second one is at.
+            &run.process.k
+        };
+        let between = if is_second { run.between } else { &NOBODY };
+        arm::<N>(between, k.clone(), faults.to_vec());
     }
 
     /// The same before there is a pad.

@@ -119,6 +119,19 @@ impl<'a, K: Kernel + 'a> Names<'a, K> {
         })
     }
 
+    /// What the entry `name` of an open directory is. **No path is resolved
+    /// here,** and a link isn't followed.
+    pub fn entry(parent: &mut Client<'a, K>, name: &[u8], until: Until) -> Result<End, Failed> {
+        let (answer, _) = walk(parent, name, &CallOptions::new(until.deadline()))?;
+        match answer {
+            Answer::Directory => Ok(End::Directory),
+            Answer::Object => Ok(End::Object),
+            Answer::Link { consumed, .. } if consumed == name.len() => Ok(End::Link),
+            Answer::Link { .. } => Err(Failed::Path(Error::BadAnswer)),
+            Answer::Elsewhere => Err(Failed::Path(Error::Elsewhere)),
+        }
+    }
+
     /// Makes a call with the last part of a path
     /// ([`Namespace::resolve`]).
     pub fn resolve<T>(

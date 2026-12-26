@@ -118,7 +118,12 @@ type Case = Box<dyn FnOnce(&mut Desk)>;
 #[test]
 fn a_passphrase_at_the_wrong_place_is_in_no_memory_afterwards() {
     let line = |text: String| move |desk: &mut Desk| drop(desk.line(&text));
-    let cases: [(&str, Case); 7] = [
+    // It comes through the memory for long answers then, and not in a message.
+    let long = |text: &str| format!("{} {text}", "ld x;".repeat(400));
+    let long_line = long(PHRASE);
+    let long_tab = long(&format!("crd {PHRASE}"));
+    let early = long_line.clone();
+    let cases: [(&str, Case); 10] = [
         ("a command", Box::new(line(PHRASE.into()))),
         ("a fault", Box::new(line(format!("ld | {PHRASE} | 'x")))),
         (
@@ -142,6 +147,24 @@ fn a_passphrase_at_the_wrong_place_is_in_no_memory_afterwards() {
                 desk.enter("shut");
                 desk.enter(PHRASE);
                 desk.shared.answers(desk.pad, "y");
+                desk.run();
+            }),
+        ),
+        ("a long line", Box::new(line(long_line))),
+        (
+            "a long line, typed ahead of a question",
+            Box::new(move |desk| {
+                desk.enter("shut");
+                desk.enter(&early);
+                desk.shared.answers(desk.pad, "y");
+                desk.run();
+            }),
+        ),
+        (
+            "a Tab in a long line",
+            Box::new(move |desk| {
+                desk.shared.types(desk.pad, &long_tab);
+                desk.shared.acts(desk.pad, Action::Complete);
                 desk.run();
             }),
         ),

@@ -108,6 +108,9 @@ pub enum Instead {
     Fails,
     /// Its pages lead back to themselves.
     Circles,
+    /// The node does what it is asked, and says that the server behind it gave
+    /// no answer.
+    NoAnswer,
 }
 
 /// The server (module docs). A test sets what it is to say.
@@ -380,8 +383,18 @@ impl StandIn {
                 RpcError::MethodNotGranted(MethodNotGranted { unknown_: u() })
             }
             Some(Instead::Fails) => RpcError::Internal(Internal { unknown_: u() }),
-            Some(Instead::Circles) | None => return Ok(()),
+            Some(Instead::Circles | Instead::NoAnswer) | None => return Ok(()),
         }))
+    }
+
+    /// At the end of each of the node's methods.
+    fn is_answered<'a>(&self) -> Result<(), Fail<'a, Error<'a>>> {
+        match self.instead {
+            Some(Instead::NoAnswer) => Err(Fail::app(Error::NoAnswer(detail::NoAnswer {
+                unknown_: u(),
+            }))),
+            _ => Ok(()),
+        }
     }
 
     fn circles(&self) -> bool {
@@ -437,6 +450,7 @@ impl node::Server for StandIn {
         _: m::time::Request<'a>,
     ) -> Answer<'a, m::time::Reply<'a>> {
         self.answers()?;
+        self.is_answered()?;
         Ok(m::time::Reply {
             state: self.state,
             time: self.now.map(date),
@@ -468,6 +482,7 @@ impl node::Server for StandIn {
             })));
         }
         self.set = Some((req.time.seconds, req.at));
+        self.is_answered()?;
         Ok(m::set_time::Reply {
             number: 1,
             unknown_: u(),
@@ -480,6 +495,7 @@ impl node::Server for StandIn {
         _: m::network::Request<'a>,
     ) -> Answer<'a, m::network::Reply<'a>> {
         self.answers()?;
+        self.is_answered()?;
         Ok(m::network::Reply {
             link_up: true,
             addresses: Seq::Slice(&self.addresses),
@@ -494,6 +510,7 @@ impl node::Server for StandIn {
         req: m::servers::Request<'a>,
     ) -> Answer<'a, m::servers::Reply<'a>> {
         self.answers()?;
+        self.is_answered()?;
         let from = usize::from(req.from).min(SERVERS.len());
         let now = self.now;
         self.servers = from_fn(|n| server(from + n, now));
@@ -512,6 +529,7 @@ impl node::Server for StandIn {
         req: m::logs::Request<'a>,
     ) -> Answer<'a, m::logs::Reply<'a>> {
         self.answers()?;
+        self.is_answered()?;
         if req.since.is_some() && self.now.is_none() {
             return Err(Fail::app(Error::NoDate(detail::NoDate { unknown_: u() })));
         }
@@ -570,6 +588,7 @@ impl node::Server for StandIn {
             })));
         }
         self.shut = Some(req.kind);
+        self.is_answered()?;
         Ok(m::shutdown::Reply { unknown_: u() })
     }
 }

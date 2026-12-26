@@ -95,7 +95,7 @@ pub struct Choice<'a> {
 pub struct Put {
     pub change: Option<Change>,
     /// The choices as they can be typed, in the order of their octets, if there
-    /// is more than one.
+    /// is more than one, or may be ([`put_some`]).
     pub shown: Vec<String>,
     /// How many more there are.
     pub more: usize,
@@ -355,30 +355,17 @@ impl Under {
 /// What Tab makes of the choices for what stands under the cursor of `line`.
 /// Those that don't begin as it was typed, or are no names, don't count.
 pub fn put(line: &str, under: &Under, choices: &[Choice<'_>]) -> Result<Put, NoMemory> {
-    let mut fitting: Vec<Choice<'_>> = Vec::new();
-    fitting.try_reserve_exact(choices.len())?;
-    fitting.extend(choices.iter().filter(|choice| under.takes(choice.name)));
-    fitting.sort_unstable_by_key(|choice| (choice.name, choice.is_directory));
-    fitting.dedup_by_key(|choice| choice.name);
+    let fitting = fitting(under, choices)?;
     let (Some(first), Some(last)) = (fitting.first(), fitting.last()) else {
         return Ok(Put::default());
     };
 
-    let mut put = Put::default();
     let is_one = fitting.len() == 1;
-    if !is_one {
-        let shown = fitting.len().min(CHOICES);
-        put.more = fitting.len() - shown;
-        put.shown.try_reserve_exact(shown)?;
-        for choice in fitting.iter().take(shown) {
-            let mut name = word(choice.name)?;
-            if choice.is_directory {
-                name.try_reserve(1)?;
-                name.push('/');
-            }
-            put.shown.push(name);
-        }
-    }
+    let mut put = if is_one {
+        Put::default()
+    } else {
+        shown(&fitting)?
+    };
     // They are in order, so what the first and the last share, all do.
     let same = shared(first.name, last.name);
     if !is_one && same.len() <= under.begins().len() {
@@ -415,6 +402,40 @@ pub fn put(line: &str, under: &Under, choices: &[Choice<'_>]) -> Result<Put, NoM
             text,
             cursor,
         });
+    }
+    Ok(put)
+}
+
+/// The same if there may be more choices than these, since whoever has them
+/// didn't tell all. **Nothing goes into the line then:** what these have in
+/// common the others needn't have, and a single one would look like the only one.
+pub fn put_some(under: &Under, choices: &[Choice<'_>]) -> Result<Put, NoMemory> {
+    shown(&fitting(under, choices)?)
+}
+
+/// The choices that Tab may take, each once, in the order of their octets.
+fn fitting<'c>(under: &Under, choices: &[Choice<'c>]) -> Result<Vec<Choice<'c>>, NoMemory> {
+    let mut fitting: Vec<Choice<'_>> = Vec::new();
+    fitting.try_reserve_exact(choices.len())?;
+    fitting.extend(choices.iter().filter(|choice| under.takes(choice.name)));
+    fitting.sort_unstable_by_key(|choice| (choice.name, choice.is_directory));
+    fitting.dedup_by_key(|choice| choice.name);
+    Ok(fitting)
+}
+
+/// Shows them, as many as Tab shows.
+fn shown(fitting: &[Choice<'_>]) -> Result<Put, NoMemory> {
+    let mut put = Put::default();
+    let shown = fitting.len().min(CHOICES);
+    put.more = fitting.len() - shown;
+    put.shown.try_reserve_exact(shown)?;
+    for choice in fitting.iter().take(shown) {
+        let mut name = word(choice.name)?;
+        if choice.is_directory {
+            name.try_reserve(1)?;
+            name.push('/');
+        }
+        put.shown.push(name);
     }
     Ok(put)
 }

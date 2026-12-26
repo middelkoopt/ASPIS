@@ -5,6 +5,8 @@
 
 mod common;
 
+use std::{cell::Cell, rc::Rc};
+
 use aspis_interfaces::aspis::node::v1::types::Kind;
 use aspis_pad::taste::Action;
 use common::desk::Desk;
@@ -69,35 +71,26 @@ fn a_y_before_the_question_answers_nothing_at_any_step() {
     for n in 0.. {
         let mut desk = Desk::new();
         let pad = desk.pad;
+        // Whether the question stood in the pad when the `y` was entered.
+        let is_below = Rc::new(Cell::new(None));
+        let seen = is_below.clone();
         desk.at_step(n, move |of| {
-            let asked = of
-                .pads
-                .borrow()
-                .pads
-                .get(pad)
-                .unwrap()
-                .text()
-                .transcript()
-                .end();
+            let pads = of.pads.borrow();
+            let all = pads.pads.get(pad).unwrap().text().transcript();
+            let mut lines = (0..all.end()).filter_map(|n| all.line(n));
+            seen.set(Some(lines.any(|line| line.text() == ASKS)));
+            drop(pads);
             of.enter(pad, "y");
             of.turns_now();
-            assert!(asked < 100);
         });
         // The question's own answer comes long after.
         let (of, node) = (desk.shared.clone(), desk.shared.node.clone());
         node.at(node.now() + 9_000, move || of.enter(pad, "n"));
         desk.enter("shut");
-        let before = desk.seen();
         desk.run();
-        let shown = desk.shown();
-        let at = shown
-            .iter()
-            .position(|line| line == ASKS)
-            .expect("a question");
-        let _ = before;
+        assert!(desk.shown().iter().any(|line| line == ASKS), "a question");
         if is_shut(&desk) {
-            // It was entered below the question.
-            assert_eq!(at, 0);
+            assert_eq!(is_below.get(), Some(true), "step {n}");
             reached[1] += 1;
         } else {
             reached[0] += 1;
