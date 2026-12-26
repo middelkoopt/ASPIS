@@ -13,7 +13,7 @@ use aspis_interfaces::aspis::{
 };
 use aspis_node_manager::{
     Told,
-    behind::{NotSet, NotShut},
+    behind::{NotSet, NotShut, TOGETHER, WITHIN},
     serve::Did,
 };
 use aspis_session::{
@@ -461,7 +461,7 @@ fn others_that_dont_answer() {
     let mut c = w.may(&["time", "network", "servers", "set_time", "logs", "shutdown"]);
     assert!(time(&mut c).is_ok());
     w.others_stop();
-    let within = aspis_node_manager::behind::WITHIN / 1_000_000;
+    let within = WITHIN / 1_000_000;
     for (name, _, call) in METHODS {
         let began = w.node.now();
         assert_eq!(call(&mut c), Err(no_answer()), "{name}");
@@ -483,6 +483,47 @@ fn others_that_dont_answer() {
     for (name, _, call) in METHODS {
         assert_eq!(call(&mut c), Ok(()), "{name}");
     }
+}
+
+/// **Many slow answers are no longer than one request may take.** The root
+/// server's take 2.5 s each, and the names of all servers come in more of them
+/// than fit. What came stays, so whoever asks again has the log in the end.
+#[test]
+fn others_that_are_slow() {
+    let mut w = World::new();
+    let names: Vec<String> = (0..32).map(|n| format!("server-{n}")).collect();
+    w.script.borrow_mut().entries = names.iter().map(|n| Shown::named(n)).collect();
+    w.paper.write(Some(20), Rung::INFO, "a line");
+    let mut c = w.may(&["servers", "logs"]);
+    let slow = |w: &World| w.script.borrow_mut().slow = vec![2_500; 50].into();
+    let most = TOGETHER / 1_000_000;
+    let mut tries = 0;
+    loop {
+        slow(&w);
+        let began = w.node.now();
+        let got = logs(&mut c, 9);
+        assert!(w.node.now() - began <= most);
+        tries += 1;
+        if got == Ok(1) {
+            break;
+        }
+        assert_eq!(got, Err(no_answer()));
+        assert!(tries < 10, "{:?}", w.came());
+    }
+    let came = w.came();
+    let mut pages: Vec<_> = came.iter().filter(|c| c.starts_with("status")).collect();
+    let asked = pages.len();
+    pages.sort();
+    pages.dedup();
+    // The one that a request had no time for is asked again.
+    assert!(tries > 1 && asked < pages.len() + tries, "{came:?}");
+    // The servers come as far as there is time, with where to go on.
+    slow(&w);
+    let began = w.node.now();
+    let (page, next) = servers(&mut c, 0).unwrap();
+    assert!(w.node.now() - began <= most);
+    assert_eq!(next, Some(page.len() as u16));
+    assert!(!page.is_empty());
 }
 
 /// The log says who: whom the check let through last.

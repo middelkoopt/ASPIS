@@ -15,9 +15,9 @@ mod site;
 
 use std::{cell::RefCell, rc::Rc};
 
-use aspis_enforce::{Bounds, Config, Enforcer, Node as TheNode, client};
+use aspis_enforce::{Config, Enforcer, Node as TheNode, client};
 use aspis_interfaces::aspis::node::v1::{self as node, methods as m, types as t};
-use aspis_node_manager::Own;
+use aspis_node_manager::{Own, serve::BOUNDS};
 use aspis_object_id::ObjectId;
 use aspis_session::{
     Buffer, Caller, Kernel as _, Long, Session, Space, TokenBinder, Until, Want,
@@ -103,7 +103,7 @@ impl Place {
                 timing: T,
                 node: this_node(),
                 trusted: Vec::new(),
-                bounds: Bounds::DEFAULT,
+                bounds: BOUNDS,
             };
             let own = Own {
                 node: own.node,
@@ -356,6 +356,29 @@ fn a_right_that_is_gone() {
     assert!(place.world.came().is_empty() && place.world.told().is_empty());
     let mut session = place.binds(Some(ADMINISTRATOR), &LOOKS).unwrap();
     assert_eq!(time(&mut session), Ok(()));
+}
+
+/// **One person can't keep all others out.** Everybody comes through the same
+/// program, with one grant, whose sessions are bounded together. A guest who
+/// asks for the time again and again and closes nothing ends their own oldest
+/// sessions, and an administrator still shuts the node down.
+#[test]
+fn a_person_who_leaves_sessions_open() {
+    let mut place = Place::new(PEOPLED);
+    let [time, .., shutdown] = METHODS.map(|(_, call)| call);
+    let mut all = Vec::new();
+    for _ in 0..40 {
+        all.push(place.binds(Some(GUEST), &["time"]).unwrap());
+        // The program does what is due between any two requests.
+        (place.world.tend)();
+    }
+    let mut session = place.binds(Some(ADMINISTRATOR), &["shutdown"]).unwrap();
+    assert_eq!(shutdown(&mut session), Ok(()));
+    let of_guest: Vec<_> = all.iter_mut().map(time).collect();
+    let (old, new) = of_guest.split_at(40 - BOUNDS.sessions_of_one);
+    assert!(new.iter().all(|r| *r == Ok(())), "{of_guest:?}");
+    let ended = Err("session_ended".to_string());
+    assert!(old.iter().all(|r| *r == ended), "{of_guest:?}");
 }
 
 /// The tree as the ceremony leaves it has no key for tokens, so nobody's are

@@ -5,8 +5,9 @@
 //! and turns every answer into what `aspis.node` says.
 //!
 //! **Every call ends.** It has [`WITHIN`], or less if the person's request
-//! ends sooner. A server that doesn't answer in time costs an answer of
-//! `no_answer`, and the next request tries again.
+//! ends sooner. All calls for one request have [`TOGETHER`], since everybody
+//! else waits meanwhile. A server that doesn't answer in time costs an answer
+//! of `no_answer`, and the next request tries again.
 //!
 //! **A session that is gone is bound anew once,** as after a restart of the
 //! time service. The two of the root server's came with the start, and nothing
@@ -44,6 +45,9 @@ use idl_rt::{
 /// How long another server may take for one call, with a new bind before it,
 /// in nanoseconds.
 pub const WITHIN: u64 = 3 * SECOND;
+/// The same for all calls of one request. The log needs the names of all
+/// servers, a page at a time, and the date.
+pub const TOGETHER: u64 = 10 * SECOND;
 
 /// The node manager's name in the other servers' logs.
 const LABEL: &str = "node";
@@ -129,10 +133,14 @@ impl<'a, K: Kernel> Held<'a, K> {
     fn call<T, X>(
         &mut self,
         caller: &Caller<'a, K>,
+        until: u64,
         mut call: impl FnMut(Session<'a, K>, &CallOptions) -> (Session<'a, K>, Result<T, Ended<X>>),
     ) -> Result<T, Option<X>> {
         let now = caller.kernel.now();
-        let by = now.saturating_add(caller.timing.counts(WITHIN));
+        if now >= until {
+            return Err(None);
+        }
+        let by = now.saturating_add(caller.timing.counts(WITHIN)).min(until);
         let options = CallOptions::new(Until::At(by).deadline());
         for _ in 0..2 {
             let (session, was_there) = match self.session.take() {
@@ -165,14 +173,16 @@ impl<'a, K: Kernel> Held<'a, K> {
 macro_rules! ask {
     ($self:ident.$held:ident, $of:ident.$method:ident($request:expr), is_read: $is_read:expr,
      $got:expr, $said:expr) => {
-        $self.$held.call(&$self.caller, |channel, options| {
-            let mut client = $of::Client { channel };
-            let got = match client.$method(options, $request) {
-                Ok(reply) => Ok($got(reply)),
-                Err(e) => Err(Ended::of(&e, $is_read, $said)),
-            };
-            (client.channel, got)
-        })
+        $self
+            .$held
+            .call(&$self.caller, $self.until, |channel, options| {
+                let mut client = $of::Client { channel };
+                let got = match client.$method(options, $request) {
+                    Ok(reply) => Ok($got(reply)),
+                    Err(e) => Err(Ended::of(&e, $is_read, $said)),
+                };
+                (client.channel, got)
+            })
     };
 }
 
@@ -258,6 +268,8 @@ pub struct Given<'a, K: Kernel> {
 /// The other servers (module docs).
 pub struct Others<'a, K: Kernel> {
     pub caller: Caller<'a, K>,
+    /// The count at which the time of the request that is served is over.
+    until: u64,
     time: Held<'a, K>,
     control: Held<'a, K>,
     network: Held<'a, K>,
@@ -270,12 +282,20 @@ impl<'a, K: Kernel> Others<'a, K> {
     pub fn new(caller: &Caller<'a, K>, given: Given<'a, K>) -> Self {
         Others {
             caller: caller.clone(),
+            until: 0,
             time: Held::bound(given.time, &time::META, "read"),
             control: Held::bound(given.control, &control::META, "confirm"),
             network: Held::bound(given.network, &udp::META, "observe"),
             status: Held::given(given.status, &status::META, "read"),
             root: Held::given(given.root, &root::META, "shutdown"),
         }
+    }
+
+    /// A request begins, whose calls have [`TOGETHER`]. Before the first nobody
+    /// is asked anything.
+    pub fn begin(&mut self) {
+        let now = self.caller.kernel.now();
+        self.until = now.saturating_add(self.caller.timing.counts(TOGETHER));
     }
 
     pub fn time(&mut self) -> Result<Dated, NoAnswer> {

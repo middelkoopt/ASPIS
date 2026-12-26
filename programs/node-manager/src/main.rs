@@ -42,11 +42,11 @@ use core::cell::Cell;
 
 use aspis_call::loans::Loan;
 use aspis_driver::{Process, limit, say, server::offer_lifecycle, with};
-use aspis_enforce::{Bounds, Config, Enforcer, Node, client};
+use aspis_enforce::{Config, Enforcer, Node, client};
 use aspis_interfaces::aspis::{root::v1 as root, status::v1 as status};
 use aspis_node_manager::{
     Desk, Given, Others, Own,
-    serve::{BUFFER, LIFECYCLE, LIMITS, SERVED, SHARES, Sessions},
+    serve::{BOUNDS, BUFFER, LIFECYCLE, LIMITS, SERVED, SHARES, Sessions},
 };
 use aspis_object_id::ObjectId;
 use aspis_random::DRAW;
@@ -143,7 +143,7 @@ fn serve(p: &mut Process<'_, '_>, node: ObjectId) -> ! {
         node,
         // Nobody uses a node without a token, and nobody from another node.
         trusted: Vec::new(),
-        bounds: Bounds::DEFAULT,
+        bounds: BOUNDS,
     };
     let is_set = Rc::new(Cell::new(false));
     let rings = Rings {

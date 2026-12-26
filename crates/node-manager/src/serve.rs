@@ -20,7 +20,7 @@ use aspis_call::{
     stream::{BatchWriter, EndReason},
     streams::{Pulled, Source},
 };
-use aspis_enforce::Things;
+use aspis_enforce::{Bounds, Things, limits};
 use aspis_interfaces::aspis::{
     lifecycle::v1 as lifecycle,
     node::v1::{
@@ -40,7 +40,7 @@ use idl_rt::{
 };
 
 use crate::{
-    behind::{Dated, Entry, NoAnswer, NotSet, NotShut, Others, date, list},
+    behind::{Dated, Entry, NoAnswer, NotSet, NotShut, Others, TOGETHER, date, list},
     logs::{Names, Page, Ring, Search, Unreadable},
 };
 
@@ -90,6 +90,30 @@ pub const LIMITS: Limits = Limits {
     spare_replies: 0,
     expiry_per_message: 4,
 };
+
+/// Its bounds of the check, at which one person has a few of the places of
+/// [`LIMITS`], one for each command that they run, and never all of them.
+pub const BOUNDS: Bounds = Bounds {
+    sessions_of_one: 6,
+    ..Bounds::DEFAULT
+};
+const _: () = assert!(2 * BOUNDS.sessions_of_one < LIMITS.badges.max as usize);
+
+/// The longest that it may be away from its endpoint in one turn, in
+/// nanoseconds: the check of a bind, or that of a use and what the request then
+/// asks of other servers, with a second for its own work.
+pub const LONGEST_TURN: u64 = {
+    let bind = limits::BIND + limits::CALL;
+    let using = limits::USE + limits::CALL + TOGETHER;
+    let longer = if bind > using { bind } else { using };
+    longer + limits::SECOND
+};
+/// In how long it must answer that it still takes calls (ADR 0082, rule 7), in
+/// milliseconds: more than two such turns, with what the check has due after
+/// each.
+pub const LIVENESS_MS: u32 = 60_000;
+const _: () =
+    assert!(2 * (LONGEST_TURN + limits::CALL) < LIVENESS_MS as u64 * (limits::SECOND / 1_000));
 
 /// The call runtime's server, with the tables that [`LIMITS`] needs.
 pub type Sessions<'s, U, K = aspis_session::Rt> =
@@ -248,6 +272,8 @@ pub struct Desk<'a, K: Kernel, O> {
     /// The servers' names, once somebody read the log. They stay the same as
     /// long as the node runs.
     names: Vec<String>,
+    /// The place of the next page of them. None once all are known.
+    unnamed: Option<u16>,
     who: Who,
 }
 
@@ -261,6 +287,7 @@ impl<'a, K: Kernel, O: Outside> Desk<'a, K, O> {
             others,
             outside,
             names: Vec::new(),
+            unnamed: Some(0),
             who: own.who.clone(),
         }
     }
@@ -275,19 +302,15 @@ impl<'a, K: Kernel, O: Outside> Desk<'a, K, O> {
         self.outside.tell(&Told { who, did });
     }
 
-    /// Every entry's name, by its place.
+    /// Every entry's name, by its place. **What was learned stays,** so if a
+    /// request's time is too short for all, the next one goes on from there.
     fn learn_names(&mut self) -> Result<(), NoAnswer> {
-        if !self.names.is_empty() {
-            return Ok(());
-        }
-        let (mut names, mut from) = (Vec::new(), Some(0));
-        while let Some(at) = from {
+        while let Some(at) = self.unnamed {
             let (entries, next) = self.others.entries(at)?;
-            names.extend(entries.into_iter().map(|e| e.name));
+            self.names.extend(entries.into_iter().map(|e| e.name));
             // Each page goes on behind the last.
-            from = next.filter(|next| *next > at);
+            self.unnamed = next.filter(|next| *next > at);
         }
-        self.names = names;
         Ok(())
     }
 }
@@ -408,7 +431,12 @@ impl<K: Kernel, O: Outside> node::Server for Desk<'_, K, O> {
         let (mut servers, mut next) = (Vec::new(), Some(req.from));
         let most = MAX_SERVERS as usize;
         while let Some(from) = next {
-            let (entries, then) = self.others.entries(from).map_err(|NoAnswer| no_answer())?;
+            let (entries, then) = match self.others.entries(from) {
+                Ok(page) => page,
+                // Whoever asks has what there is, and goes on from there.
+                Err(NoAnswer) if !servers.is_empty() => break,
+                Err(NoAnswer) => return Err(no_answer()),
+            };
             let more = then.filter(|then| *then > from);
             // Whole pages of the root server's, so that its places are these.
             if servers.len().saturating_add(entries.len()) > most {
@@ -520,6 +548,7 @@ impl<K: Kernel, O: Outside> Service<CSlot> for Desk<'_, K, O> {
             // A shutdown loses nothing of it.
             return lifecycle::dispatch(&mut Idle, req, resp);
         }
+        self.others.begin();
         node::dispatch(self, req, resp);
     }
 }
