@@ -306,7 +306,7 @@ fn below_the_root(
     guest: &mut Program,
 ) -> ObjectId {
     let services = people.ld(p, administrator, "/services");
-    assert_eq!(services, Ok(3), "the servers that run");
+    assert_eq!(services, Ok(2), "the servers that run");
     assert!(
         people
             .ld(p, administrator, "/")
@@ -415,7 +415,7 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     }
     still(p, &mut people, &mut administrator, &mut guest, ann);
     assert_eq!(people.crd(p, &mut administrator, DEEP, "box"), Ok(()));
-    assert_eq!(people.ld(p, &mut administrator, "/services"), Ok(3));
+    assert_eq!(people.ld(p, &mut administrator, "/services"), Ok(2));
     say!(p, "a new name service has the directories, and says so");
 
     let Ok((mut names, ..)) = people.names(&mut administrator, LIST) else {

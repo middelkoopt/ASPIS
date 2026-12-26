@@ -48,7 +48,7 @@ pub const FOUNDER: &str = "c8f8b3c6002085f7b2a534fafd6f6118";
 /// the check. A page is taken when it is first touched.
 const PAGES: (u32, u32) = (512, 1_024);
 /// The servers that run here and have a name in `/services`.
-const SERVICES: &str = "entropy,memory,names";
+pub const SERVICES: &str = "entropy,names";
 
 /// A core and a period: 5% of a core, on one that isn't production's
 /// (`names::CORE`). With two cores that one is the policy decision point's too,

@@ -1983,6 +1983,9 @@ fn the_checked_name_services_row() {
                 of("time", None, "read"),
             ]
         );
+        for runs in test_people::SERVICES.split(',') {
+            find(&m, runs);
+        }
         // Nobody whom it calls needs a name to start: they all come before it,
         // and none has a grant on it.
         for g in e.grants.iter() {
