@@ -4421,8 +4421,8 @@ fn lint() {
     // code, and its test trap module exists only in test builds
     // (`cfg(aspis_test_build)`). The time service reads the build's date.
     // `network-time`, the network server, the authorization service, its client
-    // and its stand-in, and the manager that checks tokens each on its own, as
-    // they are built (`programs::apart`).
+    // and its stand-in, the manager that checks tokens, and that client with
+    // that manager each on its own, as they are built (`programs::apart`).
     for (flavor, list) in [Flavor::Production, Flavor::Test]
         .into_iter()
         .flat_map(|flavor| {
@@ -4435,6 +4435,7 @@ fn lint() {
                 groups.push(vec![programs::NETWORK_SERVER]);
                 groups.push(vec![programs::NETWORK_SERVER_NODE]);
                 groups.push(vec![programs::TEST_ENTRY_AUTHZ]);
+                groups.push(vec![programs::TEST_ENTRY_CHAIN]);
             }
             groups
                 .into_iter()

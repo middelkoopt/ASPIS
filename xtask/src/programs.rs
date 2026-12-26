@@ -113,6 +113,7 @@ impl Program {
             (TEST_ENTRY_KEYS, TEST_ENTRY),
             (TEST_ENTRY_ENFORCE, TEST_ENTRY),
             (TEST_ENTRY_AUTHZ, TEST_ENTRY),
+            (TEST_ENTRY_CHAIN, TEST_ENTRY),
             (NETWORK_SERVER_NODE, NETWORK_SERVER),
         ];
         let first = twice.iter().find(|(again, _)| again.name == self.name);
@@ -208,6 +209,7 @@ const HEAP_PROGRAMS: &[Program] = &[
     AUTHZ_SERVER,
     TEST_ENTRY_AUTHZ,
     TEST_SCREEN,
+    TEST_ENTRY_CHAIN,
 ];
 
 /// The policy decision point (C26a).
@@ -364,6 +366,16 @@ pub const TEST_ENTRY_AUTHZ: Program = Program {
 };
 /// The feature that makes it so.
 const AUTHZ_CLIENT: &str = "aspis-test-entry/authz";
+
+/// The same with both: whoever founds a realm and changes it, the manager that
+/// checks tokens, and its client, for the runs in which the policy decision
+/// point has the real authorization service.
+pub const TEST_ENTRY_CHAIN: Program = Program {
+    name: "test-entry-chain",
+    ..TEST_ENTRY
+};
+/// The feature that makes it so.
+const WHOLE_CHAIN: &str = "aspis-test-entry/chain";
 
 /// The program that the clients of the drivers and of the IP server are.
 const TEST_DEVICE: Program = program("aspis-test-device", "test-device");
@@ -568,6 +580,24 @@ pub const AUTHZ_TEST: &[Program] = &[
     TIME_SERVICE,
     AUTHZ_SERVER,
     TEST_ENTRY_AUTHZ,
+];
+
+/// Those of the runs in which the policy decision point has the real
+/// authorization service: that one's, the decision point, and the clients of
+/// both in one program.
+pub const CHAIN_TEST: &[Program] = &[
+    ROOT_SERVER,
+    ENTROPY_SERVICE,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_RNG,
+    VIRTIO_BLK,
+    STORAGE_SERVER,
+    KEY_SERVICE,
+    TIME_SERVICE,
+    AUTHZ_SERVER,
+    TEST_ENTRY_CHAIN,
+    PDP,
 ];
 
 /// The same with the memory server, for a full tree.
@@ -791,6 +821,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(TIME_KEPT_TEST)
         .chain(KEYS_TEST)
         .chain(AUTHZ_TEST)
+        .chain(CHAIN_TEST)
         .chain(AUTHZ_TEST_MEMORY)
         .chain(POWER_KEY_TEST)
         .chain(FULL_TEST)
@@ -817,8 +848,8 @@ fn all() -> impl Iterator<Item = &'static Program> {
 /// - the network server's test identity, whose key everybody knows, in the
 ///   calls between two nodes alone (C29);
 /// - the key service's clients in the program of the tests' entries, the
-///   manager that checks tokens with the client that signs them, and the
-///   authorization service's client;
+///   manager that checks tokens with the client that signs them, the
+///   authorization service's client, and all of these together;
 /// - the enterprise number for examples in the authorization service (ADR 0083,
 ///   rule 9).
 ///
@@ -841,6 +872,7 @@ pub fn features(flavor: Flavor, list: &[Program]) -> Vec<&'static str> {
         (NETWORK_SERVER_NODE, TEST_IDENTITY),
         (AUTHZ_SERVER, AUTHZ_NUMBER),
         (TEST_ENTRY_AUTHZ, AUTHZ_CLIENT),
+        (TEST_ENTRY_CHAIN, WHOLE_CHAIN),
     ];
     let tests = tests.into_iter().filter(|_| flavor == Flavor::Test);
     let has = |p: Program| list.iter().any(|q| q.name == p.name);
@@ -880,6 +912,7 @@ const ALONE: &[Program] = &[
     NETWORK_SERVER_NODE,
     AUTHZ_SERVER,
     TEST_ENTRY_AUTHZ,
+    TEST_ENTRY_CHAIN,
 ];
 
 /// The programs without `std`, in the groups that a cargo builds at once:
@@ -1406,6 +1439,17 @@ mod tests {
                 AUTHZ_TEST,
                 &[SEED_HOOK, TIME_HOOK, AUTHZ_NUMBER, AUTHZ_CLIENT],
             ),
+            (
+                CHAIN_TEST,
+                &[
+                    SEED_HOOK,
+                    TIME_HOOK,
+                    FIXED_KEY,
+                    TEST_REALM,
+                    AUTHZ_NUMBER,
+                    WHOLE_CHAIN,
+                ],
+            ),
         ] {
             let network = list.iter().any(|p| p.package == IP_SERVER.package);
             let always = if network { &[TIME_FLOWS][..] } else { &[] };
@@ -1428,7 +1472,7 @@ mod tests {
             all
         };
         let every: Vec<Program> = all().filter(|p| !p.has_std()).copied().collect();
-        for (list, of) in [(PRODUCTION, 3), (&every, 9)] {
+        for (list, of) in [(PRODUCTION, 3), (&every, 10)] {
             let groups = apart(list);
             assert_eq!(groups.len(), of);
             for alone in ALONE.iter().map(|p| p.name) {
