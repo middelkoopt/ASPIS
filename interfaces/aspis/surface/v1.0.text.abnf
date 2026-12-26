@@ -45,8 +45,7 @@ m-change--args--number = %x22 %s"number" %x22 ":" m-change--args--number---value
 m-change--args--number---value = %x22 m-change--args--number---value---digits %x22
 m-change--args--number---value---digits = json-uint
     ; constraint: at most 18446744073709551615
-m-change--args--operations = %x22 %s"operations" %x22 ":" m-change--args--operations---value
-m-change--args--operations---value = %x22 ( *21844json-b64-4 [ json-b64-2 / json-b64-3 ] / 21845json-b64-4 [ json-b64-2 ] ) %x22
+m-change--args--operations = %x22 %s"operations" %x22 ":" json-null
 m-change--call = %s"aspis.surface/1/change" SP object-id-text [ SP m-change--args ]
 
 ; method 2 "change": the reply
@@ -64,29 +63,17 @@ m-measure--args--number = %x22 %s"number" %x22 ":" m-measure--args--number---val
 m-measure--args--number---value = %x22 m-measure--args--number---value---digits %x22
 m-measure--args--number---value---digits = json-uint
     ; constraint: at most 18446744073709551615
-m-measure--args--style = %x22 %s"style" %x22 ":" m-measure--args--style---value
-m-measure--args--style---value = json-uint
-    ; constraint: at most 4294967295
+m-measure--args--font = %x22 %s"font" %x22 ":" t-font
 m-measure--args--text = %x22 %s"text" %x22 ":" json-null
-m-measure--args--at = %x22 %s"at" %x22 ":" m-measure--args--at---value
-m-measure--args--at---value = "-" m-measure--args--at---value---neg / m-measure--args--at---value---digits
-m-measure--args--at---value---neg = json-uint-nz
-    ; constraint: at most 2147483648
-m-measure--args--at---value---digits = json-uint
-    ; constraint: at most 2147483647
-m-measure--args---a1 = "," m-measure--args--style m-measure--args---a2
+m-measure--args--at = %x22 %s"at" %x22 ":" t-fixed
+m-measure--args---a1 = "," m-measure--args--font m-measure--args---a2
 m-measure--args---a2 = "," m-measure--args--text m-measure--args---a3
 m-measure--args---a3 = [ "," m-measure--args--at ]
 m-measure--call = %s"aspis.surface/1/measure" SP object-id-text [ SP m-measure--args ]
 
 ; method 3 "measure": the reply
 m-measure--results = "{" m-measure--results--width m-measure--results---a1 "}"
-m-measure--results--width = %x22 %s"width" %x22 ":" m-measure--results--width---value
-m-measure--results--width---value = "-" m-measure--results--width---value---neg / m-measure--results--width---value---digits
-m-measure--results--width---value---neg = json-uint-nz
-    ; constraint: at most 2147483648
-m-measure--results--width---value---digits = json-uint
-    ; constraint: at most 2147483647
+m-measure--results--width = %x22 %s"width" %x22 ":" t-fixed
 m-measure--results--letter = %x22 %s"letter" %x22 ":" m-measure--results--letter---value
 m-measure--results--letter---value = json-uint
     ; constraint: at most 4294967295
@@ -275,6 +262,277 @@ t-cursor--width---value = json-uint
 t-cursor--height = %x22 %s"height" %x22 ":" t-cursor--height---value
 t-cursor--height---value = json-uint
     ; constraint: at most 4294967295
+
+; fixed
+t-fixed = "-" t-fixed---neg / t-fixed---digits
+t-fixed---neg = json-uint-nz
+    ; constraint: at most 2147483648
+t-fixed---digits = json-uint
+    ; constraint: at most 2147483647
+
+; factor
+t-factor = "-" t-factor---neg / t-factor---digits
+t-factor---neg = json-uint-nz
+    ; constraint: at most 2147483648
+t-factor---digits = json-uint
+    ; constraint: at most 2147483647
+
+; opacity
+t-opacity = json-uint
+    ; constraint: at most 65535
+
+; element_kind
+t-element-kind = %x22 ( %s"svg" / %s"group" / %s"title" / %s"desc" / %s"rect" / %s"circle" / %s"ellipse" / %s"line" / %s"polyline" / %s"polygon" / %s"path" / %s"text" / %s"tspan" / %s"surface" ) %x22
+
+; attribute_name
+t-attribute-name = %x22 ( %s"x" / %s"y" / %s"width" / %s"height" / %s"rx" / %s"ry" / %s"cx" / %s"cy" / %s"r" / %s"x1" / %s"y1" / %s"x2" / %s"y2" / %s"dx" / %s"dy" / %s"view_box" / %s"transform" / %s"points" / %s"path" / %s"id" / %s"class" / %s"surface" / %s"color" / %s"fill" / %s"fill_opacity" / %s"fill_rule" / %s"stroke" / %s"stroke_opacity" / %s"stroke_width" / %s"display" / %s"visibility" / %s"font_family" / %s"font_size" / %s"font_weight" / %s"text_anchor" / %s"white_space" ) %x22
+
+; point
+t-point = "{" t-point--x "," t-point--y "}"
+t-point--x = %x22 %s"x" %x22 ":" t-fixed
+t-point--y = %x22 %s"y" %x22 ":" t-fixed
+
+; color
+t-color = "{" t-color--red "," t-color--green "," t-color--blue "," t-color--alpha "}"
+t-color--red = %x22 %s"red" %x22 ":" t-color--red---value
+t-color--red---value = json-uint
+    ; constraint: at most 255
+t-color--green = %x22 %s"green" %x22 ":" t-color--green---value
+t-color--green---value = json-uint
+    ; constraint: at most 255
+t-color--blue = %x22 %s"blue" %x22 ":" t-color--blue---value
+t-color--blue---value = json-uint
+    ; constraint: at most 255
+t-color--alpha = %x22 %s"alpha" %x22 ":" t-color--alpha---value
+t-color--alpha---value = json-uint
+    ; constraint: at most 255
+
+; nothing
+t-nothing = "{" "}"
+
+; ink
+t-ink = "{" ( t-ink--none / t-ink--color / t-ink--current-color ) "}"
+t-ink--none = %x22 %s"none" %x22 ":" t-nothing
+t-ink--color = %x22 %s"color" %x22 ":" t-color
+t-ink--current-color = %x22 %s"current_color" %x22 ":" t-nothing
+
+; view_box
+t-view-box = "{" t-view-box--x "," t-view-box--y "," t-view-box--width "," t-view-box--height "}"
+t-view-box--x = %x22 %s"x" %x22 ":" t-fixed
+t-view-box--y = %x22 %s"y" %x22 ":" t-fixed
+t-view-box--width = %x22 %s"width" %x22 ":" t-fixed
+t-view-box--height = %x22 %s"height" %x22 ":" t-fixed
+
+; matrix
+t-matrix = "{" t-matrix--a "," t-matrix--b "," t-matrix--c "," t-matrix--d "," t-matrix--e "," t-matrix--f "}"
+t-matrix--a = %x22 %s"a" %x22 ":" t-factor
+t-matrix--b = %x22 %s"b" %x22 ":" t-factor
+t-matrix--c = %x22 %s"c" %x22 ":" t-factor
+t-matrix--d = %x22 %s"d" %x22 ":" t-factor
+t-matrix--e = %x22 %s"e" %x22 ":" t-fixed
+t-matrix--f = %x22 %s"f" %x22 ":" t-fixed
+
+; scale
+t-scale = "{" t-scale--x "," t-scale--y "}"
+t-scale--x = %x22 %s"x" %x22 ":" t-factor
+t-scale--y = %x22 %s"y" %x22 ":" t-factor
+
+; rotation
+t-rotation = "{" t-rotation--angle "," t-rotation--center "}"
+t-rotation--angle = %x22 %s"angle" %x22 ":" t-fixed
+t-rotation--center = %x22 %s"center" %x22 ":" t-point
+
+; step
+t-step = "{" ( t-step--matrix / t-step--translate / t-step--scale / t-step--rotate / t-step--rotate-about / t-step--skew-x / t-step--skew-y ) "}"
+t-step--matrix = %x22 %s"matrix" %x22 ":" t-matrix
+t-step--translate = %x22 %s"translate" %x22 ":" t-point
+t-step--scale = %x22 %s"scale" %x22 ":" t-scale
+t-step--rotate = %x22 %s"rotate" %x22 ":" t-fixed
+t-step--rotate-about = %x22 %s"rotate_about" %x22 ":" t-rotation
+t-step--skew-x = %x22 %s"skew_x" %x22 ":" t-fixed
+t-step--skew-y = %x22 %s"skew_y" %x22 ":" t-fixed
+
+; quad
+t-quad = "{" t-quad--control "," t-quad--end "}"
+t-quad--control = %x22 %s"control" %x22 ":" t-point
+t-quad--end = %x22 %s"end" %x22 ":" t-point
+
+; cubic
+t-cubic = "{" t-cubic--first "," t-cubic--second "," t-cubic--end "}"
+t-cubic--first = %x22 %s"first" %x22 ":" t-point
+t-cubic--second = %x22 %s"second" %x22 ":" t-point
+t-cubic--end = %x22 %s"end" %x22 ":" t-point
+
+; arc
+t-arc = "{" t-arc--rx "," t-arc--ry "," t-arc--turn "," t-arc--large "," t-arc--sweep "," t-arc--end "}"
+t-arc--rx = %x22 %s"rx" %x22 ":" t-fixed
+t-arc--ry = %x22 %s"ry" %x22 ":" t-fixed
+t-arc--turn = %x22 %s"turn" %x22 ":" t-fixed
+t-arc--large = %x22 %s"large" %x22 ":" json-bool
+t-arc--sweep = %x22 %s"sweep" %x22 ":" json-bool
+t-arc--end = %x22 %s"end" %x22 ":" t-point
+
+; segment
+t-segment = "{" ( t-segment--move / t-segment--line / t-segment--quad / t-segment--cubic / t-segment--arc / t-segment--close ) "}"
+t-segment--move = %x22 %s"move" %x22 ":" t-point
+t-segment--line = %x22 %s"line" %x22 ":" t-point
+t-segment--quad = %x22 %s"quad" %x22 ":" t-quad
+t-segment--cubic = %x22 %s"cubic" %x22 ":" t-cubic
+t-segment--arc = %x22 %s"arc" %x22 ":" t-arc
+t-segment--close = %x22 %s"close" %x22 ":" t-nothing
+
+; fill_rule
+t-fill-rule = %x22 ( %s"nonzero" / %s"evenodd" ) %x22
+
+; display
+t-display = %x22 ( %s"none" / %s"inline" ) %x22
+
+; visibility
+t-visibility = %x22 ( %s"hidden" / %s"visible" ) %x22
+
+; font_family
+t-font-family = %x22 ( %s"mono" / %s"sans" ) %x22
+
+; text_anchor
+t-text-anchor = %x22 ( %s"start" / %s"middle" / %s"end" ) %x22
+
+; white_space
+t-white-space = %x22 ( %s"normal" / %s"pre" ) %x22
+
+; style
+t-style = "{" ( t-style--color / t-style--fill / t-style--fill-opacity / t-style--fill-rule / t-style--stroke / t-style--stroke-opacity / t-style--stroke-width / t-style--display / t-style--visibility / t-style--font-family / t-style--font-size / t-style--font-weight / t-style--text-anchor / t-style--white-space ) "}"
+t-style--color = %x22 %s"color" %x22 ":" t-color
+t-style--fill = %x22 %s"fill" %x22 ":" t-ink
+t-style--fill-opacity = %x22 %s"fill_opacity" %x22 ":" t-opacity
+t-style--fill-rule = %x22 %s"fill_rule" %x22 ":" t-fill-rule
+t-style--stroke = %x22 %s"stroke" %x22 ":" t-ink
+t-style--stroke-opacity = %x22 %s"stroke_opacity" %x22 ":" t-opacity
+t-style--stroke-width = %x22 %s"stroke_width" %x22 ":" t-fixed
+t-style--display = %x22 %s"display" %x22 ":" t-display
+t-style--visibility = %x22 %s"visibility" %x22 ":" t-visibility
+t-style--font-family = %x22 %s"font_family" %x22 ":" t-font-family
+t-style--font-size = %x22 %s"font_size" %x22 ":" t-fixed
+t-style--font-weight = %x22 %s"font_weight" %x22 ":" t-style--font-weight---value
+t-style--font-weight---value = json-uint
+    ; constraint: at most 65535
+t-style--text-anchor = %x22 %s"text_anchor" %x22 ":" t-text-anchor
+t-style--white-space = %x22 %s"white_space" %x22 ":" t-white-space
+
+; attribute
+t-attribute = "{" ( t-attribute--x / t-attribute--y / t-attribute--width / t-attribute--height / t-attribute--rx / t-attribute--ry / t-attribute--cx / t-attribute--cy / t-attribute--r / t-attribute--x1 / t-attribute--y1 / t-attribute--x2 / t-attribute--y2 / t-attribute--dx / t-attribute--dy / t-attribute--view-box / t-attribute--transform / t-attribute--points / t-attribute--path / t-attribute--id / t-attribute--class / t-attribute--surface / t-attribute--style ) "}"
+t-attribute--x = %x22 %s"x" %x22 ":" t-fixed
+t-attribute--y = %x22 %s"y" %x22 ":" t-fixed
+t-attribute--width = %x22 %s"width" %x22 ":" t-fixed
+t-attribute--height = %x22 %s"height" %x22 ":" t-fixed
+t-attribute--rx = %x22 %s"rx" %x22 ":" t-fixed
+t-attribute--ry = %x22 %s"ry" %x22 ":" t-fixed
+t-attribute--cx = %x22 %s"cx" %x22 ":" t-fixed
+t-attribute--cy = %x22 %s"cy" %x22 ":" t-fixed
+t-attribute--r = %x22 %s"r" %x22 ":" t-fixed
+t-attribute--x1 = %x22 %s"x1" %x22 ":" t-fixed
+t-attribute--y1 = %x22 %s"y1" %x22 ":" t-fixed
+t-attribute--x2 = %x22 %s"x2" %x22 ":" t-fixed
+t-attribute--y2 = %x22 %s"y2" %x22 ":" t-fixed
+t-attribute--dx = %x22 %s"dx" %x22 ":" t-fixed
+t-attribute--dy = %x22 %s"dy" %x22 ":" t-fixed
+t-attribute--view-box = %x22 %s"view_box" %x22 ":" t-view-box
+t-attribute--transform = %x22 %s"transform" %x22 ":" t-attribute--transform---value
+t-attribute--transform---value = "[" [ t-step *31( "," t-step ) ] "]"
+t-attribute--points = %x22 %s"points" %x22 ":" t-attribute--points---value
+t-attribute--points---value = "[" [ t-point *16382( "," t-point ) ] "]"
+t-attribute--path = %x22 %s"path" %x22 ":" t-attribute--path---value
+t-attribute--path---value = "[" [ t-segment *16383( "," t-segment ) ] "]"
+t-attribute--id = %x22 %s"id" %x22 ":" t-attribute--id---value
+t-attribute--id---value = json-uint
+    ; constraint: at most 4294967295
+t-attribute--class = %x22 %s"class" %x22 ":" t-attribute--class---value
+t-attribute--class---value = "[" [ t-attribute--class---value---elem *15( "," t-attribute--class---value---elem ) ] "]"
+t-attribute--class---value---elem = json-uint
+    ; constraint: at most 4294967295
+t-attribute--surface = %x22 %s"surface" %x22 ":" t-attribute--surface---value
+t-attribute--surface---value = %x22 t-attribute--surface---value---digits %x22
+t-attribute--surface---value---digits = json-uint
+    ; constraint: at most 18446744073709551615
+t-attribute--style = %x22 %s"style" %x22 ":" t-style
+
+; rule
+t-rule = "{" t-rule---b0 "}"
+t-rule--kind = %x22 %s"kind" %x22 ":" t-element-kind
+t-rule--id = %x22 %s"id" %x22 ":" t-rule--id---value
+t-rule--id---value = json-uint
+    ; constraint: at most 4294967295
+t-rule--classes = %x22 %s"classes" %x22 ":" t-rule--classes---value
+t-rule--classes---value = "[" [ t-rule--classes---value---elem *15( "," t-rule--classes---value---elem ) ] "]"
+t-rule--classes---value---elem = json-uint
+    ; constraint: at most 4294967295
+t-rule--sets = %x22 %s"sets" %x22 ":" t-rule--sets---value
+t-rule--sets---value = "[" [ t-style *13( "," t-style ) ] "]"
+t-rule---b0 = t-rule--kind t-rule---a1 / t-rule---b1
+t-rule---b1 = t-rule--id "," t-rule--classes "," t-rule--sets / t-rule--classes "," t-rule--sets
+t-rule---a1 = [ "," t-rule--id ] "," t-rule--classes "," t-rule--sets
+
+; create
+t-create = "{" t-create--element "," t-create--kind "}"
+t-create--element = %x22 %s"element" %x22 ":" t-create--element---value
+t-create--element---value = json-uint
+    ; constraint: at most 4294967295
+t-create--kind = %x22 %s"kind" %x22 ":" t-element-kind
+
+; set
+t-set = "{" t-set--element "," t-set--value "}"
+t-set--element = %x22 %s"element" %x22 ":" t-set--element---value
+t-set--element---value = json-uint
+    ; constraint: at most 4294967295
+t-set--value = %x22 %s"value" %x22 ":" t-attribute
+
+; unset
+t-unset = "{" t-unset--element "," t-unset--name "}"
+t-unset--element = %x22 %s"element" %x22 ":" t-unset--element---value
+t-unset--element---value = json-uint
+    ; constraint: at most 4294967295
+t-unset--name = %x22 %s"name" %x22 ":" t-attribute-name
+
+; text
+t-text = "{" t-text--element "," t-text--text "}"
+t-text--element = %x22 %s"element" %x22 ":" t-text--element---value
+t-text--element---value = json-uint
+    ; constraint: at most 4294967295
+t-text--text = %x22 %s"text" %x22 ":" json-null
+
+; insert
+t-insert = "{" t-insert--element t-insert---a1 "}"
+t-insert--element = %x22 %s"element" %x22 ":" t-insert--element---value
+t-insert--element---value = json-uint
+    ; constraint: at most 4294967295
+t-insert--into = %x22 %s"into" %x22 ":" t-insert--into---value
+t-insert--into---value = json-uint
+    ; constraint: at most 4294967295
+t-insert--before = %x22 %s"before" %x22 ":" t-insert--before---value
+t-insert--before---value = json-uint
+    ; constraint: at most 4294967295
+t-insert---a1 = "," t-insert--into t-insert---a2
+t-insert---a2 = [ "," t-insert--before ]
+
+; operation
+t-operation = "{" ( t-operation--create / t-operation--set / t-operation--unset / t-operation--text / t-operation--insert / t-operation--remove / t-operation--sheet ) "}"
+t-operation--create = %x22 %s"create" %x22 ":" t-create
+t-operation--set = %x22 %s"set" %x22 ":" t-set
+t-operation--unset = %x22 %s"unset" %x22 ":" t-unset
+t-operation--text = %x22 %s"text" %x22 ":" t-text
+t-operation--insert = %x22 %s"insert" %x22 ":" t-insert
+t-operation--remove = %x22 %s"remove" %x22 ":" t-operation--remove---value
+t-operation--remove---value = json-uint
+    ; constraint: at most 4294967295
+t-operation--sheet = %x22 %s"sheet" %x22 ":" t-operation--sheet---value
+t-operation--sheet---value = "[" [ t-rule *255( "," t-rule ) ] "]"
+
+; font
+t-font = "{" t-font--family "," t-font--size "," t-font--weight "}"
+t-font--family = %x22 %s"family" %x22 ":" t-font-family
+t-font--size = %x22 %s"size" %x22 ":" t-fixed
+t-font--weight = %x22 %s"weight" %x22 ":" t-font--weight---value
+t-font--weight---value = json-uint
+    ; constraint: at most 65535
 
 ; limit_kind
 t-limit-kind---number = json-uint

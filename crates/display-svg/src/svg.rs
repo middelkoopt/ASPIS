@@ -7,16 +7,13 @@
 use core::marker::PhantomData;
 
 use aspis_raster::{Num, PixelRect, Point};
-use aspis_svg::{Damage, Glyphs, Painted, Placed, Price, Refused, Size, Style, batch::Written};
+use aspis_svg::{Damage, Glyphs, Painted, Placed, Price, Refused, Size, Style};
 
 use crate::{
-    document::{Document, Fixed, Hit, Inside, Width},
+    batch::Sent,
+    document::{Document, Fixed, Font, Hit, Inside, Width},
     pictures::Pictures,
 };
-
-/// What a number of a style means in `measure`, until `aspis.surface` has the
-/// styles themselves. Any other number means the first one.
-const STYLES: [Style; 1] = [Style::INITIAL];
 
 /// One surface's document, with letters from an `L`.
 pub struct Svg<L> {
@@ -55,7 +52,7 @@ impl<L: Glyphs> Document for Svg<L> {
         keep: &mut dyn FnMut(&Price) -> bool,
     ) -> Result<(), Refused> {
         let letters = easel.tools().letters();
-        let prepared = self.document.prepare(&Written(batch), room, letters)?;
+        let prepared = self.document.prepare(&Sent(batch), room, letters)?;
         if keep(&prepared.price()) {
             prepared.keep();
         }
@@ -130,10 +127,15 @@ impl<L: Glyphs> Document for Svg<L> {
         self.document.placed(tell);
     }
 
-    fn measure(style: u32, text: &str, at: Option<Fixed>, easel: &Pictures<L>) -> Width {
-        let [first] = &STYLES;
-        let style = STYLES.get(style as usize).unwrap_or(first);
-        let width = aspis_svg::measure(easel.tools().letters(), style, text, at.map(Num::from_raw));
+    fn measure(font: Font, text: &str, at: Option<Fixed>, easel: &Pictures<L>) -> Width {
+        let style = Style {
+            font_family: font.family,
+            font_size: Num::from_raw(font.size.max(0)),
+            font_weight: font.weight.clamp(1, 1000),
+            ..Style::INITIAL
+        };
+        let at = at.map(Num::from_raw);
+        let width = aspis_svg::measure(easel.tools().letters(), &style, text, at);
         Width {
             width: width.width.raw(),
             letter: width.letter,

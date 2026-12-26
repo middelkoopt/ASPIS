@@ -95,10 +95,14 @@ edition 2026;
 //! nothing, and the server isn't told.** Its surface stays until the window
 //! manager closes it.
 //!
-//! Step D1 of C45a writes this draft. Before it is published, step S2 of C44a
-//! replaces `operations` by typed operations and `style` by typed styles, since
-//! the operations belong in the interface itself (ADR 0010, rule 7). It is
-//! published once Display SVG serves it to a real client.
+//! **Operations.** What a client can say of its document is
+//! [aspis.surface/1.operation], in the words of SVG (Scalable Vector
+//! Graphics) 2. A client chooses the numbers of its elements. The root is
+//! there from the start, and its number is 0. The types are closed, since a
+//! server that skipped what it doesn't know would show another picture than the
+//! client drew.
+//!
+//! It is published once a real client has used it.
 //!
 //! Its object ID is `reserved(0x0232)`, its number in ADR 0070's well-known
 //! table (rule 5).
@@ -117,6 +121,21 @@ interface surface {
     const pixel: u32 = 4096;
     /// Most pixels of a side of the text cursor.
     const max_cursor_side: u32 = 64;
+    /// Most octets of one element's text.
+    const max_text: u32 = 4096;
+    /// Most pieces of one path. An arc counts as four of them for the limit
+    /// `pieces`.
+    const max_segments: u32 = 16384;
+    /// Most points of one element. Together with its end that is as many pieces.
+    const max_points: u32 = 16383;
+    /// Most functions of one transform.
+    const max_steps: u32 = 32;
+    /// Most classes of one element, and of one rule.
+    const max_classes: u32 = 16;
+    /// Most rules of a style sheet.
+    const max_rules: u32 = 256;
+    /// Most settings of one rule: one for each attribute that a rule can set.
+    const max_sets: u32 = 14;
 
     /// What a surface is for.
     enum surface_kind: u8 {
@@ -170,6 +189,359 @@ interface surface {
         height: u32,
     }
 
+    /// A place, a length or an angle: whole numbers of 1/4096 of a pixel, or of
+    /// a degree. Every value is one.
+    alias fixed = i32;
+
+    /// A factor, in 1/65536.
+    alias factor = i32;
+
+    /// SVG's opacities, in 1/65535.
+    alias opacity = u16;
+
+    /// What an element is.
+    [closed]
+    enum element_kind: u8 {
+        /// The root, which is there from the start. None can be made.
+        svg = 0,
+        group = 1,
+        /// Words about the element that it lies in. They aren't drawn.
+        title = 2,
+        desc = 3,
+        rect = 4,
+        circle = 5,
+        ellipse = 6,
+        line = 7,
+        polyline = 8,
+        polygon = 9,
+        path = 10,
+        text = 11,
+        tspan = 12,
+        /// Shows a surface, in the root document alone. SVG has no such
+        /// element.
+        surface = 13,
+    }
+
+    /// An attribute's name.
+    [closed]
+    enum attribute_name: u8 {
+        x = 0,
+        y = 1,
+        width = 2,
+        height = 3,
+        rx = 4,
+        ry = 5,
+        cx = 6,
+        cy = 7,
+        r = 8,
+        x1 = 9,
+        y1 = 10,
+        x2 = 11,
+        y2 = 12,
+        dx = 13,
+        dy = 14,
+        view_box = 15,
+        transform = 16,
+        points = 17,
+        /// SVG's `d`.
+        path = 18,
+        id = 19,
+        class = 20,
+        /// The number of the surface that it shows.
+        surface = 21,
+        // From here on, those that a rule can set too.
+        color = 22,
+        fill = 23,
+        fill_opacity = 24,
+        fill_rule = 25,
+        stroke = 26,
+        stroke_opacity = 27,
+        stroke_width = 28,
+        display = 29,
+        visibility = 30,
+        font_family = 31,
+        font_size = 32,
+        font_weight = 33,
+        text_anchor = 34,
+        white_space = 35,
+    }
+
+    [closed]
+    struct point {
+        x: fixed,
+        y: fixed,
+    }
+
+    [closed]
+    struct color {
+        red: u8,
+        green: u8,
+        blue: u8,
+        /// 0 is clear, and 255 hides what is below.
+        alpha: u8,
+    }
+
+    /// An arm that says all by its number.
+    [closed]
+    struct nothing {}
+
+    /// SVG's `fill` and `stroke`.
+    [closed]
+    union ink {
+        @1 none: nothing,
+        @2 color: color,
+        /// What the element's own `color` is.
+        @3 current_color: nothing,
+    }
+
+    [closed]
+    struct view_box {
+        x: fixed,
+        y: fixed,
+        width: fixed,
+        height: fixed,
+    }
+
+    /// SVG's six numbers: `x' = a x + c y + e`, and `y' = b x + d y + f`.
+    [closed]
+    struct matrix {
+        a: factor,
+        b: factor,
+        c: factor,
+        d: factor,
+        e: fixed,
+        f: fixed,
+    }
+
+    [closed]
+    struct scale {
+        x: factor,
+        y: factor,
+    }
+
+    [closed]
+    struct rotation {
+        angle: fixed,
+        center: point,
+    }
+
+    /// One function of a transform.
+    [closed]
+    union step {
+        @1 matrix: matrix,
+        @2 translate: point,
+        @3 scale: scale,
+        @4 rotate: fixed,
+        @5 rotate_about: rotation,
+        @6 skew_x: fixed,
+        @7 skew_y: fixed,
+    }
+
+    [closed]
+    struct quad {
+        control: point,
+        end: point,
+    }
+
+    [closed]
+    struct cubic {
+        first: point,
+        second: point,
+        end: point,
+    }
+
+    [closed]
+    struct arc {
+        rx: fixed,
+        ry: fixed,
+        turn: fixed,
+        large: bool,
+        sweep: bool,
+        end: point,
+    }
+
+    /// One piece of a path. All places are the document's own. Whoever has a
+    /// path as SVG's text turns the other commands into these.
+    [closed]
+    union segment {
+        @1 move: point,
+        @2 line: point,
+        @3 quad: quad,
+        @4 cubic: cubic,
+        @5 arc: arc,
+        @6 close: nothing,
+    }
+
+    [closed]
+    enum fill_rule: u8 {
+        nonzero = 0,
+        evenodd = 1,
+    }
+
+    [closed]
+    enum display: u8 {
+        none = 0,
+        inline = 1,
+    }
+
+    [closed]
+    enum visibility: u8 {
+        hidden = 0,
+        visible = 1,
+    }
+
+    [closed]
+    enum font_family: u8 {
+        mono = 0,
+        sans = 1,
+    }
+
+    [closed]
+    enum text_anchor: u8 {
+        start = 0,
+        middle = 1,
+        end = 2,
+    }
+
+    /// A tab and the end of a line count as one space in both.
+    [closed]
+    enum white_space: u8 {
+        /// Several in a row are one, and none is at the ends.
+        normal = 0,
+        /// Each is kept.
+        pre = 1,
+    }
+
+    /// An attribute that a rule of the style sheet can set too, with its value.
+    /// An arm's number is that of its name and 1.
+    [closed]
+    union style {
+        @23 color: color,
+        @24 fill: ink,
+        @25 fill_opacity: opacity,
+        @26 fill_rule: fill_rule,
+        @27 stroke: ink,
+        @28 stroke_opacity: opacity,
+        @29 stroke_width: fixed,
+        @30 display: display,
+        @31 visibility: visibility,
+        @32 font_family: font_family,
+        @33 font_size: fixed,
+        /// 1 to 1000.
+        @34 font_weight: u16,
+        @35 text_anchor: text_anchor,
+        @36 white_space: white_space,
+    }
+
+    /// An attribute with its value. An arm's number is that of its name and 1.
+    [closed]
+    union attribute {
+        @1 x: fixed,
+        @2 y: fixed,
+        @3 width: fixed,
+        @4 height: fixed,
+        /// Without it, it is as long as `ry`. That is SVG's `auto`.
+        @5 rx: fixed,
+        @6 ry: fixed,
+        @7 cx: fixed,
+        @8 cy: fixed,
+        @9 r: fixed,
+        @10 x1: fixed,
+        @11 y1: fixed,
+        @12 x2: fixed,
+        @13 y2: fixed,
+        @14 dx: fixed,
+        @15 dy: fixed,
+        @16 view_box: view_box,
+        /// The first is the outermost, as SVG writes them.
+        @17 transform: seq<step, max_steps>,
+        @18 points: seq<point, max_points>,
+        /// SVG's `d`.
+        @19 path: seq<segment, max_segments>,
+        /// A number that the client keeps for the name.
+        @20 id: u32,
+        /// Numbers that the client keeps for the names. The order means
+        /// nothing.
+        @21 class: seq<u32, max_classes>,
+        @22 surface: u64,
+        @23 style: style,
+    }
+
+    /// One rule of a style sheet: whom it is for, and what it sets. It has one
+    /// selector. Without a kind, an `id` and classes it is for all.
+    [closed]
+    struct rule {
+        kind: element_kind?,
+        id: u32?,
+        /// An element needs each of them.
+        classes: seq<u32, max_classes>,
+        /// Of two with one name the later one holds.
+        sets: seq<style, max_sets>,
+    }
+
+    /// Makes an element, which lies nowhere until it is inserted.
+    [closed]
+    struct create {
+        element: u32,
+        kind: element_kind,
+    }
+
+    [closed]
+    struct set {
+        element: u32,
+        value: attribute,
+    }
+
+    /// Takes an attribute away. It may be one that isn't there.
+    [closed]
+    struct unset {
+        element: u32,
+        name: attribute_name,
+    }
+
+    /// Gives an element its own text, in place of what it had. It comes before
+    /// the elements that lie in it.
+    [closed]
+    struct text {
+        element: u32,
+        /// What a window shows may be somebody's secret.
+        [sensitive] text: string<max_text>,
+    }
+
+    /// Puts an element into another one, before one that lies in that or after
+    /// all of them. It takes along what lies in it, and leaves where it was.
+    [closed]
+    struct insert {
+        element: u32,
+        into: u32,
+        before: u32?,
+    }
+
+    /// One operation. A batch is some of them, each in the wire encoding of this
+    /// type, one after another with nothing between.
+    [closed]
+    union operation {
+        @1 create: create,
+        @2 set: set,
+        @3 unset: unset,
+        @4 text: text,
+        @5 insert: insert,
+        /// Takes an element away with all that lies in it.
+        @6 remove: u32,
+        /// Gives the document another style sheet in place of the one it has.
+        @7 sheet: seq<rule, max_rules>,
+    }
+
+    /// The letters of a text, as the attributes of these names say it. A size
+    /// below 0 counts as 0, and a weight outside of 1 to 1000 as the nearest one
+    /// there.
+    [closed]
+    struct font {
+        family: font_family,
+        size: fixed,
+        weight: u16,
+    }
+
     /// What a client went past.
     enum limit_kind: u8 {
         /// The octets of one batch.
@@ -201,7 +573,7 @@ interface surface {
 
     /// Why operations can't be done.
     enum operations_problem: u8 {
-        /// They aren't what the document reads.
+        /// From `at` on they are no operation.
         malformed = 1,
         /// An element that isn't there.
         no_such_element = 2,
@@ -248,8 +620,10 @@ interface surface {
     /// used.
     error bad_operations = 6 {
         problem: operations_problem,
-        /// Where in the batch, as octets from its start. That is the batch's
-        /// end for what is only seen when all of it is done.
+        /// Where in the batch the operation begins, as octets from its start.
+        /// That is the batch's end for what is only seen when all of it is done.
+        /// Operations are read one at a time, so what is wrong with one is told
+        /// before what is malformed behind it.
         at: u32,
     };
 
@@ -274,25 +648,27 @@ interface surface {
     ///   The event `shown` says when it is on the screen. A client that
     ///   changes its document faster than it is drawn has only its newest
     ///   state drawn.
-    /// - The form of `operations` is the document's own. S2 replaces the octets
-    ///   by typed operations before this is published.
+    /// - `operations` is a batch of [aspis.surface/1.operation]. They come as
+    ///   octets, since a typed parameter would be checked on the thread that
+    ///   takes everybody's keys. So a batch that isn't one is no malformed
+    ///   request: it is answered `bad_operations`.
     [group(draw), idempotent]
-    @2 change(number: u64, operations: bytes<max_operations>)
+    @2 change(number: u64, [sensitive] operations: bytes<max_operations>)
         error(no_such_surface, later, checking, wrong_number, over_limit, bad_operations);
 
     /// How wide a text is, and which letter is at a place in it.
     ///
     /// - `number` counts for itself, with the same rules as `change`'s.
-    /// - `style` is a number until S2 gives it a type. 0 is the console's
-    ///   letters, and so is any that the server doesn't know.
+    /// - `font` picks the letters as it does in a document: the server takes the
+    ///   nearest that it has.
     /// - `at` is a distance from the text's start.
     /// - `letter` is there if `at` is: how many octets of the text lie before
     ///   the gap between two letters that is nearest to `at`.
     ///
     /// A passphrase is never measured: a pad shows dots, and all are as wide.
     [group(draw), idempotent]
-    @3 measure(number: u64, style: u32, [sensitive] text: string<max_measured>, at: i32?)
-        -> (width: i32, letter: u32?)
+    @3 measure(number: u64, font: font, [sensitive] text: string<max_measured>, at: fixed?)
+        -> (width: fixed, letter: u32?)
         error(no_such_surface, later, checking, wrong_number);
 
     /// The keys that are held beside another one. Left and right count alike.

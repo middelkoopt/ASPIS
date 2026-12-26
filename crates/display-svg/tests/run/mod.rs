@@ -27,8 +27,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use aspis_display_svg::{
-    Action, Bell, Bound, Cursor, Desk, Key, Kind, Limit, MANAGER, Mode, NotDone, Owner, Point,
-    Problem, Refusal, Size, Studio, ToDesk, ToStudio, Turn, Unchanged, Under, Whose,
+    Action, Bell, Bound, Cursor, Desk, Font, Key, Kind, Limit, MANAGER, Mode, NotDone, Owner,
+    Point, Problem, Refusal, Size, Studio, ToDesk, ToStudio, Turn, Unchanged, Under, Whose,
     limits::SECOND,
     testing::{Drawn, Element, Flat, Op, What, batch},
 };
@@ -1601,7 +1601,7 @@ impl Run {
             of.measure.0 += 1;
             let got = self
                 .desk
-                .measure(self.now, s, of.measure.0, 0, "text", None);
+                .measure(self.now, s, of.measure.0, Font::INITIAL, "text", None);
             assert_eq!(got, Err(Refusal::Checking));
         }
     }

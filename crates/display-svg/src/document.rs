@@ -6,7 +6,10 @@
 //! small ones without pixels.
 
 use aspis_raster::PixelRect;
-pub use aspis_svg::{Bound, Damage, Handle, Painted, Placed, Price, Problem, Refused, Size};
+use aspis_svg::Style;
+pub use aspis_svg::{
+    Bound, Damage, FontFamily, Handle, Painted, Placed, Price, Problem, Refused, Size,
+};
 
 /// A place or a length, in 1/4096 of a pixel.
 pub type Fixed = i32;
@@ -43,6 +46,23 @@ pub struct Cursor {
     /// In 1/4096 of a pixel too.
     pub width: u32,
     pub height: u32,
+}
+
+/// The letters of a text to measure, as a document's attributes say it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Font {
+    pub family: FontFamily,
+    pub size: Fixed,
+    pub weight: u16,
+}
+
+impl Font {
+    /// What a document begins with, where nobody has said anything.
+    pub const INITIAL: Self = Self {
+        family: Style::INITIAL.font_family,
+        size: Style::INITIAL.font_size.raw(),
+        weight: Style::INITIAL.font_weight,
+    };
 }
 
 /// How wide a text is.
@@ -135,10 +155,9 @@ pub trait Document {
     /// surface's.
     fn placed(&self, tell: &mut dyn FnMut(Placed));
 
-    /// How wide a text is in a style, and which letter is at a place. An
-    /// unknown style is the console's letters. It takes no more steps than the
-    /// text has octets.
-    fn measure(style: u32, text: &str, at: Option<Fixed>, easel: &Self::Easel) -> Width;
+    /// How wide a text is in the letters nearest to a font, and which letter is
+    /// at a place. It takes no more steps than the text has octets.
+    fn measure(font: Font, text: &str, at: Option<Fixed>, easel: &Self::Easel) -> Width;
 }
 
 /// The text cursor's block, while it is on: all that its rectangle covers of a

@@ -7,8 +7,8 @@
 mod common;
 
 use aspis_display_svg::{
-    CONSOLE, Cursor, Desk, Kind, Limit, MANAGER, NotDone, Owner, Refusal, Size, ToDesk, ToStudio,
-    TooMany, Unchanged, Width, Words,
+    CONSOLE, Cursor, Desk, Font, Kind, Limit, MANAGER, NotDone, Owner, Refusal, Size, ToDesk,
+    ToStudio, TooMany, Unchanged, Width, Words,
     limits::{
         ATTENTION, BATCH, CHANGES, CLIENT_BUDGET, CLIENT_MEMORY, CONSOLE_BUDGET, CONSOLE_MEMORY,
         MADE, MANAGER_MEMORY, MEASURES, OCTETS, PAD_BUDGET, PIXELS, ROOT_BUDGET, SCREEN_PIXELS,
@@ -396,7 +396,7 @@ fn a_surface_that_nobody_holds_ends() {
     // Nothing is answered for one that has ended, and what the studio still
     // says of it changes nothing.
     assert_eq!(w.desk.change(0, a, 1, &[]), Err(Refusal::NoSuchSurface));
-    let measured = w.desk.measure(0, a, 1, 0, "", None);
+    let measured = w.desk.measure(0, a, 1, Font::INITIAL, "", None);
     assert_eq!(measured, Err(Refusal::NoSuchSurface));
     w.desk.take(ToDesk::Changed {
         surface: a,
@@ -427,7 +427,10 @@ fn each_number_runs_once() {
     let wrong = |next| Err(Refusal::WrongNumber { next });
     for n in [0, 2, u64::MAX] {
         assert_eq!(desk.change(0, s, n, b"a"), wrong(1), "{n}");
-        assert_eq!(desk.measure(0, s, n, 0, "a", None).map(|_| ()), wrong(1));
+        assert_eq!(
+            desk.measure(0, s, n, Font::INITIAL, "a", None).map(|_| ()),
+            wrong(1)
+        );
     }
     assert_eq!(desk.next_message(), None);
 
@@ -446,7 +449,7 @@ fn each_number_runs_once() {
     assert_eq!(desk.change(0, s, 3, b"b"), wrong(2));
     assert_eq!(desk.describe(s).unwrap().last_change, 1);
     // A text to measure counts for itself.
-    let asked = desk.measure(0, s, 1, 0, "text", Some(4));
+    let asked = desk.measure(0, s, 1, Font::INITIAL, "text", Some(4));
     assert_eq!(asked, Err(Refusal::Checking));
     assert!(matches!(
         desk.next_message(),
@@ -489,8 +492,8 @@ fn each_number_runs_once() {
         number: 1,
         width,
     });
-    assert_eq!(desk.measure(0, s, 1, 0, "", None), Ok(width));
-    let next = desk.measure(0, s, 2, 0, "", None);
+    assert_eq!(desk.measure(0, s, 1, Font::INITIAL, "", None), Ok(width));
+    let next = desk.measure(0, s, 2, Font::INITIAL, "", None);
     assert_eq!(next, Err(Refusal::Checking));
 }
 
@@ -585,7 +588,7 @@ fn calls_have_a_rate() {
     // Texts to measure.
     let mut measure = |now| {
         let number = desk.describe(s).unwrap().last_measure + 1;
-        let taken = desk.measure(now, s, number, 0, "x", None);
+        let taken = desk.measure(now, s, number, Font::INITIAL, "x", None);
         let width = Width {
             width: 1,
             letter: None,
@@ -691,7 +694,7 @@ fn what_waits_for_the_studio_is_bounded() {
             }
             for n in 1..4 {
                 let _ = desk.change(0, *s, n, &batch(&[Op::Remove(1)]));
-                let _ = desk.measure(0, *s, n, 0, "x", None);
+                let _ = desk.measure(0, *s, n, Font::INITIAL, "x", None);
             }
         }
         // All end, and nobody says that they are gone but every fifth time.
@@ -817,7 +820,7 @@ fn words_are_not_shown() {
     let s = w.window(1);
     while w.desk.next_message().is_some() {}
     let _ = w.desk.change(0, s, 1, b"secret");
-    let _ = w.desk.measure(0, s, 1, 0, "secret", None);
+    let _ = w.desk.measure(0, s, 1, Font::INITIAL, "secret", None);
     let all = format!("{:?}", w.desk);
     assert!(all.contains("6 octets") && !all.contains("secret"), "{all}");
     // Nor its octets, as numbers.

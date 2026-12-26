@@ -612,7 +612,11 @@ fn a_surface_from_end_to_end() {
     assert_eq!(s.change(2, &[]), Err("bad_operations".into()));
     let req = methods::measure::Request {
         number: 1,
-        style: 0,
+        font: surfaces::Font {
+            family: surfaces::FontFamily::Sans,
+            size: 24 * 4096,
+            weight: 700,
+        },
         text: "four".into(),
         at: Some(0),
         unknown_: u(),

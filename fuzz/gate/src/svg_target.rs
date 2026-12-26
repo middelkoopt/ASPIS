@@ -8,7 +8,7 @@
 //! An input is a header of [`HEAD`] octets, the setting, the width and the
 //! height, and then what is done, one thing after another ([`act`]). Octets
 //! that are missing count as 0. A batch is its length in 2 octets, and its
-//! octets as `aspis_svg::batch` has them.
+//! octets in the wire encoding of `aspis.surface`'s operations.
 //!
 //! What is held:
 //!
@@ -34,6 +34,7 @@
 
 use std::collections::BTreeSet;
 
+use aspis_display_svg::batch::{self, Sent};
 use aspis_raster::{
     Canvas, Color, Error, FillRule, Mask, Num, Opacity, Paint, Path, PixelRect, Point, Raster,
     Renderer, Transform,
@@ -41,9 +42,7 @@ use aspis_raster::{
 use aspis_svg::{
     Attribute, Batch, Bound, Console, Display, Document, Face, Glyph, Glyphs, Handle, Hit, Ink,
     Kind, Letters, List, Name, Op, Painted, Placed, Price, Problem, ROOT, Refused, Rule, Segment,
-    Size, Step, Style, Surfaces, TextAnchor, Tools, ViewBox, Visibility, WhiteSpace,
-    batch::{Written, write},
-    limits, work,
+    Size, Step, Style, Surfaces, TextAnchor, Tools, ViewBox, Visibility, WhiteSpace, limits, work,
 };
 use common::{
     State,
@@ -116,9 +115,6 @@ pub const SVG_KINDS: &[&str] = &[
     "unsupported",
     "too-large",
     "over-levels",
-    "over-text",
-    "over-rules",
-    "over-classes",
     "over-work",
     "no-room",
     "kept",
@@ -139,8 +135,9 @@ pub const SVG_KINDS: &[&str] = &[
     "hit-nothing",
 ];
 
-/// Why a batch is refused. An input is too short for the other limits, and a
-/// kind without a name here is a finding.
+/// Why a batch is refused. An input is too short for some of the other limits,
+/// and the interface lets no client say what is past the rest. A kind without a
+/// name here is a finding.
 fn kind(refused: &Refused) -> &'static str {
     match refused {
         Refused::Bad { problem, .. } => match problem {
@@ -156,9 +153,6 @@ fn kind(refused: &Refused) -> &'static str {
         },
         Refused::Over { bound, .. } => match bound {
             Bound::Levels => "over-levels",
-            Bound::Text => "over-text",
-            Bound::Rules => "over-rules",
-            Bound::Classes => "over-classes",
             Bound::Work => "over-work",
             other => panic!("no input should come to this: {other:?}"),
         },
@@ -260,7 +254,7 @@ impl Subject for Document {
         keep: bool,
         letters: &dyn Letters,
     ) -> Result<Price, Refused> {
-        let prepared = self.prepare(&Written(batch), room, letters)?;
+        let prepared = self.prepare(&Sent(batch), room, letters)?;
         let price = prepared.price();
         if keep {
             prepared.keep();
@@ -409,7 +403,7 @@ fn all(document: &Document) -> (State, Vec<PixelRect>) {
 /// place.
 fn read(batch: &[u8]) -> (Vec<u32>, Vec<Change>, bool) {
     let (mut places, mut changes) = (Vec::new(), Vec::new());
-    let done = Written(batch).each(&mut |at, op| {
+    let done = Sent(batch).each(&mut |at, op| {
         places.push(at);
         changes.push(Change::of(&op));
         Ok(())
@@ -777,6 +771,11 @@ pub fn judge<S: Subject>(data: &[u8]) -> Vec<&'static str> {
 }
 
 /// An input in the making.
+/// The octets of a batch that a client can say.
+fn write(ops: &[Op<'_>]) -> Vec<u8> {
+    batch::write(ops).expect("the interface has a form for it")
+}
+
 #[derive(Clone)]
 pub struct Seed(Vec<u8>);
 
@@ -1138,11 +1137,8 @@ pub fn svg_seeds() -> Vec<(String, Vec<u8>)> {
                 .collect()
         }),
         (
-            "too-many-classes",
-            vec![set(
-                1,
-                Attribute::Class(List::new(&[3; limits::CLASSES + 1])),
-            )],
+            "most-classes",
+            vec![set(1, Attribute::Class(List::new(&[3; limits::CLASSES])))],
         ),
     ];
     for (name, ops) in wrong {
@@ -1151,8 +1147,8 @@ pub fn svg_seeds() -> Vec<(String, Vec<u8>)> {
             cells().keep(&windows).paint(4, 0).keep(&ops).back(&ops),
         ));
     }
-    let long = "a".repeat(limits::TEXT_OF_ONE + 1);
-    out.push(("too-long-a-text", cells().keep(&line(1, 0.0, 20.0, &long))));
+    let long = "a".repeat(limits::TEXT_OF_ONE);
+    out.push(("longest-text", cells().keep(&line(1, 0.0, 20.0, &long))));
     // Letters up to the end of the numbers, and many more past it, on the
     // screen by a transform. And spaces that are read and not seen.
     let back = [Step::Translate(n(-524_200.0), n(0.0))];
@@ -1173,8 +1169,8 @@ pub fn svg_seeds() -> Vec<(String, Vec<u8>)> {
         id: None,
         classes: List::EMPTY,
         sets: List::EMPTY,
-    }; limits::RULES + 1];
-    out.push(("too-many-rules", new().keep(&[Op::Sheet(List::new(&none))])));
+    }; limits::RULES];
+    out.push(("most-rules", new().keep(&[Op::Sheet(List::new(&none))])));
     let large = Attribute::FontSize(n(400.0));
     let mut dear = line(9, 0.0, 60.0, "large letters, on each other");
     let flat = [Step::Scale(common::k(0.0), common::k(1.0))];
@@ -1207,7 +1203,7 @@ pub fn svg_seeds() -> Vec<(String, Vec<u8>)> {
         "malformed",
         new()
             .octets(act::KEEP, &octets[..octets.len() - 3])
-            .octets(act::KEEP, &[9, 9]),
+            .octets(act::KEEP, &[0, 9, 9]),
     ));
     let room = |seed: Seed, room: u16| {
         let seed = seed.act(&[act::KEEP | act::ROOM]).act(&room.to_be_bytes());

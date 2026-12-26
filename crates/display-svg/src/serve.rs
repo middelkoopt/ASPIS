@@ -56,8 +56,9 @@ use idl_rt::{
 };
 
 use crate::{
+    batch,
     desk::{Bell, Desk, Listening, Owner, Whose},
-    document::{Cursor, Size},
+    document::{Cursor, Font, Size},
     kind::Kind,
     limits::{CHANGES, MADE, MEASURES, OCTETS, Rate},
     refusal::{NotDone, Refusal},
@@ -528,8 +529,13 @@ impl<C: Clone + 'static, A: Around<C>> surface::Server for On<'_, '_, A, C> {
         req: methods::measure::Request<'a>,
     ) -> SurfaceAnswer<'a, methods::measure::Reply<'a>> {
         let (surface, now) = (self.surface(), self.screen.around.now());
+        let font = Font {
+            family: batch::family(req.font.family),
+            size: req.font.size,
+            weight: req.font.weight,
+        };
         let desk = &mut *self.screen.desk;
-        let answer = desk.measure(now, surface, req.number, req.style, &req.text, req.at);
+        let answer = desk.measure(now, surface, req.number, font, &req.text, req.at);
         let w = answer.map_err(refused)?;
         Ok(methods::measure::Reply {
             width: w.width,

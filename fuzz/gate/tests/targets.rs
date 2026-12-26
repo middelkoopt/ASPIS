@@ -630,7 +630,10 @@ fn decode_frames_pick_what_c07_picks() {
 /// or a fragment's text of up to 48 KiB, and the same test judges them.
 ///
 /// A surface's (C45a) is the request with a batch of 64 KiB, which
-/// [`the_longest_batch_of_a_surface_is_judged`] judges.
+/// [`the_longest_batch_of_a_surface_is_judged`] judges. No message has one of
+/// an operation's types as its body. The target `surface-batch` reads them in
+/// batches of up to 64 KiB, and [`the_longest_operations_are_judged`] judges
+/// both sides of every bound.
 ///
 /// A bind and a renewal of `aspis.bind` 1.1 (C39a) bring three tokens.
 /// [`the_longest_tokens_of_a_bind_are_judged`] judges both sides of every
@@ -704,6 +707,12 @@ const OUT_OF_REACH: &[&str] = &[
     "aspis.policy 1.0 r-fragment",
     "aspis.policy 1.0 r-change",
     "aspis.surface 1.0 change request",
+    "aspis.surface 1.0 t-attribute",
+    "aspis.surface 1.0 r-attribute",
+    "aspis.surface 1.0 t-set",
+    "aspis.surface 1.0 r-set",
+    "aspis.surface 1.0 t-operation",
+    "aspis.surface 1.0 r-operation",
     "aspis.tree.record 1.0 t-template",
     "aspis.tree.record 1.0 r-template",
     "aspis.tree.record 1.0 t-static-policy",
@@ -1365,6 +1374,75 @@ fn the_longest_texts_of_a_pad_are_judged() {
         assert_eq!(judge(&octets), want, "{rule}: {} octets", octets.len());
         let cut = &octets[..octets.len() - 1];
         assert_eq!(judge(cut), Judged::Refused, "{rule}, cut short");
+    }
+}
+
+/// Operations of a surface with the longest lists, past what `idl-decode`
+/// reads: each bound, and one more.
+#[test]
+fn the_longest_operations_are_judged() {
+    let i = idl_repo::LOADED
+        .iter()
+        .find(|i| i.repo.name == "aspis.surface")
+        .unwrap();
+    let mut modules = idl_repo::MODULES.iter();
+    let m = *modules.find(|m| m.name == "aspis.surface").unwrap();
+    let s = Schema::new(&i.checked, 0);
+    let opts = LoadOptions {
+        limits: ORACLE_LIMITS,
+        kind: Kind::Strict,
+    };
+    let grammar = Grammar::load("v1.0", i.repo.wire[0].abnf, &mut repo::resolve, &opts).unwrap();
+    // A sequence of `n` such elements.
+    let seq = |n: u32, one: &[u8]| [&n.to_be_bytes()[..], &one.repeat(n as usize)].concat();
+    // Operation 2, for element 1, with an attribute of this number.
+    let set =
+        |arm: u16, value: &[u8]| [&[0, 2, 0, 0, 0, 1][..], &arm.to_be_bytes(), value].concat();
+    // Operation 7, with rules that have a kind, an ID, classes and settings.
+    let sheet = |rules: u32, classes: u32, sets: u32| {
+        let start = [1, 4, 1, 0, 0, 0, 9];
+        let one = [
+            &start[..],
+            &seq(classes, &[0; 4]),
+            &seq(sets, &[0, 23, 1, 2, 3, 4]),
+        ];
+        [&[0, 7][..], &seq(rules, &one.concat())].concat()
+    };
+    let text = |n: u32| {
+        [
+            &[0, 4, 0, 0, 0, 1][..],
+            &n.to_be_bytes(),
+            &vec![b'a'; n as usize],
+        ]
+        .concat()
+    };
+    // A pair is the longest, and one too long.
+    let both = |f: &dyn Fn(u32) -> Vec<u8>, bound| (f(bound), f(bound + 1));
+    let cases = [
+        (
+            "steps",
+            both(&|n| set(17, &seq(n, &[0, 6, 0, 0, 0, 1])), 32),
+        ),
+        ("points", both(&|n| set(18, &seq(n, &[1; 8])), 16_383)),
+        ("segments", both(&|n| set(19, &seq(n, &[0, 6])), 16_384)),
+        ("classes", both(&|n| set(21, &seq(n, &[0; 4])), 16)),
+        ("rules", both(&|n| sheet(n, 16, 14), 256)),
+        ("a rule's classes", both(&|n| sheet(1, n, 14), 16)),
+        ("a rule's settings", both(&|n| sheet(1, 16, n), 14)),
+        ("text", both(&|n| text(n), 4_096)),
+    ];
+    let rule = "t-operation";
+    // The grammar's part ends where a batch does: a longer operation, which
+    // the most points are, never comes.
+    let judge = |octets: &[u8]| {
+        let grammar = (octets.len() <= 65_536).then_some(&grammar);
+        idl_targets::differential_of(m, &s, grammar, rule, 0, octets)
+    };
+    for (what, (good, past)) in &cases {
+        assert_eq!(judge(good), Judged::Accepted, "{what}");
+        assert_eq!(judge(past), Judged::Refused, "{what}");
+        let cut = &good[..good.len() - 1];
+        assert_eq!(judge(cut), Judged::Refused, "{what}, cut");
     }
 }
 

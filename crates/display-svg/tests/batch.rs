@@ -1,14 +1,20 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The form of a batch in octets.
+//! A batch in the wire encoding of `aspis.surface/1`'s operations.
+//!
+//! The reader takes one operation at a time, and hands lists on without
+//! looking at them again. So [`strict`] holds it to a plain reading of all.
 
+use aspis_display_svg::batch::{Sent, write};
+use aspis_interfaces::aspis::surface::v1::{self as surface, consts, types};
 use aspis_raster::{Color, Factor, FillRule, Num, Opacity, Point, Transform};
 use aspis_svg::{
     Attribute, Batch, Display, FontFamily, Ink, Kind, List, Name, Op, Problem, Refused, Rule,
-    Segment, Step, TextAnchor, ViewBox, Visibility, WhiteSpace,
-    batch::{Written, write},
+    Segment, Step, TextAnchor, ViewBox, Visibility, WhiteSpace, limits,
 };
+
+use idl_rt::wire::{DecodeCx, EncodeCx, Mode, Reader, Writer};
 
 fn n(raw: i32) -> Num {
     Num::from_raw(raw)
@@ -97,11 +103,31 @@ fn attributes() -> Vec<Attribute<'static>> {
 /// Reads a batch, and answers its operations as text with their places.
 fn read(octets: &[u8]) -> Result<Vec<(u32, String)>, Refused> {
     let mut all = Vec::new();
-    Written(octets).each(&mut |at, op| {
+    let done = Sent(octets).each(&mut |at, op| {
         all.push((at, format!("{op:?}")));
         Ok(())
-    })?;
-    Ok(all)
+    });
+    assert_eq!(done.is_ok(), strict(octets), "{octets:?}");
+    done.map(|()| all)
+}
+
+/// Whether the octets are operations to their end, by the generated decoder
+/// alone, and whether they are the only ones that say so.
+fn strict(octets: &[u8]) -> bool {
+    let mut r = Reader::new(octets);
+    let mut again = Vec::new();
+    while !r.is_empty() {
+        let mut cx = DecodeCx::new(surface::MINOR, Mode::Strict, 0);
+        let Ok(one) = types::Operation::decode(&mut r, &mut cx) else {
+            return false;
+        };
+        let mut room = vec![0; octets.len()];
+        let mut w = Writer::new(&mut room);
+        one.encode(&mut w, &EncodeCx::at(surface::MINOR)).unwrap();
+        again.extend_from_slice(w.written());
+    }
+    assert_eq!(again, octets);
+    true
 }
 
 fn malformed(octets: &[u8], at: u32) {
@@ -115,11 +141,9 @@ fn malformed(octets: &[u8], at: u32) {
 
 fn with_all(then: impl FnOnce(&[Op<'_>])) {
     let attributes = attributes();
-    let style: Vec<_> = attributes
-        .iter()
-        .copied()
-        .filter(|a| a.name().is_style())
-        .collect();
+    let style = attributes.iter().copied();
+    let style: Vec<_> = style.filter(|a| a.name().is_style()).collect();
+    assert_eq!(style.len(), consts::MAX_SETS as usize);
     let rules = [
         Rule {
             kind: Some(Kind::Text),
@@ -171,21 +195,21 @@ fn with_all(then: impl FnOnce(&[Op<'_>])) {
 #[test]
 fn each_operation_comes_back_as_it_was() {
     with_all(|ops| {
-        let octets = write(ops);
+        let octets = write(ops).unwrap();
         let mut left = ops.iter();
-        Written(&octets)
+        Sent(&octets)
             .each(&mut |at, op| {
                 let is = left.next().unwrap();
                 assert_eq!(op, *is);
                 assert_eq!(format!("{op:?}"), format!("{is:?}"));
                 // Written again it is the same, so there is one way to say it.
-                let again = write(&[op]);
+                let again = write(&[op]).unwrap();
                 assert_eq!(octets[at as usize..][..again.len()], again[..]);
                 Ok(())
             })
             .unwrap();
         assert!(left.next().is_none());
-        assert_eq!(Written(&octets).end() as usize, octets.len());
+        assert_eq!(Sent(&octets).end() as usize, octets.len());
     });
 }
 
@@ -194,8 +218,32 @@ fn there_is_an_attribute_for_each_name_with_its_number() {
     let names: Vec<_> = attributes().iter().map(Attribute::name).collect();
     assert_eq!(names, Name::ALL);
     for value in attributes() {
-        let octets = write(&[Op::Set { element: 0, value }]);
-        assert_eq!(octets[5], value.name().number(), "{value:?}");
+        let octets = write(&[Op::Set { element: 0, value }]).unwrap();
+        // The operation, the element, and then the attribute's arm, whose
+        // number is one more than the name's. Style has an arm for itself.
+        let (arm, style) = octets[6..].split_first_chunk().unwrap();
+        let mut arm = u16::from_be_bytes(*arm);
+        assert_eq!(arm == 23, value.name().is_style());
+        if arm == 23 {
+            arm = u16::from_be_bytes([style[0], style[1]]);
+        }
+        assert_eq!(arm, u16::from(value.name().number()) + 1, "{value:?}");
+    }
+    for name in Name::ALL {
+        let octets = write(&[Op::Unset {
+            element: 0,
+            name: *name,
+        }])
+        .unwrap();
+        assert_eq!(octets[6..], [name.number()], "{name:?}");
+    }
+    for kind in Kind::ALL {
+        let octets = write(&[Op::Create {
+            element: 0,
+            kind: *kind,
+        }])
+        .unwrap();
+        assert_eq!(octets[6..], [kind.number()], "{kind:?}");
     }
     for number in 0..=255 {
         let name = Name::from_number(number);
@@ -225,20 +273,20 @@ fn a_batch_by_hand() {
     ];
     #[rustfmt::skip]
     let by_hand = [
-        1, 1, 2, 3, 4, 9,
-        2, 0, 0, 0, 5, 17, 0, 0, 0, 8, 0, 0, 0, 1, 255, 255, 255, 255,
-        5, 0, 0, 0, 5, 0, 0, 0, 0, 1, 0, 0, 0, 6,
+        0, 1, 1, 2, 3, 4, 9,
+        0, 2, 0, 0, 0, 5, 0, 18, 0, 0, 0, 1, 0, 0, 0, 1, 255, 255, 255, 255,
+        0, 5, 0, 0, 0, 5, 0, 0, 0, 0, 1, 0, 0, 0, 6,
     ];
-    assert_eq!(write(&ops), by_hand);
+    assert_eq!(write(&ops).unwrap(), by_hand);
     let places: Vec<_> = read(&by_hand).unwrap().iter().map(|(at, _)| *at).collect();
-    assert_eq!(places, [0, 6, 24]);
+    assert_eq!(places, [0, 7, 27]);
 }
 
 /// A batch that is cut off anywhere inside an operation is refused there.
 #[test]
 fn a_cut_batch_is_malformed_where_the_operation_starts() {
     with_all(|ops| {
-        let octets = write(ops);
+        let octets = write(ops).unwrap();
         let mut starts: Vec<_> = read(&octets).unwrap().iter().map(|(at, _)| *at).collect();
         starts.push(octets.len() as u32);
         for cut in 0..octets.len() {
@@ -254,44 +302,100 @@ fn a_cut_batch_is_malformed_where_the_operation_starts() {
 
 #[test]
 fn what_is_no_operation_is_malformed() {
-    // No such operation, kind, name, attribute, ink, or piece of a path.
-    malformed(&[0], 0);
-    malformed(&[8, 0, 0, 0, 1], 0);
-    malformed(&[1, 0, 0, 0, 1, 14], 0);
-    malformed(&[3, 0, 0, 0, 1, 36], 0);
-    malformed(&[2, 0, 0, 0, 1, 36, 0, 0, 0, 0], 0);
-    malformed(&[2, 0, 0, 0, 1, 23, 3], 0);
-    malformed(&[2, 0, 0, 0, 1, 18, 0, 0, 0, 1, 7], 0);
-    malformed(&[2, 0, 0, 0, 1, 18, 0, 0, 0, 1, 0], 0);
+    // No such operation, kind or name.
+    malformed(&[0, 0], 0);
+    malformed(&[0, 8, 0, 0, 0, 1], 0);
+    malformed(&[0, 1, 0, 0, 0, 1, 14], 0);
+    malformed(&[0, 3, 0, 0, 0, 1, 36], 0);
+    // No such attribute, style, ink or piece of a path.
+    malformed(&[0, 2, 0, 0, 0, 1, 0, 24, 0, 0, 0, 0], 0);
+    malformed(&[0, 2, 0, 0, 0, 1, 0, 23, 0, 22, 0, 0, 0, 0], 0);
+    malformed(&[0, 2, 0, 0, 0, 1, 0, 23, 0, 24, 0, 4], 0);
+    malformed(&[0, 2, 0, 0, 0, 1, 0, 19, 0, 0, 0, 1, 0, 7], 0);
+    malformed(&[0, 2, 0, 0, 0, 1, 0, 19, 0, 0, 0, 1, 0, 0], 0);
     // Another word than 0 or 1 for something that may be missing, for an
     // arc's flag and for a rule.
-    malformed(&[5, 0, 0, 0, 1, 0, 0, 0, 0, 2], 0);
-    malformed(&[2, 0, 0, 0, 1, 25, 2], 0);
+    malformed(&[0, 5, 0, 0, 0, 1, 0, 0, 0, 0, 2], 0);
+    malformed(&[0, 2, 0, 0, 0, 1, 0, 23, 0, 26, 2], 0);
     let arc = [PATH[0], PATH[4]];
     let mut octets = write(&[Op::Set {
         element: 1,
         value: Attribute::Path(List::new(&arc)),
-    }]);
+    }])
+    .unwrap();
     let flag = octets.len() - 10;
     assert_eq!(octets[flag], 1);
     octets[flag] = 2;
     malformed(&octets, 0);
-    // A text that isn't UTF-8.
-    malformed(&[4, 0, 0, 0, 1, 0, 0, 0, 1, 0x80], 0);
-    // A list whose length ends inside an item, and one with a length past the
-    // end.
-    malformed(&[2, 0, 0, 0, 1, 20, 0, 0, 0, 3, 0, 0, 0, 1], 0);
-    malformed(&[2, 0, 0, 0, 1, 20, 255, 255, 255, 255, 0, 0, 0, 1], 0);
+    // A text that isn't UTF-8, and one with a letter that no string may have.
+    malformed(&[0, 4, 0, 0, 0, 1, 0, 0, 0, 1, 0x80], 0);
+    malformed(&[0, 4, 0, 0, 0, 1, 0, 0, 0, 1, 0], 0);
+    // A list that ends inside an item, and one with more items than there are.
+    malformed(&[0, 2, 0, 0, 0, 1, 0, 21, 0, 0, 0, 1, 0, 0, 1], 0);
+    malformed(&[0, 2, 0, 0, 0, 1, 0, 21, 0, 0, 0, 2, 0, 0, 0, 1], 0);
     // The second operation is wrong, and the first was handed over.
-    malformed(&[6, 0, 0, 0, 1, 9], 5);
+    malformed(&[0, 6, 0, 0, 0, 1, 0, 9], 6);
+}
+
+/// Whatever one octet is changed to, the reader and the generated decoder say
+/// the same.
+#[test]
+fn any_octet_may_be_wrong() {
+    with_all(|ops| {
+        let octets = write(ops).unwrap();
+        for at in 0..octets.len() {
+            for flip in [1, 2, 4, 0x20, 0x80, 0xff] {
+                let mut octets = octets.clone();
+                octets[at] ^= flip;
+                let _ = read(&octets);
+            }
+        }
+    });
+}
+
+/// The interface bounds each list by what a document takes, so a client's own
+/// binding tells it.
+#[test]
+fn what_the_interface_has_no_form_for_is_not_written() {
+    let set = |value| write(&[Op::Set { element: 1, value }]).is_some();
+    let text = |text: &str| write(&[Op::Text { element: 1, text }]).is_some();
+    let most = "x".repeat(limits::TEXT_OF_ONE);
+    assert!(text(&most) && !text(&format!("{most}x")));
+    assert!(text("\u{fffd}") && !text("\0") && !text("\u{ffff}"));
+    let classes = [7; limits::CLASSES + 1];
+    assert!(set(Attribute::Class(List::new(&classes[1..]))));
+    assert!(!set(Attribute::Class(List::new(&classes))));
+    let points = vec![p(1, 2); limits::PIECES_OF_ONE];
+    assert!(set(Attribute::Points(List::new(&points[1..]))));
+    assert!(!set(Attribute::Points(List::new(&points))));
+    let path = vec![Segment::Close; limits::PIECES_OF_ONE + 1];
+    assert!(set(Attribute::Path(List::new(&path[1..]))));
+    assert!(!set(Attribute::Path(List::new(&path))));
+    let steps = [STEPS[1]; consts::MAX_STEPS as usize + 1];
+    assert!(set(Attribute::Transform(List::new(&steps[1..]))));
+    assert!(!set(Attribute::Transform(List::new(&steps))));
+    let rule = |sets| Rule {
+        kind: None,
+        id: None,
+        classes: List::EMPTY,
+        sets,
+    };
+    let rules = [rule(List::EMPTY); limits::RULES + 1];
+    let sheet = |rules: &[Rule<'_>]| write(&[Op::Sheet(List::new(rules))]).is_some();
+    assert!(sheet(&rules[1..]) && !sheet(&rules));
+    let red = Attribute::Fill(Ink::Color(Color::rgb(255, 0, 0)));
+    // A place isn't style.
+    let sets = [red, Attribute::X(n(0))];
+    assert!(sheet(&[rule(List::new(&sets[..1]))]));
+    assert!(!sheet(&[rule(List::new(&sets))]));
 }
 
 #[test]
 fn a_reader_that_stops_is_not_asked_again() {
-    let octets = write(&[Op::Remove { element: 1 }, Op::Remove { element: 2 }]);
+    let octets = write(&[Op::Remove { element: 1 }, Op::Remove { element: 2 }]).unwrap();
     let no = Refused::Memory { room: 0, at: 9 };
     let mut asked = 0;
-    let said = Written(&octets).each(&mut |_, _| {
+    let said = Sent(&octets).each(&mut |_, _| {
         asked += 1;
         Err(no)
     });

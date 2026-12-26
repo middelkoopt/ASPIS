@@ -1675,9 +1675,8 @@ pub fn raster_path() -> Vec<Vec<u8>> {
 /// the seeds have, and the things that are done between batches.
 pub fn svg_operations() -> Vec<Vec<u8>> {
     use aspis_raster::{Color, Num, Point};
-    use aspis_svg::{
-        Attribute, Ink, Kind, List, Op, ROOT, Segment, Step, TextAnchor, Visibility, batch::write,
-    };
+    use aspis_svg::{Attribute, Ink, Kind, List, Op, ROOT, Segment, Step, TextAnchor, Visibility};
+    let write = |ops: &[Op<'_>]| aspis_display_svg::batch::write(ops).expect("a form for it");
 
     use crate::svg_target::act;
     let mut d: Vec<Vec<u8>> = vec![
@@ -1744,7 +1743,7 @@ pub fn svg_operations() -> Vec<Vec<u8>> {
     ] {
         // Without the element's number, which the fuzzer puts before it.
         let set = write(&[Op::Set { element: 1, value }]);
-        d.push(set[5..].to_vec());
+        d.push(set[6..].to_vec());
         d.push(set);
     }
     d

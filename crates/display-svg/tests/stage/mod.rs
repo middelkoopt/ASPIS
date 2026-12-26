@@ -9,11 +9,11 @@ use std::collections::VecDeque;
 
 use aspis_display_svg::{
     Action, Desk, Document, Key, Kind, MANAGER, Mode, NotDone, Owner, PIXEL, Point as Pointed,
-    Refusal, Size, Studio, ToDesk, ToStudio, Turn, Whose, limits::SECOND,
+    Refusal, Size, Studio, ToDesk, ToStudio, Turn, Whose, batch, limits::SECOND,
 };
 use aspis_interfaces::aspis::surface::v1::types::{Modifiers, PointerAction};
 use aspis_raster::{Color, Num, PixelRect, Point};
-use aspis_svg::{Attribute, Console, Handle, Ink, Kind as Shape, List, Op, ROOT, Step, batch};
+use aspis_svg::{Attribute, Console, Handle, Ink, Kind as Shape, List, Op, ROOT, Step};
 
 #[path = "../../../svg/tests/common/letters.rs"]
 pub mod letters;
@@ -114,7 +114,7 @@ pub fn moved(x: i32, y: i32) -> Pointed {
 }
 
 pub fn octets(ops: &[Op<'_>]) -> Vec<u8> {
-    batch::write(ops)
+    batch::write(ops).expect("the interface has a form for it")
 }
 
 pub struct Stage<D: Document> {

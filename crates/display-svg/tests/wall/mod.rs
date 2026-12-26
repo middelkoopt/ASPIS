@@ -17,13 +17,13 @@
 use std::collections::BTreeMap;
 
 use aspis_display_svg::{
-    Block, Damage, Document, Easel, Fixed, Glass, Hit, Painted, Pictures, Placed, Price, Refused,
-    Size, Svg, Width,
+    Block, Damage, Document, Easel, Fixed, Font, Glass, Hit, Painted, Pictures, Placed, Price,
+    Refused, Size, Svg, Width, batch::Sent,
 };
 use aspis_raster::{
     Canvas, Color, FillRule, Format, Num, Paint, Path, PixelRect, Point, Renderer, Transform,
 };
-use aspis_svg::{Surfaces, Tools, batch::Written};
+use aspis_svg::{Surfaces, Tools};
 
 use super::stage::{Letters, real};
 
@@ -293,7 +293,7 @@ impl Wall {
             if document.size() != *then {
                 document.resize(*then, self.tools.letters());
             }
-            let prepared = document.prepare(&Written(batch), usize::MAX, self.tools.letters());
+            let prepared = document.prepare(&Sent(batch), usize::MAX, self.tools.letters());
             prepared.expect("it was kept before").keep();
         }
         document.resize(size, self.tools.letters());
@@ -567,7 +567,7 @@ impl Document for Watched {
         self.svg.placed(tell);
     }
 
-    fn measure(style: u32, text: &str, at: Option<Fixed>, easel: &Wall) -> Width {
-        Svg::measure(style, text, at, &easel.real)
+    fn measure(font: Font, text: &str, at: Option<Fixed>, easel: &Wall) -> Width {
+        Svg::measure(font, text, at, &easel.real)
     }
 }

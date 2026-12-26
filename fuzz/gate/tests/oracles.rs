@@ -1575,6 +1575,8 @@ fn a_manifest_let_by_is_caught() {
         "slot-key-debugged": Reason::SlotKeyDebugged,
         "slot-key-without-store": Reason::SlotKeyWithoutStore,
         "keys-without-slot-key": Reason::KeysWithoutSlotKey,
+        "second-log-reader": Reason::SecondLogReader,
+        "log-reader-debugged": Reason::LogReaderDebugged,
     };
     for (name, broken) in cases {
         let seed = call_seed(boot_manifest_seeds(), name);
@@ -1588,6 +1590,7 @@ fn a_manifest_let_by_is_caught() {
         "passive",
         "storage",
         "keys",
+        "log-reader",
         "servers",
         "restart-with",
         "restart-bound",
@@ -4754,9 +4757,9 @@ mod svg {
             ("a-stroke-that-is-not-there-yet", "unsupported"),
             ("past-the-numbers", "too-large"),
             ("too-deep", "over-levels"),
-            ("too-many-classes", "over-classes"),
-            ("too-long-a-text", "over-text"),
-            ("too-many-rules", "over-rules"),
+            ("most-classes", "kept"),
+            ("longest-text", "kept"),
+            ("most-rules", "kept"),
             ("too-much-work", "over-work"),
             ("too-dear-to-draw", "too-dear"),
             ("malformed", "malformed"),

@@ -9,14 +9,19 @@
 //! what the console's text takes with every letter of a screen changed. It
 //! is here since counting needs an allocator, which needs `unsafe`, and
 //! `fuzz-alloc` is one.
+//!
+//! **All of it is in two heaps of the kind and the sizes that the program has,**
+//! one for each of its threads. So a heap that is too small, or in too many
+//! small pieces for the next picture, ends the test.
 
 use aspis_display_svg::{
-    Action, Cell, ConsoleText, Desk, Document, Key, Kind, Limit, MANAGER, Mode, NotDone, Owner,
-    Pictures as Shown, Refusal, Size, Studio, Svg, ToDesk, ToStudio, TooMany, Turn, Unchanged,
+    Action, Cell, ConsoleText, Desk, Document, Font, Key, Kind, Limit, MANAGER, Mode, NotDone,
+    Owner, Pictures as Shown, Refusal, Size, Studio, Svg, ToDesk, ToStudio, TooMany, Turn,
+    Unchanged, batch,
     limits::{
-        ATTENTION, BATCH, CHORDS, CLIENT_MEMORY, CONSOLE_MEMORY, EVENTS, MADE, MANAGER_MEMORY,
-        MEASURED, MEMORY, PIXELS, SCREEN_PIXELS, SECOND, SET_ASIDE, SHARED_MEMORY, WAITING,
-        WAY_BACK,
+        ATTENTION, BATCH, CHORDS, CLIENT_MEMORY, CONSOLE_MEMORY, DRAWING_HEAP, EVENTS, KEYS_HEAP,
+        MADE, MANAGER_MEMORY, MEASURED, MEMORY, PIXELS, SCREEN_PIXELS, SECOND, SET_ASIDE,
+        SHARED_MEMORY, WAITING, WAY_BACK,
     },
     testing::{ELEMENT, EMPTY, Element, Flat, Op, Pictures, TEXT, What, batch},
 };
@@ -25,15 +30,50 @@ use aspis_interfaces::aspis::{
     surface::v1::types::Modifiers,
 };
 use aspis_raster::Format;
+use aspis_rt::heap::{
+    ThreadPointer,
+    crossing::{Crossing, Sizes},
+};
 use aspis_svg::{Attribute, Console, Tools};
-use fuzz_alloc::{Bounded, live, peak, reset_peak};
+use fuzz_alloc::{Bounded, Heap, Within, live, peak, reset_peak, within};
 use klog::{
     Level,
     screen::{Item, OnScreen},
 };
 
+struct Drawing;
+impl Sizes<1> for Drawing {
+    const OCTETS: [usize; 1] = [DRAWING_HEAP];
+}
+struct Keys;
+impl Sizes<1> for Keys {
+    const OCTETS: [usize; 1] = [KEYS_HEAP];
+}
+type Arena<S, const TOTAL: usize> = Crossing<ThreadPointer, S, 1, TOTAL>;
+static DRAWING: Arena<Drawing, DRAWING_HEAP> = Crossing::new();
+static KEYS: Arena<Keys, KEYS_HEAP> = Crossing::new();
+
 #[global_allocator]
-static ALLOC: Bounded = Bounded::mib(128);
+static ALLOC: Bounded<Within<2>> = Bounded::over(Within([
+    Heap {
+        from: &DRAWING,
+        has: |at| DRAWING.addresses()[0].contains(&at),
+    },
+    Heap {
+        from: &KEYS,
+        has: |at| KEYS.addresses()[0].contains(&at),
+    },
+]));
+
+/// What the thread that draws does.
+fn drawing<T>(work: impl FnOnce() -> T) -> T {
+    within(0, work)
+}
+
+/// What the thread that takes keys does.
+fn keys<T>(work: impl FnOnce() -> T) -> T {
+    within(1, work)
+}
 
 const DM: u64 = 1;
 /// What both halves may take beside the documents and what waits: their lists
@@ -58,11 +98,11 @@ struct Server {
 
 impl Server {
     fn talk(&mut self) {
-        while let Some(m) = self.desk.next_message() {
-            self.studio.take(m, &mut self.pictures);
+        while let Some(m) = keys(|| self.desk.next_message()) {
+            drawing(|| self.studio.take(m, &mut self.pictures));
         }
-        while let Some(m) = self.studio.next_message() {
-            self.desk.take(m);
+        while let Some(m) = drawing(|| self.studio.next_message()) {
+            keys(|| self.desk.take(m));
         }
     }
 
@@ -71,15 +111,17 @@ impl Server {
             width: 1,
             height: 1,
         };
-        let made = self.desk.create(DM, client, Some(Kind::Window), size);
+        let made = keys(|| self.desk.create(DM, client, Some(Kind::Window), size));
         self.talk();
         made.unwrap()
     }
 
     fn rest(&mut self) {
-        while self.studio.turn(&mut self.pictures) != Turn::Idle {
-            self.studio.presented();
-        }
+        drawing(|| {
+            while self.studio.turn(&mut self.pictures) != Turn::Idle {
+                self.studio.presented();
+            }
+        });
         self.talk();
     }
 
@@ -95,7 +137,7 @@ impl Server {
         };
         let ops = batch(&[Op::Create(1, element)]);
         self.now += SECOND;
-        let asked = self.desk.change(self.now, surface, 1, &ops);
+        let asked = keys(|| self.desk.change(self.now, surface, 1, &ops));
         assert_eq!(asked, Err(Refusal::Checking));
         self.talk();
         self.rest();
@@ -181,13 +223,16 @@ struct Real {
 impl Real {
     fn rest(&mut self) {
         loop {
-            while let Some(m) = self.desk.next_message() {
-                self.studio.take(m, &mut self.pictures);
+            while let Some(m) = keys(|| self.desk.next_message()) {
+                drawing(|| self.studio.take(m, &mut self.pictures));
             }
-            let turn = self.studio.turn(&mut self.pictures);
-            self.studio.presented();
-            while let Some(m) = self.studio.next_message() {
-                self.desk.take(m);
+            let turn = drawing(|| {
+                let turn = self.studio.turn(&mut self.pictures);
+                self.studio.presented();
+                turn
+            });
+            while let Some(m) = drawing(|| self.studio.next_message()) {
+                keys(|| self.desk.take(m));
             }
             if turn == Turn::Idle {
                 return;
@@ -198,9 +243,8 @@ impl Real {
     fn change(&mut self, surface: u64, ops: &[Write<'_>]) -> Result<(), Refusal> {
         self.now += SECOND;
         let number = self.desk.describe(surface).unwrap().last_change + 1;
-        let sent = self
-            .desk
-            .change(self.now, surface, number, &aspis_svg::batch::write(ops));
+        let octets = batch::write(ops).unwrap();
+        let sent = keys(|| self.desk.change(self.now, surface, number, &octets));
         assert_eq!(sent, Err(Refusal::Checking));
         self.rest();
         self.desk.change(self.now, surface, number, &[])
@@ -208,7 +252,7 @@ impl Real {
 
     fn make(&mut self, client: u32, kind: Kind, width: u32, height: u32) -> u64 {
         let size = Size { width, height };
-        let made = self.desk.create(DM, client, Some(kind), size);
+        let made = keys(|| self.desk.create(DM, client, Some(kind), size));
         self.rest();
         made.unwrap()
     }
@@ -264,12 +308,12 @@ fn text(element: u32, words: &str) -> [Write<'_>; 4] {
 fn real_documents_and_pictures() {
     let console = letters::console();
     let begin = live();
-    let tools = Tools::new(console).unwrap();
+    let tools = drawing(|| Tools::new(console).unwrap());
     let of_tools = live() - begin;
     let mut s = Real {
-        desk: Desk::new(),
-        studio: Studio::new(),
-        pictures: Shown::new(tools, Format::Bgrx8888),
+        desk: keys(Desk::new),
+        studio: drawing(Studio::new),
+        pictures: drawing(|| Shown::new(tools, Format::Bgrx8888)),
         now: 0,
     };
     // With the places for all surfaces.
@@ -287,7 +331,7 @@ fn real_documents_and_pictures() {
     s.desk.open(by).unwrap();
     let root = s.make(MANAGER, Kind::Root, 1024, 768);
     let pad = s.make(MANAGER, Kind::Pad, 1024, 768);
-    let console = s.desk.make_console(screen).unwrap();
+    let console = keys(|| s.desk.make_console(screen)).unwrap();
     s.rest();
     // 29 windows with all the pixels.
     let windows = MADE as u32 - 2;
@@ -336,7 +380,7 @@ fn real_documents_and_pictures() {
         height: 1,
     };
     for surface in &all[3..] {
-        s.desk.resize(DM, *surface, small).unwrap();
+        keys(|| s.desk.resize(DM, *surface, small)).unwrap();
     }
     s.rest();
     reset_peak();
@@ -344,12 +388,14 @@ fn real_documents_and_pictures() {
         width: 4096,
         height: 1_500,
     };
-    s.desk.resize(DM, window, large).unwrap();
+    keys(|| s.desk.resize(DM, window, large)).unwrap();
     s.rest();
     assert!(peak() - begin <= bound, "{} of {bound}", peak() - begin);
 
-    s.desk.settle(|_| false, |_| true);
-    while s.desk.next_ended().is_some() {}
+    keys(|| {
+        s.desk.settle(|_| false, |_| true);
+        while s.desk.next_ended().is_some() {}
+    });
     s.rest();
     // The console and its pictures stay.
     let left = s.studio.octets();
@@ -369,10 +415,19 @@ fn real_documents_and_pictures() {
 
 #[test]
 fn every_limit_at_once() {
-    typing_takes_nothing();
+    assert!(DRAWING.claim(0) && KEYS.claim(0));
+    keys(typing_takes_nothing);
     one_kind_of_documents();
     real_documents_and_pictures();
-    the_consoles_text();
+    keys(the_consoles_text);
+    let mib = |octets: usize| octets as f64 / f64::from(1 << 20);
+    println!(
+        "the most of the drawing thread's {:.1} MiB: {:.1}, and of the keys' {:.1}: {:.1}",
+        mib(DRAWING_HEAP),
+        mib(DRAWING.most(0)),
+        mib(KEYS_HEAP),
+        mib(KEYS.most(0))
+    );
 }
 
 /// A screen of 1024 by 768 full of letters of four octets, all of which another
@@ -438,8 +493,8 @@ fn the_consoles_text() {
 fn one_kind_of_documents() {
     let begin = live();
     let mut s = Server {
-        desk: Desk::new(),
-        studio: Studio::new(),
+        desk: keys(Desk::new),
+        studio: drawing(Studio::new),
         pictures: Pictures::default(),
         now: 0,
     };
@@ -483,7 +538,7 @@ fn one_kind_of_documents() {
         width: 1024,
         height: 768,
     };
-    let console = s.desk.make_console(screen).unwrap();
+    let console = keys(|| s.desk.make_console(screen)).unwrap();
     s.talk();
     s.fill(console, CONSOLE_MEMORY);
     let documents = documents + CONSOLE_MEMORY;
@@ -499,9 +554,10 @@ fn one_kind_of_documents() {
     reset_peak();
     s.now += SECOND;
     for surface in &surfaces {
-        let changed = s.desk.change(s.now, *surface, 2, &long);
+        let changed = keys(|| s.desk.change(s.now, *surface, 2, &long));
         assert_eq!(changed, Err(Refusal::Checking));
-        let measured = s.desk.measure(s.now, *surface, 1, 0, &words, None);
+        let font = Font::INITIAL;
+        let measured = keys(|| s.desk.measure(s.now, *surface, 1, font, &words, None));
         assert_eq!(measured, Err(Refusal::Checking));
         s.talk();
     }
@@ -519,8 +575,10 @@ fn one_kind_of_documents() {
     assert!(empty <= QUEUE + OWN && most <= bound, "{most} of {bound}");
 
     // All of it comes back but the console's.
-    s.desk.settle(|_| false, |_| true);
-    while s.desk.next_ended().is_some() {}
+    keys(|| {
+        s.desk.settle(|_| false, |_| true);
+        while s.desk.next_ended().is_some() {}
+    });
     s.talk();
     assert_eq!(s.studio.octets(), CONSOLE_MEMORY);
     drop(surfaces);

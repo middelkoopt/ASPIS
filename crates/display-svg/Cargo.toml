@@ -50,6 +50,10 @@ glyph-atlas.workspace = true
 workspace = true
 
 [[test]]
+name = "batch"
+path = "tests/batch.rs"
+
+[[test]]
 name = "desk"
 path = "tests/desk.rs"
 

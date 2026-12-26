@@ -32,12 +32,12 @@ mod wall;
 use std::collections::{BTreeMap, BTreeSet};
 
 use aspis_display_svg::{
-    Action, Block, By, Cursor, Document, Key, Kind, MANAGER, Mode, NotDone, PIXEL, Point, Refusal,
-    Size, ToDesk, ToStudio, Turn, Unchanged, limits::SECOND,
+    Action, Block, By, Cursor, Document, Fixed, Font, Key, Kind, MANAGER, Mode, NotDone, PIXEL,
+    Point, Refusal, Size, ToDesk, ToStudio, Turn, Unchanged, limits::SECOND,
 };
 use aspis_interfaces::aspis::surface::v1::types::{Modifiers, PointerAction};
 use aspis_raster::{Color, PixelRect};
-use aspis_svg::{Attribute, Ink, Kind as Shape, List, Op, Segment, Step};
+use aspis_svg::{Attribute, FontFamily, Ink, Kind as Shape, List, Op, Segment, Step};
 use stage::{DM, Random, Stage, create, insert, line, n, octets, rect, set, shows};
 use wall::{Paper, Wall, Watched};
 
@@ -1052,17 +1052,44 @@ fn every_pixel_is_whose_it_should_be() {
     }
 }
 
-/// The console's letters are all as wide. There is one style so far, and every
-/// number means it.
+/// The console's letters are all as wide. There are three sizes, and a font is
+/// the nearest of them.
 #[test]
 fn a_text_is_measured_in_real_letters() {
     let wall = Wall::new();
-    let measure = |style, text: &str, at| Watched::measure(style, text, at, &wall);
-    let one = measure(0, "a", None).width;
-    assert!(one > 0);
-    for style in [0, 1, 77, u32::MAX] {
-        assert_eq!(measure(style, "", None).width, 0);
-        let line = measure(style, "seven letters", Some(6 * one + one / 4));
-        assert_eq!((line.width, line.letter), (13 * one, Some(6)));
+    let measure = |size, text: &str, at| {
+        let font = Font {
+            size,
+            ..Font::INITIAL
+        };
+        Watched::measure(font, text, at, &wall)
+    };
+    let wide = |size| measure(size, "a", None).width;
+    let (small, middle, large) = (wide(16 * PIXEL), wide(24 * PIXEL), wide(32 * PIXEL));
+    assert!(0 < small && small < middle && middle < large);
+    for (size, one) in [
+        (16 * PIXEL, small),
+        (24 * PIXEL, middle),
+        (32 * PIXEL, large),
+        (Fixed::MIN, small),
+        (0, small),
+        (19 * PIXEL, small),
+        (21 * PIXEL, middle),
+        (Fixed::MAX, large),
+    ] {
+        assert_eq!(measure(size, "", None).width, 0);
+        let line = measure(size, "seven letters", Some(6 * one + one / 4));
+        assert_eq!((line.width, line.letter), (13 * one, Some(6)), "{size}");
+    }
+    for weight in [0, 1, 1000, u16::MAX] {
+        for family in [FontFamily::Mono, FontFamily::Sans] {
+            let size = 16 * PIXEL;
+            let font = Font {
+                family,
+                size,
+                weight,
+            };
+            assert_eq!(Watched::measure(font, "a", None, &wall).width, small);
+        }
     }
 }

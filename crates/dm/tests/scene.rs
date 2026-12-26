@@ -12,12 +12,13 @@ mod letters;
 
 use std::collections::BTreeSet;
 
+use aspis_display_svg::batch;
 use aspis_dm::{
     look::{BLUE, BROWN, INK},
     scene::{Drawn, Scene, Way},
     windows::Area,
 };
-use aspis_svg::{Document, Handle, Kind, Op, ROOT, Size, batch};
+use aspis_svg::{Document, Handle, Kind, Op, ROOT, Size};
 use common::{Reached, Rng, runs};
 
 const SCREEN: Size = Size {
@@ -120,7 +121,8 @@ fn a_difference_leads_to_what_a_full_redraw_gives() {
                     reached.add("nothing to do");
                     break;
                 };
-                assert!(batch::write(&ops).len() <= most, "longer than it says");
+                let octets = batch::write(&ops).expect("the interface has a form for it");
+                assert!(octets.len() <= most, "longer than it says");
                 assert!(!ops.is_empty(), "no way on");
                 for op in &ops {
                     reached.add(match op {

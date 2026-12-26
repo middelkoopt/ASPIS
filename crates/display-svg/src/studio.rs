@@ -94,8 +94,8 @@ use crate::{
     kind::{CONSOLE, Kind, MANAGER},
     limits::{
         CHECKS_BUDGET, CLIENT_BUDGET, CLIENT_MEMORY, CLIENTS_BUDGET, CONSOLE_BUDGET,
-        CONSOLE_MEMORY, CURSOR_SIDE, MANAGER_MEMORY, PAD_BUDGET, PIECE, ROOT_BUDGET, SET_ASIDE,
-        SHARED_MEMORY, STEPS_OF_A_UNIT, SURFACES, WAY_BACK,
+        CONSOLE_MEMORY, CURSOR_SIDE, MANAGER_MEMORY, OCTETS_OF_A_STEP, PAD_BUDGET, PIECE,
+        ROOT_BUDGET, SET_ASIDE, SHARED_MEMORY, STEPS_OF_A_UNIT, SURFACES, WAY_BACK,
     },
     message::{Limit, Outbox, Question, ToDesk, ToStudio, Unchanged, Under, Words},
     person::Person,
@@ -744,7 +744,9 @@ impl<D: Document> Studio<D> {
             if let Some((number, batch)) = s.change.take() {
                 let before = s.document.steps();
                 let answer = room.change(&mut s.document, &batch.0, easel);
-                steps = s.document.steps().saturating_sub(before);
+                // Reading it is work as well, whatever became of it.
+                steps = s.document.steps().saturating_sub(before)
+                    + (batch.0.len() / OCTETS_OF_A_STEP) as u64;
                 if answer.is_ok() {
                     s.changed(number);
                     changed = true;
@@ -757,7 +759,7 @@ impl<D: Document> Studio<D> {
             }
         } else if let Some((number, q)) = s.measure.take() {
             let text = core::str::from_utf8(&q.text.0).unwrap_or("");
-            let width = D::measure(q.style, text, q.at, easel);
+            let width = D::measure(q.font, text, q.at, easel);
             steps = text.len() as u64;
             self.out.push(ToDesk::Measured {
                 surface,

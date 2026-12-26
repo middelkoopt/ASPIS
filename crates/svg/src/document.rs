@@ -12,6 +12,7 @@ use crate::{
     damage::Damage,
     limits::{ELEMENTS, LEVELS, MOVED, PIECES, STYLED, TEXT, TEXT_OF_ONE, WORK},
     memory::{Meter, block},
+    octets::packed,
     paint::Repaint,
     props::{Props, Value, classes},
     refused::Fault,
@@ -322,11 +323,11 @@ impl Document {
         match to {
             Attribute::Points(points) => {
                 let pieces = count_points(points)?;
-                self.set_content(slot, pieces, |room| points.packed(room))
+                self.set_content(slot, pieces, |room| packed(points, room))
             }
             Attribute::Path(segments) => {
                 let pieces = count_path(segments)?;
-                self.set_content(slot, pieces, |room| segments.packed(room))
+                self.set_content(slot, pieces, |room| packed(segments, room))
             }
             Attribute::Class(all) => self.set_classes(slot, classes_octets(all)?, || classes(all)),
             _ => {

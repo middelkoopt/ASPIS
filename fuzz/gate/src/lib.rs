@@ -2420,14 +2420,16 @@ pub const RASTER_PATH: Target = Target {
 
 /// Any batches of operations on an SVG document, with drawings and searches
 /// between them, as a client of the display sends them (C44a;
-/// [`svg_target`]). The form of a batch in octets is a stand-in until
-/// `aspis.surface` has the operations.
+/// [`svg_target`]), in the wire encoding of `aspis.surface`'s operations.
 pub const SVG_OPERATIONS: Target = Target {
     name: "svg-operations",
     chunk: "C44",
     adr: "0010, rules 7, 10 and 11; 0068, rules 1, 4 and 5",
     paths: &["crates/svg", "crates/raster"],
-    extra_paths: &[],
+    extra_paths: &[
+        "interfaces/aspis/surface",
+        "crates/display-svg/src/batch.rs",
+    ],
     max_len: svg_target::SVG_MAX,
     timeout_s: TIMEOUT_S,
     rss_limit_mb: RSS_LIMIT_MB,

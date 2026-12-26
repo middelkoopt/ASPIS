@@ -12,8 +12,8 @@ use aspis_call::{
     streams::Pulled,
 };
 use aspis_display_svg::{
-    Action, Desk, Document, Key, Kind, MANAGER, Mode, NotDone, Owner, Refusal, Size, Studio, Turn,
-    Whose, Width,
+    Action, Desk, Document, Font, Key, Kind, MANAGER, Mode, NotDone, Owner, Refusal, Size, Studio,
+    Turn, Whose, Width,
     limits::SECOND,
     testing::{Drawn, Element, Flat, What},
 };
@@ -399,7 +399,10 @@ impl World {
         self.now += SECOND;
         let number = self.desk.describe(surface).unwrap().last_measure + 1;
         for _ in 0..PATIENCE {
-            match self.desk.measure(self.now, surface, number, 0, text, at) {
+            match self
+                .desk
+                .measure(self.now, surface, number, Font::INITIAL, text, at)
+            {
                 Err(Refusal::Checking) => self.turn(),
                 answer => return answer,
             };

@@ -12,14 +12,15 @@ use std::time::Instant;
 use aspis_display_svg::{
     Cursor, Damage, Document, Glass, Kind, MANAGER, Mode, PIXEL, Pictures, Refusal, Size, Svg,
     Turn, Unchanged,
+    batch::Sent,
     limits::{
-        CHECKS_BUDGET, CLIENT_BUDGET, CLIENTS_A_ROUND, CLIENTS_BUDGET, PAD_BUDGET, PIECE,
-        ROOT_BUDGET, SECOND, STEPS_OF_A_UNIT,
+        self as limits_of, CHECKS_BUDGET, CLIENT_BUDGET, CLIENTS_A_ROUND, CLIENTS_BUDGET,
+        PAD_BUDGET, PIECE, ROOT_BUDGET, SECOND, STEPS_OF_A_UNIT,
     },
 };
-use aspis_raster::{Color, Format, PixelRect};
+use aspis_raster::{Color, Format, PixelRect, Point};
 use aspis_svg::{
-    Attribute, Ink, Kind as Shape, List, Op, ROOT, Rule, Tools, limits,
+    Attribute, Batch, Ink, Kind as Shape, List, Op, ROOT, Rule, Segment, Tools, limits,
     work::{LARGEST, copied},
 };
 use stage::{DM, Letters, Stage, create, insert, line, moved, n, octets, real, rect, set, shows};
@@ -800,6 +801,65 @@ fn how_long_a_unit_takes() {
         "rectangles over all: {one:.0} ns for a unit, {} units",
         units / 20
     );
+}
+
+/// What it takes to read a batch, beside the steps that a document counts. Run
+/// it by name in the profile user.
+#[test]
+#[ignore = "a report"]
+fn how_long_it_takes_to_read_a_batch() {
+    let at = |v| Point::new(n(v), n(-v));
+    let points: Vec<_> = (0..8_000).map(|i| at(i % 2_000)).collect();
+    let mut path = vec![Segment::Move(at(0))];
+    path.extend(points.iter().take(6_500).map(|p| Segment::Line(*p)));
+    let text = "a word ".repeat(580);
+    let create = |element| Op::Create {
+        element,
+        kind: Shape::Rect,
+    };
+    let made: Vec<_> = (0..9_000).map(create).collect();
+    let batches = [
+        (
+            "points",
+            vec![set(1, Attribute::Points(List::new(&points)))],
+        ),
+        ("a path", vec![set(1, Attribute::Path(List::new(&path)))]),
+        (
+            "texts",
+            vec![
+                Op::Text {
+                    element: 1,
+                    text: &text
+                };
+                16
+            ],
+        ),
+        ("new elements", made),
+    ];
+    for (what, ops) in batches {
+        let batch = octets(&ops);
+        assert!((60_000..=limits_of::BATCH).contains(&batch.len()), "{what}");
+        let start = Instant::now();
+        for _ in 0..100 {
+            // As a document does: once to count, once for the length, and once
+            // to keep it.
+            let read = Sent(&batch).each(&mut |_, op| {
+                if let Op::Set { value, .. } = op {
+                    let count = || match value {
+                        Attribute::Points(v) => v.iter().count(),
+                        Attribute::Path(v) => v.iter().count(),
+                        _ => 0,
+                    };
+                    std::hint::black_box((count(), count(), count()));
+                }
+                Ok(())
+            });
+            read.unwrap();
+        }
+        let one = start.elapsed().as_nanos() as f64 / 100.0;
+        let octet = one / batch.len() as f64;
+        println!("a batch of {what}: {one:.0} ns, {octet:.2} ns for an octet");
+    }
 }
 
 /// A driver's buffer, whose octets are written as a driver's would be.

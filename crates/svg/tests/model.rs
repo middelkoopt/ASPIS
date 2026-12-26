@@ -5,9 +5,8 @@
 
 mod common;
 
-use aspis_svg::{
-    Bound, Document, Kind, Letters, ROOT, Refused, Size, batch::Written, limits::WORK,
-};
+use aspis_display_svg::batch::{Sent, write};
+use aspis_svg::{Bound, Document, Kind, Letters, ROOT, Refused, Size, limits::WORK};
 use common::{
     ANY, Random,
     change::{Change, with_ops},
@@ -25,6 +24,7 @@ struct Tally {
     refused: usize,
     taken_back: usize,
     too_dear: usize,
+    in_octets: usize,
 }
 
 fn run(seed: u64, batches: usize, letters: &dyn Letters, tally: &mut Tally) {
@@ -58,10 +58,11 @@ fn run(seed: u64, batches: usize, letters: &dyn Letters, tally: &mut Tally) {
             assert_eq!(state(&document), before, "taken back, {when}");
             tally.taken_back += 1;
         }
-        let octets = with_ops(&changes, aspis_svg::batch::write);
-        let in_octets = r.one_in(2);
-        let is = if in_octets {
-            try_keep(&mut document, &Written(&octets), ANY, letters)
+        // None if a client can't say it, such as a class too many.
+        let octets = with_ops(&changes, write).filter(|_| r.one_in(2));
+        tally.in_octets += usize::from(octets.is_some());
+        let is = if let Some(octets) = &octets {
+            try_keep(&mut document, &Sent(octets), ANY, letters)
         } else {
             with_ops(&changes, |ops| try_keep(&mut document, ops, ANY, letters))
         };
@@ -78,11 +79,7 @@ fn run(seed: u64, batches: usize, letters: &dyn Letters, tally: &mut Tally) {
                 Ok(()),
             ) => {
                 tally.too_dear += 1;
-                let end = if in_octets {
-                    octets.len()
-                } else {
-                    changes.len()
-                };
+                let end = octets.as_ref().map_or(changes.len(), Vec::len);
                 assert_eq!(refused.at() as usize, end, "{when}");
                 assert_eq!(state(&document), before, "{when}");
                 model = was;
@@ -97,8 +94,8 @@ fn run(seed: u64, batches: usize, letters: &dyn Letters, tally: &mut Tally) {
                 tally.refused += 1;
                 assert_eq!(state(&document), before, "{when}");
                 // Where the operation starts, in what the batch counts.
-                let place = if in_octets {
-                    with_ops(&changes[..at], |ops| aspis_svg::batch::write(ops).len())
+                let place = if octets.is_some() {
+                    with_ops(&changes[..at], |ops| write(ops).unwrap().len())
                 } else {
                     at
                 };
@@ -144,6 +141,7 @@ fn random_batches_give_the_tree_the_styles_and_the_boxes_of_a_simple_model() {
     assert!(each(tally.kept) > 33, "{}", tally.kept);
     assert!(each(tally.refused) > 2, "{}", tally.refused);
     assert!(each(tally.taken_back) > 8, "{}", tally.taken_back);
+    assert!(each(tally.in_octets) > 20, "{}", tally.in_octets);
 }
 
 /// The random batches would be worth little if they never met something.

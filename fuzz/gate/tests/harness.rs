@@ -881,6 +881,9 @@ fn a_change_selects_its_targets() {
         let file = format!("crates/display-svg/{file}");
         assert_eq!(names(&[&file]), ["surface-batch"], "{file}");
     }
+    // A client's batch goes through the crate to a real document.
+    let batch = names(&["crates/display-svg/src/batch.rs"]);
+    assert_eq!(batch, ["svg-operations", "surface-batch"]);
     for name in ["surface", "screen"] {
         let interface = format!("interfaces/aspis/{name}/v1.idl");
         assert!(names(&[&interface]).contains(&"surface-batch"), "{name}");

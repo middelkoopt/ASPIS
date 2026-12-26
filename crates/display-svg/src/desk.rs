@@ -20,7 +20,7 @@ use aspis_interfaces::aspis::{
 };
 
 use crate::{
-    document::{Cursor, Fixed, Size, Width},
+    document::{Cursor, Fixed, Font, Size, Width},
     events::Queue,
     key::{Keys, plain},
     kind::{CONSOLE, Kind, MANAGER},
@@ -631,7 +631,7 @@ impl<G: Copy + Eq> Desk<G> {
         now: u64,
         surface: u64,
         number: u64,
-        style: u32,
+        font: Font,
         text: &str,
         at: Option<Fixed>,
     ) -> Result<Width, Refusal> {
@@ -649,7 +649,7 @@ impl<G: Copy + Eq> Desk<G> {
         self.out.push(ToStudio::Measure {
             surface,
             number,
-            question: Question { style, text, at },
+            question: Question { font, text, at },
         });
         Err(Refusal::Checking)
     }

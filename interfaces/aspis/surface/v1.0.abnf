@@ -35,19 +35,19 @@ m-change--rep---tail = tail-count *m-change--rep---opt
 m-change--rep---opt = m-change--rep---unknown
 
 ; method 3 "measure": the request, strict
-m-measure--req = u64 u32 m-measure--req--text m-measure--req---tail
+m-measure--req = u64 t-font m-measure--req--text m-measure--req---tail
 m-measure--req--text = m-measure--req--text---len *1024text-char
     ; constraint: exactly m-measure--req--text---len octets
 m-measure--req--text---len = len32
     ; constraint: at most 1024
-m-measure--req--at = %x00.04 %x00.00.00.04 i32
+m-measure--req--at = %x00.04 %x00.00.00.04 t-fixed
 m-measure--req---tail = tail-count *1m-measure--req---opt
     ; constraint: ascending tags
     ; constraint: exactly tail-count m-measure--req---opt elements
 m-measure--req---opt = m-measure--req--at
 
 ; method 3 "measure": the reply
-m-measure--rep = i32 m-measure--rep---tail
+m-measure--rep = t-fixed m-measure--rep---tail
 m-measure--rep--letter = %x00.02 %x00.00.00.04 u32
 m-measure--rep---unknown = m-measure--rep---unknown-tag octets
 m-measure--rep---unknown-tag = %x00 %x03-FF / %x01-FF OCTET
@@ -182,6 +182,203 @@ r-bounds = u32 u32 t-rate t-rate t-rate %x00.00.00.00
 
 ; cursor
 t-cursor = i32 i32 u32 u32
+
+; fixed
+t-fixed = i32
+
+; factor
+t-factor = i32
+
+; opacity
+t-opacity = u16
+
+; element_kind
+t-element-kind = %x00 / %x01 / %x02 / %x03 / %x04 / %x05 / %x06 / %x07 / %x08 / %x09 / %x0A / %x0B / %x0C / %x0D
+
+; attribute_name
+t-attribute-name = %x00 / %x01 / %x02 / %x03 / %x04 / %x05 / %x06 / %x07 / %x08 / %x09 / %x0A / %x0B / %x0C / %x0D / %x0E / %x0F / %x10 / %x11 / %x12 / %x13 / %x14 / %x15 / %x16 / %x17 / %x18 / %x19 / %x1A / %x1B / %x1C / %x1D / %x1E / %x1F / %x20 / %x21 / %x22 / %x23
+
+; point
+t-point = t-fixed t-fixed
+
+; color
+t-color = u8 u8 u8 u8
+
+; nothing
+t-nothing = 0OCTET
+
+; ink
+t-ink = t-ink--none / t-ink--color / t-ink--current-color
+t-ink--none = %x00.01 t-nothing
+t-ink--color = %x00.02 t-color
+t-ink--current-color = %x00.03 t-nothing
+
+; view_box
+t-view-box = t-fixed t-fixed t-fixed t-fixed
+
+; matrix
+t-matrix = t-factor t-factor t-factor t-factor t-fixed t-fixed
+
+; scale
+t-scale = t-factor t-factor
+
+; rotation
+t-rotation = t-fixed t-point
+
+; step
+t-step = t-step--matrix / t-step--translate / t-step--scale / t-step--rotate / t-step--rotate-about / t-step--skew-x / t-step--skew-y
+t-step--matrix = %x00.01 t-matrix
+t-step--translate = %x00.02 t-point
+t-step--scale = %x00.03 t-scale
+t-step--rotate = %x00.04 t-fixed
+t-step--rotate-about = %x00.05 t-rotation
+t-step--skew-x = %x00.06 t-fixed
+t-step--skew-y = %x00.07 t-fixed
+
+; quad
+t-quad = t-point t-point
+
+; cubic
+t-cubic = t-point t-point t-point
+
+; arc
+t-arc = t-fixed t-fixed t-fixed bool bool t-point
+
+; segment
+t-segment = t-segment--move / t-segment--line / t-segment--quad / t-segment--cubic / t-segment--arc / t-segment--close
+t-segment--move = %x00.01 t-point
+t-segment--line = %x00.02 t-point
+t-segment--quad = %x00.03 t-quad
+t-segment--cubic = %x00.04 t-cubic
+t-segment--arc = %x00.05 t-arc
+t-segment--close = %x00.06 t-nothing
+
+; fill_rule
+t-fill-rule = %x00 / %x01
+
+; display
+t-display = %x00 / %x01
+
+; visibility
+t-visibility = %x00 / %x01
+
+; font_family
+t-font-family = %x00 / %x01
+
+; text_anchor
+t-text-anchor = %x00 / %x01 / %x02
+
+; white_space
+t-white-space = %x00 / %x01
+
+; style
+t-style = t-style--color / t-style--fill / t-style--fill-opacity / t-style--fill-rule / t-style--stroke / t-style--stroke-opacity / t-style--stroke-width / t-style--display / t-style--visibility / t-style--font-family / t-style--font-size / t-style--font-weight / t-style--text-anchor / t-style--white-space
+t-style--color = %x00.17 t-color
+t-style--fill = %x00.18 t-ink
+t-style--fill-opacity = %x00.19 t-opacity
+t-style--fill-rule = %x00.1A t-fill-rule
+t-style--stroke = %x00.1B t-ink
+t-style--stroke-opacity = %x00.1C t-opacity
+t-style--stroke-width = %x00.1D t-fixed
+t-style--display = %x00.1E t-display
+t-style--visibility = %x00.1F t-visibility
+t-style--font-family = %x00.20 t-font-family
+t-style--font-size = %x00.21 t-fixed
+t-style--font-weight = %x00.22 u16
+t-style--text-anchor = %x00.23 t-text-anchor
+t-style--white-space = %x00.24 t-white-space
+
+; attribute
+t-attribute = t-attribute--x / t-attribute--y / t-attribute--width / t-attribute--height / t-attribute--rx / t-attribute--ry / t-attribute--cx / t-attribute--cy / t-attribute--r / t-attribute--x1 / t-attribute--y1 / t-attribute--x2 / t-attribute--y2 / t-attribute--dx / t-attribute--dy / t-attribute--view-box / t-attribute--transform / t-attribute--points / t-attribute--path / t-attribute--id / t-attribute--class / t-attribute--surface / t-attribute--style
+t-attribute--x = %x00.01 t-fixed
+t-attribute--y = %x00.02 t-fixed
+t-attribute--width = %x00.03 t-fixed
+t-attribute--height = %x00.04 t-fixed
+t-attribute--rx = %x00.05 t-fixed
+t-attribute--ry = %x00.06 t-fixed
+t-attribute--cx = %x00.07 t-fixed
+t-attribute--cy = %x00.08 t-fixed
+t-attribute--r = %x00.09 t-fixed
+t-attribute--x1 = %x00.0A t-fixed
+t-attribute--y1 = %x00.0B t-fixed
+t-attribute--x2 = %x00.0C t-fixed
+t-attribute--y2 = %x00.0D t-fixed
+t-attribute--dx = %x00.0E t-fixed
+t-attribute--dy = %x00.0F t-fixed
+t-attribute--view-box = %x00.10 t-view-box
+t-attribute--transform = %x00.11 t-attribute--transform---value
+t-attribute--transform---value = t-attribute--transform---value---count *32t-step
+    ; constraint: exactly t-attribute--transform---value---count t-step elements
+t-attribute--transform---value---count = count32
+    ; constraint: at most 32
+t-attribute--points = %x00.12 t-attribute--points---value
+t-attribute--points---value = t-attribute--points---value---count *16383t-point
+    ; constraint: exactly t-attribute--points---value---count t-point elements
+t-attribute--points---value---count = count32
+    ; constraint: at most 16383
+t-attribute--path = %x00.13 t-attribute--path---value
+t-attribute--path---value = t-attribute--path---value---count *16384t-segment
+    ; constraint: exactly t-attribute--path---value---count t-segment elements
+t-attribute--path---value---count = count32
+    ; constraint: at most 16384
+t-attribute--id = %x00.14 u32
+t-attribute--class = %x00.15 t-attribute--class---value
+t-attribute--class---value = t-attribute--class---value---count *16u32
+    ; constraint: exactly t-attribute--class---value---count u32 elements
+t-attribute--class---value---count = count32
+    ; constraint: at most 16
+t-attribute--surface = %x00.16 u64
+t-attribute--style = %x00.17 t-style
+
+; rule
+t-rule = t-rule--kind t-rule--id t-rule--classes t-rule--sets
+t-rule--kind = %x00 / %x01 t-element-kind
+t-rule--id = %x00 / %x01 u32
+t-rule--classes = t-rule--classes---count *16u32
+    ; constraint: exactly t-rule--classes---count u32 elements
+t-rule--classes---count = count32
+    ; constraint: at most 16
+t-rule--sets = t-rule--sets---count *14t-style
+    ; constraint: exactly t-rule--sets---count t-style elements
+t-rule--sets---count = count32
+    ; constraint: at most 14
+
+; create
+t-create = u32 t-element-kind
+
+; set
+t-set = u32 t-attribute
+
+; unset
+t-unset = u32 t-attribute-name
+
+; text
+t-text = u32 t-text--text
+t-text--text = t-text--text---len *4096text-char
+    ; constraint: exactly t-text--text---len octets
+t-text--text---len = len32
+    ; constraint: at most 4096
+
+; insert
+t-insert = u32 u32 t-insert--before
+t-insert--before = %x00 / %x01 u32
+
+; operation
+t-operation = t-operation--create / t-operation--set / t-operation--unset / t-operation--text / t-operation--insert / t-operation--remove / t-operation--sheet
+t-operation--create = %x00.01 t-create
+t-operation--set = %x00.02 t-set
+t-operation--unset = %x00.03 t-unset
+t-operation--text = %x00.04 t-text
+t-operation--insert = %x00.05 t-insert
+t-operation--remove = %x00.06 u32
+t-operation--sheet = %x00.07 t-operation--sheet---value
+t-operation--sheet---value = t-operation--sheet---value---count *256t-rule
+    ; constraint: exactly t-operation--sheet---value---count t-rule elements
+t-operation--sheet---value---count = count32
+    ; constraint: at most 256
+
+; font
+t-font = t-font-family t-fixed u16
 
 ; limit_kind
 t-limit-kind = u8

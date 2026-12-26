@@ -24,7 +24,6 @@ extern crate alloc;
 #[cfg(test)]
 extern crate std;
 
-pub mod batch;
 mod damage;
 mod document;
 mod hit;
@@ -49,8 +48,7 @@ pub mod work;
 pub use damage::Damage;
 pub use document::{Document, Drawn, Look, Placed, Prepared, Price, Size};
 pub use hit::{Hit, Inside};
-pub use list::{Items, List};
-pub use octets::Packed;
+pub use list::{Items, List, One};
 pub use op::{
     Attribute, Batch, Display, FontFamily, Handle, Ink, Kind, Name, Op, ROOT, Rule, Segment, Step,
     TextAnchor, ViewBox, Visibility, WhiteSpace,

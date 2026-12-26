@@ -27,17 +27,18 @@ use alloc::{string::String, vec::Vec};
 
 use aspis_raster::{Color, Num, PixelRect};
 use aspis_svg::{
-    Attribute, Handle, Ink, Kind, Letters, Op, ROOT, Style, WhiteSpace, batch,
+    Attribute, Handle, Ink, Kind, Letters, Op, ROOT, Style, WhiteSpace,
     limits::{TEXT_OF_ONE, WORK},
     work::{plain, text},
 };
+use idl_rt::wire::is_noncharacter;
 use klog::{
     Level, USER_TAG,
     screen::{Item, Layout, MAX_RECORDS, OnScreen, Put, replay},
 };
 
 use crate::{
-    Desk, Refusal, Size,
+    Desk, Refusal, Size, batch,
     limits::{BATCH, CONSOLE_RECORDS},
     look,
 };
@@ -365,7 +366,7 @@ impl ConsoleText {
         while asked.count > self.rows.len() {
             asked.count -= 1;
             let element = element(asked.count);
-            octets.extend(batch::write(&[Op::Remove { element }]));
+            octets.extend(octets_of(&[Op::Remove { element }]));
         }
         let (first, none) = (self.first(size), Row::EMPTY);
         let shown = || {
@@ -381,7 +382,7 @@ impl ConsoleText {
             }
         }
         if self.there.ground.is_none() {
-            octets.extend(batch::write(&[
+            octets.extend(octets_of(&[
                 set(ROOT, Attribute::WhiteSpace(WhiteSpace::Pre)),
                 set(ROOT, Attribute::FontSize(whole(self.cell.height))),
                 Op::Create {
@@ -393,7 +394,7 @@ impl ConsoleText {
             ]));
         }
         if self.there.ground != Some(size) {
-            octets.extend(batch::write(&[
+            octets.extend(octets_of(&[
                 set(GROUND, Attribute::Width(whole(size.width))),
                 set(GROUND, Attribute::Height(whole(size.height))),
             ]));
@@ -435,7 +436,7 @@ impl ConsoleText {
         if there.is_none() {
             ops.push(insert(element));
         }
-        let more = batch::write(&ops);
+        let more = octets_of(&ops);
         if octets.len() + more.len() > BATCH {
             return false;
         }
@@ -444,6 +445,15 @@ impl ConsoleText {
         asked.rows.push((at, row.clone()));
         true
     }
+}
+
+/// The octets of operations of the console's own. The interface has a form for
+/// each: [`draw`] keeps no letter that a string may not have, and a row has at
+/// most [`COLUMNS`] of them.
+fn octets_of(ops: &[Op<'_>]) -> Vec<u8> {
+    let octets = batch::write(ops);
+    debug_assert!(octets.is_some(), "the interface has no form for it");
+    octets.unwrap_or_default()
 }
 
 /// Does what the console's drawing does with one letter.
@@ -461,8 +471,9 @@ fn draw(rows: &mut [Row], put: Put, letter: char, color: Color) {
         return;
     };
     // The kernel's letters have a picture for none of these, and the document
-    // would take some for spaces.
-    let letter = if letter.is_control() {
+    // would take some for spaces. A noncharacter may be in no string of an
+    // interface (ADR 0062, rule 4).
+    let letter = if letter.is_control() || is_noncharacter(letter) {
         char::REPLACEMENT_CHARACTER
     } else {
         letter

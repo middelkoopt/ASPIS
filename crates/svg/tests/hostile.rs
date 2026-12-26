@@ -9,9 +9,9 @@
 
 mod common;
 
+use aspis_display_svg::batch::{Sent, write};
 use aspis_svg::{
     Attribute, Batch, Document, Handle, Kind, List, Op, ROOT, Rule, Step, TextAnchor,
-    batch::{Written, write},
     limits::{ELEMENTS, LEVELS, MOVED, RULES, STYLED, WORK},
 };
 use common::{ANY, RED, SCREEN, create, insert, keep, letters::Uneven, made, n, remove, set, text};
@@ -29,9 +29,9 @@ const EACH_ELEMENT: u64 = 8;
 /// As many operations as fit in a batch.
 fn fill<'a>(mut op: impl FnMut(usize) -> Op<'a>) -> Vec<Op<'a>> {
     // The first two may be of two kinds.
-    let each = write(&[op(0), op(1)]).len();
+    let each = write(&[op(0), op(1)]).unwrap().len();
     let ops: Vec<_> = (0..2 * (BATCH / each)).map(&mut op).collect();
-    assert!(write(&ops).len() <= BATCH);
+    assert!(write(&ops).unwrap().len() <= BATCH);
     ops
 }
 
@@ -40,11 +40,11 @@ fn fill<'a>(mut op: impl FnMut(usize) -> Op<'a>) -> Vec<Op<'a>> {
 fn within(document: &mut Document, batch: &[Op<'_>], rules: usize, more: u64) -> u64 {
     let elements = document.elements() as u64 + batch.len() as u64;
     let bound = batch.len() as u64 * EACH_OP + elements * (EACH_ELEMENT + rules as u64) + more;
-    let octets = write(batch);
+    let octets = write(batch).unwrap();
     let mut most = 0;
     for kept in [false, true] {
         let before = document.steps();
-        let prepared = document.prepare(&Written(&octets), ANY, &Uneven).unwrap();
+        let prepared = document.prepare(&Sent(&octets), ANY, &Uneven).unwrap();
         let price = prepared.price();
         if kept {
             prepared.keep();
@@ -114,7 +114,7 @@ fn as_many_rules_as_there_can_be_for_as_many_elements() {
         let rules = vec![rule; count];
         // Only the last sheet of a batch is worked out.
         let sheet = Op::Sheet(List::new(&rules));
-        let times = BATCH / write(&[sheet]).len();
+        let times = BATCH / write(&[sheet]).unwrap().len();
         assert!(times >= 4);
         let batch = vec![sheet; times];
         let took = within(&mut document, &batch, count, (times * count) as u64);
@@ -142,7 +142,8 @@ fn numbers_that_are_chosen_to_collide() {
         let mut document = full(number, Kind::Rect);
         let last = number(ELEMENTS as u32 - 1);
         let batch = fill(|_| set(last, Attribute::Id(1)));
-        assert!(batch.len() > 6_000);
+        // As many as there is room for in a batch, at 12 octets each.
+        assert!(batch.len() > 5_000);
         within(&mut document, &batch, 0, 0);
         // Away and back again.
         let batch = fill(|i| {
@@ -191,7 +192,7 @@ fn a_text_is_laid_out_once() {
     let batch = fill(|i| set(1, Attribute::X(n(-90_000.0 - i as f64))));
     within(&mut document, &batch, 0, 0);
     let long = "a ".repeat(2_048);
-    let batch = vec![text(1, &long); BATCH / write(&[text(1, &long)]).len()];
+    let batch = vec![text(1, &long); BATCH / write(&[text(1, &long)]).unwrap().len()];
     within(&mut document, &batch, 0, BATCH as u64);
 }
 

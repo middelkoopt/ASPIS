@@ -9,7 +9,7 @@
 mod common;
 
 use aspis_display_svg::{
-    Kind, MANAGER, Mode, Point, ToDesk, ToStudio, Whose,
+    Font, Kind, MANAGER, Mode, Point, ToDesk, ToStudio, Whose,
     limits::{EVENTS, MADE},
 };
 use aspis_interfaces::aspis::surface::v1::types::PointerAction;
@@ -181,7 +181,7 @@ impl Stage {
             }
             Measure => {
                 if let Some(s) = first {
-                    let _ = w.desk.measure(self.now, s, 1, 0, "text", None);
+                    let _ = w.desk.measure(self.now, s, 1, Font::INITIAL, "text", None);
                 }
             }
             Resize => {

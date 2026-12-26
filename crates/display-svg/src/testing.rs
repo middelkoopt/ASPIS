@@ -11,8 +11,8 @@ use alloc::{boxed::Box, collections::BTreeMap, vec, vec::Vec};
 use aspis_raster::PixelRect;
 
 use crate::{
-    Block, Bound, Damage, Document, Easel, Fixed, Handle, Hit, Inside, PIXEL, Painted, Placed,
-    Price, Problem, Refused, Size, Width,
+    Block, Bound, Damage, Document, Easel, Fixed, Font, Handle, Hit, Inside, PIXEL, Painted,
+    Placed, Price, Problem, Refused, Size, Width,
 };
 
 /// Most elements of a document.
@@ -578,8 +578,8 @@ impl Document for Flat {
         }
     }
 
-    /// Each character is as wide as another, and the style is ignored.
-    fn measure(_: u32, text: &str, at: Option<Fixed>, _: &Pictures) -> Width {
+    /// Each character is as wide as another, and the font is ignored.
+    fn measure(_: Font, text: &str, at: Option<Fixed>, _: &Pictures) -> Width {
         let all = text.chars().count() as i64;
         let wide = |n: i64| (n * i64::from(LETTER)).clamp(0, Fixed::MAX.into()) as Fixed;
         let letter = at.map(|at| {

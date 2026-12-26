@@ -8,7 +8,7 @@
 mod common;
 
 use aspis_display_svg::{
-    Kind, MANAGER, Mode, Point, Refusal,
+    Font, Kind, MANAGER, Mode, Point, Refusal,
     limits::{
         CLIENT_BUDGET, CLIENTS_A_ROUND, CLIENTS_BUDGET, CONSOLE_BUDGET, MADE, PAD_BUDGET, PIECE,
         POINTS, ROOT_BUDGET, SECOND,
@@ -71,9 +71,14 @@ impl Flood {
                 let ops = if n == 1 { &ops[1..] } else { &ops[..] };
                 let _ = w.desk.change(w.now, *s, n, &batch(ops));
             }
-            let _ = w
-                .desk
-                .measure(w.now, *s, d.last_measure + 1, 0, &"x".repeat(1024), None);
+            let _ = w.desk.measure(
+                w.now,
+                *s,
+                d.last_measure + 1,
+                Font::INITIAL,
+                &"x".repeat(1024),
+                None,
+            );
         }
         // One is asked for in each turn, and the next one waits.
         for x in [5, 40 * PIXEL] {
@@ -145,10 +150,10 @@ fn a_quiet_client_is_served_among_floods() {
                 w.desk.describe(quiet).unwrap().shown == n
             });
             assert!(took <= frames, "{took} of {frames} frames");
-            let asked = w.desk.measure(now, quiet, n, 0, "x", None);
+            let asked = w.desk.measure(now, quiet, n, Font::INITIAL, "x", None);
             assert!(asked.is_err());
             until(&mut w, &mut flood, turns, |w| {
-                answered(w.desk.measure(now, quiet, n, 0, "", None))
+                answered(w.desk.measure(now, quiet, n, Font::INITIAL, "", None))
             });
         }
         assert_eq!(w.desk.describe(quiet).unwrap().overruns, 0);
@@ -386,7 +391,7 @@ fn a_text_has_its_turn_beside_changes() {
         let ops = batch(&[Op::Create(n as u32, rect(1, 1))]);
         w.desk.change(w.now, s, n, &ops)
     };
-    let measure = |w: &mut World, n| w.desk.measure(w.now, s, n, 0, "x", None);
+    let measure = |w: &mut World, n| w.desk.measure(w.now, s, n, Font::INITIAL, "x", None);
     for turn in 1..=40 {
         w.now += SECOND;
         // One of each waits before every turn.

@@ -7,7 +7,8 @@
 use aspis_raster::{Error, Num, Path, Piece, PixelRect, Point, Spot, Transform};
 
 use crate::{
-    Bound, Kind, List, Name, Problem, Segment, limits::PIECES_OF_ONE, props::Props, refused::Fault,
+    Bound, Kind, List, Name, Problem, Segment, limits::PIECES_OF_ONE, octets::kept, props::Props,
+    refused::Fault,
 };
 
 /// The sums of a path, in the document's numbers.
@@ -211,8 +212,8 @@ impl<'a> Geometry<'a> {
                 from: props.point(Name::X1, Name::Y1),
                 to: props.point(Name::X2, Name::Y2),
             },
-            Kind::Polyline | Kind::Polygon => Self::Points(List::kept(content)),
-            Kind::Path => Self::Path(List::kept(content)),
+            Kind::Polyline | Kind::Polygon => Self::Points(kept(content)),
+            Kind::Path => Self::Path(kept(content)),
             _ => return None,
         })
     }
@@ -479,8 +480,8 @@ fn within(count: usize) -> Result<usize, Fault> {
 /// How many pieces a kept path or list of points has.
 pub(crate) fn count_kept(kind: Kind, content: &[u8]) -> usize {
     match kind {
-        Kind::Path => count_path(List::kept(content)).unwrap_or(0),
-        Kind::Polyline | Kind::Polygon => count_points(List::kept(content)).unwrap_or(0),
+        Kind::Path => count_path(kept(content)).unwrap_or(0),
+        Kind::Polyline | Kind::Polygon => count_points(kept(content)).unwrap_or(0),
         _ => 0,
     }
 }

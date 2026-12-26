@@ -107,6 +107,20 @@ pub const PIXELS: u32 = 6_291_456;
 /// manager from its pad.
 pub const SCREEN_PIXELS: u32 = 786_432;
 
+// ---- The program's heap ---------------------------------------------------
+//
+// Each of its two threads has an arena, whose blocks the other may free. A
+// server whose arena is full ends, so both have room for every limit reached at
+// once. `fuzz/gate/tests/display_svg_heap.rs` runs that in arenas of these
+// sizes.
+
+/// The arena of the thread that draws: the pictures, the documents with a way
+/// back, the letters' tools and the lists.
+pub const DRAWING_HEAP: usize = 84 * MIB;
+/// The arena of the thread that takes keys: the batches and texts that wait,
+/// which the other thread frees, the places for events, and the console's text.
+pub const KEYS_HEAP: usize = 4 * MIB;
+
 // ---- Drawing -------------------------------------------------------------
 //
 // In units of work (`aspis_svg::work`). A unit is the same on every machine, so
@@ -145,8 +159,14 @@ pub const CHECKS_BUDGET: u32 = 4_000;
 /// development machine, in the profile `user`, so many steps of the dearest
 /// batch take 1.0 microsecond, and a unit of drawing half-clear rectangles over
 /// a whole screen 2.0 (`how_long_a_unit_takes` in `tests/dear.rs`). So a check
-/// is counted rather too high than too low.
+/// is counted rather too high than too low. With typed operations the two had
+/// the same proportion: 1.2 and 3.0, on a busier machine.
 pub const STEPS_OF_A_UNIT: u64 = 128;
+/// How many octets of a batch count as a step, for whoever reads them. A path
+/// that fills a batch takes 2.9 nanoseconds for an octet there, and a step 8 to
+/// 10 (`how_long_it_takes_to_read_a_batch` in `tests/dear.rs`). So the longest
+/// batch is 171 units, beside what its operations are.
+pub const OCTETS_OF_A_STEP: usize = 3;
 
 /// How many clients a round draws at least, if as many wait and none of them
 /// owes anything. What one takes beyond its own budget is no part of

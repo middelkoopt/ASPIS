@@ -22,6 +22,7 @@ use aspis_call::{
 use aspis_display_svg::{
     Action, Cursor, Desk, Key as Pressed, Kind as Made, MANAGER, Mode, NotDone, Owner, PIXEL,
     Pictures, Point, Refusal, Size, Studio, Svg, ToDesk, ToStudio, Turn, Unchanged, Under, Whose,
+    batch,
 };
 use aspis_dm::{
     dm::Press,
@@ -34,7 +35,7 @@ use aspis_interfaces::aspis::{
     surface::v1::types::{self as surfaces, KeyAction, Modifiers, PointerAction},
 };
 use aspis_raster::Format;
-use aspis_svg::{Console, Document, Op, Tools, batch};
+use aspis_svg::{Console, Document, Op, Tools};
 use idl_rt::wire::{DecodeCx, Mode as Reading, decode_all};
 
 #[path = "../../../svg/tests/common/letters.rs"]
@@ -167,8 +168,8 @@ impl Small {
         if let Some((surface, number, batch)) = self.changes.pop_front() {
             let (_, document) = self.documents.get_mut(&surface).unwrap();
             let letters = letters::console();
-            let written = batch::Written(&batch);
-            let answer = match document.prepare(&written, 2 << 20, &letters) {
+            let sent = batch::Sent(&batch);
+            let answer = match document.prepare(&sent, 2 << 20, &letters) {
                 Ok(prepared) => {
                     prepared.keep();
                     Ok(())
@@ -580,11 +581,8 @@ impl Display for Stage {
             };
         }
         assert!(!self.under_way.contains(&surface), "one change at a time");
-        for op in ops {
-            // `aspis.surface/1` takes no longer one.
-            assert!(!matches!(op, Op::Text { text, .. } if text.len() > 4_096));
-        }
-        let octets = batch::write(ops);
+        // dm's program refuses the change if it comes to that.
+        let octets = batch::write(ops).expect("`aspis.surface/1` has a form for all that dm says");
         let answer = self.desk.change(now, surface, number, &octets);
         if answer == Err(Refusal::Checking) {
             self.under_way.insert(surface);

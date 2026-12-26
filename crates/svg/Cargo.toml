@@ -30,13 +30,12 @@ glyph-atlas.workspace = true
 [dev-dependencies]
 # Itself, with the test picture.
 aspis-svg = { workspace = true, features = ["testing"] }
+# How a client's batch is written, for the tests of what one can ask for. No
+# product's document knows the interface.
+aspis-display-svg = { path = "../display-svg" }
 
 [lints]
 workspace = true
-
-[[test]]
-name = "octets"
-path = "tests/octets.rs"
 
 [[test]]
 name = "model"

@@ -34,8 +34,8 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 
 use aspis_display_svg::{
-    Bound, Desk, Document, Kind, Limit, NotDone, Owner, PIXEL, Problem, Refusal, Size, Studio,
-    ToDesk, ToStudio, TooMany, Turn, Unchanged, Whose, Width,
+    Bound, Desk, Document, Font, Kind, Limit, NotDone, Owner, PIXEL, Problem, Refusal, Size,
+    Studio, ToDesk, ToStudio, TooMany, Turn, Unchanged, Whose, Width,
     testing::{Drawn, Element, Flat, Op, What, batch},
 };
 use common::{PATIENCE, Pictures, Reader, Rng, rect, shows, text};
@@ -755,7 +755,7 @@ impl Run {
         let place = at.map(|(_, place)| place);
         let got = self
             .desk
-            .measure(self.now, surface, number, 3, &words, place);
+            .measure(self.now, surface, number, Font::INITIAL, &words, place);
         let want = (|| {
             let h = self.model.held.get_mut(&surface);
             let h = h.ok_or(Refusal::NoSuchSurface)?;

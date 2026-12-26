@@ -18,7 +18,7 @@ use core::fmt;
 use zeroize::Zeroize;
 
 use crate::{
-    document::{Bound, Cursor, Fixed, Handle, Problem, Size, Width},
+    document::{Bound, Cursor, Fixed, Font, Handle, Problem, Size, Width},
     kind::Kind,
     limits::SURFACES,
 };
@@ -44,7 +44,7 @@ impl fmt::Debug for Words {
 /// A question to `measure`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Question {
-    pub style: u32,
+    pub font: Font,
     /// UTF-8.
     pub text: Words,
     pub at: Option<Fixed>,

@@ -75,6 +75,7 @@
 extern crate alloc;
 
 mod arrow;
+pub mod batch;
 mod console;
 mod desk;
 mod document;
@@ -104,8 +105,8 @@ pub mod testing;
 pub use console::{Cell, ConsoleText, Next};
 pub use desk::{Bell, Described, Desk, Listening, Mode, Owner, Point, Whose};
 pub use document::{
-    Block, Bound, Cursor, Damage, Document, Easel, Fixed, Handle, Hit, Inside, PIXEL, Painted,
-    Placed, Price, Problem, Refused, Size, Width,
+    Block, Bound, Cursor, Damage, Document, Easel, Fixed, Font, Handle, Hit, Inside, PIXEL,
+    Painted, Placed, Price, Problem, Refused, Size, Width,
 };
 pub use events::Pointer;
 pub use key::{Action, KEY_TEXT, Key};

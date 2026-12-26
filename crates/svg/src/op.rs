@@ -15,7 +15,8 @@ pub type Handle = u32;
 /// The root's number. It is there from the start, and stays.
 pub const ROOT: Handle = 0;
 
-/// Gives a C-like enumeration its numbers in octets.
+/// Gives a C-like enumeration its numbers, which are those of
+/// `aspis.surface`.
 macro_rules! numbered {
     ($(#[$doc:meta])* $name:ident { $($(#[$one:meta])* $member:ident = $number:literal,)* }) => {
         $(#[$doc])*
@@ -28,7 +29,6 @@ macro_rules! numbered {
         impl $name {
             pub const ALL: &'static [Self] = &[$(Self::$member,)*];
 
-            /// Its number in the octets of a batch.
             pub const fn number(self) -> u8 {
                 self as u8
             }

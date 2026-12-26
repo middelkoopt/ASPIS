@@ -7,8 +7,8 @@
 mod common;
 
 use aspis_display_svg::{
-    Bound, Kind, Limit, MANAGER, PIXEL, Problem, Refusal, Size, ToDesk, ToStudio, Turn, Unchanged,
-    Under, Width,
+    Bound, Font, Kind, Limit, MANAGER, PIXEL, Problem, Refusal, Size, ToDesk, ToStudio, Turn,
+    Unchanged, Under, Width,
     limits::{
         CLIENT_BUDGET, CLIENT_MEMORY, CONSOLE_MEMORY, MADE, MANAGER_MEMORY, MEMORY, ROOT_BUDGET,
         SECOND, SET_ASIDE, SHARED_MEMORY,
@@ -484,7 +484,7 @@ fn a_surface_may_end_at_any_moment() {
         let slow = [Op::Create(1, rect(1, 2 * CLIENT_BUDGET))];
         for s in [a, b] {
             let _ = w.desk.change(w.now, s, 1, &batch(&slow));
-            let _ = w.desk.measure(w.now, s, 1, 0, "abc", None);
+            let _ = w.desk.measure(w.now, s, 1, Font::INITIAL, "abc", None);
         }
         for turn in 0..end {
             if turn == 20 {
@@ -503,7 +503,10 @@ fn a_surface_may_end_at_any_moment() {
         assert_eq!(w.drawn(b).unwrap().elements.len(), 1);
         assert_eq!(w.desk.describe(b).unwrap().shown, 1);
         assert_eq!(
-            w.desk.measure(w.now, b, 1, 0, "", None).unwrap().width,
+            w.desk
+                .measure(w.now, b, 1, Font::INITIAL, "", None)
+                .unwrap()
+                .width,
             3 * 8 * PIXEL
         );
         assert_eq!(w.turn(), Turn::Idle);
