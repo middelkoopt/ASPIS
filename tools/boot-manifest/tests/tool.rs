@@ -16,8 +16,9 @@ use aspis_interfaces::aspis::entropy::v1::{self as randomness, types::SourceKind
 use aspis_interfaces::aspis::{entropy::v1 as entropy, time::v1 as time, tree::v1 as tree};
 use aspis_storage::calls::LONGEST_TURN_MS;
 use boot_manifest::entries::bootfb::{BOOTFB, bootfb_with};
-use boot_manifest::entries::devices;
 use boot_manifest::entries::display_svg::{DISPLAY_SVG, display_svg};
+use boot_manifest::entries::time::TIME;
+use boot_manifest::entries::{authz, devices, pdp};
 use boot_manifest::table::{
     Allowed, Class, Entry, Memory, PHASES_MS, Resource, StopPhase, Systype, Thread, Wait, allows,
     condition, manifest, manifest_with, ready, role,
@@ -182,29 +183,58 @@ fn the_production_table_passes() {
 }
 
 /// Display SVG's row passes the real check beside every server that a node has so
-/// far, with the share that its driver needs then: production's, and those with
-/// the key service. Two things are left to whoever puts it into production's
-/// table (C45a, step D4). The servers' phase of a shutdown needs the 3 s that
-/// Display SVG may take, since all of it is given out. And on one core, which
-/// leaves Display SVG out, there is no room for the driver's larger share.
+/// far, with the share that its driver needs then: production's, those with the
+/// key service, and those with the authorization service and the policy decision
+/// point too. Two things are left to whoever puts it into production's table
+/// (C45a, step D4):
+///
+/// - **The servers' phase of a shutdown has to be longer,** by the 3 s that
+///   Display SVG may take, since all of it is given out: 2 s are the network
+///   server's to come. The authorization service needs 5 s more there, and the
+///   policy decision point another 5, with or without Display SVG.
+/// - **On one core,** which leaves Display SVG out, there is no room for the
+///   driver's larger share. The policy decision point needs three cores.
 #[test]
 fn display_svgs_row_fits_beside_all_servers() {
-    let mut phases = PHASES_MS;
-    phases[StopPhase::Server as usize - 1] += 3_000;
-    for (table, servers) in [
-        ("production", entries::production()),
-        ("full", Table::Full.entries()),
+    // What stands behind the time service, how many milliseconds more the
+    // servers' phase needs with it, and on how many cores it fits.
+    for (table, servers, behind, more, cores) in [
+        ("production", entries::production(), vec![], 3_000, 2),
+        ("full", Table::Full.entries(), vec![], 3_000, 2),
+        (
+            "with authz",
+            Table::Full.entries(),
+            vec![authz::server()],
+            8_000,
+            2,
+        ),
+        (
+            "with pdp",
+            Table::Full.entries(),
+            vec![authz::server(), pdp::pdp(authz::AUTHZ, authz::ENDPOINT)],
+            13_000,
+            3,
+        ),
     ] {
-        let with = servers.into_iter().flat_map(|e| match e.is(BOOTFB) {
-            true => vec![bootfb_with(test_display::QUICK), display_svg()],
-            false => vec![e],
+        let mut phases = PHASES_MS;
+        // Without the 2 s that the network server is to have.
+        phases[StopPhase::Server as usize - 1] += more - 2_000;
+        let names: Vec<_> = [BOOTFB, DISPLAY_SVG]
+            .into_iter()
+            .chain([authz::AUTHZ, pdp::PDP].into_iter().take(behind.len()))
+            .collect();
+        let mut behind = Some(behind);
+        let with = servers.into_iter().flat_map(|e| match e {
+            e if e.is(BOOTFB) => vec![bootfb_with(test_display::QUICK), display_svg()],
+            e if e.is(TIME) => [vec![e], behind.take().unwrap_or_default()].concat(),
+            e => vec![e],
         });
         let m = manifest_with(with.collect(), Memory::default(), &phases);
-        for name in [BOOTFB, DISPLAY_SVG] {
+        for name in names {
             find(&m, name);
         }
         for flavor in [Flavor::Production, Flavor::Test] {
-            for n in 2..=MAX_CORES {
+            for n in cores..=MAX_CORES {
                 let inputs = Inputs {
                     executable: &|_| true,
                     cores: Cores::Online(n),
