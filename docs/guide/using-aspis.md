@@ -308,7 +308,7 @@ On the login pad and the lock screen, F1 to F11 do nothing.
 ### Moving, sizing and hiding windows (first)
 
 - **Focus.** One window has the focus, which means that it gets what you type. The red block is in it, and its frame looks like all others. It changes with F2 or Shift-F2, which go through the windows in the order in which they were opened, or with a click. It never changes because the mouse merely passes over a window.
-- **To the front:** F3. If nothing covers the window, F3 puts it behind the others. If nothing of it can be seen there, the window at the front gets the focus, so that what you type never goes to a window that is wholly behind others. The same holds when you move a window under another one. If only the input line of your window is covered, press F3 to see what you type. A click or F2 brings a window to the front only if nothing of it could be seen.
+- **To the front:** F3. If nothing covers the window, F3 puts it behind the others. If nothing of it can be seen there, the window at the front gets the focus, so that what you type never goes to a window that is wholly behind others. The same holds when you move a window under another one. When a window gets the focus by a click or F2, it comes to the front only if its input line is covered, wholly or in part, or if nothing of it could be seen. So you always see the line that you begin to type in.
 - **Placing.** A new window goes where there is room: into a large place at the left or a small one at the right, and further down if others are there. You can move it, and windows may overlap.
 - **Size:** press F4 and use the arrows. They move the lower right corner by one character, and with Shift by one pixel. Enter keeps the new size, and Escape goes back. Meanwhile a hollow frame shows it.
 - **Move:** press Shift-F4, and then the same.
@@ -354,7 +354,7 @@ To search only what one command says, use `fpat`, as in `logs -last 200 | fpat s
 
 ### The mouse (first)
 
-- **The first click** into a window only gives it the focus. So nothing else happens when you change windows.
+- **The first click** into a window only gives it the focus, and brings it to the front if its input line is covered. So nothing in it changes when you change windows.
 - **The next click** sets the cursor, and chooses a path or a command in a transcript.
 - **Dragging** marks text, also with the first click.
 - **The wheel** scrolls the window under the pointer by three lines.

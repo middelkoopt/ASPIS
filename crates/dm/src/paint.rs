@@ -212,6 +212,12 @@ pub fn pad(
     Ok((scene, cursor))
 }
 
+/// Where the input line is in a pad's surface, with the line above it.
+pub fn input(size: (i32, i32), rows: usize) -> Area {
+    let top = rule(size, rows).max(0);
+    Area::new(0, top, size.0, size.1 - top)
+}
+
 /// The cell at a place of a pad's surface, or the nearest one.
 pub fn cell(pad: &Pad, size: (i32, i32), (x, y): (i32, i32)) -> (Part, usize, usize) {
     let count = pad.picture().map_or(0, |p| p.input_height());

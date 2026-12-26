@@ -240,6 +240,12 @@ impl Windows {
         })
     }
 
+    /// Whether a window that lies above this one has some of an area of the
+    /// screen.
+    pub fn covers(&self, number: u32, area: &Area) -> bool {
+        self.above(number).any(|other| other.area.meets(area))
+    }
+
     /// Whether anything of it can be seen.
     pub fn is_seen(&self, number: u32) -> bool {
         let Some(window) = self.get(number).filter(|w| w.is_shown()) else {
@@ -408,7 +414,8 @@ impl Windows {
     }
 
     /// Gives the focus to a window that is shown. One that nothing can be seen
-    /// of comes to the front, or somebody would type into the dark.
+    /// of comes to the front, or somebody would type into the dark. So does one
+    /// whose input line is covered, for which dm looks itself.
     pub fn go_to(&mut self, number: u32) {
         if self.get(number).is_some_and(Window::is_shown) {
             self.focus = Some(number);

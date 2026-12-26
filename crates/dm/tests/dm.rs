@@ -91,6 +91,66 @@ fn a_window_is_clicked_before_it_gets_keys() {
     w.check();
 }
 
+/// Nobody begins to type in a line that they can't see, and else the windows
+/// stay in their order.
+#[test]
+fn the_focus_uncovers_the_input_line() {
+    let order = |w: &World| -> Vec<u32> {
+        let pads = w.dm.windows().shown().map(|w| match w.holds {
+            Holds::Pad(pad) => pad,
+            Holds::Console => 0,
+        });
+        pads.collect()
+    };
+    // The third lies in the first one's column, down to its lower side.
+    let mut w = with(3);
+    assert_eq!(order(&w), [1, 2, 3]);
+    // Nothing covers the second one.
+    w.click(middle(&w.area(2)));
+    assert_eq!((w.pad(), order(&w)), (2, vec![1, 2, 3]));
+    let title = w.area(1);
+    w.click((title.x + 40, title.y + 10));
+    assert_eq!((w.pad(), order(&w)), (1, vec![2, 3, 1]));
+    w.types("seen");
+    assert_eq!(w.input(), "seen");
+    // The same with the key.
+    w.tap(f(2), 0);
+    w.tap(f(2), 0);
+    assert_eq!((w.pad(), order(&w)), (3, vec![2, 1, 3]));
+
+    // A window over the upper part alone leaves the line free, and one more
+    // step down covers the end of it.
+    for (covered, wanted) in [(false, vec![1, 2]), (true, vec![2, 1])] {
+        let mut w = with(2);
+        let (one, two) = (w.area(1), w.area(2));
+        w.command("wme");
+        for _ in 0..(two.x - one.right() + 40) / 10 + 1 {
+            w.tap(LEFT, 0);
+        }
+        w.tap(ENTER, 0);
+        w.command("wge");
+        // As high as the first one, or two rows less.
+        for _ in 0..if covered { 0 } else { 6 } {
+            w.tap(UP, 0);
+        }
+        w.tap(ENTER, 0);
+        let (one, two) = (w.area(1), w.area(2));
+        assert!(one.meets(&two), "{one:?} {two:?}");
+        w.click((one.x + 40, one.y + 10));
+        assert_eq!((w.pad(), order(&w)), (1, wanted), "{one:?} {two:?}");
+        w.check();
+    }
+
+    // A pad has the line as well while its program takes each key.
+    let mut w = with(3);
+    let by = w.run_in(1);
+    w.pads.set_mode(by, Mode::Keys).unwrap();
+    w.rest();
+    w.click((title.x + 40, title.y + 10));
+    assert_eq!((w.pad(), order(&w)), (1, vec![2, 3, 1]));
+    w.check();
+}
+
 /// However much a program writes, the alarm is lit once.
 #[test]
 fn the_alarm_is_lit_once_for_much_writing() {

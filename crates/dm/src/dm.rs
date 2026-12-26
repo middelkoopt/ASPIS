@@ -102,6 +102,8 @@ struct View {
     /// The pad can look different from what was sent last.
     stale: bool,
     cursor: Option<Area>,
+    /// The rows of its input line when it was drawn last, or 0 without one.
+    rows: usize,
     /// How often programs had written when dm looked last.
     writes: u64,
     /// It calls: a program wrote where nobody could see all of it, and the
@@ -487,6 +489,34 @@ impl Dm {
             self.interrupt();
             self.leave_line();
             self.windows.go_to(number);
+            self.uncover_input();
+        }
+    }
+
+    /// Brings the window that has just got the focus to the front if any of its
+    /// input line is covered, or somebody would type what they can't see. A
+    /// window without an input line stays where it is.
+    fn uncover_input(&mut self) {
+        let Some(window) = self.windows.focus() else {
+            return;
+        };
+        let view = self
+            .views
+            .iter()
+            .find(|v| window.holds == Holds::Pad(v.pad));
+        let Some(rows) = view.map(|v| v.rows).filter(|rows| *rows > 0) else {
+            return;
+        };
+        let (number, inside) = (window.number, root::inside(&window.area));
+        let line = paint::input((inside.wide, inside.high), rows);
+        let line = Area::new(
+            window.area.x + inside.x + line.x,
+            window.area.y + inside.y + line.y,
+            line.wide,
+            line.high,
+        );
+        if self.windows.covers(number, &line) {
+            self.windows.pop(number);
         }
     }
 
@@ -824,6 +854,7 @@ impl Dm {
             Does::Next { back } => {
                 if self.window().is_some() {
                     self.windows.go_on(back);
+                    self.uncover_input();
                 }
             }
             Does::Order { front } => {
@@ -998,6 +1029,7 @@ impl Dm {
             shown: Shown::new(),
             stale: true,
             cursor: None,
+            rows: 0,
             writes: 0,
             calls: None,
         });
@@ -1297,6 +1329,7 @@ impl Dm {
                     Ok((scene, cursor)) => {
                         view.stale = false;
                         view.cursor = cursor;
+                        view.rows = pad.text().picture().map_or(0, |p| p.input_height());
                         view.canvas.draw(cx.now, cx.display, &scene);
                     }
                     Err(NoMemory) => view.canvas.rest(cx.now),

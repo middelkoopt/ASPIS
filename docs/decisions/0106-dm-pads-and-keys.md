@@ -56,9 +56,9 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 
 3. **A window gets the focus by a click or with a key.** *Owner.* F2 is that key.
    - **The first click only gives the focus.** The next one sets the text cursor, or takes a name that the program marked. So a click that was meant to choose a window changes nothing in it.
-   - A click and F2 bring a window to the front only if nothing of it can be seen. `wp -t` does it always.
+   - **A click and F2 bring a window to the front only if its input line is covered,** wholly or in part, or if nothing of the window can be seen. *Owner, 2026-12-26.* So nobody begins to type in a line that they don't see. Each pad has that line, also while its program takes each key. The console's window has none, so it comes to the front only in the second case. `wp -t` does it always.
    - **Something of the window with the focus can always be seen.** If `wp`, a move or another size of the screen leaves it wholly under others, the topmost window gets the focus.
-   - **Only the text cursor shows which window has the focus,** as on Apollo. It can be covered while another part of its window is seen.
+   - **Only the text cursor shows which window has the focus,** as on Apollo. *Owner, 2026-12-26.*
 4. **dm places new windows,** in a large place at the left and a small one at the right, and further ones lower down, each with its title in sight. A person moves (`wme`) and sizes (`wge`) a window with the arrows, and a hollow frame shows where it goes. Enter keeps it and Escape doesn't.
    - The smallest window is 200 by 119 pixels, and the largest 2560 by 1440. There are at most 16.
    - A hidden window (`wi`) stands in the bar with its name or number, and its program runs on.
@@ -68,7 +68,7 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 
 ### Keys and commands
 
-7. **Every function key but F12 is a command of dm's,** as on Apollo, and whatever a key does can be typed too. *Owner: that these keys are dm's.* Which key does what:
+7. **Every function key but F12 is a command of dm's,** as on Apollo, and whatever a key does can be typed too. *Owner: that these keys are dm's, and on 2026-12-26 which key does what:*
 
    | Key | Alone | With Shift |
    |---|---|---|
@@ -127,7 +127,7 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 
 15. **F12 leads to a pad that no program can draw,** and hides every window ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rules 9 and 10). *Owner: that F12 is that key.*
     - Nobody is logged in: the login. The screen is locked: the lock's pad. One press is good for one passphrase, and a wrong one needs another press.
-    - **In the middle of work it locks nothing.** dm offers to go back, to lock and to log out. Escape goes back.
+    - **In the middle of work it locks nothing.** *Owner, 2026-12-26.* dm offers to go back, to lock and to log out. Escape goes back.
     - What stood on dm's line, an open question and a window that was being moved are given up. The windows and their input lines stay.
 16. **The logout closes every pad.** dm wipes what was typed and written, forgets what was copied, ends the sessions that it kept, and undoes what `kd` changed. The copies of sessions that a shell holds end only with the shell. The shell that is built ends as soon as its pad is closed, and has closed its sessions by then. One that hangs doesn't, so whoever ends a login still has to end its shells, and that isn't built.
 
@@ -135,7 +135,7 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 
 - **The login pad and the lock's pad** as they will be: what they show, how they check a passphrase, and which keys they have. `crates/dm` has stand-ins, and D105 in the backlog has the questions.
 - **A lock by itself** after some time without a key. The logic has the way to lock, and no timer.
-- Themes, a sound for the alarm, and a mark for the window with the focus.
+- Themes, and a sound for the alarm.
 - How keys that go to dm and keys that go to a pad stay in one order. They come in two streams today. A letter that is typed right behind F1 can still reach the pad.
 - Whether a pad's transcript can be kept or searched after the logout, and how a text is copied between ASPIS and another machine.
 - The catalog browser, and files in windows, which need the editor.
@@ -145,7 +145,7 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 - **dm isn't a terminal.** A program from elsewhere that moves a cursor needs the terminal pads that come with the POSIX layer.
 - **People who knew Apollo have to look for the keys,** which stood in blocks beside the letters there. The pairs on F1, F4, F6, F7, F9 and F10 are the same as on its keyboard. Everybody has `help`, which is on Shift-F9, and the guide.
 - **A Mac laptop needs fn** for these keys, unless its setting is changed.
-- **A person who looks away can miss where the focus is,** since the frame doesn't show it. If another window covers the input line of the window with the focus, what is typed there isn't seen.
+- **A person who looks away can miss where the focus is,** since the frame doesn't show it. The input line of the window with the focus can still be covered by what comes later: another window that is moved over it, or `wp -b`. F3 shows it then.
 - **All pads take up to 16 MiB for their transcripts.** The Raspberry Pi 4 has to show whether that is too much.
 - **A window can be without a picture.** All windows together may have 6,291,456 pixels, which is Display SVG's limit. dm gives them to the windows that can be seen, from the front. One for which none are left keeps its text and is empty until there is room.
 - **`aspis.pad/1` can still change** until dm's own program has served it to the shell. So far a test's stand-in has. Then it is published ([0067](0067-the-aspis-idl.md), rule 7).
