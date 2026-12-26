@@ -621,6 +621,7 @@ fn one_session_with_its_eventcount() {
         epoch: 7,
         root: [9; 32],
         age: 12,
+        staleness: 600,
         moves: 3,
     };
     assert_eq!(pdp.newest(), Ok(newest));
@@ -752,6 +753,28 @@ fn the_time_of_a_call() {
     // Its session is as good as before.
     assert_eq!(pdp.heard().unwrap().link, 1);
     pdp.newest().unwrap();
+}
+
+/// A new session and its eventcount have one second together, since somebody
+/// else's hard question may be in the way.
+#[test]
+fn the_time_of_a_new_session() {
+    let w = World::new();
+    let mut pdp = w.pdp();
+    w.script().takes = [4 * S].into();
+    let before = w.node.now();
+    assert_eq!(pdp.connect(), Err(Away::Gone));
+    let took = w.node.now() - before;
+    assert_eq!(pdp.trouble(), Some("deadline_passed"));
+    // The model's service holds its thread until it is done.
+    assert!(took <= 4 * S + S / 10, "{took}");
+    assert_eq!(pdp.heard(), None);
+    pdp.connect().unwrap();
+    // 900 ms are fine.
+    let w = World::new();
+    let mut pdp = w.pdp();
+    w.script().takes = [900].into();
+    pdp.connect().unwrap();
 }
 
 #[test]

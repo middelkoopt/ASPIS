@@ -26,7 +26,8 @@
 //! for which something else changed, and when a permit ends by itself. While
 //! it asks, the session does nothing. Without an answer it ends
 //! ([`limits::ANSWER`]), and so it does with its tokens, and when nobody
-//! confirms the tree any more ([`limits::UNCONFIRMED`]).
+//! confirms the tree any more. For how long that may go on, the realm chooses
+//! ([`Newest::staleness`]).
 //!
 //! **Whatever isn't sure means no.** A policy decision point that is away lets
 //! nobody new in. An open session for which nothing changed goes on until its

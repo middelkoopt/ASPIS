@@ -122,13 +122,13 @@ impl<'a, K: Kernel> Client<'a, K> {
         self.changed
     }
 
-    fn options(&self) -> CallOptions {
+    /// The count so many nanoseconds from now.
+    fn after(&self, nanoseconds: u64) -> u64 {
         let now = self.caller.kernel.now();
-        let end = now.saturating_add(self.caller.timing.counts(CALL));
-        CallOptions::new(Until::At(end).deadline())
+        now.saturating_add(self.caller.timing.counts(nanoseconds))
     }
 
-    /// One call on the session that is there.
+    /// One call on the session that is there, which has [`CALL`].
     fn call<T>(
         &mut self,
         ask: impl FnOnce(
@@ -137,9 +137,22 @@ impl<'a, K: Kernel> Client<'a, K> {
             &mut String,
         ) -> Result<T, (Ended, &'static str)>,
     ) -> Result<T, Away> {
+        self.call_until(self.after(CALL), ask)
+    }
+
+    /// The same until this count.
+    fn call_until<T>(
+        &mut self,
+        end: u64,
+        ask: impl FnOnce(
+            &mut Asks<'a, K>,
+            &CallOptions,
+            &mut String,
+        ) -> Result<T, (Ended, &'static str)>,
+    ) -> Result<T, Away> {
         let kernel = self.caller.kernel.clone();
         let _serving = kernel.serve(None);
-        let options = self.options();
+        let options = CallOptions::new(Until::At(end).deadline());
         let session = self.session.as_mut().ok_or(Away::Gone)?;
         let got = ask(session, &options, &mut self.answer);
         self.trouble = got.as_ref().err().map(|e| e.1);
@@ -164,15 +177,13 @@ impl<'a, K: Kernel> Client<'a, K> {
 
     /// Binds. The session is large, and this frame has it for a while.
     #[inline(never)]
-    fn bind(&mut self) -> Result<(), Away> {
+    fn bind(&mut self, end: u64) -> Result<(), Away> {
         let mut binder = Binder::new(&self.caller, self.grant);
         let want = Want {
             groups: Some(&GROUPS),
             ..Want::all(&pdp::META, LABEL)
         };
-        let end = self.caller.timing.counts(CONNECT);
-        let until = Until::At(self.caller.kernel.now().saturating_add(end));
-        let mut channel = match binder.bind_with::<REQUEST>(&want, until) {
+        let mut channel = match binder.bind_with::<REQUEST>(&want, Until::At(end)) {
             Ok(channel) => channel,
             Err(NotBound::Call(e)) => {
                 self.trouble = Some(e.rpc().and_then(RpcError::name).unwrap_or(""));
@@ -241,8 +252,10 @@ impl<K: Kernel> Pdp for Client<'_, K> {
         let _serving = kernel.serve(None);
         // Without its eventcount a session is worth nothing.
         self.forget();
-        self.bind()?;
-        let changed = self.call(|pdp, options, _| {
+        // One time for both calls.
+        let end = self.after(CONNECT);
+        self.bind(end)?;
+        let changed = self.call_until(end, |pdp, options, _| {
             let req = wait_points::Request {
                 unknown_: unknown(),
             };
@@ -273,6 +286,7 @@ impl<K: Kernel> Pdp for Client<'_, K> {
                 epoch: got.epoch,
                 root,
                 age: got.age,
+                staleness: got.staleness,
                 moves: got.moves,
             })
         })

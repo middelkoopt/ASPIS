@@ -359,6 +359,8 @@ pub struct Town {
     pub confirmed: u64,
     /// The authorization service confirms the tree all the time.
     pub confirms: bool,
+    /// For how many seconds without that the realm lets a tree stand.
+    pub staleness: u64,
     pub moves: u64,
     pub keys: Vec<&'static str>,
     pub records: BTreeMap<TreeKey, Record>,
@@ -422,6 +424,7 @@ impl Town {
             root: [5; 32],
             confirmed: 1_000 * HZ,
             confirms: true,
+            staleness: 600,
             moves: 0,
             keys: vec![TOKEN_KEY],
             records: BTreeMap::new(),
@@ -781,6 +784,7 @@ impl Pdp for Eyes {
             epoch: town.epoch,
             root: town.root,
             age: (town.now - town.confirmed) * (1_000_000_000 / HZ),
+            staleness: town.staleness * 1_000_000_000,
             moves: town.moves,
         })
     }
@@ -939,6 +943,9 @@ pub struct Ask {
     pub proof_word: Option<[u8; 16]>,
     pub proof_object: Option<ObjectId>,
     pub proof_key: Option<&'static str>,
+    /// The program's own key, if it isn't the usual one. A program may have
+    /// several, one for each of its instances.
+    pub key: Option<&'static str>,
     /// Tells one proof from another.
     pub proof_id: Option<u64>,
     pub token_key: &'static str,
@@ -964,6 +971,7 @@ impl Ask {
             proof_word: None,
             proof_object: None,
             proof_key: None,
+            key: None,
             proof_id: None,
             token_key: TOKEN_KEY,
             life: 600,
@@ -1101,7 +1109,8 @@ impl Desk {
         self.proofs += 1;
         // Tokens are issued by the hour, so that few have to be signed.
         let issued = ask.issued.unwrap_or(now - now % 300);
-        let key = public(program_key(ask.program));
+        let own_key = ask.key.unwrap_or(program_key(ask.program));
+        let key = public(own_key);
         let wit = WorkloadSpec {
             program: &Identity::new(realm(), person(ask.program)),
             key,
@@ -1147,7 +1156,7 @@ impl Desk {
             life: 60,
             id: TokenId::from_random(name),
         };
-        let proof_key = ask.proof_key.unwrap_or(program_key(ask.program));
+        let proof_key = ask.proof_key.unwrap_or(own_key);
         let proof = sign(proof.unsigned(public(proof_key)).unwrap(), proof_key);
         Texts { access, wit, proof }
     }

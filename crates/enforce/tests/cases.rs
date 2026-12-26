@@ -300,6 +300,37 @@ fn a_program_goes() {
     assert!(desk.bind(&with_editor).is_ok());
 }
 
+/// The same without a revocation: the program's record is gone from the tree.
+/// The policy decision point is asked about the person alone, so it can't say
+/// no. A record that only changed is no reason to end anything.
+#[test]
+fn a_programs_record_is_gone() {
+    let (town, mut desk) = desk();
+    let ask = Ask::new(ANN, file(1));
+    let shell = desk.bind(&ask).unwrap();
+    let renewed = desk.bind(&ask).unwrap();
+    let with_editor = Ask {
+        program: EDITOR,
+        ..ask
+    };
+    let editor = desk.bind(&with_editor).unwrap();
+    town.borrow_mut().tree(|t| t.put(principal(&person(SHELL))));
+    assert_eq!(desk.call(&shell), GoesOn::Yes);
+    town.borrow_mut()
+        .tree(|t| t.remove(principal(&person(SHELL))));
+    assert_eq!(desk.bind(&ask).unwrap_err(), "bind_refused");
+    let ended = Err("session_ended 2".to_string());
+    assert_eq!(desk.renew(&ask, &renewed), ended);
+    assert_eq!(desk.call(&shell), REVOKED);
+    assert_eq!(desk.call(&editor), GoesOn::Yes);
+    // A person's record that is gone is for the policy decision point.
+    town.borrow_mut()
+        .tree(|t| t.remove(principal(&person(ANN))));
+    assert_eq!(desk.call(&editor), REVOKED);
+    let counts = desk.guard.counts();
+    assert_eq!((counts.revoked, counts.denied), (2, 1));
+}
+
 /// Every bound refuses, and nothing that is there is lost.
 #[test]
 fn what_does_not_fit_is_refused() {
@@ -338,25 +369,26 @@ fn what_does_not_fit_is_refused() {
     desk.close(&all[1]);
     assert_eq!(desk.guard.sizes(), [0, 0, 0, 3]);
     // Their proofs are used all the same.
-    let (_, mut desk, _) = try_with(
-        Bounds {
-            proofs_of_one: 2,
-            ..default
-        },
-        2,
-    );
+    let one_grant = Bounds {
+        proofs_of_one: 2,
+        proofs_kept: 0,
+        ..default
+    };
+    let (_, mut desk, _) = try_with(one_grant, 2);
     let other = Ask {
         program: EDITOR,
         ..ask
     };
+    // Another program makes no difference. Another grant does.
+    assert_eq!(desk.bind(&other), full);
+    let other = Ask { grant: 2, ..other };
     assert!(desk.bind(&other).is_ok());
-    let (_, mut desk, _) = try_with(
-        Bounds {
-            proofs: 2,
-            ..default
-        },
-        2,
-    );
+    let all = Bounds {
+        proofs: 2,
+        proofs_kept: 0,
+        ..default
+    };
+    let (_, mut desk, _) = try_with(all, 2);
     assert_eq!(desk.bind(&other), full);
     desk.idle(130);
     assert!(desk.bind(&other).is_ok());
@@ -378,6 +410,133 @@ fn what_does_not_fit_is_refused() {
     for ask in [&ask, &other, &ask] {
         desk.bind(ask).unwrap();
     }
+}
+
+/// A session that is asked about again, or renewed, needs no more room than it
+/// has already, however full the table is.
+#[test]
+fn a_yes_in_a_full_table() {
+    let ask = Ask::new(ANN, file(1));
+    let default = Bounds::DEFAULT;
+    let few_tags = Bounds {
+        tags: 10,
+        ..default
+    };
+    let few_paths = Bounds {
+        paths: 5,
+        ..default
+    };
+    for bounds in [few_tags, few_paths] {
+        let town = town();
+        let mut desk = Desk::with(&town, bounds);
+        let both = [(); 2].map(|()| desk.bind(&ask).unwrap());
+        for _ in 0..3 {
+            assert_eq!(desk.guard.sizes()[1..3], [5, 10]);
+            town.borrow_mut().tree(|t| t.rules = t.epoch);
+            for session in &both {
+                assert_eq!(desk.call(session), GoesOn::Yes, "{bounds:?}");
+            }
+            desk.renew(&ask, &both[0]).unwrap();
+        }
+        assert_eq!(desk.guard.counts().kept, 6);
+        desk.close(&both[1]);
+        // The file gets another owner, whose path takes the place of the old
+        // one's.
+        {
+            let mut t = town.borrow_mut();
+            t.things.get_mut(&file(1)).unwrap().owner = Some(person(CARL));
+            t.changed.push_back(file(1));
+        }
+        assert_eq!(desk.call(&both[0]), GoesOn::Yes);
+        assert_eq!(desk.guard.sizes()[1..3], [5, 5]);
+    }
+}
+
+/// If a yes rests on more than there is room for, the manager can't follow what
+/// becomes of it. So that session ends, and no other one.
+#[test]
+fn a_yes_that_does_not_fit() {
+    let town = town();
+    let bounds = Bounds {
+        tags: 10,
+        ..Bounds::DEFAULT
+    };
+    let mut desk = Desk::with(&town, bounds);
+    let ask = Ask::new(ANN, file(1));
+    let both = [(); 2].map(|()| desk.bind(&ask).unwrap());
+    // Another right is one path more for each.
+    town.borrow_mut().tree(|t| {
+        t.right(101, person(ANN), file(1), false);
+        t.put(path(100));
+    });
+    assert_eq!(desk.renew(&ask, &both[0]).unwrap_err(), "resource_limit");
+    assert_eq!(desk.call(&both[0]), REVOKED);
+    assert_eq!(desk.call(&both[1]), GoesOn::Yes);
+    let counts = desk.guard.counts();
+    assert_eq!((counts.no_room, counts.denied, counts.kept), (1, 0, 1));
+}
+
+/// How many proofs somebody may use up goes by the bind grant, since a program
+/// can have as many keys as it has instances. And nobody can fill the memory for
+/// all others: each grant has a few places of its own.
+#[test]
+fn a_full_memory_of_proofs() {
+    let full = Err("resource_limit".to_string());
+    let bounds = Bounds {
+        proofs: 6,
+        proofs_of_one: 4,
+        proofs_kept: 2,
+        ..Bounds::DEFAULT
+    };
+    let town = town();
+    let mut desk = Desk::with(&town, bounds);
+    // Bob has a session through grant 2.
+    let bobs = Ask {
+        grant: 2,
+        program: EDITOR,
+        ..Ask::new(BOB, file(1))
+    };
+    let bob = desk.bind(&bobs).unwrap();
+    // One program with four keys, and no file 9. Two places of its own, and
+    // two of those for all.
+    let keys = ["workload", "peer", "node", "genesis"];
+    let nothing = |desk: &mut Desk, grant, n: usize| {
+        desk.bind(&Ask {
+            grant,
+            key: Some(keys[n % 4]),
+            ..Ask::new(ANN, file(9))
+        })
+    };
+    let none = Err("no_such_object".to_string());
+    for n in 0..4 {
+        assert_eq!(nothing(&mut desk, 1, n), none);
+    }
+    for n in 4..8 {
+        assert_eq!(nothing(&mut desk, 1, n), full);
+    }
+    assert_eq!(desk.guard.sizes(), [1, 3, 3, 5]);
+    // A second grant takes the rest: two of its own, and four for all.
+    let mut wide = Desk::with(
+        &town,
+        Bounds {
+            proofs: 2,
+            proofs_of_one: 9,
+            ..bounds
+        },
+    );
+    let bob_too = wide.bind(&bobs).unwrap();
+    let filled = (0..9).filter(|n| nothing(&mut wide, 1, *n) == none).count();
+    assert_eq!(filled, 4);
+    // Bob still has one place, for a bind or a renewal, and then none.
+    let ends = wide.renew(&bobs, &bob_too).unwrap();
+    assert!(ends > 0);
+    assert_eq!(wide.renew(&bobs, &bob_too).unwrap_err(), "resource_limit");
+    assert_eq!(wide.call(&bob_too), GoesOn::Yes);
+    // What ended makes room again.
+    wide.idle(130);
+    wide.renew(&bobs, &bob_too).unwrap();
+    assert_eq!(nothing(&mut wide, 1, 0), none);
+    assert_eq!(desk.call(&bob), GoesOn::Yes);
 }
 
 /// An interface with 128 methods takes three calls, and more if the answer to
@@ -409,6 +568,35 @@ fn a_question_in_batches() {
     town.borrow_mut().batch = 64;
     town.borrow_mut().garbles = true;
     assert_eq!(desk.bind(&ask), refused);
+}
+
+/// An object with so much about it that each question takes a call of its own.
+/// A bind makes as many as its time allows, not fewer.
+#[test]
+fn a_question_with_a_call_for_each_method() {
+    let (town, mut desk) = desk();
+    let ask = Ask {
+        meta: many(),
+        ..Ask::new(ANN, file(1))
+    };
+    town.borrow_mut().batch = 1;
+    let ann = desk.bind(&ask).unwrap();
+    let batches = |town| calls(town).iter().filter(|c| **c == "evaluations").count();
+    // 64 at once, 32, and so on down to 2, and then one at a time.
+    assert_eq!(batches(&town), 6 + 131);
+    town.borrow_mut().tree(|t| t.put(path(100)));
+    let mut goes_on = desk.call(&ann);
+    for _ in 0..4 {
+        if goes_on != GoesOn::Yes {
+            goes_on = desk.call(&ann);
+        }
+    }
+    assert_eq!(goes_on, GoesOn::Yes);
+    // When the time is over, it is over.
+    town.borrow_mut().slow = HZ / 10;
+    let began = town.borrow().now;
+    assert_eq!(desk.bind(&ask).unwrap_err(), "overloaded");
+    assert!(town.borrow().now - began <= 11 * HZ);
 }
 
 /// The batches of one question may be answered differently. The session has the
@@ -801,6 +989,148 @@ fn a_dead_policy_decision_point_takes_a_fifth_of_the_time() {
     town.borrow_mut().slow = 0;
     desk.idle(5);
     assert!(desk.bind(&ask).is_ok());
+}
+
+/// The same if it hangs, and each call takes as long as a call may.
+#[test]
+fn a_policy_decision_point_that_hangs_takes_a_fifth_too() {
+    for ends_its_session in [false, true] {
+        let (town, mut desk) = desk();
+        let ann = desk.bind(&Ask::new(ANN, file(1))).unwrap();
+        let call = limits::CALL / SECOND * HZ;
+        {
+            let mut t = town.borrow_mut();
+            (t.mood, t.slow) = (Mood::Says(Away::Gone), call);
+            if ends_its_session {
+                (t.mood, t.link) = (Mood::Dead, None);
+            }
+        }
+        let began = town.borrow().now;
+        calls(&town);
+        desk.idle(500);
+        let waited = calls(&town).len() as u64 * call;
+        let took = town.borrow().now - began;
+        assert!(waited > 0 && waited * 9 / 2 <= took, "{waited} of {took}");
+        assert_eq!(desk.call(&ann), GoesOn::Yes);
+        // It is asked again not long after it is well.
+        let mut t = town.borrow_mut();
+        (t.mood, t.slow) = (Mood::Well, 0);
+        drop(t);
+        desk.idle(20);
+        assert!(desk.bind(&Ask::new(ANN, file(1))).is_ok());
+    }
+}
+
+/// No call begins when the time of a bind or of a use is over. So one takes no
+/// longer than that and one call more.
+#[test]
+fn the_longest_bind_and_use() {
+    let call = limits::CALL / SECOND * HZ - 1;
+    for slow in [HZ, 19 * HZ / 10, 3 * HZ, call] {
+        let (town, mut desk) = desk();
+        let ask = Ask::new(ANN, file(1));
+        let ann = desk.bind(&ask).unwrap();
+        town.borrow_mut().tree(|t| t.put(path(100)));
+        town.borrow_mut().slow = slow;
+        let began = town.borrow().now;
+        assert!(matches!(desk.call(&ann), GoesOn::NotNow(_)));
+        let took = town.borrow().now - began;
+        assert!(took < 2 * HZ + slow, "one use took {took}");
+        let mut other = Desk::new(&town);
+        town.borrow_mut().link = None;
+        let began = town.borrow().now;
+        let _ = other.bind(&ask);
+        let took = town.borrow().now - began;
+        assert!(took < 10 * HZ + slow, "a bind took {took}");
+    }
+}
+
+/// How long nobody has to confirm the tree is the realm's choice.
+#[test]
+fn a_realm_chooses_how_old_a_tree_may_be() {
+    for bound in [120, 600, 3_600] {
+        let (town, mut desk) = desk();
+        town.borrow_mut().staleness = bound;
+        let ask = Ask {
+            program: EDITOR,
+            ..Ask::new(ANN, file(1))
+        };
+        let ann = desk.bind(&ask).unwrap();
+        let until = (1_000 + bound) * HZ;
+        town.borrow_mut().confirms = false;
+        // The access token has 605 seconds, and is renewed.
+        while town.borrow().now + 300 * HZ < until {
+            desk.idle(290);
+            desk.renew(&ask, &ann).unwrap();
+        }
+        let left = (until - town.borrow().now) / HZ;
+        desk.idle(left - 1);
+        assert_eq!(desk.call(&ann), GoesOn::Yes, "{bound}");
+        assert!(desk.bind(&ask).is_ok());
+        desk.idle(1);
+        assert_eq!(desk.why(&ann), Some(SessionEnd::EXPIRED), "{bound}");
+        assert_eq!(desk.bind(&ask).unwrap_err(), "tree_too_stale");
+    }
+    // It changes its mind, and the manager hears of that with the tree.
+    let (town, mut desk) = desk();
+    let ann = desk.bind(&Ask::new(ANN, file(1))).unwrap();
+    town.borrow_mut().confirms = false;
+    desk.idle(100);
+    town.borrow_mut().tree(|t| t.staleness = 120);
+    assert_eq!(desk.call(&ann), GoesOn::Yes);
+    desk.idle(119);
+    assert_eq!(desk.call(&ann), GoesOn::Yes);
+    desk.idle(1);
+    assert_eq!(desk.why(&ann), Some(SessionEnd::EXPIRED));
+}
+
+/// The policy decision point has too much to do when Bob binds, and doesn't say
+/// for how long. That is nothing to Ann, whose session goes on, also if the
+/// policy decision point ends right after.
+#[test]
+fn somebody_elses_bind_stops_nobody() {
+    for wait in [SECOND / 2, limits::AGAIN, 2 * SECOND] {
+        let (town, mut desk) = desk();
+        let ann = desk.bind(&Ask::new(ANN, file(1))).unwrap();
+        let bob = Ask::new(BOB, file(1));
+        town.borrow_mut().undecided = Some(Away::Overloaded(wait));
+        assert_eq!(desk.bind(&bob).unwrap_err(), "overloaded");
+        assert_eq!(desk.call(&ann), GoesOn::Yes, "{wait}");
+        town.borrow_mut().mood = Mood::Dead;
+        for _ in 0..4 {
+            desk.idle(60);
+            assert_eq!(desk.call(&ann), GoesOn::Yes, "{wait}");
+        }
+    }
+}
+
+/// An answer from another tree than the policy decision point named is another
+/// thing: nobody knows which tree holds. Nothing goes on until that is known,
+/// and everything ends if it never is.
+#[test]
+fn an_answer_from_another_tree() {
+    for dies in [false, true] {
+        let (town, mut desk) = desk();
+        let ann = desk.bind(&Ask::new(ANN, file(1))).unwrap();
+        town.borrow_mut().says.push_back(Said {
+            epoch: Some(4),
+            ..Said::default()
+        });
+        let bob = Ask::new(BOB, file(1));
+        assert_eq!(desk.bind(&bob).unwrap_err(), "overloaded");
+        assert!(matches!(desk.call(&ann), GoesOn::NotNow(_)));
+        if dies {
+            town.borrow_mut().mood = Mood::Dead;
+            desk.idle(59);
+            assert!(matches!(desk.call(&ann), GoesOn::NotNow(_)));
+            desk.idle(2);
+            assert_eq!(desk.why(&ann), Some(SessionEnd::EXPIRED));
+        } else {
+            desk.idle(2);
+            assert_eq!(desk.call(&ann), GoesOn::Yes);
+            assert!(desk.bind(&bob).is_ok());
+        }
+    }
 }
 
 /// A policy decision point that starts again has a session of its own with

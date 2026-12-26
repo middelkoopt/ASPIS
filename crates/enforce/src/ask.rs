@@ -17,7 +17,6 @@ use aspis_token::AccessToken;
 use idl_rt::meta::InterfaceMeta;
 
 use crate::{
-    limits::AGAIN,
     paths::principal,
     pdp::{Away, Pdp},
 };
@@ -174,7 +173,7 @@ impl Question {
         let answers = decisions(answer, &asked, questions.len(), Semantic::DenyOnFirstDeny)
             .map_err(|e| match e {
                 // It has another tree than it said a moment ago.
-                Refused::Epoch => Away::Overloaded(AGAIN),
+                Refused::Epoch => Away::OtherTree,
                 _ => Away::Refused,
             })?;
         for (i, answer) in answers.enumerate() {

@@ -15,7 +15,11 @@ use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 use aspis_authzen::TreeKey;
 use aspis_call::{authorize::GoesOn, session::Object};
-use aspis_enforce::{Away, limits::SECOND, principal};
+use aspis_enforce::{
+    Away,
+    limits::{AGAIN, FOR_OTHERS, LONGEST_PAUSE, SECOND},
+    principal,
+};
 use aspis_object_id::{Class, ObjectId};
 use common::{
     ANN, Ask, BOB, CARL, Desk, EDITOR, FRIENDS, Got, HZ, Mood, NEXT_TOKEN_KEY, OWNERS_ONLY, SHELL,
@@ -56,6 +60,10 @@ fn owner(r: &mut Random) -> u64 {
     }
 }
 
+/// How many seconds a call takes at most, and how long the manager then waits.
+const SLOWEST: u64 = 3;
+const PAUSE: u64 = FOR_OTHERS * SLOWEST * HZ;
+
 const FILES: u64 = 6;
 const DIRECTORIES: u64 = 4;
 const PEOPLE: [u64; 3] = [ANN, BOB, CARL];
@@ -77,6 +85,12 @@ struct Seen {
     waits: u32,
     /// Sessions that ended, by the reason that the reader has for it.
     own_revoked: u32,
+    program_gone: u32,
+    /// Such records that came back.
+    came_back: u32,
+    /// Answers that somebody got to a bind and that were nothing to the
+    /// others: too much to do, with a wait that a manager would choose too.
+    busy_once: u32,
     path_revoked: u32,
     branch_revoked: u32,
     denied: u32,
@@ -152,6 +166,8 @@ impl std::fmt::Debug for Held {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Why {
     Own,
+    /// The program's record is gone, without a marker.
+    Gone,
     Path,
     Branch,
     No,
@@ -200,6 +216,10 @@ impl Reader {
             Some((epoch, paths)) => (*epoch, paths.clone()),
             None => (held.made, BTreeSet::new()),
         };
+        // The policy decision point isn't told of the program.
+        if town.records[&own[1]].is_gone {
+            return Some(Why::Gone);
+        }
         for (epoch, path, above) in &town.events {
             if *epoch <= since {
                 continue;
@@ -256,7 +276,10 @@ impl Reader {
             let Some(i) = found else { continue };
             let why = self.must_end(&self.held[i]);
             assert!(
-                !matches!(why, Some(Why::Own | Why::Path | Why::Branch | Why::Key)),
+                !matches!(
+                    why,
+                    Some(Why::Own | Why::Gone | Why::Path | Why::Branch | Why::Key)
+                ),
                 "it asked about a session that was to end: {why:?}"
             );
             let held = &mut self.held[i];
@@ -323,6 +346,7 @@ impl Reader {
                 .is_some_and(|t| t.parent.is_some());
             match why {
                 Some(Why::Own) => self.seen.own_revoked += 1,
+                Some(Why::Gone) => self.seen.program_gone += 1,
                 Some(Why::Path) => self.seen.path_revoked += 1,
                 Some(Why::Branch) => self.seen.branch_revoked += 1,
                 Some(Why::Key) => self.seen.key_gone += 1,
@@ -337,7 +361,7 @@ impl Reader {
                 None => {
                     drop(town);
                     let is_late = held.open_since.is_some_and(|t| now >= t + 60 * HZ);
-                    let is_stale = now >= self.confirmed() + 600 * HZ;
+                    let is_stale = now >= self.confirmed() + self.staleness();
                     let expired = {
                         let town = self.town.borrow();
                         held.yes.is_some() && town.rights.iter().any(|r| r.until.is_some())
@@ -365,6 +389,11 @@ impl Reader {
         self.town.borrow().confirmed
     }
 
+    /// How long a tree stands without that, in counts.
+    fn staleness(&self) -> u64 {
+        self.town.borrow().staleness * HZ
+    }
+
     /// Whether everybody has had the time to answer.
     fn is_calm(&self) -> bool {
         let now = self.now();
@@ -372,8 +401,8 @@ impl Reader {
         town.mood == Mood::Well
             && town.slow == 0
             && !town.garbles
-            && self.well_since.saturating_add(6 * HZ) <= now
-            && now < town.confirmed + 590 * HZ
+            && self.well_since.saturating_add(PAUSE + HZ) <= now
+            && now + 10 * HZ < town.confirmed + town.staleness * HZ
     }
 
     /// A request on session `i`.
@@ -390,7 +419,10 @@ impl Reader {
         match answer {
             GoesOn::Yes => {
                 assert!(held.ends > now);
-                assert!(now < self.confirmed() + 601 * HZ, "nobody confirms it");
+                assert!(
+                    now < self.confirmed() + self.staleness() + HZ,
+                    "nobody confirms it"
+                );
                 // The tree may have been read in this very call.
                 self.read_log();
                 let held = self.held[i].clone();
@@ -408,8 +440,14 @@ impl Reader {
                 }
             }
             GoesOn::NotNow(wait) => {
-                assert!(wait > 0 && wait <= 5 * SECOND);
+                assert!(wait > 0 && wait <= LONGEST_PAUSE);
                 assert!(!self.is_calm(), "nobody was in the way: {held:?}");
+                // Whatever others hear is nothing to a session for which
+                // nothing changed.
+                let may_wait = held.yes.is_none()
+                    || held.open_since.is_some()
+                    || self.town.borrow().rights.iter().any(|r| r.until.is_some());
+                assert!(may_wait, "nothing changed: {held:?}");
                 self.seen.waits += 1;
                 if held.yes.is_none() {
                     // Its first use is what has to be answered.
@@ -481,7 +519,24 @@ impl Reader {
             )
         };
         let ((all, program, known), (reads, ..)) = (may(writes), may(false));
+        let is_busy = r.chance(5);
+        if is_busy {
+            let wait = r.one(&[SECOND / 5, AGAIN, 2 * SECOND]);
+            self.town.borrow_mut().undecided = Some(Away::Overloaded(wait));
+        }
         let got = self.desk.bind(&ask);
+        self.town.borrow_mut().undecided = None;
+        if is_busy && got.is_err() {
+            self.seen.busy_once += 1;
+            self.seen.not_now += 1;
+            // Whoever has to ask waits as long. Nobody else does.
+            let now = self.now();
+            self.well_since = match self.well_since {
+                u64::MAX => u64::MAX,
+                _ => now,
+            };
+            return self.read_log();
+        }
         let calm = self.is_calm();
         match got {
             Ok(got) => {
@@ -633,17 +688,32 @@ impl Reader {
             self.unheard.get_or_insert((town.now, town.answered));
         }
         let mut town = self.town.borrow_mut();
-        let paths = &mut self.paths;
+        let (paths, back) = (&mut self.paths, &mut self.seen.came_back);
         let is_new_rule = r.chance(5);
         let new_keys = r.chance(8);
         town.tree(|t| {
             for _ in 0..r.below(3) {
                 let who = r.one(&PEOPLE);
                 let above = r.chance(20);
-                match r.below(12) {
+                match r.below(14) {
                     0 if r.chance(40) => t.revoke(principal(&person(who)), above),
                     1 if r.chance(20) => {
                         t.revoke(principal(&person(r.one(&PROGRAMS))), above);
+                    }
+                    12 if r.chance(50) => {
+                        let id = r.one(&[SHELL, EDITOR, who]);
+                        let path = principal(&person(id));
+                        if t.records[&path].is_good() {
+                            t.remove(path);
+                        }
+                    }
+                    12 => {
+                        for id in PROGRAMS.map(|n| principal(&person(n))) {
+                            if t.records[&id].is_gone {
+                                t.put(id);
+                                *back += 1;
+                            }
+                        }
                     }
                     0 | 1 | 11 => t.revoke(principal(&person(r.one(&OWNERS_ONLY))), above),
                     2 if r.chance(30) => t.revoke(principal(&person(THIS_NODE)), false),
@@ -758,7 +828,11 @@ impl Reader {
                     _ => Mood::Well,
                 };
                 self.is(mood);
-                self.town.borrow_mut().slow = if r.chance(20) { HZ * r.below(4) } else { 0 };
+                self.town.borrow_mut().slow = if r.chance(20) {
+                    HZ * r.below(SLOWEST + 1)
+                } else {
+                    0
+                };
                 if self.town.borrow().slow > 0 {
                     self.well_since = u64::MAX;
                 }
@@ -788,7 +862,7 @@ impl Reader {
                 self.is(Mood::Well);
                 self.town.borrow_mut().has_date = true;
                 self.town.borrow_mut().confirms = true;
-                self.idle(7);
+                self.idle(PAUSE / HZ + 2);
             }
             91 => self.idle(60 + r.below(200)),
             92 => self.age(r),
@@ -845,7 +919,8 @@ impl Reader {
         for _ in 0..seconds {
             self.desk.idle(1);
             self.check();
-            if self.is_calm() && self.is_linked() && self.well_since + 9 * HZ <= self.now() {
+            if self.is_calm() && self.is_linked() && self.well_since + PAUSE + 4 * HZ <= self.now()
+            {
                 for i in 0..self.held.len() {
                     let held = &self.held[i];
                     if held.yes.is_some() && !self.is_unsure_when() {
@@ -863,6 +938,7 @@ fn run(seed: u64, steps: u32) -> Seen {
     let town = Town::new();
     {
         let mut t = town.borrow_mut();
+        t.staleness = r.one(&[120, 600, 600, 600, 1_500]);
         for n in 0..DIRECTORIES {
             let parent = r.below(n + 1).checked_sub(1).map(directory);
             t.place(directory(n), parent);
@@ -916,7 +992,7 @@ fn number(name: &str, default: u64) -> u64 {
 
 #[test]
 fn a_manager_keeps_the_rules() {
-    let runs = 40 * number("KSCHED_RUNS_SCALE", 1);
+    let runs = 60 * number("KSCHED_RUNS_SCALE", 1);
     let first = number("ENFORCE_SEED", 1);
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
     // Each thread takes the next seed that none has. A failure ends the test.
@@ -944,6 +1020,7 @@ fn a_manager_keeps_the_rules() {
             ($($f:ident)*) => { $(all.$f += seen.$f;)* };
         }
         add!(bound refused hidden not_now renewed not_renewed calls kept waits own_revoked
+            program_gone came_back busy_once
             path_revoked branch_revoked denied named_kept named_denied key_gone tokens_ended
             unconfirmed unanswered moved expired made restarts wronged managers);
     }
@@ -955,5 +1032,5 @@ fn a_manager_keeps_the_rules() {
     at_least!(bound 180 refused 90 hidden 300 not_now 300 renewed 10 not_renewed 10 calls 400
         kept 100 waits 100 own_revoked 11 path_revoked 5 branch_revoked 1 denied 15 named_kept 1
         named_denied 3 key_gone 14 tokens_ended 60 unconfirmed 20 unanswered 8 moved 10 expired 1
-        made 70 restarts 24 wronged 5 managers 16);
+        made 70 restarts 24 wronged 5 managers 16 program_gone 7 came_back 3 busy_once 70);
 }

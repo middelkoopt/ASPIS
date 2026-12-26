@@ -16,9 +16,6 @@ pub const SECOND: u64 = 1_000_000_000;
 pub const ANSWER: u64 = 60 * SECOND;
 /// The same after a permit's `expires`, when no tree changed.
 pub const AFTER_EXPIRY: u64 = 10 * SECOND;
-/// Every session ends when nobody has confirmed for so long that the tree is
-/// the newest one (ADR 0085, rule 10).
-pub const UNCONFIRMED: u64 = 600 * SECOND;
 /// How often a manager with sessions asks whether the tree is still confirmed,
 /// if nothing makes it ask before.
 pub const REFRESH: u64 = 60 * SECOND;
@@ -29,30 +26,35 @@ pub const LISTEN: u64 = SECOND;
 
 /// The wait after a call that got no answer at all.
 pub const AGAIN: u64 = SECOND;
-/// It is so many times as long as the call took, if that is more, and never
-/// longer than [`LONGEST_WAIT`]. A call to a policy decision point that has
-/// ended waits for its next run, and the manager serves nobody meanwhile. So its
-/// clients have four fifths of its time.
+/// It is so many times as long as the call took, if that is more. A call to a
+/// policy decision point that has ended waits for its next run, and the manager
+/// serves nobody meanwhile. So its clients have four fifths of its time.
 pub const FOR_OTHERS: u64 = 4;
-/// The shortest wait that is told to anybody, and the longest that there is,
-/// also if the policy decision point says a longer one.
+/// So this is the longest one, after a call that took all of its time.
+pub const LONGEST_PAUSE: u64 = FOR_OTHERS * CALL;
+/// The shortest wait that is told to anybody, and the longest that the policy
+/// decision point can ask for.
 pub const SHORTEST_WAIT: u64 = SECOND / 100;
 pub const LONGEST_WAIT: u64 = 5 * SECOND;
 
 /// How long one call to the policy decision point may take. A hard question
 /// takes it up to 4 seconds.
 pub const CALL: u64 = 5 * SECOND;
-/// The same for a new session with it. That is no work, but it may have to
-/// wait until a hard question of somebody else's is answered, and then a later
-/// try gets it.
+/// The same for a new session with it and its eventcount. That is no work, but
+/// it may have to wait until a hard question of somebody else's is answered, and
+/// then a later try gets it.
 pub const CONNECT: u64 = SECOND;
-/// A bind or a renewal makes no further call after so long, and is told to
-/// come again.
+/// A bind or a renewal begins no further call after so long, and is told to
+/// come again. The last call may still take all of [`CALL`], so nobody else is
+/// served for up to 15 seconds.
 pub const BIND: u64 = 10 * SECOND;
-/// The same for a request on a session that has to be asked about first.
+/// The same for a request on a session that has to be asked about first: up to 7
+/// seconds in all.
 pub const USE: u64 = 2 * SECOND;
-/// Most calls for one request on a session or one bind, whatever the count
-/// says: more than 1,024 methods need, in batches of 64, with all else.
+/// Most calls for one request on a session, and for a bind until its question
+/// begins, whatever the count says: more than 1,024 methods need, in batches of
+/// 64, with all else. A session's question goes on with the next request. A
+/// bind's own question has only its time ([`BIND`]), since it would begin anew.
 pub const CALLS: usize = 64;
 
 /// What a manager keeps.
@@ -62,11 +64,13 @@ pub struct Bounds {
     pub workload_tokens: usize,
     /// Checked access tokens, up to 4 KB each.
     pub access_tokens: usize,
-    /// Used proofs, of all programs and of one, about 100 octets each. A proof
-    /// is kept for 180 seconds at most, so this bounds how often a program
-    /// binds.
+    /// Used proofs, about 100 octets each: how many places all bind grants
+    /// share, how many one grant can use, and how many each has for itself,
+    /// beside the shared ones. A proof is kept for 180 seconds at most, so this
+    /// bounds how often somebody binds.
     pub proofs: usize,
     pub proofs_of_one: usize,
+    pub proofs_kept: usize,
     /// Sessions that were bound with tokens.
     pub sessions: usize,
     /// Different paths of the tree, 33 octets each, over all sessions.
@@ -82,6 +86,7 @@ impl Bounds {
         access_tokens: 64,
         proofs: 2_048,
         proofs_of_one: 512,
+        proofs_kept: 32,
         sessions: 256,
         paths: 4_096,
         tags: 32_768,

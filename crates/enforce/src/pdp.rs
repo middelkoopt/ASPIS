@@ -21,6 +21,10 @@ pub enum Away {
     Stale(u64),
     /// It has too much to do, or isn't ready. The same.
     Overloaded(u64),
+    /// It answered from another tree than the newest one that it had named.
+    /// Which tree holds has to be asked anew, for all sessions. No other
+    /// variant says anything about sessions that weren't asked about.
+    OtherTree,
     /// It can't read the question. That is no.
     Refused,
     /// No answer came, or none that can be read.
@@ -46,6 +50,9 @@ pub struct Newest {
     /// How long ago it was confirmed that there is no newer one, in
     /// nanoseconds.
     pub age: u64,
+    /// How long after a confirmation the realm lets a tree stand, in
+    /// nanoseconds: 2 minutes to 24 hours. Then every session ends.
+    pub staleness: u64,
     /// How often a directory was moved or taken away.
     pub moves: u64,
 }

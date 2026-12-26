@@ -59,18 +59,26 @@ impl<T> Checked<T> {
 pub(crate) enum NotTaken {
     /// It was used before.
     Used,
-    /// So many were used in the last minutes, by this program or by all.
+    /// So many were used in the last minutes, through this grant or in all.
     Full,
 }
 
 /// The proofs that were used, by the program's key and the proof's own name,
 /// and the word that proofs are made for (ADR 0099, rule 6).
+///
+/// **How many are taken goes by the bind grant** that they came through, since
+/// a program has a key for each of its instances. Each grant has a few places
+/// that no other can use, and all share the rest. So nobody can keep the others
+/// from binding or renewing.
 #[derive(Debug)]
 pub(crate) struct Used {
-    proofs: BTreeMap<([u8; 32], [u8; 16]), Proof>,
+    proofs: BTreeMap<([u8; 32], [u8; 16]), (u32, Proof)>,
+    /// How many of them came through each grant. None is 0.
+    grants: BTreeMap<u32, usize>,
     forgotten: Forgotten,
     most: usize,
     most_of_one: usize,
+    kept: usize,
 }
 
 impl Used {
@@ -78,9 +86,11 @@ impl Used {
     pub fn new(word: [u8; 16], bounds: &Bounds) -> Self {
         Self {
             proofs: BTreeMap::new(),
+            grants: BTreeMap::new(),
             forgotten: Forgotten::at_start(Word::from_random(word)),
             most: bounds.proofs,
             most_of_one: bounds.proofs_of_one,
+            kept: bounds.proofs_kept,
         }
     }
 
@@ -101,29 +111,38 @@ impl Used {
     /// refused, so none has to be remembered.
     pub fn begin_anew(&mut self, word: [u8; 16]) {
         self.proofs.clear();
+        self.grants.clear();
         self.forgotten = Forgotten::at_start(Word::from_random(word));
     }
 
-    /// Notes that this proof was used. Ones that ended make room.
-    pub fn take(&mut self, proof: Proof, now: Now) -> Result<(), NotTaken> {
-        let forgotten = &mut self.forgotten;
-        self.proofs.retain(|_, old| {
+    /// Notes that this proof was used, through this grant. Ones that ended make
+    /// room.
+    pub fn take(&mut self, proof: Proof, grant: u32, now: Now) -> Result<(), NotTaken> {
+        let (forgotten, grants) = (&mut self.forgotten, &mut self.grants);
+        self.proofs.retain(|_, (through, old)| {
             let keep = old.remember_until() > now.seconds();
             if !keep {
                 forgotten.forget(old);
+                if let Some(n) = grants.get_mut(through) {
+                    *n = n.saturating_sub(1);
+                }
             }
             keep
         });
-        let key = *proof.key().octets();
-        let name = (key, *proof.id().octets());
+        grants.retain(|_, n| *n > 0);
+        let name = (*proof.key().octets(), *proof.id().octets());
         if self.proofs.contains_key(&name) {
             return Err(NotTaken::Used);
         }
-        let of_one = self.proofs.range((key, [0; 16])..=(key, [0xff; 16]));
-        if self.proofs.len() >= self.most || of_one.count() >= self.most_of_one {
-            return Err(NotTaken::Full);
+        let of_one = grants.get(&grant).copied().unwrap_or(0);
+        if of_one >= self.kept {
+            let shared = grants.values().map(|n| n.saturating_sub(self.kept));
+            if of_one >= self.most_of_one || shared.sum::<usize>() >= self.most {
+                return Err(NotTaken::Full);
+            }
         }
-        self.proofs.insert(name, proof);
+        *grants.entry(grant).or_default() += 1;
+        self.proofs.insert(name, (grant, proof));
         Ok(())
     }
 

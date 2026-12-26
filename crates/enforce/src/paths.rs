@@ -4,7 +4,10 @@
 //! The paths of the authorization tree that sessions rest on. Many sessions
 //! rest on the same ones, so each path is kept once.
 
-use alloc::{collections::BTreeMap, vec::Vec};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    vec::Vec,
+};
 
 use aspis_authzen::TreeKey;
 use aspis_object_id::ObjectId;
@@ -52,24 +55,35 @@ impl Paths {
         self.rows.get(place as usize).map(|(key, _)| key)
     }
 
-    /// Holds each of these once more, and gives their places in the same
-    /// order. All or none.
-    pub fn hold<'k>(
-        &mut self,
-        keys: impl ExactSizeIterator<Item = &'k TreeKey> + Clone,
-    ) -> Result<Vec<Place>, Full> {
-        if !self.fits(keys.clone()) {
+    /// Holds each of these once more, in the place of `old`, which somebody
+    /// lets go of. Gives their places in the same order. If there is no room,
+    /// `old` is held as before.
+    pub fn replace(&mut self, old: &[Place], keys: &[TreeKey]) -> Result<Vec<Place>, Full> {
+        if !self.fits(old, keys) {
             return Err(Full);
         }
+        self.release(old);
         self.held += keys.len();
-        Ok(keys.map(|key| self.add(key)).collect())
+        Ok(keys.iter().map(|key| self.add(key)).collect())
     }
 
-    /// Whether [`Self::hold`] would hold these.
-    pub fn fits<'k>(&self, keys: impl ExactSizeIterator<Item = &'k TreeKey>) -> bool {
-        let held = self.held + keys.len();
-        let new = keys.filter(|k| !self.places.contains_key(k)).count();
-        self.places.len() + new <= self.most && held <= self.most_held
+    /// Whether [`Self::replace`] finds room.
+    pub fn fits(&self, old: &[Place], keys: &[TreeKey]) -> bool {
+        let wanted: BTreeSet<&TreeKey> = keys.iter().collect();
+        let mut left: BTreeMap<Place, u32> = BTreeMap::new();
+        for place in old {
+            *left.entry(*place).or_default() += 1;
+        }
+        // Those that nobody else holds, and that aren't wanted again.
+        let is_free = |(place, times): (&Place, &u32)| {
+            let row = self.rows.get(*place as usize);
+            row.is_some_and(|(key, holders)| holders == times && !wanted.contains(key))
+        };
+        let free = left.iter().filter(|row| is_free(*row)).count();
+        let new = |key: &&&TreeKey| !self.places.contains_key(**key);
+        let new = wanted.iter().filter(new).count();
+        self.places.len() + new <= self.most + free
+            && self.held + keys.len() <= self.most_held + old.len()
     }
 
     fn add(&mut self, key: &TreeKey) -> Place {

@@ -41,8 +41,8 @@ use idl_rt::{
 use crate::{
     ask::{No, Question, Who, Yes},
     limits::{
-        AFTER_EXPIRY, AGAIN, ANSWER, BIND, Bounds, CALLS, FOR_OTHERS, LISTEN, LONGEST_WAIT,
-        REFRESH, SECOND, SHORTEST_WAIT, UNCONFIRMED, USE,
+        AFTER_EXPIRY, AGAIN, ANSWER, BIND, Bounds, CALLS, FOR_OTHERS, LISTEN, LONGEST_PAUSE,
+        LONGEST_WAIT, REFRESH, SECOND, SHORTEST_WAIT, USE,
     },
     paths::{Paths, Place, principal},
     pdp::{Away, Heard, Newest, Node, Pdp, Realm, Things},
@@ -75,10 +75,12 @@ pub struct Counts {
     pub renewed: u64,
     pub kept: u64,
     /// Sessions that ended because of a path that was revoked, because the
-    /// policy decision point said no, because a key of the realm's is gone, and
-    /// because a time was over.
+    /// policy decision point said no, because there was no room for what its
+    /// yes rests on, because a key of the realm's is gone, and because a time
+    /// was over.
     pub revoked: u64,
     pub denied: u64,
+    pub no_room: u64,
     pub unsigned: u64,
     pub late: u64,
     /// Another word was drawn, because the date had stepped back.
@@ -159,6 +161,7 @@ struct Row {
 
 /// Its subject and its program are its first two tags.
 const OWN: usize = 2;
+const PROGRAM: usize = 1;
 
 impl Row {
     /// Whether its own state lets it be used, at this tree and this count.
@@ -230,12 +233,10 @@ pub struct Enforcer<N, P, T> {
     tree_number: u64,
     /// The tree, by its number, that `realm` was asked for after.
     realm_seen: u64,
-    /// Since when a newer tree may be there. Nothing goes on until the
-    /// manager has asked.
+    /// Since when a newer tree may be there: the eventcount advanced, or two
+    /// answers were from different trees. Nothing goes on until the manager has
+    /// asked, and everything ends if it gets no answer in time.
     news: Option<u64>,
-    /// The tree isn't the one that it was a moment ago, so it is asked for
-    /// again.
-    again: bool,
     rows: Vec<Row>,
     trusted: Vec<SessionId>,
     logins: BTreeMap<u64, Login>,
@@ -341,7 +342,6 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
             tree_number: 0,
             realm_seen: 0,
             news: None,
-            again: false,
             rows: Vec::new(),
             trusted: Vec::new(),
             logins: BTreeMap::new(),
@@ -400,12 +400,15 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
     /// count. If the caller has waited long for nothing, it is a longer while
     /// ([`FOR_OTHERS`]).
     fn put_off(&mut self, away: Away, began: u64) {
+        if away == Away::OtherTree {
+            self.other_tree();
+        }
         let now = self.node.now();
         let wait = match away {
             Away::Stale(wait) | Away::Overloaded(wait) => wait.clamp(SHORTEST_WAIT, LONGEST_WAIT),
-            Away::Limit | Away::Refused | Away::Gone => {
+            Away::OtherTree | Away::Limit | Away::Refused | Away::Gone => {
                 let took = self.config.timing.nanoseconds(now.saturating_sub(began));
-                took.saturating_mul(FOR_OTHERS).clamp(AGAIN, LONGEST_WAIT)
+                took.saturating_mul(FOR_OTHERS).clamp(AGAIN, LONGEST_PAUSE)
             }
         };
         self.not_before = Some((self.after(now, wait), away));
@@ -432,6 +435,12 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
 
     // ---- The tree.
 
+    /// The policy decision point has another tree than it said a moment ago.
+    fn other_tree(&mut self) {
+        let now = self.node.now();
+        self.news.get_or_insert(now);
+    }
+
     /// Looks whether the eventcount advanced, and what the manager itself has
     /// changed. That is no call.
     fn listen(&mut self, now: u64) {
@@ -449,10 +458,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
 
     /// Whether the manager knows the newest tree, and the realm in it.
     fn is_heard(&self) -> bool {
-        self.news.is_none()
-            && !self.again
-            && self.tree.is_some()
-            && self.realm_seen == self.tree_number
+        self.news.is_none() && self.tree.is_some() && self.realm_seen == self.tree_number
     }
 
     /// Whether nothing is left to ask about the tree itself.
@@ -479,7 +485,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
         let is_known = self
             .tree
             .is_some_and(|t| t.heard.link == heard.link && now < t.refresh);
-        if self.news.is_some() || self.again || !is_known {
+        if self.news.is_some() || !is_known {
             let newest = self.pdp.newest()?;
             self.learn(now, heard, newest)?;
         } else {
@@ -493,7 +499,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
     fn learn(&mut self, now: u64, heard: Heard, newest: Newest) -> Result<(), Away> {
         let epoch = NonZeroU64::new(newest.epoch).ok_or(Away::Gone)?;
         let old = self.tree;
-        let left = UNCONFIRMED.saturating_sub(newest.age);
+        let left = newest.staleness.saturating_sub(newest.age);
         self.tree = Some(Tree {
             epoch,
             root: newest.root,
@@ -503,7 +509,6 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
             refresh: self.after(now, REFRESH.min(left).max(SECOND)),
         });
         let since = self.news.take().unwrap_or(now);
-        self.again = false;
         if old.is_none_or(|t| t.root != newest.root) {
             self.tree_number += 1;
             // After a fork, or a new founding, nothing from before says
@@ -537,7 +542,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
 
     fn learn_realm(&mut self, realm: Realm) -> Result<(), Away> {
         if self.tree.is_none_or(|t| t.epoch.get() != realm.epoch) {
-            self.again = true;
+            self.other_tree();
             return Err(Away::Overloaded(SHORTEST_WAIT));
         }
         let same = |old: &Realm| old.domain == realm.domain && old.keys == realm.keys;
@@ -620,7 +625,9 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
             return Err(Away::Gone);
         }
         let is_same_tree = got.epoch == tree.epoch.get();
-        self.again |= !is_same_tree;
+        if !is_same_tree {
+            self.other_tree();
+        }
         for (j, to) in parts {
             let row = &mut self.rows[j];
             let mut revoked = false;
@@ -631,6 +638,9 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
                 let is_own = k < OWN;
                 match *fate.unwrap_or(&Fate::REVOKED_ABOVE) {
                     Fate::SAME => {}
+                    // The policy decision point isn't told of the program, so
+                    // it can't say no ([`Self::is_principal`]).
+                    Fate::GONE if k == PROGRAM => revoked = true,
                     Fate::CHANGED | Fate::GONE => {
                         ask = true;
                         row.first |= is_own;
@@ -711,8 +721,6 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
         match answer {
             Err(away) => {
                 self.rows[i].question = Some(question);
-                // It said that it had this tree.
-                self.again |= matches!(away, Away::Overloaded(AGAIN));
                 return Err(away);
             }
             Ok(None) => self.rows[i].question = Some(question),
@@ -720,8 +728,9 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
                 if self.tag(i, &yes) {
                     self.counts.kept += 1;
                 } else {
-                    // There is no room for what it rests on.
-                    self.counts.denied += u64::from(self.rows[i].end(SessionEnd::REVOKED));
+                    // There is no room for what it rests on, so nobody could
+                    // say when that changes.
+                    self.counts.no_room += u64::from(self.rows[i].end(SessionEnd::REVOKED));
                 }
             }
             Ok(Some(Err(_))) => {
@@ -740,13 +749,12 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
         };
         let keys = tags(login, yes);
         let node = principal(&self.config.node);
-        let Ok(tags) = self.paths.hold(keys.iter()) else {
+        let Ok(tags) = self.paths.replace(&row.tags, &keys) else {
             return false;
         };
         let now = self.node.now();
         let expires = yes.expires.map(|date| self.count_at(now, date));
         let row = &mut self.rows[i];
-        self.paths.release(&row.tags);
         row.tags = tags;
         row.named = keys
             .iter()
@@ -838,9 +846,11 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
     }
 
     /// Checks the tokens and the proof that a request came with, and notes the
-    /// proof as used. `request` is what the proof has to be for.
+    /// proof as used, through the grant with this number. `request` is what the
+    /// proof has to be for.
     fn check(
         &mut self,
+        grant: u32,
         shown: &Shown<'_>,
         request: impl FnOnce(&aspis_token::Word) -> Option<Request>,
     ) -> Result<(Login, Now), Denied> {
@@ -894,10 +904,13 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
             )
             .map_err(token)?;
         let today = today.ok_or_else(|| rejected(TokenProblem::OTHER))?;
-        self.tokens.used.take(proof, today).map_err(|e| match e {
-            NotTaken::Used => rejected(TokenProblem::BAD_PROOF),
-            NotTaken::Full => full(self.config.bounds.proofs_of_one),
-        })?;
+        self.tokens
+            .used
+            .take(proof, grant, today)
+            .map_err(|e| match e {
+                NotTaken::Used => rejected(TokenProblem::BAD_PROOF),
+                NotTaken::Full => full(self.config.bounds.proofs_of_one),
+            })?;
         let end = person
             .as_ref()
             .map_or(u64::MAX, |t| t.end())
@@ -924,7 +937,8 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
         what: &What,
     ) -> Result<Yes, Denied> {
         let mut question = Question::new(what.meta, &what.granted);
-        for _ in 0..CALLS {
+        // Each turn has an answer to a part, or halves the parts.
+        loop {
             self.is_in_time(started)?;
             self.counts.batches += 1;
             let began = self.node.now();
@@ -942,14 +956,12 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
                 Ok(None) => {}
                 Ok(Some(answer)) => return answer.map_err(no),
                 Err(away) => {
-                    self.again |= matches!(away, Away::Overloaded(AGAIN));
                     self.put_off(away, began);
                     let (wait, why) = self.wait(self.node.now()).unwrap_or((AGAIN, away));
                     return Err(later(why, wait));
                 }
             }
         }
-        Err(later(Away::Gone, AGAIN))
     }
 
     /// Whether the program itself is still one of the realm's. The policy
@@ -961,7 +973,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
             Ok(got) => match got.fates.first() {
                 Some(&Fate::SAME | &Fate::CHANGED) if got.epoch == tree.epoch.get() => Ok(()),
                 Some(&Fate::SAME | &Fate::CHANGED) => {
-                    self.again = true;
+                    self.other_tree();
                     Err(later(Away::Overloaded(SHORTEST_WAIT), SHORTEST_WAIT))
                 }
                 _ => Err(refused(None)),
@@ -1025,11 +1037,12 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
             return Err(full(self.config.bounds.sessions));
         }
         let groups: Option<Vec<_>> = req.groups.as_ref().map(|g| g.iter().collect());
-        let (login, _) = self.check(shown, |word| {
+        let (login, _) = self.check(grant.number, shown, |word| {
             let groups: Option<Vec<&str>> =
                 groups.as_ref().map(|g| g.iter().map(|g| &**g).collect());
             Request::bind(audience, *word, groups.as_deref(), &req.label)
         })?;
+        self.is_in_time(started)?;
         self.is_principal(tree, &login.program)?;
         if !hiding.is_there.get() {
             return Err(no_such_object());
@@ -1040,7 +1053,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
             granted: decision.granted,
         };
         let yes = self.decide(started, tree, &login, &what)?;
-        if !self.paths.fits(tags(&login, &yes).iter()) {
+        if !self.paths.fits(&[], &tags(&login, &yes)) {
             return Err(full(self.config.bounds.tags));
         }
         let came = Came {
@@ -1119,7 +1132,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
                 self.put_off(away, began);
             }
         };
-        let (new, _) = self.check(shown, |word| {
+        let (new, _) = self.check(grant.number, shown, |word| {
             Some(Request::renew(came.bind, *word, session.number))
         })?;
         let same = self.logins.get(&login).is_some_and(|old| {
@@ -1224,7 +1237,7 @@ impl<N: Node, P: Pdp, T: Things> Authorizer for Enforcer<N, P, T> {
                 if self.tag(i, &yes) {
                     self.counts.opened += 1;
                 } else {
-                    self.counts.denied += u64::from(self.rows[i].end(SessionEnd::REVOKED));
+                    self.counts.no_room += u64::from(self.rows[i].end(SessionEnd::REVOKED));
                 }
                 Some(ends)
             }
@@ -1251,7 +1264,7 @@ impl<N: Node, P: Pdp, T: Things> Authorizer for Enforcer<N, P, T> {
             .iter()
             .filter_map(|p| self.paths.get(*p).copied())
             .collect();
-        let Ok(tags) = self.paths.hold(keys.iter()) else {
+        let Ok(tags) = self.paths.replace(&[], &keys) else {
             return;
         };
         let from = &self.rows[from];
