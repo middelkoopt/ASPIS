@@ -7207,10 +7207,7 @@ const SCREEN_TYPING: Run = Run {
         ),
         // The title of the first window. `q` is held for some 5 s, and Shift,
         // which counts nowhere after the click until it is pressed again.
-        (
-            IS_UP,
-            "keys:1200 +q +shift place:22416,8341 button:left",
-        ),
+        (IS_UP, "keys:1200 +q +shift place:22416,8341 button:left"),
         (
             "ever:test-screen: a click in the first window, on element 2",
             "",

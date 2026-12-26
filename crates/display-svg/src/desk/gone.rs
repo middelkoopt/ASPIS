@@ -61,15 +61,15 @@ impl<G: Copy + Eq> Desk<G> {
         if self.gone.says.is_some_and(|(_, size)| size == self.size) {
             return None;
         }
-        self.unsay();
-        match self.say(now) {
+        self.takes_away();
+        match self.writes(now) {
             Some(()) => None,
             None => Some(now.saturating_add(AGAIN)),
         }
     }
 
     /// Makes the document. None if that can't be done now.
-    fn say(&mut self, now: u64) -> Option<()> {
+    fn writes(&mut self, now: u64) -> Option<()> {
         let size = self.size;
         let batch = sentence(size)?;
         let surface = self.put(MANAGER, Kind::Root, size).ok()?;
@@ -81,7 +81,7 @@ impl<G: Copy + Eq> Desk<G> {
         Some(())
     }
 
-    fn unsay(&mut self) {
+    fn takes_away(&mut self) {
         if let Some((surface, _)) = self.gone.says.take() {
             self.end(surface, None);
         }
@@ -89,7 +89,7 @@ impl<G: Copy + Eq> Desk<G> {
 
     /// There is a window manager again.
     pub(super) fn is_back(&mut self) {
-        self.unsay();
+        self.takes_away();
         self.gone = Gone::default();
     }
 }
