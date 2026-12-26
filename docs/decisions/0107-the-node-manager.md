@@ -46,6 +46,7 @@ The ways that were compared:
    In a new realm, administrators have all of them on each node, and every person whom the realm knows has `time`, `network` and `servers` ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 11).
 5. **What it holds comes from the boot manifest:** grants on the policy decision point (role 6), the time service (`read`), its control (`confirm`), the IP server (`observe`) and the entropy service (`draw`), and the routes `root`, `status`, `log_read` and `log` ([0073](0073-the-root-server-and-the-boot-manifest.md), rules 5 and 8). It is `never_debug`, since a debugger would have all of this.
 6. **Setting the clock back takes a second question.** A time before the clock's floor is refused with `before_floor`, which names that floor, unless the request has `go_back`. The shell sends `go_back` only after the person has answered a question that names the floor. Once the clock is set, the node manager asks for the date anew at once, since tokens are judged by it.
+   - **It can't give a node its first date.** Without a date no token can be checked, so nobody gets in. The ceremony asks for the first date, and later the login pad.
 7. **A shutdown by a person has the reason `operator`.** `aspis.root/1` has no field for a person.
 8. **The node manager's log says who** turned the node off or set its clock, by object ID. It knows no names.
 9. **A search of the log reads the kernel's ring** and keeps nothing between two answers. The caller sends back the place to go on from.
@@ -67,7 +68,7 @@ The ways that were compared:
 - **It used 480,128 of its 1,048,576 octets of heap and 464,232 of its 786,432 octets of stack** in the boot test.
 - **Its longest turn is some 25 s,** by its limits and not by a measurement: 15 s for a policy decision point that hangs, and then its own calls to the other servers. So the root server waits 60 s for its answer that it still takes calls.
 - **Every other manager notices a clock that was set up to 5 s later** ([0099](0099-the-token-profile-and-login.md)). A person who binds something else just then may be refused, and a second try works.
-- **Records that change with this one,** each by a proposed edit: 0036, rule 5; 0070, rule 5; 0073, rules 2, 5, 6, 8 and 12; 0081, rule 3; 0082, rules 2 and 7; 0085; 0088, rule 3; 0092, rules 3, 4 and 11; 0096, rule 11; and 0099, rules 26 and 27.
+- **Records that change with this one,** each by a proposed edit: 0036, rule 5; 0070, rule 5; 0073, rules 2, 5, 6 and 8; 0081, rule 3; 0082, rules 2 and 7; 0085, rule 9; 0088, rule 3; 0092, rules 2 to 4 and 11; 0096, rule 11; and 0099, rule 27.
 - **Still open:**
   - its share, its core and its priority in production;
   - whether a shutdown's record should name the person, which takes a field in `aspis.root/1`;
