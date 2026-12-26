@@ -138,7 +138,11 @@ impl<'s> Server<'s> {
 
     /// Starts it, as the volatile form does, and is ready. `check` decides
     /// binds.
-    #[inline(never)]
+    ///
+    /// **It has no frame of its own,** or the server's tables would lie on the
+    /// stack once more while they are made, and the 512 KiB of the build
+    /// without `people` don't have room for that.
+    #[inline(always)]
     pub fn start<A: Authorizer>(self, p: &Process<'s, '_>, check: A) -> Names<'s, Rt, A> {
         let parts = Parts {
             long: self.long,
