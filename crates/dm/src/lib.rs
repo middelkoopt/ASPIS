@@ -10,6 +10,9 @@
 //!   second thread, so that the first never waits.
 //! - [`serve`]: `aspis.pad/1`, which programs call.
 //! - [`windows`]: where windows are, and which one has the focus.
+//! - [`keys`]: the function keys, and what each does.
+//! - [`commands`]: dm's own commands, and [`line`](mod@line), where they are
+//!   typed.
 //! - [`look`]: every color and every size.
 //! - [`limits`]: every bound, with its reason.
 //!
@@ -21,8 +24,11 @@
 
 extern crate alloc;
 
+pub mod commands;
 pub mod errands;
+pub mod keys;
 pub mod limits;
+pub mod line;
 pub mod look;
 pub mod pads;
 mod rate;

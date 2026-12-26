@@ -54,6 +54,10 @@ pub const KEYS_WAIT: usize = consts::MAX_WAITING_KEYS as usize;
 /// Keys in one answer. An answer with more wouldn't fit into a message.
 pub const KEYS_AT_ONCE: usize = consts::MAX_KEYS as usize;
 
+/// How far one command scrolls at most, in pages, lines or columns. A transcript
+/// has 10,000 lines.
+pub const SCROLLED: i64 = 10_000;
+
 /// Octets of a title that a program sets.
 pub const TITLE: usize = consts::MAX_TITLE as usize;
 /// Octets of what a change says of itself, once each broken octet is a mark.
