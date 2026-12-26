@@ -153,6 +153,28 @@ fn a_held_f10_closes_one_window() {
     }
 }
 
+/// Display SVG says that a key went up. If dm never hears that, F12 and a stream
+/// that lost something make up for it.
+#[test]
+fn no_key_is_held_for_ever() {
+    let mut w = new();
+    let down = |w: &mut World| {
+        w.hear(stage::Heard::Reserved {
+            key: f(1),
+            modifiers: SHIFT,
+            down: true,
+        });
+        w.rest();
+        w.dm.windows().iter().len()
+    };
+    assert_eq!((down(&mut w), down(&mut w)), (2, 2));
+    w.hear(stage::Heard::Lost);
+    assert_eq!((down(&mut w), down(&mut w)), (3, 3));
+    w.f12();
+    w.tap(ESCAPE, 0);
+    assert_eq!((down(&mut w), down(&mut w)), (4, 4));
+}
+
 /// A program that runs isn't closed without a question, and nothing that was
 /// typed into its pad answers it.
 #[test]
@@ -230,12 +252,14 @@ fn no_program_ever_gets_f12_or_a_function_key() {
         // Whatever they did: the pad with the program gets the keys again.
         w.command("wc");
         w.tap(ESCAPE, 0);
-        while w.dm.windows().iter().len() > 1 {
+        let others = w.dm.windows().iter().len() - 1;
+        for _ in 0..others {
             if w.pad() == 1 {
                 w.command("tn");
             }
             w.command("wc");
         }
+        assert_eq!(w.dm.windows().iter().len(), 1);
         if w.dm.windows().focus().is_none() {
             w.command("wi -w 1");
         }

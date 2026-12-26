@@ -580,6 +580,10 @@ impl Display for Stage {
             };
         }
         assert!(!self.under_way.contains(&surface), "one change at a time");
+        for op in ops {
+            // `aspis.surface/1` takes no longer one.
+            assert!(!matches!(op, Op::Text { text, .. } if text.len() > 4_096));
+        }
         let octets = batch::write(ops);
         let answer = self.desk.change(now, surface, number, &octets);
         if answer == Err(Refusal::Checking) {

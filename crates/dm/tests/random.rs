@@ -84,7 +84,17 @@ const PLAIN: &[u32] = &[
     ENTER, ESCAPE, TAB, UP, DOWN, LEFT, RIGHT, 0x7_002a, 0x7_004a, 0x7_004b, 0x7_004d, 0x7_004e,
 ];
 
-const TEXTS: &[&str] = &["a", "x", " ", "漢", "é", "/", "~", "0"];
+const TEXTS: &[&str] = &[
+    "a",
+    "e\u{301}\u{302}\u{303}",
+    "x",
+    " ",
+    "漢",
+    "é",
+    "/",
+    "~",
+    "0",
+];
 
 struct Run {
     w: World,
@@ -273,6 +283,10 @@ impl Run {
                     self.w.write(by, &format!("{nth} of many"));
                 }
             }
+            // Each letter has more marks than anybody needs.
+            5 => self
+                .w
+                .write(by, &"e\u{301}\u{302}\u{303}\u{304}".repeat(400)),
             _ => self.w.write(by, title),
         }
         assert_eq!(self.w.stage.now, now);
