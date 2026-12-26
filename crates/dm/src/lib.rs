@@ -13,6 +13,8 @@
 //! - [`keys`]: the function keys, and what each does.
 //! - [`commands`]: dm's own commands, and [`line`](mod@line), where they are
 //!   typed.
+//! - [`scene`]: what a surface shows, what Display SVG has of it, and the
+//!   difference.
 //! - [`look`]: every color and every size.
 //! - [`limits`]: every bound, with its reason.
 //!
@@ -32,6 +34,7 @@ pub mod line;
 pub mod look;
 pub mod pads;
 mod rate;
+pub mod scene;
 pub mod serve;
 pub mod typed;
 pub mod windows;

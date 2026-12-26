@@ -44,6 +44,9 @@ zeroize = { workspace = true, features = ["alloc"] }
 aspis-session = { workspace = true, features = ["testing"] }
 aspis-rt.workspace = true
 aspis-startup-block.workspace = true
+# Display SVG itself, which takes what dm draws, and letters for it.
+aspis-display-svg = { path = "../display-svg" }
+glyph-atlas.workspace = true
 
 [[test]]
 name = "pads"
@@ -68,3 +71,7 @@ path = "tests/windows.rs"
 [[test]]
 name = "commands"
 path = "tests/commands.rs"
+
+[[test]]
+name = "scene"
+path = "tests/scene.rs"
