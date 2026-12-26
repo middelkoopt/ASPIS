@@ -35,9 +35,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use aspis_boot::badge::{Message, Run};
 use aspis_boot::cells::*;
 use aspis_boot::manifest::types::Manifest;
-use aspis_boot::plan::On;
+use aspis_boot::plan::{How, On, State, View};
 use aspis_boot::shown::{Now, Shown};
 use aspis_interfaces::aspis::manager::v1::types::{Status, WaitingFor};
+use aspis_interfaces::aspis::status::v1::types::ServerState;
 use common::*;
 
 /// The entry of the model.
@@ -1031,8 +1032,9 @@ fn b_sees_each_wish_once() {
 
     // The count goes round without becoming 0, which is nothing asked.
     let mut words = row.words();
-    // Its word comes first of the askers', and `shown` after them.
-    words[ROW_WORDS - 1 - ASKERS.len()] = u64::from(u32::MAX) << 32;
+    // Its word comes first of the askers', and the three of what is shown
+    // after them.
+    words[ROW_WORDS - 3 - ASKERS.len()] = u64::from(u32::MAX) << 32;
     let row = Row::of_words(words);
     let mut seen = u32::MAX;
     row.ask(Asker::Monitor, Want::Start);
@@ -1107,36 +1109,119 @@ fn k_takes_only_the_runs_it_adopted() {
     assert!(!k.release(none));
 }
 
-/// M reads the word that B shows, and then the report of the run that it
+/// What the plan has of an entry that did nothing yet.
+const IDLE: View = View {
+    state: State::Idle,
+    run: 0,
+    up: false,
+    late: false,
+    on_request: false,
+    waits_on: None,
+    last_end: None,
+};
+
+/// A reader takes the word that B shows, and then the report of the run that it
 /// names. A run that has ended meanwhile gives none, and never another's.
 #[test]
 fn what_is_shown_goes_with_its_own_runs_report() {
     let row = Row::new();
     assert_eq!(row.shown(), None);
-    let first = Shown {
+    let first = View {
+        state: State::Running,
         run: 1,
-        now: Now::Ready,
+        up: true,
+        ..IDLE
     };
     row.open(1);
     row.report(1, Report::new(Status::RUNNING, 1));
-    row.show(first);
-    assert_eq!(row.shown(), Some(first));
+    row.show(first, 5);
+    assert_eq!(row.shown(), Some(first.into()));
     assert_eq!(row.last(1), Some(Report::new(Status::RUNNING, 1)));
     row.open(2);
     row.report(2, Report::new(Status::FAILED, 2));
-    assert_eq!(row.shown(), Some(first));
+    assert_eq!(row.shown(), Some(first.into()));
     assert_eq!(row.last(first.run), None);
     // It touches no other cell, and no other cell touches it.
-    let waits = Shown {
+    let waits = View {
+        state: State::Waiting,
         run: 2,
-        now: Now::Waiting(Some(On::Ready(3))),
+        waits_on: Some(On::Ready(3)),
+        ..IDLE
     };
     let before = row.words();
-    row.show(waits);
+    row.show(waits, 6);
     row.ask(Asker::Monitor, Want::Stop);
     row.end(2, Fault::default());
-    assert_eq!(row.shown(), Some(waits));
+    assert_eq!(row.shown(), Some(waits.into()));
     assert_eq!(row.words()[..2], before[..2]);
+}
+
+/// The count is that of the first look at a state, however often B looks. A
+/// reader that finds another state than B saw gets none.
+#[test]
+fn since_when_an_entry_is_in_its_state() {
+    let row = Row::new();
+    let since = |s| row.since(s);
+    for s in 1..=15 {
+        assert_eq!(since(ServerState(s)), None, "{s}");
+    }
+    row.show(IDLE, 10);
+    row.show(IDLE, 20);
+    assert_eq!(since(ServerState::NOT_STARTED), Some(10));
+    assert_eq!(since(ServerState::STARTING), None);
+    row.open(1);
+    let starts = View {
+        state: State::Starting,
+        run: 1,
+        ..IDLE
+    };
+    row.show(starts, 30);
+    // It runs and isn't ready: the same state for whoever looks.
+    let runs = View {
+        state: State::Running,
+        ..starts
+    };
+    row.show(runs, 40);
+    assert_eq!(since(ServerState::NOT_STARTED), None);
+    assert_eq!(since(ServerState::STARTING), Some(30));
+    // What the run says of itself may change it, once B has looked.
+    row.report(1, Report::new(Status::WAITING, 0));
+    assert_eq!(since(ServerState::WAITING), None);
+    row.show(runs, 50);
+    assert_eq!(since(ServerState::WAITING), Some(50));
+    // Another run begins anew, though B saw nothing between the two.
+    let up = View { up: true, ..runs };
+    row.report(1, Report::new(Status::RUNNING, 0));
+    row.show(up, 60);
+    row.open(2);
+    row.show(View { run: 2, ..up }, 70);
+    assert_eq!(since(ServerState::RUNNING), Some(70));
+    // The most that fits.
+    let most = (1 << 60) - 1;
+    row.show(View { run: 3, ..up }, most);
+    assert_eq!(since(ServerState::RUNNING), Some(most));
+}
+
+/// The end of a run stays while the next one starts and runs.
+#[test]
+fn the_last_end_stays() {
+    let row = Row::new();
+    row.show(IDLE, 1);
+    assert_eq!(row.last_end(), None);
+    let next = View {
+        state: State::Running,
+        run: 2,
+        up: true,
+        last_end: Some((1, How::Exit(3))),
+        ..IDLE
+    };
+    row.show(next, 2);
+    let ended = Shown {
+        run: 1,
+        now: Now::Exited(3),
+    };
+    assert_eq!(row.last_end(), Some(ended));
+    assert_eq!(row.shown(), Some(next.into()));
 }
 
 #[test]

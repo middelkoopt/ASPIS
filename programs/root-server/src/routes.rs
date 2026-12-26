@@ -106,7 +106,8 @@ pub fn find(on: &Starts<'_>, route: &Route<'_>, run: Run) -> Answer {
         Resource::DeviceAuthority => devices::authority(),
         Resource::Framebuffer => display::framebuffer(&on.boot),
         Resource::BootFramebuffer => display::boot_framebuffer(&on.boot),
-        Resource::RootInterface | Resource::PowerKey => shutdown::session(run),
+        Resource::RootInterface | Resource::PowerKey => shutdown::session(shutdown::ROOT, run),
+        Resource::Status => shutdown::session(shutdown::STATUS, run),
         Resource::Pool => memory::route(on),
         // To write, and not to read what others wrote. The badge says whose
         // the lines are.

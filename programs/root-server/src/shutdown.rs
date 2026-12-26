@@ -6,7 +6,7 @@
 //!
 //! | Thread | Does | Never does |
 //! |---|---|---|
-//! | **P** | Serves `aspis.root`, for good. Starts the one shutdown | Calls a server |
+//! | **P** | Serves `aspis.root` and `aspis.status` ([`crate::status`]), for good. Starts the one shutdown | Calls a server |
 //! | **W** | Runs the one shutdown, up to the power object | Asks another thread of the root server for anything |
 //!
 //! **They are two, since W may wait in a server's `stop` for a minute,** and
@@ -80,6 +80,7 @@ use aspis_interfaces::aspis::root::v1::{
     methods,
     types::Press,
 };
+use aspis_interfaces::aspis::status::v1 as status;
 use aspis_rt::handoff::Handoff;
 use aspis_rt::interfaces::{job::v1 as job, power::v1 as power, thread::v1 as thread};
 use aspis_rt::kernel::{Job, Memory, Power, SchedContext, SchedControl, Thread};
@@ -102,6 +103,7 @@ use crate::monitor;
 use crate::routes::Answer;
 use crate::serve::{self, Desked, Tables};
 use crate::slots::{Place, Rows, SHUTDOWN_SLOTS, delete};
+use crate::status::Status;
 use crate::threads::{HIGH, Idle, Maker, Seat, Spec, share};
 use crate::{cells, slots, supervise};
 
@@ -193,11 +195,14 @@ pub fn know(m: &Manifest<'static>, scale: u32, disk: Option<Page>, slot: Option<
     }
     let names = names(m);
     let mut entries = [(Ask::default(), 0); ENTRIES];
-    let mut groups = [None; ENTRIES];
-    let all = m.entries.iter().zip(&mut entries).zip(&mut groups);
-    for ((e, ask), groups) in all {
+    let mut groups = [[None; ENTRIES]; SERVED.len()];
+    for (e, ask) in m.entries.iter().zip(&mut entries) {
         *ask = (Ask::of(m, &e), slow_clear_ms(&e));
-        *groups = groups_of(&e);
+    }
+    for (served, groups) in groups.iter_mut().enumerate() {
+        for (e, groups) in m.entries.iter().zip(groups) {
+            *groups = groups_of(&e, served);
+        }
     }
     let known = Known {
         stops: Stops::of(m, scale),
@@ -322,18 +327,27 @@ const SPEC: Spec = Spec {
     entry: serve_root,
 };
 
-static SERVED: [Served; 1] = [Served {
-    meta: &root::META,
-    highest_minor: root::MINOR,
-}];
+static SERVED: [Served; 2] = [
+    Served {
+        meta: &root::META,
+        highest_minor: root::MINOR,
+    },
+    Served {
+        meta: &status::META,
+        highest_minor: status::MINOR,
+    },
+];
+/// The places of the two in [`SERVED`].
+pub const ROOT: usize = 0;
+pub const STATUS: usize = 1;
 
-/// An account for each entry that may have a session, and one duplicate of
-/// each session.
+/// An account for each session that there may be, of which one entry has the
+/// one of `aspis.status`, and one duplicate of each session.
 const LIMITS: Limits = Limits {
     slots: ROOT_SLOTS as u16,
     runtime_slots: 20,
     grants: 0,
-    issued: MAX_ROOT_HOLDERS as u8,
+    issued: MAX_ROOT_HOLDERS as u8 + 1,
     badges: Bound { floor: 1, max: 2 },
     held: Bound { floor: 0, max: 0 },
     streams: Bound { floor: 0, max: 0 },
@@ -356,40 +370,48 @@ const LIMITS: Limits = Limits {
     expiry_per_message: 4,
 };
 
-/// Which entries get a session, and for what.
+/// Which entries get a session of each interface, and for what.
 #[derive(Clone, Copy)]
 struct Holders {
     names: Names,
-    groups: [Option<Groups>; ENTRIES],
+    groups: [[Option<Groups>; ENTRIES]; SERVED.len()],
 }
 
 static HOLDERS: Handoff<Holders> = Handoff::new();
 
-/// The resources whose routes give a session of `aspis.root`, each with the
-/// action group that it allows.
-const GROUPS: [(Resource, &str); 2] = [
-    (Resource::RootInterface, "shutdown"),
-    (Resource::PowerKey, "power_key"),
+/// The resources whose routes give a session, each with the interface, by its
+/// place in [`SERVED`], and the action group that it allows.
+const GROUPS: [(Resource, usize, &str); 3] = [
+    (Resource::RootInterface, ROOT, "shutdown"),
+    (Resource::PowerKey, ROOT, "power_key"),
+    (Resource::Status, STATUS, "read"),
 ];
 
 /// The resources alone, for B to know whom to ask P about.
-pub const RESOURCES: [Resource; 2] = [Resource::RootInterface, Resource::PowerKey];
+pub const RESOURCES: [Resource; 3] = [
+    Resource::RootInterface,
+    Resource::PowerKey,
+    Resource::Status,
+];
 
-/// The groups of an entry's session. None for one that gets none.
-fn groups_of(e: &Entry<'_>) -> Option<Groups> {
+/// The groups of an entry's session of the interface at `served`. None for one
+/// that gets none.
+fn groups_of(e: &Entry<'_>, served: usize) -> Option<Groups> {
     let has = |r| e.routes.iter().any(|x| x.resource == r);
-    let mut named = GROUPS.iter().filter(|(r, _)| has(*r)).peekable();
+    let named = |(r, at, _): &&(Resource, usize, &str)| *at == served && has(*r);
+    let mut named = GROUPS.iter().filter(named).peekable();
     named.peek()?;
-    Groups::named(&root::META, named.map(|(_, group)| *group))
+    Groups::named(SERVED[served].meta, named.map(|(_, _, group)| *group))
 }
 
-/// The address of the session of each entry's run, or 0.
-static SESSIONS: [AtomicU64; ENTRIES] = [const { AtomicU64::new(0) }; ENTRIES];
+/// The address of the session of each entry's run, or 0, for each interface.
+static SESSIONS: [[AtomicU64; ENTRIES]; SERVED.len()] =
+    [const { [const { AtomicU64::new(0) }; ENTRIES] }; SERVED.len()];
 
-/// The route of a session of `aspis.root`, for a run whose session P has
-/// made ([`Work::Issue`]).
-pub fn session(run: Run) -> Answer {
-    match SESSIONS.get(run.entry).map(|s| s.load(Acquire)) {
+/// The route of a session of the interface at `served`, for a run whose
+/// sessions P has made ([`Work::Issue`]).
+pub fn session(served: usize, run: Run) -> Answer {
+    match SESSIONS[served].get(run.entry).map(|s| s.load(Acquire)) {
         None | Some(0) => Answer::NotYet,
         Some(address) => Answer::Given {
             address,
@@ -419,16 +441,19 @@ extern "C" fn serve_root(_: u64) -> ! {
         power,
         requests: Requests::new(hz),
         holders: None,
-        lives: [const { Live::NEW }; ENTRIES],
+        lives: [const { [const { Live::NEW }; ENTRIES] }; SERVED.len()],
+        status: Status::new(),
         asks: None,
         begins: None,
     };
     serve::run(seat, &SERVED, LIMITS, service, &cells::SHUTDOWN)
 }
 
-/// What P keeps of an entry.
+/// What P keeps of an entry, for each interface.
 struct Live {
-    /// Whose account pays for its sessions: one for all its runs.
+    /// Whose account pays for its sessions: one for all its runs. The two
+    /// interfaces have accounts of their own, so that a session of the one
+    /// leaves room for one of the other.
     payer: Option<Payer>,
     /// The run that has a session now, or 0.
     run: u16,
@@ -452,7 +477,8 @@ struct Root {
     power: Power,
     requests: Requests,
     holders: Option<Holders>,
-    lives: [Live; ENTRIES],
+    lives: [[Live; ENTRIES]; SERVED.len()],
+    status: Status,
     /// Whose request is being answered.
     asks: Option<usize>,
     /// The shutdown to begin once the turn is over.
@@ -460,26 +486,53 @@ struct Root {
 }
 
 impl Root {
-    /// Makes the run's session.
+    /// Makes the run's sessions, one of each interface that it is routed.
+    /// Whether it has all of them, and one at least.
     fn issue(&mut self, server: &mut Tables<'_>, run: Run) -> bool {
         self.holders = self.holders.or_else(|| HOLDERS.take());
-        let of = self.holders.as_ref();
-        let (Some(live), Some(to), Some(label), Some(groups)) = (
-            self.lives.get_mut(run.entry),
-            SESSIONS.get(run.entry),
-            of.and_then(|h| h.names.get(run.entry)),
-            of.and_then(|h| h.groups.get(run.entry).copied().flatten()),
+        let Some(Holders { names, groups }) = self.holders else {
+            return false;
+        };
+        let Some(label) = names.get(run.entry) else {
+            return false;
+        };
+        let mut any = false;
+        for (served, groups) in groups.iter().enumerate() {
+            let Some(groups) = groups.get(run.entry).copied().flatten() else {
+                continue;
+            };
+            if !self.issue_one(server, run, served, groups, label) {
+                return false;
+            }
+            any = true;
+        }
+        any
+    }
+
+    /// Makes one of them, of the interface at `served`.
+    fn issue_one(
+        &mut self,
+        server: &mut Tables<'_>,
+        run: Run,
+        served: usize,
+        groups: Groups,
+        label: &str,
+    ) -> bool {
+        let (Some(live), Some(to)) = (
+            self.lives[served].get_mut(run.entry),
+            SESSIONS[served].get(run.entry),
         ) else {
             return false;
         };
         let (core, port) = server.split();
         let Some(payer) = live.payer.or_else(|| core.open_account()) else {
-            log!(ERROR, "no account for {label}'s session of the power");
+            let name = SERVED[served].meta.name;
+            log!(ERROR, "no account for {label}'s session of {name}");
             return false;
         };
         live.payer = Some(payer);
         let issue = Issue {
-            served: 0,
+            served: served as u8,
             groups,
             object: Named::Unnamed,
             label,
@@ -491,29 +544,33 @@ impl Root {
                 true
             }
             Err(e) => {
-                log!(ERROR, "no session of the power for {label}: {e:?}");
+                let name = SERVED[served].meta.name;
+                log!(ERROR, "no session of {name} for {label}: {e:?}");
                 false
             }
         }
     }
 
-    /// Ends a run's session. There is nothing to do for a run that has none.
+    /// Ends a run's sessions. There is nothing to do for a run that has none.
     fn end(&mut self, server: &mut Tables<'_>, run: Run) {
-        let Some(live) = self.lives.get_mut(run.entry).filter(|l| l.run == run.run) else {
-            return;
-        };
-        live.run = 0;
-        let (payer, session) = (live.payer, live.session.take());
-        if let Some(to) = SESSIONS.get(run.entry) {
-            to.store(0, Release);
-        }
-        let (core, port) = server.split();
-        if let Some(payer) = payer {
-            core.end_sessions_of(payer, self, port);
-        }
-        // The end emptied its slot, which is still P's to give back.
-        if let Some(s) = session {
-            port.delete(s);
+        for (served, sessions) in SESSIONS.iter().enumerate() {
+            let live = self.lives[served].get_mut(run.entry);
+            let Some(live) = live.filter(|l| l.run == run.run) else {
+                continue;
+            };
+            live.run = 0;
+            let (payer, session) = (live.payer, live.session.take());
+            if let Some(to) = sessions.get(run.entry) {
+                to.store(0, Release);
+            }
+            let (core, port) = server.split();
+            if let Some(payer) = payer {
+                core.end_sessions_of(payer, self, port);
+            }
+            // The end emptied its slot, which is still P's to give back.
+            if let Some(s) = session {
+                port.delete(s);
+            }
         }
     }
 
@@ -629,14 +686,17 @@ impl Service<CSlot> for Root {
     fn dispatch(
         &mut self,
         host: &mut dyn Host<CSlot>,
-        _: u8,
+        served: u8,
         req: Request<'_, CSlot>,
         resp: &mut dyn Responder<Cap = CSlot>,
     ) {
+        if usize::from(served) == STATUS {
+            return status::dispatch(&mut self.status, req, resp);
+        }
         // By the account, and not by the badge: a process may make a
         // duplicate of its session.
         let payer = host.session().payer;
-        self.asks = self.lives.iter().position(|l| l.payer == Some(payer));
+        self.asks = self.lives[ROOT].iter().position(|l| l.payer == Some(payer));
         root::dispatch(self, req, resp);
     }
 }

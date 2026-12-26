@@ -35,7 +35,7 @@
 //! | 23 | No route and no grant gives `aspis.lifecycle`: only the root server stops a server |
 //! | 24 | A namespace's prefixes are clean paths, each once, and each has a grant of the entry's |
 //! | 25 | An entry with a `power_key` route has the phase `last`: whoever says that the key was pressed again runs until the power goes |
-//! | 26 | An entry with a `power_key` route calls above every thread of any other with `root_interface`: both routes lead to one endpoint, whose callers wait by priority |
+//! | 26 | An entry with a `power_key` route calls above every thread of any other with `root_interface` or `status`: the three routes lead to one endpoint, whose callers wait by priority |
 //! | 27 | The entry that gets the pool is the memory server: its end reboots the node, it serves an endpoint, and no other entry calls a server above the lowest of its endpoints |
 //! | 28 | With such an entry, the low watermark covers what every job may always borrow, and the headroom covers the low watermark |
 //! | 29 | A cache job's limit, its piece and the memory server's rows fit, and its entry comes after the memory server |
@@ -50,7 +50,8 @@
 //! | 38 | Only the network server has a grant marked `remote`, by its program ([`NETWORK_PROGRAM`]). The grant's endpoint takes such grants, and no interface that it allows is `[local]` or `[kernel]`: what comes with it comes from other nodes |
 //! | 39 | `fewest_cores` is 1 to 8, and 1 for a critical entry. An entry has no less than one it can't start without: a manager of its, one that offers it a session, or the maker of a condition it waits for. Rule 5 leaves an entry out where there are fewer cores than it needs |
 //! | 40 | The page with the genesis slot's key goes to one entry, whose program is the key service ([`SLOT_KEY_PROGRAM`]), and each entry of that program gets it. The entry has `never_debug`, so its memory is cleared in a shutdown, before the page is. It has a grant on the entry that gets the page with the disk's key, so a node without a store goes on without it, for want of its manager |
-//! | 41 | At most one entry reads the log (`log_read`), and once. It has `never_debug`: the log may name people, and whoever reads it keeps some of it |
+//! | 41 | At most [`MAX_LOG_READERS`] entries read the log (`log_read`), each once. Each has `never_debug`: the log may name people, and whoever reads it keeps some of it |
+//! | 42 | At most one entry gets a session of `aspis.status` (`status`), and once. For rule 26 it is as one with `root_interface`, whose endpoint it calls |
 //!
 //! `lifecycle` counts as the entry's offer number 0, of `aspis.lifecycle`,
 //! for rules 4 and 10. So do the pool as number 1, of `aspis.memory.manage`,
@@ -175,6 +176,8 @@ pub const NETWORK_ROLE: u32 = 1;
 
 /// The routes that may give the root server's interface, `aspis.root`.
 pub const MAX_ROOT_HOLDERS: usize = 4;
+/// The entries that may read the log.
+pub const MAX_LOG_READERS: usize = 2;
 /// The most time that one phase of a shutdown may have, and that all may
 /// have together, in milliseconds before the deadline scale.
 pub const MAX_PHASE_MS: u32 = 120_000;
@@ -509,8 +512,8 @@ pub enum Reason {
     /// The entry has a `power_key` route, and a phase stops it.
     PowerKeyStops,
     // Rule 26.
-    /// The entry has a `power_key` route, and another with `root_interface`
-    /// may call as high as it does, and so hold its calls up.
+    /// The entry has a `power_key` route, and another with `root_interface` or
+    /// `status` may call as high as it does, and so hold its calls up.
     PowerKeyWaits,
     // Rule 27.
     /// The entry gets the pool, and isn't of class `reboot`.
@@ -615,10 +618,16 @@ pub enum Reason {
     /// The entry is of [`SLOT_KEY_PROGRAM`], and doesn't get the page.
     KeysWithoutSlotKey,
     // Rule 41.
-    /// Another entry reads the log already, or this one gets it twice.
-    SecondLogReader,
+    /// [`MAX_LOG_READERS`] others read the log already.
+    TooManyLogReaders,
+    /// The entry gets the log to read twice.
+    LogReadTwice,
     /// The entry reads the log, and isn't marked `never_debug`.
     LogReaderDebugged,
+    // Rule 42.
+    /// Another entry gets the session of `aspis.status` already, or this one
+    /// gets it twice.
+    SecondStatus,
     // The marks of C25, C29 and C49.
     /// The capability table's size isn't in [`TABLE_BITS`].
     BadTable,
@@ -762,8 +771,10 @@ impl fmt::Display for Reason {
             KeysWithoutSlotKey => {
                 "is the key service, and doesn't get the page with the slot's key"
             }
-            SecondLogReader => "is the second to read the log",
+            TooManyLogReaders => "reads the log, as two others do already",
+            LogReadTwice => "gets the log to read twice",
             LogReaderDebugged => "reads the log, and isn't marked never_debug",
+            SecondStatus => "is the second to get a session that says how the entries do",
             BadTrustedCore => "has a trusted core that isn't one of 1 to 7",
         })
     }
@@ -886,7 +897,7 @@ pub fn check(m: &Manifest<'_>, inputs: &Inputs<'_>) -> Result<Sums, Refusal> {
     once(m)?;
     disk_key(m)?;
     slot_key(m)?;
-    log_reader(m)?;
+    lookers(m)?;
     order(m, &rows)?;
     managers(m, &rows)?;
     roots(m)?;
@@ -1411,17 +1422,23 @@ fn slot_key(m: &Manifest<'_>) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Rule 41.
-fn log_reader(m: &Manifest<'_>) -> Result<(), Refusal> {
-    let mut has = false;
+/// Rules 41 and 42.
+fn lookers(m: &Manifest<'_>) -> Result<(), Refusal> {
+    let (mut readers, mut status) = (0, 0);
     for (i, e) in m.entries.iter().enumerate() {
-        for _ in e.routes.iter().filter(|r| r.resource == Resource::LogRead) {
-            if core::mem::replace(&mut has, true) {
-                return Err(at(i, Reason::SecondLogReader));
-            }
-            if !e.never_debug {
-                return Err(at(i, Reason::LogReaderDebugged));
-            }
+        let of = |r: Resource| e.routes.iter().filter(|x| x.resource == r).count();
+        match of(Resource::LogRead) {
+            0 => {}
+            _ if !e.never_debug => return Err(at(i, Reason::LogReaderDebugged)),
+            1 => readers += 1,
+            _ => return Err(at(i, Reason::LogReadTwice)),
+        }
+        if readers > MAX_LOG_READERS {
+            return Err(at(i, Reason::TooManyLogReaders));
+        }
+        status += of(Resource::Status);
+        if status > 1 {
+            return Err(at(i, Reason::SecondStatus));
         }
     }
     Ok(())
@@ -1691,7 +1708,7 @@ fn stops(m: &Manifest<'_>, rows: &Rows<'_>) -> Result<(), Refusal> {
         let others = m.entries.iter().enumerate().filter(|&(j, _)| j != i);
         let mut asking = others.filter(|(_, o)| {
             let mut routes = o.routes.iter();
-            routes.any(|r| r.resource == Resource::RootInterface)
+            routes.any(|r| [Resource::RootInterface, Resource::Status].contains(&r.resource))
         });
         if keys > 0 && asking.any(|(_, o)| o.thread.max_priority >= calls_at) {
             return Err(at(i, Reason::PowerKeyWaits));

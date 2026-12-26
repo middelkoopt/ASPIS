@@ -161,8 +161,10 @@ kinds! {
         Reason::SlotKeyDebugged => "slot-key-debugged",
         Reason::SlotKeyWithoutStore => "slot-key-without-store",
         Reason::KeysWithoutSlotKey => "keys-without-slot-key",
-        Reason::SecondLogReader => "second-log-reader",
+        Reason::TooManyLogReaders => "too-many-log-readers",
+        Reason::LogReadTwice => "log-read-twice",
         Reason::LogReaderDebugged => "log-reader-debugged",
+        Reason::SecondStatus => "second-status",
     }
 }
 
@@ -400,7 +402,7 @@ fn promises(m: &Manifest<'_>, sums: &Sums, cores: impl Iterator<Item = usize>, f
     restore(&entries);
     disk_key(&entries);
     slot_key(&entries);
-    log_reader(&entries);
+    lookers(&entries);
     shutdown(m, &entries, find);
     supervision(m, &entries, find);
     entries.iter().for_each(|e| roots(e, &entries));
@@ -501,16 +503,20 @@ fn slot_key(entries: &[Entry<'_>]) {
     assert!(pages <= 1, "two with the slot's key");
 }
 
-/// Who reads the log: one entry, once, and no debugger reads that.
-fn log_reader(entries: &[Entry<'_>]) {
-    let mut routes = 0;
+/// Who reads the log: two entries at most, each once, and no debugger reads
+/// those. Who hears how the entries do: one, once.
+fn lookers(entries: &[Entry<'_>]) {
+    let (mut readers, mut status) = (0, 0);
     for e in entries {
-        let mine = e.routes.iter().filter(|r| r.resource == Resource::LogRead);
-        let mine = mine.count();
+        let of = |r: Resource| e.routes.iter().filter(|x| x.resource == r).count();
+        let mine = of(Resource::LogRead);
         assert!(mine == 0 || e.never_debug, "the log for a debugger");
-        routes += mine;
+        assert!(mine <= 1, "the log twice for one entry");
+        readers += mine;
+        status += of(Resource::Status);
     }
-    assert!(routes <= 1, "two that read the log");
+    assert!(readers <= 2, "three that read the log");
+    assert!(status <= 1, "two that hear how the entries do");
 }
 
 /// What a passive server's guardian needs (C18): a thread of its own that
@@ -674,7 +680,8 @@ fn shutdown(m: &Manifest<'_>, entries: &[Entry<'_>], find: impl Fn(&str) -> usiz
         let calls_at = k.thread.calls_at.min(k.thread.priority);
         for (_, e) in entries.iter().enumerate().filter(|&(j, _)| j != i) {
             let mut routes = e.routes.iter();
-            let asks = routes.any(|r| r.resource == Resource::RootInterface);
+            let same = [Resource::RootInterface, Resource::Status];
+            let asks = routes.any(|r| same.contains(&r.resource));
             assert!(!asks || e.thread.max_priority < calls_at, "it waits");
         }
     }
@@ -945,9 +952,16 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
         ("log-reader-debugged", CLIENT, |e| {
             e.routes = seq(vec![route("log_read", Resource::LogRead)]);
         }),
-        ("second-log-reader", CLIENT, |e| {
+        ("log-read-twice", CLIENT, |e| {
             e.never_debug = true;
             let twice = ["a", "b"].map(|n| route(n, Resource::LogRead));
+            e.routes = seq(twice.into());
+        }),
+        ("status", CLIENT, |e| {
+            e.routes = seq(vec![route("status", Resource::Status)]);
+        }),
+        ("second-status", CLIENT, |e| {
+            let twice = ["a", "b"].map(|n| route(n, Resource::Status));
             e.routes = seq(twice.into());
         }),
         ("passive-by-main", GATE, |e| {
@@ -1084,6 +1098,24 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
     e[CLIENT].thread.max_priority = below;
     e[CLIENT].thread.calls_at = below;
     add("power-key-first", TEST, &manifest_of(e));
+    // One that hears how the entries do calls the same endpoint.
+    let mut e = entries();
+    e[DRIVER].routes = seq(vec![route("key", Resource::PowerKey)]);
+    e[DRIVER].stops = StopPhase::Last;
+    e[CLIENT].routes = seq(vec![route("status", Resource::Status)]);
+    add("power-key-waits-for-status", TEST, &manifest_of(e));
+    // Two that read the log, and a third.
+    let mut e = entries();
+    let reads = |name| {
+        let mut e = entry(name);
+        e.never_debug = true;
+        e.routes = seq(vec![route("log_read", Resource::LogRead)]);
+        e
+    };
+    e.extend(["first", "second"].map(reads));
+    add("two-log-readers", TEST, &manifest_of(e.clone()));
+    e.push(reads("third"));
+    add("too-many-log-readers", TEST, &manifest_of(e));
     let mut e = entries();
     e[DRIVER].jobs.pages = SPAWN.pages as u32 - 1;
     add("too-few-pages", 0x20, &manifest_of(e));

@@ -10,7 +10,8 @@
 //! B through its own cell of the entry's row ([`Asker::Monitor`]), and B
 //! does it as the plan allows. What it shows, B has told it:
 //!
-//! - what the plan knows of an entry, each time B goes round ([`serve`]);
+//! - what the plan knows of an entry, each time B goes round
+//!   ([`crate::status::show`]);
 //! - what the entry reported, which S wrote for B;
 //! - a job's accounts, when M asks for them ([`SURVEY`]).
 //!
@@ -21,14 +22,12 @@
 use core::fmt;
 use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
-use aspis_boot::ENTRIES;
 use aspis_boot::badge::Writer;
 use aspis_boot::cells::{Asker, NODE, Pages, Survey, Want};
 use aspis_boot::check::MONITOR_SHARE;
 use aspis_boot::command::{self, Bad, Command, Got, HELP, Input, MAX_LOG, Part};
 use aspis_boot::manifest::consts::MAX_CONDITIONS;
 use aspis_boot::manifest::types::Manifest;
-use aspis_boot::plan::Plan;
 use aspis_boot::shutdown::{Kind, Reason};
 use aspis_rt::handoff::Handoff;
 use aspis_rt::interfaces::cnode::v1::types::Rights;
@@ -42,7 +41,7 @@ use idl_rt::kernel::Slot;
 
 use crate::boot::{after_ms, now};
 use crate::cells::{KERNEL, SHUTDOWN, TABLE, news};
-use crate::entry::{Names, Starts, names, text};
+use crate::entry::{Names, Starts, conditions, names};
 use crate::threads::{Maker, Spec};
 use crate::{jobs, log, shutdown, slots};
 
@@ -131,24 +130,14 @@ pub fn start(maker: &mut Maker, mut free: Slots, ring: u64, own: &mut Slots, fro
 
 /// B: tells M what the manifest says.
 pub fn know(m: &Manifest<'static>) {
-    let mut conditions = [""; MAX_CONDITIONS as usize];
-    for (c, name) in m.conditions.iter().zip(&mut conditions) {
-        *name = text(c.name);
-    }
-    let names = names(m);
+    let (names, conditions) = (names(m), conditions(m));
     if KNOWN.put(Known { names, conditions }).is_err() {
         panic!("the monitor was told the manifest twice");
     }
 }
 
-/// B, each time it goes round: shows M every entry as the plan has it, and
-/// answers what M has asked.
-pub fn serve(plan: &Plan, starts: &Starts<'_>) {
-    for n in 0..ENTRIES {
-        if let (Some(row), Some(view)) = (TABLE.row(n), plan.view(n)) {
-            row.show(view.into());
-        }
-    }
+/// B, each time it goes round: answers what M has asked.
+pub fn serve(starts: &Starts<'_>) {
     if let Some(q) = SURVEY.waiting() {
         let jobs = jobs::accounts(starts, q.entry);
         SURVEY.tell(q, jobs);

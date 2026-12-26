@@ -97,6 +97,7 @@ fn a_view_of_the_plan_is_shown() {
         late: false,
         on_request: false,
         waits_on: None,
+        last_end: None,
     };
     let now = |v: View| {
         let shown = Shown::from(v);

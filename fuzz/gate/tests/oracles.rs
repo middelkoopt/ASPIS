@@ -1575,8 +1575,10 @@ fn a_manifest_let_by_is_caught() {
         "slot-key-debugged": Reason::SlotKeyDebugged,
         "slot-key-without-store": Reason::SlotKeyWithoutStore,
         "keys-without-slot-key": Reason::KeysWithoutSlotKey,
-        "second-log-reader": Reason::SecondLogReader,
         "log-reader-debugged": Reason::LogReaderDebugged,
+        "log-read-twice": Reason::LogReadTwice,
+        "too-many-log-readers": Reason::TooManyLogReaders,
+        "second-status": Reason::SecondStatus,
     };
     for (name, broken) in cases {
         let seed = call_seed(boot_manifest_seeds(), name);
@@ -1594,6 +1596,8 @@ fn a_manifest_let_by_is_caught() {
         "servers",
         "restart-with",
         "restart-bound",
+        "two-log-readers",
+        "status",
     ] {
         let holders = call_seed(boot_manifest_seeds(), name);
         assert_eq!(run(&holders, check), ["passes"], "{name}");

@@ -17,6 +17,7 @@ use aspis_boot::badge::{Message, Run};
 use aspis_boot::cells::{Offers, Work};
 use aspis_boot::check::{CACHE_MEMORY, CACHE_PAGER, KEEP, KEEP_MEMORY};
 use aspis_boot::last_words::LastWords;
+use aspis_boot::manifest::consts::MAX_CONDITIONS;
 use aspis_boot::manifest::types::{self as manifest, Entry, Manifest, Resource};
 use aspis_boot::plan::{Outcome, Step};
 use aspis_boot::{ENTRIES, env};
@@ -177,6 +178,15 @@ pub fn names(m: &Manifest<'static>) -> Names {
     names
 }
 
+/// The conditions' names, each at its place.
+pub fn conditions(m: &Manifest<'static>) -> [&'static str; MAX_CONDITIONS as usize] {
+    let mut names = [""; MAX_CONDITIONS as usize];
+    for (c, name) in m.conditions.iter().zip(&mut names) {
+        *name = text(c.name);
+    }
+    names
+}
+
 impl<'b> Starts<'b> {
     /// The manifest's entry at `place`.
     pub fn entry(&self, place: usize) -> Entry<'static> {
@@ -317,6 +327,7 @@ impl<'b> Starts<'b> {
                     | Resource::DeviceControl
                     | Resource::DeviceAuthority
                     | Resource::RootInterface
+                    | Resource::Status
                     | Resource::PowerKey
             ) {
                 continue;

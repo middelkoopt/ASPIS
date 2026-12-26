@@ -60,7 +60,7 @@ use crate::routes::{self, Boot};
 use crate::slots::Slots;
 use crate::threads::{self, Maker};
 use crate::watch::Watch;
-use crate::{cells, devices, entropy, jobs, log, manager, shutdown, supervise, watch};
+use crate::{cells, devices, entropy, jobs, log, manager, shutdown, status, supervise, watch};
 
 const PAGE: u64 = 4096;
 
@@ -215,6 +215,7 @@ pub fn run(start: &mut Start<'_>) -> ! {
     let mut page = |slot: Option<CSlot>| slot.map(|slot| (slot, maker.addresses(1)));
     let (disk, slot) = (page(key), page(routes::slot_key(start)));
     shutdown::know(&m, scale, disk, slot);
+    status::know(&m);
     supervise::know(&m, scale);
     #[cfg(aspis_test_build)]
     monitor::know(&m);
@@ -595,9 +596,10 @@ fn boot(starts: &mut Starts<'_>, mut supervision: Supervision) -> ! {
         // when its end is news, and before the step that may spawn the next.
         plan.restored(entropy::restores(&starts.boot));
         let action = plan.next(now_ms());
+        status::show(plan);
         #[cfg(aspis_test_build)]
         {
-            monitor::serve(plan, starts);
+            monitor::serve(starts);
             monitor::hang_here(Part::Boot);
         }
         match action {

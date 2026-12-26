@@ -20,7 +20,8 @@
 //!   one may restart the node by itself;
 //! - [`watchdog`]: when the watchdog is armed and petted;
 //! - [`cells`]: how the root server's threads tell each other things;
-//! - [`shown`]: what B shows the boot monitor of each entry;
+//! - [`shown`]: what B shows of each entry;
+//! - [`status`]: what `aspis.status` says of them;
 //! - [`badge`]: the badges the root server chooses;
 //! - [`devices`]: what a driver's entry gets of the hardware;
 //! - [`prefixes`]: which request-ID prefix each new process gets;
@@ -56,6 +57,7 @@ pub mod settled;
 pub mod shown;
 pub mod shutdown;
 mod silence;
+pub mod status;
 pub mod supervise;
 pub mod watchdog;
 

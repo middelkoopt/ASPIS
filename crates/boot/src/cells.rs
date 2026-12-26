@@ -22,10 +22,12 @@
 //! | stopped | B | the run that B ended itself, of which K hears nothing |
 //! | wanted | each [`Asker`] its own | what is asked of B |
 //!
-//! Two cells of the row go the other way. **Shown**, which B writes and M
-//! reads, holds what the plan knows of the entry ([`Shown`]). The plan is
-//! B's alone. And S finds the run of a job that was cut off by the number
-//! that B wrote into **job** or **cache** ([`Table::job`]).
+//! Some cells of the row go the other way. **Shown**, which B writes, holds
+//! what the plan knows of the entry ([`Shown`]). The plan is B's alone. **Since**
+//! says when that became so, and **last end** how the last run ended. P reads the
+//! three for `aspis.status` ([`crate::status`]), and M the first. And S finds the
+//! run of a job that was cut off by the number that B wrote into **job** or
+//! **cache** ([`Table::job`]).
 //!
 //! There is no queue, so nothing overflows.
 //!
@@ -68,6 +70,7 @@ use core::sync::atomic::AtomicU64;
 use core::sync::atomic::Ordering::{Acquire, Release};
 
 use aspis_interfaces::aspis::manager::v1::types::{Status, WaitingFor};
+use aspis_interfaces::aspis::status::v1::types::ServerState;
 use idl_rt::wire::Id;
 
 use crate::badge::{Message, Run};
@@ -75,7 +78,9 @@ use crate::check::MAX_OFFERS;
 use crate::env::MAX_RUN;
 use crate::manifest::consts::MAX_CONDITIONS;
 use crate::manifest::types::Manifest;
+use crate::plan::View;
 use crate::shown::Shown;
+use crate::status::{What, state};
 use crate::{ENTRIES, PerEntry};
 
 /// The bits of a word that hold its run: the lowest.
@@ -333,14 +338,7 @@ impl fmt::Display for Report {
         write!(f, ", detail {}", self.detail)?;
         match self.waiting_for {
             None => Ok(()),
-            Some(WaitingFor::ENTROPY) => f.write_str(", for entropy"),
-            Some(WaitingFor::STORAGE) => f.write_str(", for storage"),
-            Some(WaitingFor::IDENTITY) => f.write_str(", for its identity"),
-            Some(WaitingFor::TIME) => f.write_str(", for the time"),
-            Some(WaitingFor::NETWORK) => f.write_str(", for the network"),
-            Some(WaitingFor::SERVER) => f.write_str(", for a server"),
-            Some(WaitingFor::OPERATOR) => f.write_str(", for an operator"),
-            Some(WaitingFor(n)) => write!(f, ", for {n}"),
+            Some(what) => write!(f, ", for {}", What(what)),
         }
     }
 }
@@ -390,6 +388,8 @@ pub struct Row {
     stopped: AtomicU64,
     wanted: [AtomicU64; ASKERS.len()],
     shown: AtomicU64,
+    since: AtomicU64,
+    last_end: AtomicU64,
 }
 
 impl Row {
@@ -407,6 +407,8 @@ impl Row {
             stopped: AtomicU64::new(0),
             wanted: [const { AtomicU64::new(0) }; ASKERS.len()],
             shown: AtomicU64::new(0),
+            since: AtomicU64::new(0),
+            last_end: AtomicU64::new(0),
         }
     }
 }
@@ -630,8 +632,21 @@ impl Row {
         WANTS.into_iter().find(|&w| w as u8 == word as u8)
     }
 
-    /// Shows the entry as it is now.
-    pub fn show(&self, shown: Shown) {
+    /// Shows the entry as the plan has it at the count `at`. B does so each
+    /// time it goes round.
+    pub fn show(&self, view: View, at: u64) {
+        let shown = Shown::from(view);
+        let state = state(shown.now, self.last(shown.run));
+        let is_new = self.shown().is_none_or(|s| s.run != shown.run);
+        if is_new || self.since(state).is_none() {
+            let word = at << STATE_BITS | u64::from(state.0);
+            self.since.store(word, Release);
+        }
+        // The plan forgets it, and the cell doesn't.
+        if let Some((run, how)) = view.last_end {
+            let now = how.into();
+            self.last_end.store(Shown { run, now }.word(), Release);
+        }
         self.shown.store(shown.word(), Release);
     }
 
@@ -654,6 +669,8 @@ impl Row {
             m,
             d,
             &self.shown,
+            &self.since,
+            &self.last_end,
         ]
         .map(|w| w.load(Acquire))
     }
@@ -675,6 +692,8 @@ impl Row {
             m,
             d,
             shown,
+            since,
+            last_end,
         ] = words;
         Row {
             latched: latched.into(),
@@ -688,20 +707,40 @@ impl Row {
             stopped: stopped.into(),
             wanted: [m.into(), d.into()],
             shown: shown.into(),
+            since: since.into(),
+            last_end: last_end.into(),
         }
     }
 }
 
 /// The words of a [`Row`].
-pub const ROW_WORDS: usize = 12 + ASKERS.len();
+pub const ROW_WORDS: usize = 14 + ASKERS.len();
 
-/// M's half.
+/// The bits of the word `since` that name the state. The count has the rest:
+/// at 1 GHz, the fastest that Armv8 has, it fits for 36 years.
+const STATE_BITS: u32 = 4;
+
+/// The half of whoever shows it: M, and P for `aspis.status`.
 impl Row {
-    /// What B last showed of the entry. None before it showed anything. M
-    /// reads the run's report by the run that this names ([`Row::last`]),
-    /// so the two are never of different runs.
+    /// What B last showed of the entry. None before it showed anything. A
+    /// reader takes the run's report by the run that this names
+    /// ([`Row::last`]), so the two are never of different runs.
     pub fn shown(&self) -> Option<Shown> {
         Shown::of_word(self.shown.load(Acquire))
+    }
+
+    /// The count at which B first saw the entry in `state`, if it is still in
+    /// it for all that B knows. None while B hasn't looked since the state
+    /// changed.
+    pub fn since(&self, state: ServerState) -> Option<u64> {
+        let word = self.since.load(Acquire);
+        let is_it = word & ((1 << STATE_BITS) - 1) == u64::from(state.0);
+        is_it.then_some(word >> STATE_BITS)
+    }
+
+    /// Its last run that ended, and how. None if none has.
+    pub fn last_end(&self) -> Option<Shown> {
+        Shown::of_word(self.last_end.load(Acquire))
     }
 }
 

@@ -453,6 +453,16 @@ pub enum How {
     NotStarted(Why),
 }
 
+impl How {
+    /// Whether a run ended so, and it isn't only that none was begun.
+    fn is_a_runs(self) -> bool {
+        match self {
+            How::NotStarted(why) => matches!(why, Why::Step(..) | Why::NoAnswer(_)),
+            _ => true,
+        }
+    }
+}
+
 /// Why an entry wasn't started.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
@@ -1207,6 +1217,10 @@ pub struct View {
     /// The first thing that its start waits for, if it waits: an entry to
     /// be ready, a condition, or the late entry that holds the boot.
     pub waits_on: Option<On>,
+    /// The run that ended last, and how, if the plan still has it: not while
+    /// the next one starts or ends, nor once the entry wasn't started at all. A
+    /// start that failed counts.
+    pub last_end: Option<(u16, How)>,
 }
 
 /// What the plan keeps of an entry of the manifest.
@@ -1462,6 +1476,17 @@ impl Live {
     /// Whether the process runs, and nothing has asked it to end.
     fn is_running(&self) -> bool {
         self.state == State::Running && self.ended.is_none() && self.stop.is_none()
+    }
+
+    /// The run that ended last ([`View::last_end`]). `how` is its until the
+    /// next one ends.
+    fn last_end(&self) -> Option<(u16, How)> {
+        let run = match self.state {
+            State::Idle | State::Waiting | State::Stopped(_) => self.run,
+            State::Running => self.run.saturating_sub(1),
+            State::Starting | State::Ending => 0,
+        };
+        (run != 0 && self.how.is_a_runs()).then_some((run, self.how))
     }
 
     /// The run of the server that gave the duplicate for this route, if there
@@ -1926,6 +1951,7 @@ impl<P: Policy> Plan<P> {
             late: live.late,
             on_request: self.fixed(entry).is_some_and(|f| !f.in_order),
             waits_on: self.waits_on(entry),
+            last_end: live.last_end(),
         })
     }
 

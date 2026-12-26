@@ -45,6 +45,9 @@ aspis-memory.workspace = true
 workspace = true
 
 [[test]]
+name = "status"
+
+[[test]]
 name = "diskless"
 
 [[test]]

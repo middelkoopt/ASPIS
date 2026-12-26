@@ -88,6 +88,7 @@ mod routes;
 mod serve;
 mod shutdown;
 mod slots;
+mod status;
 mod supervise;
 mod threads;
 mod watch;

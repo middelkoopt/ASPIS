@@ -1765,3 +1765,61 @@ fn what_an_entry_waits_for_can_be_seen() {
     assert_eq!(b.state("last"), State::Running);
     assert_eq!(waits(&b, "last"), None);
 }
+
+/// Every end is seen once at least, before the next run ends, and none is seen
+/// as another run's. A start that failed was a run, and an entry that couldn't
+/// be started had none.
+#[test]
+fn how_the_last_run_ended_can_be_seen() {
+    let of = |entries| Boot::scaled(manifest_of(entries), 1);
+    let ended = |b: &Boot, name: &str| b.plan.view(b.at(name)).unwrap().last_end;
+    let runs_again = |b: &mut Boot, run: u16| {
+        for _ in 0..600 {
+            if b.run_of("a") == run && b.state("a") == State::Running {
+                return b.ready("a");
+            }
+            b.pass(100);
+        }
+        panic!("run {run} never came");
+    };
+    let mut b = of(vec![after("a", &[]), after("b", &["a"])]);
+    b.go();
+    assert_eq!(ended(&b, "a"), None);
+    b.ready("a");
+    b.ready("b");
+    b.exit("a", 7);
+    assert_eq!(ended(&b, "a"), Some((1, How::Exit(7))));
+    runs_again(&mut b, 2);
+    assert_eq!(ended(&b, "a"), Some((1, How::Exit(7))));
+    assert_eq!(ended(&b, "b"), None);
+    b.ask("a", Want::Restart);
+    runs_again(&mut b, 3);
+    assert_eq!(ended(&b, "a"), Some((2, How::Stopped)));
+
+    // The first run's process can't be spawned.
+    let mut b = of(vec![after("a", &[])]);
+    b.answer = Box::new(|s| match s {
+        Step::MakeJob { run, .. } if run.run == 1 => Outcome::Failed(9),
+        s => well(s),
+    });
+    b.go();
+    let first = true;
+    let step = Step::MakeJob {
+        run: r(0, 1),
+        first,
+    };
+    let why = Why::Step(step, 9);
+    assert_eq!(ended(&b, "a"), Some((1, How::NotStarted(why))));
+
+    // An entry that needs more cores than there are.
+    let mut few = go_on(after("a", &[]));
+    few.fewest_cores = 8;
+    let mut b = of(vec![few]);
+    b.plan.on_cores(1);
+    b.go();
+    assert_eq!(
+        b.state("a"),
+        State::Stopped(How::NotStarted(Why::TooFewCores(8)))
+    );
+    assert_eq!(ended(&b, "a"), None);
+}
