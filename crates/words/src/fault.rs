@@ -79,6 +79,14 @@ pub enum What {
     NoFilter,
     /// A filter with no `|` before it.
     FilterFirst,
+    /// A filter that shows nothing before the end, after a command with an
+    /// option that has none. The filter waits because of its own option, if one
+    /// is there.
+    NeverEnds {
+        filter: &'static Command,
+        option: Option<&'static str>,
+        endless: &'static str,
+    },
     /// `-help` and its like, with something else.
     NotAlone(&'static Command),
     NoOption {
@@ -341,6 +349,19 @@ impl fmt::Display for Fault {
                 f,
                 "{typed} works on what another command hands on. Write that one and a | before it."
             ),
+            What::NeverEnds {
+                filter,
+                option,
+                endless,
+            } => {
+                let (dash, option) = option.map_or(("", ""), |option| (" -", option));
+                write!(
+                    f,
+                    "{}{dash}{option} shows nothing before the end, and with -{endless} none \
+                     comes. Leave one out.",
+                    filter.name
+                )
+            }
             What::NotAlone(command) => write!(
                 f,
                 "{typed} goes with nothing else on the line. Write {} {typed}.",

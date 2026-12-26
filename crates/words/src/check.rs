@@ -105,9 +105,34 @@ pub fn check(line: &Line, table: &'static Table) -> Result<Vec<Asked>, Fault> {
         {
             return Err(Fault::new(What::NoPipes, pipe..pipe + 1));
         }
-        all.push(command(typed, table, in_pipe && table.pipes)?);
+        let asked = command(typed, table, in_pipe && table.pipes)?;
+        never_ends(&all, &asked, typed)?;
+        all.push(asked);
     }
     Ok(all)
+}
+
+/// Refuses a filter that shows nothing before an end that never comes, since
+/// the first command goes on until somebody stops it.
+fn never_ends(before: &[Asked], filter: &Asked, typed: &Typed) -> Result<(), Fault> {
+    let mut given = before.iter().flat_map(|asked| &asked.options);
+    let Some(endless) = given.find(|given| given.option.endless) else {
+        return Ok(());
+    };
+    let waits = |given: &&Given| given.option.at_end;
+    let option = filter.options.iter().find(waits);
+    let (true, Some(name)) = (
+        filter.command.at_end || option.is_some(),
+        typed.words.first(),
+    ) else {
+        return Ok(());
+    };
+    let what = What::NeverEnds {
+        filter: filter.command,
+        option: option.map(|given| given.option.name),
+        endless: endless.option.name,
+    };
+    Err(Fault::about(what, name))
 }
 
 /// Which command has this name.

@@ -62,6 +62,7 @@ const AGAIN: Opt = Opt {
         },
     )),
     does: "Shows it again every so many seconds, until you stop it.",
+    endless: true,
     ..OPTION
 };
 
@@ -84,6 +85,7 @@ const COMMAND: Command = Command {
     prints: &[],
     changes: false,
     place: Place::First,
+    at_end: false,
     calls: &[],
     look: Look::No,
     examples: &[],
@@ -164,9 +166,10 @@ const COMMANDS: &[Command] = &[
                 Column {
                     name: "position",
                     shown: Shown::WithAll,
+                    // Only what a directory lists has one.
+                    may_lack: true,
                     holds: Holds::Number,
                     means: Means::Item("aspis.collection/1.row.position"),
-                    ..COLUMN
                 },
                 Column {
                     name: "target",
@@ -179,8 +182,7 @@ const COMMANDS: &[Command] = &[
         }],
         calls: &[
             call(DIRECTORY, &["walk", "open_collection"]),
-            call("aspis.collection/1", &["list", "watch"]),
-            call("aspis.base/1", &["describe"]),
+            call("aspis.collection/1", &["list"]),
         ],
         examples: &["ld /services", "ld -col name,kind | fpat collection"],
         ..COMMAND
@@ -379,7 +381,7 @@ const COMMANDS: &[Command] = &[
             more: false,
         },
         changes: true,
-        calls: &[call(NODE, &["clock", "set_time"])],
+        calls: &[call(NODE, &["set_time"])],
         look: Look::With("date -a"),
         examples: &[
             "calendar 2026-12-24 14:05:00",
@@ -686,6 +688,7 @@ const COMMANDS: &[Command] = &[
                 name: "c",
                 does: "Shows only how many lines there are.",
                 not_with: &["l"],
+                at_end: true,
                 ..OPTION
             },
             Opt {
@@ -747,6 +750,7 @@ const COMMANDS: &[Command] = &[
             },
         ],
         place: Place::Behind,
+        at_end: true,
         examples: &[
             "ld -col position,name | srf -num -r",
             "logs -col writer | srf",
@@ -775,6 +779,7 @@ const COMMANDS: &[Command] = &[
             },
         ],
         place: Place::Behind,
+        at_end: true,
         examples: &["ld | flen -l", "logs -level error -last 1000 | flen -l"],
         ..COMMAND
     },

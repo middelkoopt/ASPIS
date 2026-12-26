@@ -49,6 +49,9 @@ pub struct Command {
     /// nothing hides how it ended.
     pub changes: bool,
     pub place: Place,
+    /// Whether it is a filter that shows nothing before the end of what it
+    /// reads.
+    pub at_end: bool,
     /// What it asks of others. It gets sessions for these alone.
     pub calls: &'static [Call],
     /// How somebody looks whether it happened, if no answer came.
@@ -190,6 +193,12 @@ pub struct Opt {
     pub gives: Gives,
     /// Options that make no sense beside it. One of the two says so.
     pub not_with: &'static [&'static str],
+    /// Whether the command then goes on until somebody stops it. What it hands
+    /// on has no end, so no filter that waits for one may come after it.
+    pub endless: bool,
+    /// The filter then shows nothing before the end, as with
+    /// [`Command::at_end`].
+    pub at_end: bool,
 }
 
 /// What an option does to the columns.
@@ -327,6 +336,8 @@ pub const OPTION: Opt = Opt {
     does: "",
     gives: Gives::Nothing,
     not_with: &[],
+    endless: false,
+    at_end: false,
 };
 
 impl Command {

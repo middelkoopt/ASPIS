@@ -87,6 +87,7 @@ const COMMAND: Command = Command {
     prints: &[],
     changes: false,
     place: Place::First,
+    at_end: false,
     calls: &[],
     look: Look::No,
     examples: &[],

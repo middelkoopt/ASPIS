@@ -116,6 +116,36 @@ fn outcomes_of_a_change() {
     is(&work.ends(Why::Done), Severity::Ok, Changed::Yes, "");
 }
 
+/// A change that was refused is out no more, and the command goes on: it asks a
+/// person, and may send the change once more.
+#[test]
+fn a_change_that_was_refused_first() {
+    let work = || {
+        let mut work = Work::new(command("calendar"), &[]);
+        work.sends();
+        work.refused();
+        assert!(!work.is_sent());
+        work
+    };
+    is(
+        &work().ends(Why::Said(Severity::Warning, "You didn't say yes.")),
+        Severity::Warning,
+        Changed::No,
+        "? (calendar) - You didn't say yes.\n  nothing happened",
+    );
+    let mut again = work();
+    again.sends();
+    assert!(again.is_sent());
+    is(
+        &again.clone().ends(Why::Stopped),
+        Severity::Unknown,
+        Changed::Unknown,
+        "?? (calendar) - You stopped it.\n   it may or may not have happened. Look with: date -a",
+    );
+    again.did();
+    is(&again.ends(Why::Done), Severity::Ok, Changed::Yes, "");
+}
+
 /// The same before anything was sent, as when a path is looked up first.
 #[test]
 fn outcomes_before_a_change() {

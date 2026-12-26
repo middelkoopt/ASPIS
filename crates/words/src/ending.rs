@@ -230,6 +230,13 @@ impl<'a> Work<'a> {
         self.done += 1;
     }
 
+    /// The answer came, and it refused the change: nothing happened. The command
+    /// goes on with the same name, as after a second question. If it ends
+    /// instead, [`Why::Failed`] says all of this.
+    pub fn refused(&mut self) {
+        self.sent = false;
+    }
+
     /// Whether a change is out that nobody has answered.
     pub fn is_sent(&self) -> bool {
         self.sent

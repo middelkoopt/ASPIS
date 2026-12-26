@@ -441,6 +441,19 @@ shell$ logs | fpat 100%
   ! 15..16 % is kept for patterns for names. To look for just this text, write '100@%'.
 shell$ logs | fpat *.rs
   ! 12..13 * is kept for patterns for names. To look for just this text, write '@*.rs'.
+shell$ pst -r 5 | srf
+  ! 11..14 srf shows nothing before the end, and with -r none comes. Leave one out.
+shell$ logs -r 5 | fpat a | flen -l
+  ! 21..25 flen shows nothing before the end, and with -r none comes. Leave one out.
+shell$ logs -r 5 | fpat -c a
+  ! 12..16 fpat -c shows nothing before the end, and with -r none comes. Leave one out.
+shell$ logs -r 5 | fpat -l a
+  logs -r=5 [time level writer text]
+  fpat "a" -l
+shell$ logs | srf -r | flen
+  logs [time level writer text]
+  srf -r
+  flen
 shell$ logs | fpat a@ b*
   ! 16..17 * is kept for patterns for names. To have it as it is, put an @ before it.
 shell$ logs | fpat 'ada@example.org, whose name and text go on for more than sixty characters'
