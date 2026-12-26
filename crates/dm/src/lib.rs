@@ -4,6 +4,8 @@
 //! What dm, ASPIS's display manager, decides, without a screen, a kernel or a
 //! clock (C46a; ADR 0011).
 //!
+//! - [`pads`]: the pads, the programs that run in them, and what each may do.
+//! - [`typed`]: the keys of a program that takes them itself.
 //! - [`limits`]: every bound, with its reason.
 //!
 //! Windows, keys, commands and the picture come in the next step.
@@ -14,4 +16,9 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+extern crate alloc;
+
 pub mod limits;
+pub mod pads;
+mod rate;
+pub mod typed;

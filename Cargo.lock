@@ -321,8 +321,11 @@ dependencies = [
 name = "aspis-dm"
 version = "1.0.0-beta.1"
 dependencies = [
+ "aspis-input",
  "aspis-interfaces",
  "aspis-pad",
+ "aspis-version",
+ "zeroize",
 ]
 
 [[package]]

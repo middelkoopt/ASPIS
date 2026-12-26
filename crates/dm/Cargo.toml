@@ -22,5 +22,19 @@ workspace = true
 [dependencies]
 # A transcript above an input line, and what a person does there.
 aspis-pad.workspace = true
+# Which keys are the system's.
+aspis-input.workspace = true
 # The types, the bounds and the errors of `aspis.pad`.
 aspis-interfaces.workspace = true
+# The first line of each new pad.
+aspis-version.workspace = true
+# People type passphrases into the wrong line, and keys go to programs.
+zeroize = { workspace = true, features = ["alloc"] }
+
+[[test]]
+name = "pads"
+path = "tests/pads.rs"
+
+[[test]]
+name = "hostile"
+path = "tests/hostile.rs"
