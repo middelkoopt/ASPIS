@@ -1,0 +1,433 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+
+//! The attention key, the pads that it leads to, lock and logout. All of it on
+//! the real Display SVG with its pictures, and with a small screen, so that a
+//! picture is quick to draw.
+
+mod common;
+#[path = "common/stage.rs"]
+mod stage;
+#[path = "common/world.rs"]
+mod world;
+
+use aspis_display_svg::Mode;
+use aspis_dm::{
+    look::PAIRS,
+    pads::{self, By},
+    person::Up,
+    windows::Holds,
+};
+use stage::Stage;
+use world::{DOWN, ENTER, ESCAPE, NAME, PHRASE, RIGHT, TAB, UP, World, f};
+
+fn new() -> World {
+    let mut world = World::new(Stage::real(640, 400));
+    world.check();
+    world.logs = true;
+    world
+}
+
+fn logged_in() -> World {
+    let mut world = new();
+    world.log_in();
+    world.check();
+    world
+}
+
+fn up(w: &World) -> Up {
+    w.check();
+    w.dm.person().up()
+}
+
+/// The choices of the pad after F12, by how often Down is pressed.
+fn choose(w: &mut World, nth: u32) {
+    w.f12();
+    for _ in 0..nth {
+        w.tap(DOWN, 0);
+    }
+    w.tap(ENTER, 0);
+}
+
+#[test]
+fn nobody_types_a_letter_before_f12() {
+    let mut w = new();
+    assert!(w.seen().contains("Press F12 to log in."));
+    // Neither letters nor dm's keys do anything.
+    w.types("ada");
+    for n in 1..12 {
+        w.tap(f(n), 0);
+        w.tap(f(n), 1);
+    }
+    assert_eq!(up(&w), Up::LogIn);
+    assert!(!w.seen().contains("ada"));
+    w.f12();
+    w.types("ada");
+    assert_eq!(up(&w), Up::LogIn);
+    assert!(w.seen().contains("ada"));
+    // dm's keys do nothing there either.
+    for n in 1..12 {
+        w.tap(f(n), 0);
+    }
+    w.types("x");
+    assert!(w.seen().contains("adax"));
+}
+
+#[test]
+fn a_login_opens_the_first_pad() {
+    let w = logged_in();
+    // The console is behind it, with the next pair.
+    let windows: Vec<_> = w.dm.windows().iter().collect();
+    assert_eq!(windows.len(), 2);
+    assert_eq!(
+        (windows[0].holds, windows[0].pair),
+        (Holds::Console, PAIRS[1])
+    );
+    assert_eq!(windows[1].pair, PAIRS[0]);
+    assert!(w.seen().contains(aspis_version::NAME));
+    assert!(w.seen().contains("Command:"));
+    assert!(w.seen().contains(NAME));
+    // The pad for passphrases is gone.
+    assert!(w.dm.entry().surface().is_none());
+    assert!(!w.seen().contains("Passphrase:"));
+}
+
+/// Whoever may not see the log has no window with it.
+#[test]
+fn the_console_needs_a_right() {
+    let mut w = new();
+    w.logs = false;
+    w.log_in();
+    assert_eq!(w.dm.windows().iter().len(), 1);
+    let console = w.stage.desk.console().unwrap();
+    assert!(!w.stage.is_shown(console));
+}
+
+/// The console goes away with a lock and a logout, and is there again after the
+/// lock.
+#[test]
+fn the_console_goes_with_the_windows() {
+    let mut w = logged_in();
+    let console = w.stage.desk.console().unwrap();
+    assert!(w.stage.is_shown(console));
+    w.lock();
+    assert!(!w.stage.is_shown(console));
+    w.f12();
+    w.types(PHRASE);
+    w.tap(ENTER, 0);
+    assert!(w.answer(true));
+    assert_eq!(up(&w), Up::Windows);
+    assert!(w.stage.is_shown(console));
+    w.log_out();
+    assert_eq!(up(&w), Up::LogIn);
+    assert!(!w.stage.is_shown(console));
+}
+
+/// A program can write whatever it wants, and once F12 is pressed none of it is
+/// in the picture: neither in a text of a document that is shown, nor in a
+/// single pixel.
+#[test]
+fn a_false_passphrase_line_vanishes_with_f12() {
+    let picture = |false_line: bool| {
+        let mut w = logged_in();
+        let by = w.shell(1);
+        if false_line {
+            w.write(by, "Passphrase:");
+            w.pads.set_title(by, b"Passphrase:").unwrap();
+            w.pads.set_prompt(by, b"Passphrase:").unwrap();
+            w.rest();
+            w.check();
+            assert!(w.seen().matches("Passphrase:").count() >= 3);
+            // Hidden, and with the alarm lit.
+            w.command("wi");
+            w.write(by, "Passphrase:");
+            w.command("wi -w");
+            w.command("wp -b");
+            w.write(by, "Passphrase:");
+            w.rest();
+            assert!(w.dm.alarm().is_some());
+        }
+        let before = w.stage.pixels();
+        w.f12();
+        assert_eq!(up(&w), Up::Choices);
+        assert!(!w.seen().contains("Passphrase:"));
+        let after = w.stage.pixels();
+        assert_ne!(before, after);
+        w.lock();
+        (after, w.stage.pixels())
+    };
+    let (honest, honest_lock) = picture(false);
+    let (after, lock) = picture(true);
+    assert!(honest == after, "a pixel is another one after F12");
+    assert!(honest_lock == lock, "a pixel is another one after a lock");
+}
+
+/// Display SVG hides the windows with the press itself. So it makes no
+/// difference how long dm takes to hear of it.
+#[test]
+fn a_slow_dm_shows_no_window_after_f12() {
+    let mut w = logged_in();
+    let by = w.shell(1);
+    w.write(by, "Passphrase:");
+    w.rest();
+    let pad = w.dm.canvas(w.pad()).unwrap().surface().unwrap();
+    assert!(w.stage.is_shown(pad));
+    w.down(stage::F12, 0, "");
+    w.stage.work();
+    assert!(!w.stage.is_shown(pad));
+    // What is typed now goes to nobody.
+    w.stage
+        .key(0x7_0004, aspis_display_svg::Action::Down, 0, "x");
+    w.rest();
+    assert_eq!(up(&w), Up::Choices);
+    w.tap(ESCAPE, 0);
+    assert_eq!(w.input(), "");
+}
+
+#[test]
+fn f12_in_a_login_locks_nothing() {
+    let mut w = logged_in();
+    w.types("half");
+    let focus = w.dm.windows().focus().cloned();
+    // Escape, and Enter on the first choice.
+    for key in [ESCAPE, ENTER] {
+        w.f12();
+        assert_eq!(up(&w), Up::Choices);
+        assert!(w.seen().contains("Nothing here needs a passphrase"));
+        assert!(w.seen().contains(NAME));
+        w.tap(key, 0);
+        assert_eq!(up(&w), Up::Windows);
+        assert_eq!(w.dm.windows().focus().cloned(), focus);
+    }
+    w.types("way");
+    assert_eq!(w.input(), "halfway");
+}
+
+/// A passphrase that is typed from habit goes nowhere.
+#[test]
+fn letters_do_nothing_after_f12_in_a_login() {
+    let mut w = logged_in();
+    w.f12();
+    let picture = w.stage.pixels();
+    w.types(PHRASE);
+    w.tap(TAB, 0);
+    w.tap(RIGHT, 0);
+    for n in 1..12 {
+        w.tap(f(n), 0);
+    }
+    assert_eq!(up(&w), Up::Choices);
+    assert!(w.dm.next_ask().is_none());
+    assert!(picture == w.stage.pixels());
+    w.tap(ESCAPE, 0);
+    assert_eq!(w.input(), "");
+    assert_eq!(w.dm.windows().iter().len(), 2);
+}
+
+#[test]
+fn the_arrows_choose_and_stop_at_the_ends() {
+    let mut w = logged_in();
+    w.f12();
+    for _ in 0..5 {
+        w.tap(DOWN, 0);
+    }
+    for _ in 0..5 {
+        w.tap(UP, 0);
+    }
+    w.tap(ENTER, 0);
+    assert_eq!(up(&w), Up::Windows);
+    // F12 once more begins with the first choice again.
+    w.f12();
+    w.tap(DOWN, 0);
+    w.f12();
+    w.tap(ENTER, 0);
+    assert_eq!(up(&w), Up::Windows);
+}
+
+#[test]
+fn the_second_choice_locks() {
+    let mut w = logged_in();
+    w.types("half");
+    choose(&mut w, 1);
+    assert_eq!(up(&w), Up::Locked);
+    assert_eq!(w.stage.mode(), Mode::Locked);
+    assert!(w.seen().contains("Press F12 to open the screen."));
+    // Without F12 no letter arrives.
+    w.types(PHRASE);
+    w.tap(ENTER, 0);
+    assert!(w.dm.next_ask().is_none());
+    // Only the passphrase leads back, and not Escape.
+    w.f12();
+    w.tap(ESCAPE, 0);
+    assert_eq!(up(&w), Up::Locked);
+    w.types(PHRASE);
+    w.tap(ENTER, 0);
+    let ask = w.dm.next_ask().unwrap();
+    assert!(!ask.begins);
+    assert_eq!((&*ask.name, ask.phrase.dots()), (NAME, PHRASE.len()));
+    // Nobody answers: F12 begins again, and the pad is still a lock.
+    w.f12();
+    w.types(PHRASE);
+    w.tap(ENTER, 0);
+    assert!(w.answer(true));
+    assert_eq!(up(&w), Up::Windows);
+    w.types("way");
+    assert_eq!(w.input(), "halfway");
+}
+
+#[test]
+fn the_third_choice_logs_out() {
+    let mut w = logged_in();
+    choose(&mut w, 2);
+    assert_eq!(up(&w), Up::LogIn);
+    assert_eq!(w.stage.mode(), Mode::Locked);
+    assert!(!w.errands.is_logged_in());
+    assert_eq!((w.pads.iter().len(), w.dm.windows().iter().len()), (0, 0));
+    // The next login begins with the first pair.
+    w.log_in();
+    let first = w.dm.windows().focus().unwrap();
+    assert_eq!(first.pair, PAIRS[0]);
+}
+
+/// The screen was locked by the time that passed, or because the provider
+/// ended. F12 leads to the lock pad, and to no choice.
+#[test]
+fn f12_when_the_screen_is_locked_already() {
+    let mut w = logged_in();
+    w.lock();
+    assert_eq!(up(&w), Up::Locked);
+    for _ in 0..3 {
+        w.f12();
+        assert_eq!(up(&w), Up::Locked);
+        assert!(w.seen().contains("Passphrase:"));
+    }
+    // It is locked while the pad after F12 is up, too.
+    let mut w = logged_in();
+    w.f12();
+    w.lock();
+    assert_eq!(up(&w), Up::Locked);
+    // Without a login there is nothing to lock.
+    let mut w = new();
+    w.lock();
+    assert_eq!(up(&w), Up::LogIn);
+}
+
+#[test]
+fn f12_clears_half_a_passphrase() {
+    let mut w = new();
+    w.f12();
+    w.types(NAME);
+    w.tap(ENTER, 0);
+    w.types("half");
+    assert!(w.seen().contains("****"));
+    w.f12();
+    assert!(!w.seen().contains("*") && !w.seen().contains(NAME));
+    w.types(NAME);
+    w.tap(ENTER, 0);
+    w.types(PHRASE);
+    w.tap(ENTER, 0);
+    assert_eq!(w.dm.next_ask().unwrap().phrase.dots(), PHRASE.len());
+}
+
+/// A wrong one needs another press, and an answer that comes after that press
+/// opens nothing.
+#[test]
+fn one_press_is_good_for_one_passphrase() {
+    let mut w = new();
+    let ask = |w: &mut World| {
+        w.f12();
+        w.types(NAME);
+        w.tap(ENTER, 0);
+        w.types(PHRASE);
+        w.tap(ENTER, 0);
+    };
+    ask(&mut w);
+    // While it is looked at, no key changes anything.
+    w.types("more");
+    assert!(w.answer(false));
+    assert_eq!(up(&w), Up::LogIn);
+    assert!(w.seen().contains("That isn't right."));
+    w.types(PHRASE);
+    w.tap(ENTER, 0);
+    assert!(w.dm.next_ask().is_none());
+
+    ask(&mut w);
+    let late = w.dm.next_ask().unwrap();
+    w.f12();
+    w.with(|dm, cx| {
+        dm.is_wrong(cx, late.number);
+        assert!(!dm.is_right(cx, late.number, NAME, true));
+    });
+    w.rest();
+    assert_eq!(up(&w), Up::LogIn);
+    assert!(!w.errands.is_logged_in());
+    // The pad waits for what is typed all the same.
+    w.types(NAME);
+    assert!(w.seen().contains(NAME));
+}
+
+/// What was open on the root goes with F12: a question, a window that is moved,
+/// and what stood on dm's line.
+#[test]
+fn f12_ends_what_was_open() {
+    let mut w = logged_in();
+    w.tap(f(1), 0);
+    w.types(PHRASE);
+    assert!(w.seen().contains(PHRASE));
+    w.f12();
+    w.tap(ESCAPE, 0);
+    assert!(!w.dm.is_in_line() && !w.seen().contains(PHRASE));
+
+    w.tap(f(10), 0);
+    assert!(w.dm.asks());
+    w.f12();
+    // This Enter chooses "back", and closes no window.
+    w.tap(ENTER, 0);
+    assert!(!w.dm.asks());
+    assert_eq!(w.dm.windows().iter().len(), 2);
+
+    w.tap(f(4), 1);
+    w.tap(DOWN, 0);
+    let before = w.dm.windows().focus().unwrap().area;
+    w.f12();
+    w.tap(ESCAPE, 0);
+    assert!(w.dm.windows().hollow().is_none());
+    assert_eq!(w.dm.windows().focus().unwrap().area, before);
+    w.check();
+}
+
+/// A key that is held at F12 isn't held any more afterwards.
+#[test]
+fn a_key_that_was_held_at_f12_works_after_it() {
+    let mut w = logged_in();
+    w.down(f(1), 1, "");
+    w.rest();
+    assert_eq!(w.pads.iter().len(), 2);
+    w.f12();
+    w.tap(ESCAPE, 0);
+    w.down(f(1), 1, "");
+    w.rest();
+    assert_eq!(w.pads.iter().len(), 3);
+}
+
+/// Everything that belongs to the login is gone, and its programs hear of it.
+#[test]
+fn a_logout_closes_all() {
+    let mut w = logged_in();
+    let by = By {
+        program: 1,
+        session: 1,
+    };
+    w.command("kd f5s tn");
+    w.command("cp");
+    w.command("lo");
+    assert_eq!(up(&w), Up::LogIn);
+    assert_eq!(w.stage.desk.surfaces().count(), 3, "root, pad and console");
+    assert!(w.pads.state(by).unwrap().unwrap().closed);
+    assert_eq!(w.pads.memory(), 0);
+    assert!(w.dm.line().is_none() && w.dm.alarm().is_none());
+    let f5s = aspis_dm::keys::Which::named("f5s").unwrap();
+    assert_eq!(w.dm.keys().command(f5s), "");
+    assert!(!w.seen().contains(NAME));
+    let program = pads::Refusal::Closed;
+    assert_eq!(w.pads.write(0, by, &[]), Err(program));
+}

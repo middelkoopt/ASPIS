@@ -1,0 +1,607 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+
+//! Display SVG for dm's tests, behind dm's own trait.
+//!
+//! **The half that takes keys is the real one in every test:** its modes, its
+//! rates, its limits, its events and their encoding. The half that draws is one
+//! of two:
+//!
+//! - [`Half::Real`]: the real one, with real documents and pictures.
+//! - [`Half::Small`]: a model with real documents and no pictures, for seeded
+//!   runs. It does each batch, and says that the pad is shown once it has all.
+
+#![allow(dead_code, reason = "not every test uses all of it")]
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use aspis_call::{
+    stream::{BatchWriter, StreamBatch, StreamEntry},
+    streams::Pulled,
+};
+use aspis_display_svg::{
+    Action, Cursor, Desk, Key as Pressed, Kind as Made, MANAGER, Mode, NotDone, Owner, PIXEL,
+    Pictures, Point, Refusal, Size, Studio, Svg, ToDesk, ToStudio, Turn, Unchanged, Under, Whose,
+};
+use aspis_dm::{
+    dm::Press,
+    screen::{Answer, Display, Kind, No},
+    typed,
+    windows::Area,
+};
+use aspis_interfaces::aspis::{
+    screen::v1::types as screens,
+    surface::v1::types::{self as surfaces, KeyAction, Modifiers, PointerAction},
+};
+use aspis_raster::Format;
+use aspis_svg::{Console, Document, Op, Tools, batch};
+use idl_rt::wire::{DecodeCx, Mode as Reading, decode_all};
+
+#[path = "../../../svg/tests/common/letters.rs"]
+pub mod letters;
+
+pub const DM: u64 = 100;
+pub const F12: u32 = 0x7_0045;
+
+type Real = Studio<Svg<Console<'static>>>;
+
+thread_local! {
+    /// Whether dm's own code runs now, and not this test's.
+    pub static INSIDE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Until this is dropped it is this test's code that runs.
+struct Outside(bool);
+
+impl Outside {
+    fn new() -> Self {
+        Self(INSIDE.replace(false))
+    }
+}
+
+impl Drop for Outside {
+    fn drop(&mut self) {
+        INSIDE.set(self.0);
+    }
+}
+
+/// What dm hears.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Heard {
+    Attention,
+    Reserved {
+        key: u32,
+        modifiers: u8,
+        down: bool,
+    },
+    Lost,
+    Screen(i32, i32),
+    Clicked(u64),
+    Focus(u64, bool),
+    Ended(u64),
+    Key(u64, typed::Key),
+    Pointer(u64, Press, (i32, i32)),
+    /// Anything else that a surface's holder is told, such as an answer.
+    Other,
+}
+
+/// The model of the half that draws.
+pub struct Small {
+    tools: Tools<Console<'static>>,
+    documents: BTreeMap<u64, (Made, Document)>,
+    changes: VecDeque<(u64, u64, Vec<u8>)>,
+    epoch: Option<u64>,
+    clients: bool,
+    hit: Option<(u64, i32, i32)>,
+    placed: BTreeSet<u64>,
+    out: VecDeque<ToDesk>,
+}
+
+impl Small {
+    fn new() -> Self {
+        Self {
+            tools: Tools::new(letters::console()).unwrap(),
+            documents: BTreeMap::new(),
+            changes: VecDeque::new(),
+            epoch: None,
+            clients: false,
+            hit: None,
+            placed: BTreeSet::new(),
+            out: VecDeque::new(),
+        }
+    }
+
+    fn take(&mut self, m: ToStudio) {
+        match m {
+            ToStudio::Create {
+                surface,
+                kind,
+                size,
+                ..
+            } => {
+                let document = Document::new(size, kind == Made::Root);
+                self.documents.insert(surface, (kind, document));
+            }
+            ToStudio::Close { surface } => {
+                self.documents.remove(&surface);
+                self.placed.remove(&surface);
+                self.changes.retain(|(s, ..)| *s != surface);
+                self.out.push_back(ToDesk::Gone { surface });
+            }
+            ToStudio::Resize { surface, size } => {
+                if let Some((_, document)) = self.documents.get_mut(&surface) {
+                    document.resize(size, &letters::console());
+                }
+            }
+            ToStudio::Change {
+                surface,
+                number,
+                batch,
+            } => self.changes.push_back((surface, number, batch.0.clone())),
+            ToStudio::Show { epoch, clients } => {
+                self.epoch = Some(epoch);
+                self.clients = clients;
+            }
+            ToStudio::Hit { ticket, x, y } => self.hit = Some((ticket, x, y)),
+            _ => {}
+        }
+    }
+
+    fn root(&self) -> Option<(u64, &Document)> {
+        let mut all = self.documents.iter();
+        let root = all.find(|(_, (kind, _))| *kind == Made::Root);
+        root.map(|(surface, (_, document))| (*surface, document))
+    }
+
+    /// The surfaces that the root document shows, the topmost last.
+    fn shown(&self) -> Vec<(u64, aspis_raster::PixelRect)> {
+        let mut all = Vec::new();
+        if let Some((_, root)) = self.root() {
+            root.placed(&mut |p| all.push((p.surface, p.covers)));
+        }
+        all
+    }
+
+    /// Does one thing. False if there is nothing to do.
+    fn turn(&mut self) -> bool {
+        if let Some((surface, number, batch)) = self.changes.pop_front() {
+            let (_, document) = self.documents.get_mut(&surface).unwrap();
+            let letters = letters::console();
+            let written = batch::Written(&batch);
+            let answer = match document.prepare(&written, 2 << 20, &letters) {
+                Ok(prepared) => {
+                    prepared.keep();
+                    Ok(())
+                }
+                Err(no) => panic!("dm sent something bad: {no:?}"),
+            };
+            self.out.push_back(ToDesk::Changed {
+                surface,
+                number,
+                answer,
+            });
+            let now: BTreeSet<u64> = self.shown().into_iter().map(|(s, _)| s).collect();
+            let known: Vec<u64> = self.documents.keys().copied().collect();
+            for surface in known {
+                let placed = now.contains(&surface);
+                if placed != self.placed.contains(&surface) {
+                    self.out.push_back(ToDesk::Placed { surface, placed });
+                }
+            }
+            self.placed = now;
+            return true;
+        }
+        if let Some((ticket, x, y)) = self.hit.take() {
+            let at = aspis_raster::Point::new(
+                aspis_raster::Num::from_raw(x),
+                aspis_raster::Num::from_raw(y),
+            );
+            let root = self.documents.iter().find(|(_, d)| d.0 == Made::Root);
+            let under = root.map(|(root, (_, document))| {
+                let hit = document.hit(&mut self.tools, at);
+                let inside = hit.and_then(|hit| hit.shows);
+                let inside = inside.filter(|i| self.documents.contains_key(&i.surface));
+                let (surface, x, y) = inside.map_or((*root, x, y), |inside| {
+                    (inside.surface, inside.at.x.raw(), inside.at.y.raw())
+                });
+                Under {
+                    surface,
+                    x,
+                    y,
+                    element: None,
+                }
+            });
+            self.out.push_back(ToDesk::Hit { ticket, under });
+            return true;
+        }
+        if let Some(epoch) = self.epoch.take() {
+            let is_pad = |s: &u64| self.documents.get(s).is_some_and(|d| d.0 == Made::Pad);
+            if let Some(surface) = self.placed.iter().copied().find(is_pad) {
+                self.out.push_back(ToDesk::PadShown { surface, epoch });
+            }
+        }
+        false
+    }
+}
+
+pub enum Half {
+    Real(Box<(Real, Pictures<Console<'static>>)>),
+    Small(Small),
+}
+
+/// Somebody who reads events, up to a position.
+#[derive(Clone, Copy)]
+struct Reader {
+    whose: Option<u64>,
+    cookie: u64,
+    after: u64,
+}
+
+pub struct Stage {
+    pub desk: Desk<u8>,
+    pub half: Half,
+    readers: Vec<Reader>,
+    /// How many changes, operations and octets went over, by surface.
+    pub sent: BTreeMap<u64, (u64, u64, u64)>,
+    /// The most changes that anything had to wait for: `Later`.
+    pub later: u64,
+    /// The next changes are refused or held back, for the runs that try that.
+    pub refuse: u32,
+    /// What came of each `focus`.
+    pub focused: u64,
+    pub now: u64,
+}
+
+fn size(wide: i32, high: i32) -> Size {
+    Size {
+        width: wide.max(0) as u32,
+        height: high.max(0) as u32,
+    }
+}
+
+impl Stage {
+    pub fn new(half: Half, wide: i32, high: i32) -> Self {
+        let mut desk = Desk::new();
+        desk.set_screen(size(wide, high));
+        desk.make_console(size(wide, high)).unwrap();
+        let by = Owner {
+            badge: DM,
+            session: 1,
+            grant: 1,
+        };
+        desk.open(by).unwrap();
+        let mut stage = Self {
+            desk,
+            half,
+            readers: Vec::new(),
+            sent: BTreeMap::new(),
+            later: 0,
+            refuse: 0,
+            focused: 0,
+            now: 0,
+        };
+        stage.listen(None);
+        stage
+    }
+
+    pub fn small(wide: i32, high: i32) -> Self {
+        Self::new(Half::Small(Small::new()), wide, high)
+    }
+
+    pub fn real(wide: i32, high: i32) -> Self {
+        Self::with_letters(letters::console(), wide, high)
+    }
+
+    pub fn with_letters(letters: Console<'static>, wide: i32, high: i32) -> Self {
+        let tools = Tools::new(letters).unwrap();
+        let easel = Pictures::new(tools, Format::Bgrx8888);
+        Self::new(Half::Real(Box::new((Studio::new(), easel))), wide, high)
+    }
+
+    fn listen(&mut self, surface: Option<u64>) {
+        let (l, whose) = match surface {
+            None => (self.desk.listen_screen(DM).unwrap(), Whose::Manager(DM)),
+            Some(s) => (self.desk.listen(s).unwrap(), Whose::Surface(s)),
+        };
+        let after = self.desk.listening(whose, l, l.cookie as u32, None);
+        self.readers.push(Reader {
+            whose: surface,
+            cookie: l.cookie,
+            after,
+        });
+    }
+
+    /// The document that Display SVG has of a surface.
+    pub fn document(&self, surface: u64) -> Option<&Document> {
+        match &self.half {
+            Half::Real(real) => real.0.document(surface).map(Svg::document),
+            Half::Small(small) => small.documents.get(&surface).map(|(_, d)| d),
+        }
+    }
+
+    /// Whether a person can see any of this surface now.
+    pub fn is_shown(&self, surface: u64) -> bool {
+        match &self.half {
+            Half::Real(real) => real.0.shown().any(|s| s == surface),
+            Half::Small(small) => {
+                let is_dms = self
+                    .desk
+                    .describe(surface)
+                    .is_ok_and(|d| d.client == MANAGER);
+                small.placed.contains(&surface) && (small.clients || is_dms)
+            }
+        }
+    }
+
+    /// The pixels on the screen, a row after the other.
+    pub fn pixels(&self) -> Vec<u8> {
+        let Half::Real(real) = &self.half else {
+            panic!("the model has no pictures");
+        };
+        let size = real.1.screen();
+        let row = |y| real.1.front(y, 0, size.width as i32);
+        (0..size.height as i32).flat_map(row).copied().collect()
+    }
+
+    /// All that waits goes over, and is done. The screen shows it then.
+    pub fn work(&mut self) {
+        for _ in 0..20_000 {
+            while self.desk.next_ended().is_some() {}
+            while let Some(m) = self.desk.next_message() {
+                match &mut self.half {
+                    Half::Real(real) => real.0.take(m, &mut real.1),
+                    Half::Small(small) => small.take(m),
+                }
+            }
+            let mut goes_on = match &mut self.half {
+                Half::Real(real) => {
+                    let turn = real.0.turn(&mut real.1);
+                    if matches!(turn, Turn::Frame { .. }) {
+                        real.0.presented();
+                    }
+                    turn != Turn::Idle
+                }
+                Half::Small(small) => small.turn(),
+            };
+            while let Some(m) = match &mut self.half {
+                Half::Real(real) => real.0.next_message(),
+                Half::Small(small) => small.out.pop_front(),
+            } {
+                goes_on = true;
+                self.desk.take(m);
+            }
+            if !goes_on {
+                return;
+            }
+        }
+        panic!("Display SVG never comes to rest");
+    }
+
+    // The person.
+
+    pub fn key(&mut self, usage: u32, action: Action, modifiers: u8, text: &str) {
+        let key = Pressed::new(usage, action, Modifiers(modifiers), text).unwrap();
+        self.desk.key(&key);
+    }
+
+    /// The pointer, at a pixel of the screen.
+    pub fn point(&mut self, action: PointerAction, (x, y): (i32, i32), wheel: i32) {
+        let pressed = matches!(action, PointerAction::DOWN | PointerAction::UP);
+        self.desk.point(Point {
+            action,
+            x: x * PIXEL + PIXEL / 2,
+            y: y * PIXEL + PIXEL / 2,
+            button: u16::from(pressed),
+            wheel,
+            modifiers: Modifiers(0),
+        });
+    }
+
+    // What dm hears.
+
+    pub fn events(&mut self) -> Vec<Heard> {
+        let mut all = Vec::new();
+        let mut buf = vec![0; 4_096];
+        let live: BTreeSet<u64> = self.desk.surfaces().collect();
+        self.readers
+            .retain(|r| r.whose.is_none_or(|s| live.contains(&s)));
+        for reader in &mut self.readers {
+            loop {
+                let mut out = BatchWriter::with_credit(&mut buf, u32::MAX).unwrap();
+                match self.desk.pull(reader.cookie, reader.after, &mut out) {
+                    Pulled::Batch => {}
+                    _ => panic!("the stream ended"),
+                }
+                let long = out.finish().unwrap();
+                let batch = StreamBatch::decode(&buf[..long]).unwrap();
+                let mut any = false;
+                for entry in batch.iter() {
+                    any = true;
+                    reader.after = entry.position();
+                    match (entry, reader.whose) {
+                        (StreamEntry::Item { item, .. }, None) => all.push(on_screen(item)),
+                        (StreamEntry::Item { item, .. }, Some(s)) => {
+                            all.extend(on_surface(s, item));
+                        }
+                        (StreamEntry::Lost { .. }, _) => all.push(Heard::Lost),
+                        _ => panic!("the stream ended"),
+                    }
+                }
+                if !any {
+                    break;
+                }
+            }
+        }
+        all
+    }
+
+    pub fn mode(&self) -> Mode {
+        self.desk.mode()
+    }
+
+    fn answered(&mut self, answer: Result<(), Refusal>) -> Answer {
+        match answer {
+            Ok(()) => Answer::Done,
+            Err(Refusal::Checking) => Answer::Checking,
+            Err(Refusal::Later { after }) => {
+                self.later += 1;
+                Answer::Later { after }
+            }
+            Err(Refusal::Unchanged(Unchanged::Bad { problem, at })) => {
+                panic!("dm sent something bad: {problem:?} at {at}")
+            }
+            Err(Refusal::Unchanged(no)) => panic!("dm went past a limit: {no:?}"),
+            Err(Refusal::WrongNumber { .. } | Refusal::NoSuchSurface) => Answer::Lost,
+        }
+    }
+}
+
+fn on_screen(octets: &[u8]) -> Heard {
+    use screens::Happening as H;
+    let mut cx = DecodeCx::new(0, Reading::Strict, 0);
+    let event = decode_all(octets, &mut cx, screens::Event::decode).unwrap();
+    match event.what {
+        H::Attention(_) => Heard::Attention,
+        H::ReservedKey(r) => Heard::Reserved {
+            key: r.key.usage,
+            modifiers: r.key.modifiers.0,
+            down: r.down,
+        },
+        H::Ended(e) => Heard::Ended(e.surface),
+        H::Screen(s) => Heard::Screen(s.width as i32, s.height as i32),
+        H::Clicked(c) => Heard::Clicked(c.surface),
+        _ => Heard::Other,
+    }
+}
+
+fn on_surface(surface: u64, octets: &[u8]) -> Option<Heard> {
+    use surfaces::Happening as H;
+    let mut cx = DecodeCx::new(0, Reading::Strict, 0);
+    let event = decode_all(octets, &mut cx, surfaces::Event::decode).unwrap();
+    Some(match event.what {
+        H::Focus(f) => Heard::Focus(surface, f.held),
+        H::Key(k) => {
+            let action = match k.action {
+                KeyAction::DOWN => typed::Action::Down,
+                KeyAction::REPEAT => typed::Action::Repeat,
+                _ => typed::Action::Up,
+            };
+            let key = typed::Key::new(k.usage, action, k.modifiers.0, &k.text.to_string());
+            Heard::Key(surface, key.unwrap())
+        }
+        H::Pointer(p) => {
+            let press = match p.action {
+                PointerAction::DOWN if p.button == 1 => Press::Down,
+                PointerAction::UP if p.button == 1 => Press::Up,
+                PointerAction::MOVED => Press::Moved,
+                _ if p.wheel != 0 => Press::Wheel(p.wheel),
+                _ => return None,
+            };
+            Heard::Pointer(
+                surface,
+                press,
+                (p.x.div_euclid(PIXEL), p.y.div_euclid(PIXEL)),
+            )
+        }
+        _ => Heard::Other,
+    })
+}
+
+fn not_done(no: NotDone) -> No {
+    match no {
+        NotDone::AttentionFirst => No::AttentionFirst,
+        NotDone::OverLimit(_) | NotDone::Later => No::Full,
+        _ => No::Gone,
+    }
+}
+
+impl Display for Stage {
+    fn create(&mut self, client: u32, kind: Kind, wide: i32, high: i32) -> Result<u64, No> {
+        let _outside = Outside::new();
+        let kind = match kind {
+            Kind::Root => Made::Root,
+            Kind::Pad => Made::Pad,
+            Kind::Window => Made::Window,
+        };
+        let made = self.desk.create(DM, client, Some(kind), size(wide, high));
+        let surface = made.map_err(|no| {
+            assert_eq!(no, NotDone::Later, "dm goes past a limit");
+            not_done(no)
+        })?;
+        self.listen(Some(surface));
+        Ok(surface)
+    }
+
+    fn close(&mut self, surface: u64) {
+        let _outside = Outside::new();
+        self.desk.close(DM, surface).unwrap();
+        self.readers.retain(|r| r.whose != Some(surface));
+    }
+
+    fn resize(&mut self, surface: u64, wide: i32, high: i32) -> Result<(), No> {
+        let _outside = Outside::new();
+        let done = self.desk.resize(DM, surface, size(wide, high));
+        assert!(!matches!(done, Err(NotDone::OverLimit(_))), "{done:?}");
+        done.map_err(not_done)
+    }
+
+    fn focus(&mut self, to: Option<u64>) -> Result<(), No> {
+        let _outside = Outside::new();
+        self.focused += 1;
+        self.desk.focus(DM, to).map_err(not_done)
+    }
+
+    fn lock(&mut self) {
+        let _outside = Outside::new();
+        self.desk.lock(DM).unwrap();
+    }
+
+    fn reserve(&mut self, chords: &mut dyn Iterator<Item = u32>) {
+        let _outside = Outside::new();
+        let chords = chords.map(|usage| screens::Chord {
+            modifiers: screens::u1::Modifiers(0),
+            usage,
+        });
+        self.desk.reserve(DM, chords).unwrap();
+    }
+
+    fn change(&mut self, now: u64, surface: u64, number: u64, ops: &[Op<'_>]) -> Answer {
+        let _outside = Outside::new();
+        if self.refuse > 0 {
+            self.refuse -= 1;
+            return match self.refuse % 3 {
+                0 => Answer::Lost,
+                _ => Answer::Later { after: 1_000_000 },
+            };
+        }
+        let octets = batch::write(ops);
+        let answer = self.desk.change(now, surface, number, &octets);
+        if answer == Err(Refusal::Checking) {
+            let sent = self.sent.entry(surface).or_default();
+            *sent = (
+                sent.0 + 1,
+                sent.1 + ops.len() as u64,
+                sent.2 + octets.len() as u64,
+            );
+        }
+        self.answered(answer)
+    }
+
+    fn answer(&mut self, now: u64, surface: u64, number: u64) -> Answer {
+        let _outside = Outside::new();
+        let answer = self.desk.change(now, surface, number, &[]);
+        self.answered(answer)
+    }
+
+    fn cursor(&mut self, now: u64, surface: u64, at: Option<Area>) -> Answer {
+        let _outside = Outside::new();
+        let cursor = at.map(|at| Cursor {
+            x: at.x * PIXEL,
+            y: at.y * PIXEL,
+            width: (at.wide * PIXEL) as u32,
+            height: (at.high * PIXEL) as u32,
+        });
+        let answer = self.desk.set_cursor(now, surface, cursor);
+        self.answered(answer)
+    }
+}

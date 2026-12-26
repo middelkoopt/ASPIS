@@ -12,7 +12,7 @@ publish.workspace = true
 rust-version.workspace = true
 # Tests are declared below, not discovered: iCloud's conflict copies, such
 # as "tests/pads 2.rs", would otherwise be built as test targets. Declare
-# each new file in tests/ here. `tests/common` is a module of theirs, not a
+# each new file in tests/ here. `tests/common` has modules of theirs, and no
 # test.
 autotests = false
 
@@ -75,3 +75,11 @@ path = "tests/commands.rs"
 [[test]]
 name = "scene"
 path = "tests/scene.rs"
+
+[[test]]
+name = "person"
+path = "tests/person.rs"
+
+[[test]]
+name = "dm"
+path = "tests/dm.rs"
