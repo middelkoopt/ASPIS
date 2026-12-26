@@ -12,7 +12,8 @@
 //! service stops at each call of that set in turn: before the call was done or
 //! after it, and alone or with the whole machine. Then it stays away for a
 //! while, or for longer than a tree may stand, and comes back with what its
-//! disk has.
+//! disk has. In two more tests it stops while the tree is read that it signed,
+//! and it runs all the time while nobody signs what it stored.
 //!
 //! What must hold at every step:
 //!
@@ -51,7 +52,7 @@ use std::{
 
 use aspis_authz::{
     Authz, Caller, Composite,
-    error::ReadError,
+    error::{ReadError, SetError},
     service::{Answer, Next, Phase},
 };
 use aspis_interfaces::aspis::{authz::v1::types::Role, tree::v1::types::FileKind};
@@ -103,6 +104,8 @@ struct Inner {
     /// When the last request went out whose answer said that this epoch is the
     /// newest, by the node's count.
     confirmed: BTreeMap<u64, u64>,
+    /// How many answers said that a newer epoch waits for its signature.
+    waited: usize,
     /// The roots that it gave out.
     roots: BTreeMap<u64, Hash>,
     /// After how many calls of the copy it stops, if a test says so.
@@ -215,6 +218,8 @@ impl Source for Service {
             inner.roots.insert(epoch, root.body().hash());
             if newest.current {
                 inner.confirmed.insert(epoch, before);
+            } else {
+                inner.waited += 1;
             }
         }
         Ok(newest)
@@ -348,6 +353,7 @@ impl World {
             base: now,
             runs: true,
             confirmed: BTreeMap::new(),
+            waited: 0,
             roots: BTreeMap::new(),
             stops_after: None,
         })));
@@ -510,6 +516,9 @@ struct Stop {
 /// How long it is away, in seconds.
 const SHORT: u64 = 90;
 const LONG: u64 = 700;
+/// How old the tree is, in seconds, when the copy first hears of the next one.
+/// If that confirmed the old tree, there would be a yes for so much too long.
+const OLD: u64 = 300;
 
 /// The calls that the service makes for the set, and then its own ones.
 fn calls_of_the_set() -> Vec<Op> {
@@ -669,7 +678,8 @@ impl Drop for Said {
 
 /// The set is stored and signed, and the service stops while the decision
 /// point's copy reads it: after each number of its calls. The root of the new
-/// tree, which it may have heard of, confirms nothing about the old one.
+/// tree, which it may have heard of, confirms nothing about the old one. That
+/// one is [`OLD`] by then, or nobody would see the difference.
 #[test]
 fn the_service_stops_while_its_tree_is_read() {
     let mut whole = None;
@@ -681,6 +691,10 @@ fn the_service_stops_while_its_tree_is_read() {
             assert_eq!(done, Some(Ok((world.before + 1, true))));
             world.service.at().life.stored(&takes);
             world.service.works();
+            world.service.at().runs = false;
+            world.passes(OLD);
+            assert_eq!(world.epoch(), Some(world.before));
+            world.service.comes_back();
             world.service.at().stops_after = Some(calls);
             world.hears();
             if world.is_taken {
@@ -697,6 +711,56 @@ fn the_service_stops_while_its_tree_is_read() {
     }
     // The root, and the changes at least.
     assert!(whole.is_some_and(|calls| calls >= 2), "{whole:?}");
+}
+
+/// The set is stored, and the key service doesn't sign it for longer than a tree
+/// may stand. **The service runs all the time, and says of its newest root that
+/// it isn't current,** which confirms nothing: a revocation waits behind it.
+#[test]
+fn nobody_signs_what_is_stored() {
+    let mut world = World::new();
+    world.service.at().life.machine.sim().reset(|_, op| match op {
+        Op::Sign => Fate::Silent { done: false },
+        _ => Fate::Well(MS),
+    });
+    let takes = world.takes.clone();
+    let answer = world.service.turn(|s| takes.submit(s, &WRITER));
+    // The set is on the disk all the same.
+    let next = world.before + 1;
+    assert_eq!(answer, Some(Err(SetError::Unsigned(next))));
+    world.service.at().life.stored(&takes);
+    assert_eq!(world.service.at().waited, 0);
+
+    let end = world.now() + LONG * S;
+    while world.now() < end {
+        world.service.works();
+        world.hears();
+        assert!(!world.is_taken, "a tree that nobody signed");
+        for who in [ANN, BOB] {
+            world.look(who);
+            // Whether it is right is `is_right`'s to say.
+            world.may_bind(who);
+        }
+        world.shop.idle(20);
+    }
+    let waited = world.service.at().waited;
+    assert!(waited >= 10, "it asked {waited} times");
+    assert!(world.service.at().runs);
+    assert_eq!(world.epoch(), None);
+    assert!(!world.may_bind(ANN) && !world.may_bind(BOB));
+    for who in [ANN, BOB] {
+        assert!(matches!(world.look(who), Got::Over(_)), "{who} goes on");
+    }
+    // The key service answers again, and the service comes to it by itself.
+    world.service.at().life.machine.sim().all_well();
+    for _ in 0..30 {
+        world.service.works();
+        if world.service.at().life.service.phase() == Phase::Serving {
+            break;
+        }
+        world.shop.idle(10);
+    }
+    is_back(&mut world, LONG, true);
 }
 
 /// The realm has another policy, so the manager has to ask again about every
