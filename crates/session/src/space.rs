@@ -130,7 +130,7 @@ impl Space {
 
     /// Takes an empty slot and has `f` put a capability in it. The slot goes
     /// back when that fails. With none left, `f` isn't asked.
-    pub(crate) fn fill(
+    pub fn fill(
         &self,
         kernel: &impl Kernel,
         f: impl FnOnce(CSlot) -> Result<(), LocalError>,

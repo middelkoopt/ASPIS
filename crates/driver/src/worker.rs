@@ -46,9 +46,9 @@ use crate::process::with_area;
 use crate::{Process, limit, stay};
 
 const PAGE: u64 = 4096;
-/// As much as a main thread that builds a server's tables asks for
-/// ([`crate::server::giving`]).
-const STACK: u64 = 512 << 10;
+/// A worker's stack: as much as a main thread that builds a server's tables
+/// asks for ([`crate::server::giving`]).
+pub const STACK: u64 = 512 << 10;
 
 /// So many microseconds in each period of so many.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,12 +117,20 @@ pub type Work = fn(&mut Process<'_, '_>, CSlot) -> !;
 pub struct Beside {
     pub budget: Budget,
     pub work: fn() -> !,
+    /// What the worker keeps of the rest, if it makes more threads and those
+    /// are to have the other part. None: all of it.
+    pub worker: Option<Budget>,
+    /// The worker's stack, in octets: [`STACK`], or more for a server whose
+    /// tables are larger. It takes memory as it is used.
+    pub stack: u64,
 }
 
 /// It sleeps.
 pub const NOTHING: Beside = Beside {
     budget: IDLE,
     work: stay,
+    worker: None,
+    stack: STACK,
 };
 
 /// What the worker gets to be woken.
@@ -142,8 +150,9 @@ struct Given {
     cap: CSlot,
     contexts: Contexts,
     share: Share,
-    /// What the main thread keeps.
+    /// What the main thread keeps, and the worker.
     kept: Budget,
+    rest: Budget,
     work: Work,
 }
 
@@ -162,8 +171,7 @@ extern "C" fn worker(_: u64) -> ! {
     };
     with_area(g.start, g.name, g.area, |p| {
         configure(p, g.share.core, g.contexts.main, g.kept);
-        let rest = g.share.rest_beside(g.kept);
-        configure(p, g.share.core, g.contexts.worker, rest);
+        configure(p, g.share.core, g.contexts.worker, g.rest);
         (g.work)(p, g.cap)
     })
 }
@@ -204,7 +212,7 @@ fn run_with(
     for_good(start, |start| {
         let area = start.area();
         let (made, cap, contexts, core, area) = with_area(start, name, area, |p| {
-            let (made, cap, contexts, core) = make(p, share, wakes);
+            let (made, cap, contexts, core) = make(p, share, wakes, beside.stack);
             (made, cap, contexts, core, p.rest())
         });
         let given = Given {
@@ -215,6 +223,9 @@ fn run_with(
             contexts,
             share: Share { core, ..share },
             kept: beside.budget,
+            rest: beside
+                .worker
+                .unwrap_or_else(|| share.rest_beside(beside.budget)),
             work,
         };
         assert!(GIVEN.put(given).is_ok(), "one worker for each process");
@@ -291,10 +302,15 @@ fn configure_first(p: &Process<'_, '_>, core: u16, context: CSlot, b: Budget) ->
 /// threads. The last is the entry's core.
 // An error is returned by value: there is no allocator to box it in.
 #[allow(clippy::result_large_err)]
-fn make(p: &mut Process<'_, '_>, share: Share, wakes: Wakes) -> (Made, CSlot, Contexts, u16) {
+fn make(
+    p: &mut Process<'_, '_>,
+    share: Share,
+    wakes: Wakes,
+    stack: u64,
+) -> (Made, CSlot, Contexts, u16) {
     let block = &p.start.block;
     let builder = Builder::new(block.self_, 0)
-        .stack(STACK)
+        .stack(stack)
         .priority(share.priority, share.priority)
         .tls(Tls::of(&block.main_thread));
     let own = block.self_.main_sc;

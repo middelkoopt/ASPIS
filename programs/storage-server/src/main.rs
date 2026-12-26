@@ -627,6 +627,8 @@ fn main(start: &mut Start<'_>) -> u64 {
     let hears = Beside {
         budget: EAR,
         work: ear::run,
+        worker: None,
+        stack: worker::STACK,
     };
     worker::run_beside(start, "storage", SHARE, hears, server)
 }

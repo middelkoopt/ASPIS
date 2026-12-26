@@ -4,7 +4,7 @@
 //! The process, as its program sees it.
 
 use core::fmt::{self, Write as _};
-use core::sync::atomic::AtomicU64;
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use aspis_boot::env;
 use aspis_call::limits::Timing;
@@ -77,6 +77,7 @@ pub fn with_area<R>(
     let Some(kernel) = Rt::new() else {
         panic!("no IPC buffer, or no root CNode");
     };
+    RING.store(start.cap("log").unwrap_or(0), Relaxed);
     let space = Space::new(&mut start.slots);
     let caller = Caller {
         kernel,
@@ -121,6 +122,28 @@ pub fn sleep_ms(ms: u64) {
     if let Err(e) = time::sleep(ms.saturating_mul(1_000_000)) {
         panic!("can't sleep: {e:?}");
     }
+}
+
+/// The process's log, for [`last_words`], or 0.
+static RING: AtomicU64 = AtomicU64::new(0);
+
+/// A panic function for [`aspis_rt::entry!`], for a program with several
+/// threads. The root server can read the message of the main thread's panic
+/// only. So whichever thread panics logs where first, and never the message: it
+/// may hold what nobody may read.
+#[cfg(target_os = "none")]
+pub fn last_words(info: &core::panic::PanicInfo<'_>) -> ! {
+    let log = Log {
+        ring: RING.load(Relaxed),
+        name: "a thread panicked",
+    };
+    if let Some(l) = info.location()
+        && log.ring != 0
+    {
+        // Once: nothing here may wait.
+        log.try_say(format_args!("at {}:{}", l.file(), l.line()));
+    }
+    aspis_rt::exit::panic(info)
 }
 
 /// Does nothing more, until the root server ends the process.
