@@ -512,7 +512,7 @@ impl Entry {
     }
 
     /// Whether this is the entry of that name.
-    pub(crate) fn is(&self, name: &str) -> bool {
+    pub fn is(&self, name: &str) -> bool {
         *self.record.name == *name
     }
 

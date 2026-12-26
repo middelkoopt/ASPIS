@@ -1656,16 +1656,16 @@ fn rule_22_what_a_shutdown_clears_has_a_bound() {
             e.jobs.keep_pages = keep;
         })
     };
-    passes(&m(32_768, 0));
+    passes(&m(40_960, 0));
     let much = at(GATE, Reason::TooMuchToClear);
-    assert_eq!(refusal(&m(32_769, 0)), much);
+    assert_eq!(refusal(&m(40_961, 0)), much);
     // Its keep memory is, and what goes with it.
-    let keep = 32_768 - 64 - 1 - KEEP_OTHER_PAGES as u32;
+    let keep = 40_960 - 64 - 1 - KEEP_OTHER_PAGES as u32;
     passes(&m(keep, 64));
     assert_eq!(refusal(&m(keep + 1, 64)), much);
     // All the marked ones count together.
     let mut e = entries();
-    e[GATE].jobs.limit_pages = 32_768 - 512;
+    e[GATE].jobs.limit_pages = 40_960 - 512;
     e[CLIENT].never_debug = true;
     passes(&manifest_of(e.clone()));
     e[CLIENT].jobs.limit_pages = 513;

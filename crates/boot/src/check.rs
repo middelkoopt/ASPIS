@@ -182,14 +182,18 @@ pub const MAX_PHASES_MS: u64 = 300_000;
 /// The least time for the phases that stop devices and clear secrets.
 pub const MIN_KEPT_PHASE_MS: u32 = 500;
 /// The most pages that the entries with `never_debug` may hold together,
-/// their pieces aside: 128 MiB. A shutdown ends their jobs, with no deadline.
+/// their pieces aside: 160 MiB. A shutdown ends their jobs, with no deadline.
 /// 96 MiB are the display server's limit (C45a), of which it borrows nearly all,
 /// and only for the pictures of the windows that are there. With each of its
 /// limits reached it has 82 MiB, which took up to 3.3 s to clear in QEMU on the
 /// development machine. **Whoever puts it into production's table looks at
 /// [`WORK_MS`](crate::shutdown::WORK_MS) again:** beside the other servers'
 /// 2.9 s that is over 6 of its 10.
-pub const MAX_CLEARED_PAGES: u64 = (128 << 20) / kmem::PAGE_SIZE;
+///
+/// Production's servers with the key service and the display server together may
+/// hold 128 MiB and 100 pages. The rest, 31 MiB, is for the window manager and
+/// those that come with a login.
+pub const MAX_CLEARED_PAGES: u64 = (160 << 20) / kmem::PAGE_SIZE;
 
 /// The objects that a storage server may have open, each of which needs
 /// [`CACHE_ROW_BITS`] of the cache job's piece for its records
@@ -698,7 +702,7 @@ impl fmt::Display for Reason {
             StopsTooLong => "takes its phase of a shutdown past the phase's time",
             SecretsNotCleared => "stops with the secrets, and isn't marked never_debug",
             LastCleared => "is marked never_debug, and only the power may end it in a shutdown",
-            TooMuchToClear => "passes the 128 MiB that a shutdown clears",
+            TooMuchToClear => "passes the 160 MiB that a shutdown clears",
             GivesLifecycle => "gets a session to stop a server, which only the root server may do",
             TooManyPrefixes => "has more than 8 path prefixes",
             BadPrefix => "has a path prefix that isn't a clean path of up to 48 octets",

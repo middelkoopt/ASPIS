@@ -15,10 +15,12 @@ use aspis_interfaces::aspis::entropy::source::v1 as source;
 use aspis_interfaces::aspis::entropy::v1::{self as randomness, types::SourceKind};
 use aspis_interfaces::aspis::{entropy::v1 as entropy, time::v1 as time, tree::v1 as tree};
 use aspis_storage::calls::LONGEST_TURN_MS;
+use boot_manifest::entries::bootfb::{BOOTFB, bootfb_with};
 use boot_manifest::entries::devices;
+use boot_manifest::entries::display_svg::{DISPLAY_SVG, display_svg};
 use boot_manifest::table::{
     Allowed, Class, Entry, Memory, PHASES_MS, Resource, StopPhase, Systype, Thread, Wait, allows,
-    condition, manifest, ready, role,
+    condition, manifest, manifest_with, ready, role,
 };
 use boot_manifest::test_entries::{COUNTER_ID, FORGED, PDP, PROGRAM, STORE_ID, Table};
 use boot_manifest::{
@@ -175,6 +177,43 @@ fn the_production_table_passes() {
                 spawn: None,
             };
             check(&m, &inputs).unwrap_or_else(|e| panic!("{n} cores: {e:?}"));
+        }
+    }
+}
+
+/// Display SVG's row passes the real check beside every server that a node has so
+/// far, with the share that its driver needs then: production's, and those with
+/// the key service. Two things are left to whoever puts it into production's
+/// table (C45a, step D4). The servers' phase of a shutdown needs the 3 s that
+/// Display SVG may take, since all of it is given out. And on one core, which
+/// leaves Display SVG out, there is no room for the driver's larger share.
+#[test]
+fn display_svgs_row_fits_beside_all_servers() {
+    let mut phases = PHASES_MS;
+    phases[StopPhase::Server as usize - 1] += 3_000;
+    for (table, servers) in [
+        ("production", entries::production()),
+        ("full", Table::Full.entries()),
+    ] {
+        let with = servers.into_iter().flat_map(|e| match e.is(BOOTFB) {
+            true => vec![bootfb_with(test_display::QUICK), display_svg()],
+            false => vec![e],
+        });
+        let m = manifest_with(with.collect(), Memory::default(), &phases);
+        for name in [BOOTFB, DISPLAY_SVG] {
+            find(&m, name);
+        }
+        for flavor in [Flavor::Production, Flavor::Test] {
+            for n in 2..=MAX_CORES {
+                let inputs = Inputs {
+                    executable: &|_| true,
+                    cores: Cores::Online(n),
+                    flavor,
+                    spawn: None,
+                };
+                let sums = check(&m, &inputs);
+                sums.unwrap_or_else(|e| panic!("{table}, {flavor:?}, {n} cores: {e:?}"));
+            }
         }
     }
 }
