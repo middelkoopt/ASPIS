@@ -212,7 +212,7 @@ So write both passphrases down, and keep the paper in a safe place away from the
 - **The desktop** below it has the windows.
 - **The bottom row** has three small windows of dm's own, side by side. They are always there while you are logged in, and gone while the login pad or the lock screen is up.
   - **dm's command line** is on the left, with the label `Command:`. F1 moves the cursor to it.
-  - **The alarm** is in the middle. Two bells appear in it when a program writes into a window that is hidden or partly covered. There is no sound. `aa` on dm's command line accepts the alarm, and `ap` also shows you the window.
+  - **The alarm** is in the middle. Two bells appear in it when a program writes into a window that is hidden or partly covered. There is no sound. `aa` on dm's command line accepts the alarm, and `ap` also shows you the window. If several windows call, each is accepted by itself, the one that has waited longest first, and the bells stay until none is left.
   - **dm's messages** are on the right. A long one is shown in up to six rows until you press the next key.
 - **The console's window** has the kernel's messages. It is there only if you may read logs, and it goes away when the screen locks or you log out. The kernel is the innermost part of the system.
 
@@ -308,12 +308,12 @@ On the login pad and the lock screen, F1 to F11 do nothing.
 ### Moving, sizing and hiding windows (first)
 
 - **Focus.** One window has the focus, which means that it gets what you type. The red block is in it, and its frame looks like all others. It changes with F2 or Shift-F2, which go through the windows in the order in which they were opened, or with a click. It never changes because the mouse merely passes over a window.
-- **To the front:** F3. If nothing covers the window, F3 puts it behind the others. A click or F2 brings a window to the front only if nothing of it could be seen.
+- **To the front:** F3. If nothing covers the window, F3 puts it behind the others. If nothing of it can be seen there, the window at the front gets the focus, so that what you type never goes to a window that is wholly behind others. The same holds when you move a window under another one. If only the input line of your window is covered, press F3 to see what you type. A click or F2 brings a window to the front only if nothing of it could be seen.
 - **Placing.** A new window goes where there is room: into a large place at the left or a small one at the right, and further down if others are there. You can move it, and windows may overlap.
 - **Size:** press F4 and use the arrows. They move the lower right corner by one character, and with Shift by one pixel. Enter keeps the new size, and Escape goes back. Meanwhile a hollow frame shows it.
 - **Move:** press Shift-F4, and then the same.
 - **Hide:** Shift-F3. The window is then listed in the bar, and its program goes on. The command `wi -w` shows the one again that you hid last. `wi -w 2` or `wi -w 'Pad 2'` shows that one, and so does the beginning of the title that its program gave it. If several fit, dm lists them.
-- **Close:** F10. If a program still runs in the window, dm asks first. Enter closes it, and Escape leaves it. Letters do nothing, and a click or a function key means no. The console's window is only hidden. **This doesn't log you out.** If no pad is left, press Shift-F1 for a new one, or press F1 and type `lo` to log out.
+- **Close:** F10. If a program still runs in the window, dm asks first. Enter closes it, and Escape leaves it. Letters do nothing, and a click anywhere or a function key means no. The console's window is only hidden. **This doesn't log you out.** If no pad is left, press Shift-F1 for a new one, or press F1 and type `lo` to log out.
 
 ### Copy, cut and paste (first)
 
@@ -342,10 +342,10 @@ With the mouse, drag over the text instead of steps 1 and 2. Marked text is blac
 
 ### Search (first)
 
-You type the search on [dm's command line](#dms-command-line-first), as on Apollo: `/text/` looks forward, and `\text\` backward. In the pad, Control-R then looks forward for the same text again, and Control-U backward. The same sign alone, `/` or `\`, goes on too.
+You type the search on [dm's command line](#dms-command-line-first), as on Apollo: `/text/` looks forward, and `\text\` backward. In the pad, Control-R then looks forward for the same text again, and Control-U backward. Two signs with nothing between them, `//` or `\\`, go on too.
 
 - From the input line it goes through the whole transcript. In the transcript it goes on from the cursor, and it stops at the end or the beginning. It doesn't go around.
-- Any key stops a search that takes long.
+- Any key stops a search that takes long. dm says that something isn't there only if it has looked to the end.
 - Small and capital letters count as the same.
 - `% $ ? * [ ] { }` need an `@` before them, and `@` is typed as `@@`. They are kept for Apollo's patterns.
 - An accented letter can be stored in two ways, as one character or as two. If a program wrote it the other way, the search doesn't find it.
@@ -392,7 +392,7 @@ Nearly every function key runs a command of dm, and you can type the same comman
 - These commands belong on dm's line, and those of [part 3](#3-commands) in a pad. If you type a pad's command on dm's line, dm says that it belongs in a pad. A pad does the same with dm's commands. `lo` and `help` work in both, and `help` lists the commands of the place where you type it.
 - A line here has the same form as in a pad, without `|`.
 - **A typed command works on the window that had the focus** before you came here.
-- **Escape leaves this line** without running anything, and what you typed is gone. After Enter you are back in the window. Up brings back earlier lines, and Tab completes a command's name.
+- **Escape leaves this line** without running anything, and what you typed is gone: UNDO doesn't bring it back. After Enter you are back in the window. Up brings back earlier lines, and Tab completes a command's name.
 - `/text/` and `\text\` search ([Search](#search-first)).
 
 ### On a Mac

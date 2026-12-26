@@ -378,6 +378,22 @@ fn the_guides_examples_do_something() {
     assert!(read_well >= 8, "{read_well}");
 }
 
+/// How a search goes on, as both documents say it.
+#[test]
+fn a_search_goes_on_as_the_documents_say() {
+    let guide = section(GUIDE, "\n### Search", "\n### ");
+    let record = section(RECORD, "\n8. ", "\n9. ");
+    for text in [guide, record] {
+        let codes = codes(text);
+        for (code, direction) in [("//", Direction::Forward), ("\\\\", Direction::Backward)] {
+            assert!(codes.iter().any(|c| c == code), "{code}: {codes:?}");
+            assert!(matches!(done(code), Does::Search(d, None) if d == direction));
+        }
+        // One sign alone is no search.
+        assert!(!codes.iter().any(|c| c == "/" || c == "\\"), "{codes:?}");
+    }
+}
+
 /// Its table of keys says of each whether it does something.
 #[test]
 fn the_guide_has_the_same_keys() {
