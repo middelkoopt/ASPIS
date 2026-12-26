@@ -221,7 +221,9 @@ interface login {
     [refused]
     error clock_moved = 14 { clock: clock };
 
-    /// The scopes aren't 1 to 64 action strings with one space between two.
+    /// The scopes aren't 1 to 64 action strings with one space between two, or
+    /// none of them covers `aspis.catalog/1/discover`. Every bind asks about
+    /// that first, so a token without it would be good for none.
     [refused]
     error bad_scopes = 15;
 
@@ -291,9 +293,9 @@ interface login {
     /// all later ones. The caller asks again at half of its life.
     ///
     /// The token is for `key`, the caller's public key, and is of no use
-    /// without its private half. `scopes` is the most that it is good for. It
-    /// never adds to what the person may do. The provider looks at the
-    /// authorization tree each time.
+    /// without its private half. `scopes` is the most that it is good for, and
+    /// has to cover `aspis.catalog/1/discover`. It never adds to what the
+    /// person may do. The provider looks at the authorization tree each time.
     [idempotent]
     @5 renew(login: u64, key: bytes<key_len>, scopes: string<max_scopes>)
         -> (token: token)

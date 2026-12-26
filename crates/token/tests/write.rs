@@ -8,8 +8,8 @@ mod common;
 
 use aspis_object_id::{Class, ObjectId, Random, Uuid};
 use aspis_token::{
-    AccessSpec, Bind, Checker, Kind, Login, MAX_DATE, MAX_SCOPE_TEXT, Now, ProofSpec, Reason,
-    Request, Scopes, Thumbprint, Token, TokenId, Unsigned, WorkloadSpec, WriteError,
+    AccessSpec, Bind, Checker, DISCOVER, Kind, Login, MAX_DATE, MAX_SCOPE_TEXT, Now, ProofSpec,
+    Reason, Request, Scopes, Thumbprint, Token, TokenId, Unsigned, WorkloadSpec, WriteError,
     testing::{self, nothing_forgotten},
 };
 use aspis_x509::Identity;
@@ -371,6 +371,23 @@ fn scopes_are_action_strings() {
         new(&[&"a".repeat(5_000)]),
     ] {
         assert_eq!(refused, Err(WriteError::Scopes));
+    }
+}
+
+/// Without one of these two a token is good for no bind.
+#[test]
+fn a_bind_needs_the_scope_that_lets_somebody_find_the_object() {
+    let may = |scope: &str| Scopes::new(["a.b/1/*", scope]).unwrap().may_discover();
+    assert!(may(DISCOVER) && may("aspis.catalog/1/*"));
+    for other in [
+        "aspis.catalog/1/@discover",
+        "aspis.catalog/1/list",
+        "aspis.catalog/2/*",
+        "aspis.catalog/2/discover",
+        "aspis.catalogs/1/*",
+        "a.b/1/discover",
+    ] {
+        assert!(!may(other), "{other}");
     }
 }
 

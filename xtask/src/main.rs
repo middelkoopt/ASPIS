@@ -3571,6 +3571,7 @@ fn may_test_token(path: &str) -> bool {
 /// aspis-rt's do for the shell (C87). Each must leave aspis-token without
 /// features ([`without_features`]).
 const TOKEN_BESIDE_TESTING: &[&str] = &[
+    "crates/ceremony/Cargo.toml",
     "crates/enforce/Cargo.toml",
     "crates/provider/Cargo.toml",
     "crates/rt/Cargo.toml",
@@ -5992,6 +5993,7 @@ mod tests {
     fn the_stand_in_for_token_signatures_reaches_no_product() {
         let found = manifests_naming("aspis-token", "testing");
         let expected = [
+            "crates/ceremony/Cargo.toml",
             "crates/enforce/Cargo.toml",
             "crates/provider/Cargo.toml",
             "crates/rt/Cargo.toml",

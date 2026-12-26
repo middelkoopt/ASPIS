@@ -46,6 +46,11 @@ aspis-x509 = { path = "../x509" }
 # with its marker. xtask has the list of who may turn it on.
 aspis-seal = { workspace = true, features = ["passphrase", "testing"] }
 
+# A manager that takes the tokens, and what its test needs.
+aspis-enforce = { path = "../enforce" }
+aspis-call = { workspace = true, features = ["testing"] }
+aspis-authzen = { path = "../authzen" }
+
 [lints]
 workspace = true
 
@@ -68,6 +73,10 @@ path = "tests/login.rs"
 [[test]]
 name = "tokens"
 path = "tests/tokens.rs"
+
+[[test]]
+name = "bind"
+path = "tests/bind.rs"
 
 [[test]]
 name = "people"

@@ -23,7 +23,9 @@ use aspis_provider::login::Refused;
 use aspis_seal::SealCost;
 use aspis_token::{Checker, Now};
 use used_stack::{depth, found, on_own_stack, want};
-use world::{ADAS, BAD, PAD, PROGRAM_KEY, Stand, TOKEN_KEY, World, ada, first_code, public};
+use world::{
+    ADAS, BAD, DISCOVER, PAD, PROGRAM_KEY, Stand, TOKEN_KEY, World, ada, first_code, public,
+};
 
 #[path = "../../provider/tests/world/outside.rs"]
 mod world;
@@ -191,7 +193,7 @@ fn a_login_leaves_nothing_of_what_was_typed() {
     // comes before the signature, and at the check of one.
     let renew = || {
         let mut stand = stand.borrow_mut();
-        stand.call(|p| p.renew(&PAD, login.get(), &key[..], "aspis.pdp/1/@ask"))
+        stand.call(|p| p.renew(&PAD, login.get(), &key[..], DISCOVER))
     };
     let token = renew().unwrap();
     let keys = [public(TOKEN_KEY).clone()];
@@ -240,7 +242,7 @@ fn a_token_that_is_refused_at_the_end_is_cleared() {
     };
     // The control: the text of one that was given, freed as it is.
     let token = stand
-        .call(|p| p.renew(&PAD, login, &key[..], "aspis.pdp/1/@ask"))
+        .call(|p| p.renew(&PAD, login, &key[..], DISCOVER))
         .unwrap();
     let (blocks, _) = freed(|| drop(black_box(String::from(token.text.as_str()))));
     assert!(takes(&blocks, token.ends));
@@ -249,7 +251,7 @@ fn a_token_that_is_refused_at_the_end_is_cleared() {
         world.tree_now().revoke_id(&ben);
     }));
     let (blocks, _) = freed(|| {
-        let done = stand.call(|p| p.renew(&PAD, login, &key[..], "aspis.pdp/1/@ask"));
+        let done = stand.call(|p| p.renew(&PAD, login, &key[..], DISCOVER));
         assert_eq!(done.unwrap_err(), Refused::Ended(Ending::PERSON));
     });
     assert!(!takes(&blocks, token.ends), "the token stayed");

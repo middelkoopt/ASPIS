@@ -219,6 +219,7 @@ dependencies = [
  "aspis-provider",
  "aspis-seal",
  "aspis-time",
+ "aspis-token",
  "aspis-tree",
  "aspis-tree-replica",
  "aspis-x509",
@@ -1046,8 +1047,11 @@ dependencies = [
 name = "aspis-provider"
 version = "1.0.0-beta.1"
 dependencies = [
+ "aspis-authzen",
+ "aspis-call",
  "aspis-ceremony",
  "aspis-crypto",
+ "aspis-enforce",
  "aspis-interfaces",
  "aspis-names",
  "aspis-object-id",
@@ -2252,6 +2256,7 @@ dependencies = [
  "aspis-provider",
  "aspis-seal",
  "aspis-store",
+ "aspis-token",
  "aspis-tree",
  "aspis-tree-replica",
  "aspis-x509",

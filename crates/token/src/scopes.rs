@@ -7,7 +7,7 @@
 use alloc::string::String;
 use core::str;
 
-use idl_rt::names::{ActionRef, parse_action_ref};
+use idl_rt::names::{ActionRef, ActionTarget, parse_action_ref};
 
 use crate::WriteError;
 use crate::names::quiet;
@@ -17,6 +17,10 @@ use crate::work::step;
 pub const MAX_SCOPES: usize = 64;
 /// The most octets that all of them have, with the spaces between them.
 pub const MAX_SCOPE_TEXT: usize = 4_096;
+
+/// The action that a bind asks about before every other, on whatever object
+/// (ADR 0099, rule 10): whether the caller may know that it is there.
+pub const DISCOVER: &str = "aspis.catalog/1/discover";
 
 /// 1 to [`MAX_SCOPES`] scopes, each an action string: a method, a group or a
 /// whole major. Their order and repetition mean nothing.
@@ -48,6 +52,19 @@ impl Scopes {
         self.0
             .split(' ')
             .filter_map(|scope| parse_action_ref(scope.as_bytes()).ok())
+    }
+
+    /// Whether a token with these scopes is good for any bind at all: one of
+    /// them is [`DISCOVER`], or its whole major. **No group has it in it:**
+    /// `aspis.catalog/1/@discover` is for two methods of the catalog.
+    pub fn may_discover(&self) -> bool {
+        let Ok(wanted) = parse_action_ref(DISCOVER.as_bytes()) else {
+            return false;
+        };
+        self.iter().any(|scope| {
+            let is_its_major = (scope.interface, scope.major) == (wanted.interface, wanted.major);
+            is_its_major && (scope.target == wanted.target || scope.target == ActionTarget::All)
+        })
     }
 
     /// Their text, as the token has it.

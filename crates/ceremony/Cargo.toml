@@ -64,6 +64,7 @@ aspis-keys = { path = "../keys" }
 aspis-provider = { path = "../provider" }
 aspis-policy = { path = "../policy" }
 aspis-tree-replica = { path = "../tree-replica" }
+aspis-token = { path = "../token" }
 aspis-seal = { workspace = true, features = ["passphrase", "testing"] }
 # The number for documentation, which every test realm has.
 aspis-x509 = { path = "../x509", features = ["example-number"] }

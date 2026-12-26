@@ -85,7 +85,7 @@ pub fn public(name: &str) -> &'static CompositeVerifyingKey {
 type Signed = HashMap<(Vec<u8>, String), Token>;
 static SIGNED: LazyLock<Mutex<Signed>> = LazyLock::new(Mutex::default);
 
-fn sign(unsigned: Unsigned, key: &str) -> Token {
+pub fn sign(unsigned: Unsigned, key: &str) -> Token {
     let hash = unsigned.prehash().to_vec();
     let name = (hash, key.to_string());
     if let Some(token) = SIGNED.lock().unwrap().get(&name) {
@@ -1003,12 +1003,13 @@ impl Ask {
     }
 }
 
-/// The texts of one request.
+/// The texts of one request. aspis-provider's test `bind` has those of its own
+/// tokens.
 #[derive(Clone)]
 pub struct Texts {
-    pub access: Option<Token>,
-    pub wit: Token,
-    pub proof: Token,
+    pub access: Option<String>,
+    pub wit: String,
+    pub proof: String,
 }
 
 pub struct Desk {
@@ -1180,7 +1181,11 @@ impl Desk {
         };
         let proof_key = ask.proof_key.unwrap_or(own_key);
         let proof = sign(proof.unsigned(public(proof_key)).unwrap(), proof_key);
-        Texts { access, wit, proof }
+        Texts {
+            access: access.map(Token::into_string),
+            wit: wit.into_string(),
+            proof: proof.into_string(),
+        }
     }
 
     /// Binds with tokens that are made now.
@@ -1351,9 +1356,9 @@ impl Desk {
 
 fn shown(texts: &Texts) -> bind::types::Credentials<'_> {
     bind::types::Credentials::Tokens(bind::types::Tokens {
-        access: texts.access.as_ref().map(|t| t.as_str().into()),
-        wit: texts.wit.as_str().into(),
-        proof: texts.proof.as_str().into(),
+        access: texts.access.as_ref().map(|t| Str::Borrowed(t)),
+        wit: Str::Borrowed(&texts.wit),
+        proof: Str::Borrowed(&texts.proof),
     })
 }
 

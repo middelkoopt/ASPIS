@@ -55,5 +55,5 @@ pub use forgotten::Forgotten;
 pub use names::{Bind, Login, Thumbprint, TokenHash, TokenId};
 pub use refused::{Kind, Problem, Reason, Refused};
 pub use request::{Request, Word};
-pub use scopes::{MAX_SCOPE_TEXT, MAX_SCOPES, Scopes};
+pub use scopes::{DISCOVER, MAX_SCOPE_TEXT, MAX_SCOPES, Scopes};
 pub use write::{AccessSpec, ProofSpec, Token, Unsigned, WorkloadSpec, WriteError};

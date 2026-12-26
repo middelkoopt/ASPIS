@@ -36,8 +36,8 @@ use aspis_seal::SealCost;
 use aspis_tree::record::PrincipalState;
 use aspis_tree_replica::Time;
 use world::{
-    ADAS, BAD, BENS, Call, Crashed, DAY, Fault, MINUTE, NEW, PAD, PROGRAM_KEY, Rng, Stand, ada,
-    administrators, helpers, is_declared, public,
+    ADAS, BAD, BENS, Call, Crashed, DAY, DISCOVER, Fault, MINUTE, NEW, PAD, PROGRAM_KEY, Rng,
+    Stand, ada, administrators, helpers, is_declared, public,
 };
 
 const NAMES: [&str; 6] = ["ada", "ben", "carl", "dora", "eve", "nobody"];
@@ -622,7 +622,7 @@ impl Run<'_> {
             return;
         };
         let key = public(PROGRAM_KEY).to_bytes();
-        let done = (self.stand).run(|p| p.renew(&PAD, open.number, &key[..], "aspis.pdp/1/@ask"));
+        let done = (self.stand).run(|p| p.renew(&PAD, open.number, &key[..], DISCOVER));
         match done {
             Ok(Ok(token)) => {
                 add(&self.seen.renewed);

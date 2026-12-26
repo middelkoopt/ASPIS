@@ -10,7 +10,7 @@ mod world;
 
 use aspis_object_id::ObjectId;
 use aspis_provider::{outside::Note, rows::SLOTS};
-use world::{ADAS, BAD, BENS, NEW, PAD, PROGRAM_KEY, Stand, ada, first_code, public};
+use world::{ADAS, BAD, BENS, DISCOVER, NEW, PAD, PROGRAM_KEY, Stand, ada, first_code, public};
 
 /// What somebody types into the name's line by mistake.
 const TYPED: &str = "Quite-A-Different Saying 77";
@@ -87,7 +87,7 @@ fn nothing_secret_is_ever_said() {
     }
     let key = public(PROGRAM_KEY).to_bytes();
     let token = stand
-        .call(|p| p.renew(&PAD, login, &key[..], "aspis.pdp/1/@ask"))
+        .call(|p| p.renew(&PAD, login, &key[..], DISCOVER))
         .unwrap();
     said.push(format!("{token:?}"));
     said.push(format!(

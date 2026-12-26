@@ -19,7 +19,8 @@ use aspis_provider::{
 use aspis_seal::SealCost;
 use aspis_tree::record::{PrincipalKind, PrincipalState};
 use world::{
-    ADAS, BAD, BENS, Call, DAY, Fault, Kind, MINUTE, NEW, NOW, PAD, Stand, World, ada, first_code,
+    ADAS, BAD, BENS, Call, DAY, DISCOVER, Fault, Kind, MINUTE, NEW, NOW, PAD, Stand, World, ada,
+    first_code,
 };
 
 const OTHER: Caller = Caller {
@@ -786,7 +787,7 @@ fn a_new_code_ends_the_passphrase_and_the_logins() {
     assert_eq!(stand.last_note(), Note::CodeMade(ben, ada()));
     // The login is over for tokens too, and in no list.
     let key = world::public(world::PROGRAM_KEY).to_bytes();
-    let done = stand.call(|p| p.renew(&PAD, open.login, &key[..], "aspis.pdp/1/@ask"));
+    let done = stand.call(|p| p.renew(&PAD, open.login, &key[..], DISCOVER));
     assert_eq!(done.unwrap_err(), Refused::Ended(Ending::REPLACED));
     let (logins, _) = stand.call(|p| p.logins(&ada(), 0)).unwrap();
     assert!(logins.iter().all(|login| login.person != ben));

@@ -91,6 +91,9 @@ static KEYS: LazyLock<BTreeMap<String, (Vec<u8>, CompositeVerifyingKey)>> = Lazy
         .collect()
 });
 
+/// The scope without which no token is made.
+pub const DISCOVER: &str = aspis_token::DISCOVER;
+
 /// The realm's key for tokens, its next one, and a program's.
 pub const TOKEN_KEY: &str = "spare";
 pub const NEXT_TOKEN_KEY: &str = "next-root";

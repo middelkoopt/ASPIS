@@ -63,7 +63,8 @@ struct Asked {
 
 impl<O: Outside> Provider<O> {
     /// `renew`: an access token for the person who is logged in, bound to
-    /// `key`, the caller's public key, and good for `scopes` at the most.
+    /// `key`, the caller's public key, and good for `scopes` at the most, which
+    /// have to cover [`DISCOVER`](aspis_token::DISCOVER).
     pub fn renew(
         &mut self,
         caller: &Caller,
@@ -73,6 +74,11 @@ impl<O: Outside> Provider<O> {
     ) -> Result<Token, Refused> {
         let asked = self.asked(caller, login)?;
         let scopes = Scopes::new(scopes.split(' ')).map_err(|_| Refused::BadScopes)?;
+        // Such a token would be good for no bind. **Nothing is added to what was
+        // asked for:** a token never says more than that.
+        if !scopes.may_discover() {
+            return Err(Refused::BadScopes);
+        }
         let key = self.key(key)?;
         // No token outlives the login that it comes from.
         let life = ACCESS_S.min(LOGIN_S.saturating_sub(asked.typed_ago));

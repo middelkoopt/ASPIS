@@ -113,7 +113,8 @@ pub enum Refused {
     BeforeFloor(Date),
     /// The hardware clock has moved. It says this now.
     ClockMoved(Clock),
-    /// The scopes have the wrong form.
+    /// The scopes have the wrong form, or a token with them would be good for
+    /// no bind.
     BadScopes,
     /// The octets aren't a key, or are the realm's own.
     BadKey,

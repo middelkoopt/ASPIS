@@ -24,6 +24,7 @@ aspis-seal = { workspace = true, features = ["passphrase"] }
 aspis-policy = { path = "../../crates/policy" }
 aspis-tree = { path = "../../crates/tree" }
 aspis-tree-replica = { path = "../../crates/tree-replica" }
+aspis-token = { path = "../../crates/token" }
 aspis-x509 = { path = "../../crates/x509" }
 aspis-crypto = { workspace = true, features = ["argon2", "composite", "sha3"] }
 aspis-interfaces.workspace = true

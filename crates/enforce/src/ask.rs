@@ -13,17 +13,13 @@ use aspis_authzen::{
 };
 use aspis_call::session::MethodSet;
 use aspis_object_id::ObjectId;
-use aspis_token::AccessToken;
+use aspis_token::{AccessToken, DISCOVER};
 use idl_rt::meta::InterfaceMeta;
 
 use crate::{
     paths::principal,
     pdp::{Away, Pdp},
 };
-
-/// The question whether somebody may know that an object is there (ADR 0072,
-/// rule 3). It comes before all others.
-const DISCOVER: &str = "aspis.catalog/1/discover";
 
 /// For whom a question is asked.
 #[derive(Clone, Copy)]
@@ -61,7 +57,8 @@ pub(crate) enum No {
 /// A question that is on its way.
 #[derive(Debug)]
 pub(crate) struct Question {
-    /// Every action, `discover` first.
+    /// Every action. The first is whether somebody may know that the object is
+    /// there (ADR 0072, rule 3).
     actions: Vec<String>,
     /// How many of them were answered.
     done: usize,

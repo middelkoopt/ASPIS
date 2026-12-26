@@ -17,11 +17,11 @@ use aspis_provider::{
 use aspis_token::{Checker, Login, Now, Thumbprint};
 use aspis_tree::record::PrincipalKind;
 use world::{
-    ADAS, BENS, Call, DAY, MINUTE, NEXT_TOKEN_KEY, PAD, PROGRAM_KEY, Stand, TOKEN_KEY, ada,
-    program, public,
+    ADAS, BENS, Call, DAY, DISCOVER, MINUTE, NEXT_TOKEN_KEY, PAD, PROGRAM_KEY, Stand, TOKEN_KEY,
+    ada, program, public,
 };
 
-const SCOPES: &str = "aspis.directory/1/* aspis.pdp/1/@ask";
+const SCOPES: &str = "aspis.catalog/1/discover aspis.directory/1/* aspis.pdp/1/@ask";
 
 fn key() -> Vec<u8> {
     public(PROGRAM_KEY).to_bytes().to_vec()
@@ -125,6 +125,37 @@ fn who_has_no_such_grant_gets_none() {
         stand.tree(|tree| std::mem::swap(tree, &mut copy));
         assert_eq!(renew(&mut stand, login), Err(Refused::NotAProgram));
         stand.tree(|tree| std::mem::swap(tree, &mut copy));
+    }
+}
+
+/// Every bind asks about `aspis.catalog/1/discover` first (ADR 0099, rule 10).
+/// A token without it would be good for none, so it isn't made, and nobody
+/// gets a scope that they didn't ask for.
+#[test]
+fn a_token_that_is_good_for_no_bind_is_not_made() {
+    let mut stand = Stand::founded(1);
+    let login = log_in(&mut stand);
+    for scopes in [
+        "aspis.directory/1/* aspis.pdp/1/@ask",
+        // A group that is for other methods.
+        "aspis.catalog/1/@discover",
+        "aspis.catalog/2/discover",
+        "aspis.catalog/1/list",
+        "org.example.catalog/1/*",
+    ] {
+        let (done, calls) = stand.watch(|p| p.renew(&PAD, login, &key(), scopes));
+        assert_eq!(done, Err(Refused::BadScopes), "{scopes}");
+        assert!(!calls.contains(&Call::Sign));
+    }
+    for scopes in [
+        DISCOVER,
+        "aspis.catalog/1/*",
+        "aspis.pdp/1/@ask aspis.catalog/1/discover",
+    ] {
+        let token = stand.call(|p| p.renew(&PAD, login, &key(), scopes));
+        let now = Now::new(date(&stand), 0);
+        let read = checker().access_token(token.unwrap().text.as_bytes(), now);
+        assert_eq!(read.unwrap().scopes().as_str(), scopes);
     }
 }
 
