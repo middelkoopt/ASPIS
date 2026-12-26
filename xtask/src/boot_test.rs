@@ -8979,6 +8979,8 @@ const NAMES_PEOPLE: Run = Run {
             "restart names",
         ),
     ],
+    // So no root record is half written when the machine is cut off.
+    also: &["trusted: changes no more names"],
     end: End::Line("p-names: all of it was as it should be"),
     limit_s: LONG,
     store: Some(Store::Once),

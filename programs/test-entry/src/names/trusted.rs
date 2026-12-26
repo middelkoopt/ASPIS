@@ -10,6 +10,11 @@
 //! people, its one thread being one: it looks for a name every [`EACH_MS`],
 //! changes one now and then, and says how long the longest answer took of each
 //! [`LOOKS`].
+//!
+//! **It changes nothing more once [`OVER`] is there,** which the people's
+//! program makes near its end, and says so. The run waits for that line. The
+//! machine is cut off then, and a change would leave one of the store's two
+//! root records half written, in a boot whose disk is looked at.
 
 use aspis_interfaces::aspis::directory::v1::methods;
 use idl_rt::view::Bytes;
@@ -25,6 +30,8 @@ const LOOKS: usize = 100;
 /// A change at every so many looks.
 const CHANGES: usize = 25;
 const NAME: &[u8] = b"t-names";
+/// The directory that says that the run is nearly over.
+pub const OVER: &str = "over";
 const OBJECT: [u8; 32] = [0x55; 32];
 /// Longer than any run.
 const ROUNDS: usize = 10_000;
@@ -34,9 +41,9 @@ fn since(began: u64) -> u64 {
     (now_us() - began) / 1_000
 }
 
-fn look(names: &mut Names<'_>) -> Result<(), &'static str> {
+fn look(names: &mut Names<'_>, path: &'static str) -> Result<(), &'static str> {
     let req = methods::walk::Request {
-        path: Bytes::Borrowed(b"services/names"),
+        path: Bytes::Borrowed(path.as_bytes()),
         unknown_: u(),
     };
     names.root.walk(&change_opts(), req).map(drop).map_err(why)
@@ -46,14 +53,18 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     let mut names = Names::new(p);
     say!(p, "has its names without a token");
     p.ready();
-    let mut is_there = false;
+    let (mut is_there, mut is_over) = (false, false);
     for _ in 0..ROUNDS {
         // The longest of the looks and of the changes, and the looks' sum.
         let (mut longest, mut changed, mut sum) = (0, 0, 0);
         for n in 1..=LOOKS {
             sleep_ms(EACH_MS);
+            if n % CHANGES == 0 && !is_over && look(&mut names, OVER).is_ok() {
+                say!(p, "changes no more names");
+                is_over = true;
+            }
             let began = now_us();
-            let answer = if n % CHANGES == 0 {
+            let answer = if n % CHANGES == 0 && !is_over {
                 let done = if is_there {
                     unlink(&mut names.root, NAME, false)
                 } else {
@@ -65,7 +76,7 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
                 }
                 done
             } else {
-                let found = look(&mut names);
+                let found = look(&mut names, "services/names");
                 longest = since(began).max(longest);
                 sum += since(began);
                 found

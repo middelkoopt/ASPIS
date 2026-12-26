@@ -40,6 +40,7 @@ use super::{
     shows::{Opened, Shows, since},
     who::EVE,
 };
+use crate::names::trusted::OVER;
 use crate::{Process, sleep_ms, stay, until_ms};
 
 const LIST: &[Str<'static>] = &[Str::Borrowed("lookup"), Str::Borrowed("list")];
@@ -416,6 +417,7 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     still(p, &mut people, &mut administrator, &mut guest, ann);
     assert_eq!(people.crd(p, &mut administrator, DEEP, "box"), Ok(()));
     assert_eq!(people.ld(p, &mut administrator, "/services"), Ok(2));
+    assert_eq!(people.crd(p, &mut administrator, "/", OVER), Ok(()));
     say!(p, "a new name service has the directories, and says so");
 
     let Ok((mut names, ..)) = people.names(&mut administrator, LIST) else {
