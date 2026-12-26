@@ -10,6 +10,7 @@ use idl_rt::{
     channel::CallOptions,
     error::{CallError, Disposition, ErrorKind, Outcome, RpcError},
     meta::InterfaceMeta,
+    view::Str,
 };
 
 const SECOND: u128 = 1_000_000_000;
@@ -82,6 +83,9 @@ impl Undone {
 /// What makes a session one of an interface.
 pub(crate) struct Kind<'a, K: Kernel, C> {
     pub meta: &'static InterfaceMeta,
+    /// The groups of methods that the grant allows, if not all of them. A bind
+    /// that asks for more is refused.
+    pub groups: Option<&'static [Str<'static>]>,
     /// The generated client over a session, and its session again.
     pub client: fn(Session<'a, K>) -> C,
     pub channel: fn(&mut C) -> &mut Session<'a, K>,
@@ -149,7 +153,10 @@ impl<'a, K: Kernel, C> Link<'a, K, C> {
         let by = count(&self.caller, until);
         let grant = self.grant.filter(|_| self.caller.kernel.now() < by);
         let mut binder = Binder::new(&self.caller, grant.ok_or(refused)?);
-        let want = Want::all(self.kind.meta, LABEL);
+        let want = Want {
+            groups: self.kind.groups,
+            ..Want::all(self.kind.meta, LABEL)
+        };
         let mut session = binder.bind(&want, Until::At(by)).map_err(|_| refused)?;
         session.set_long(self.long.take());
         self.session = Some((self.kind.client)(session));

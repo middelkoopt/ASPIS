@@ -24,7 +24,7 @@ use aspis_session::testing::{Node, Thread};
 use idl_rt::{
     cap::CapArg,
     channel::{Ctx, Fail, Request, Responder},
-    view::{Bytes, Unknown},
+    view::{Bytes, Str, Unknown},
 };
 
 use super::site::{self, Process, Site};
@@ -43,6 +43,9 @@ static SERVED: [Served; 2] = [
 fn u() -> Unknown<'static> {
     Unknown::default()
 }
+
+/// What the program's grant for the management allows.
+static WATCH: [Str<'static>; 1] = [Str::Borrowed("watch")];
 
 /// What the service says.
 #[derive(Default)]
@@ -224,7 +227,7 @@ pub struct World {
 impl World {
     pub fn new() -> World {
         let node = Node::new();
-        let site = Rc::new(Site::new(&node, &SERVED).buffers(3));
+        let site = Rc::new(Site::new(&node, &SERVED).buffers(3).groups(&WATCH));
         let c = Rc::<Control>::default();
         let client = Process::new(&node);
         let slot = |n| client.k.slot(n);

@@ -175,6 +175,7 @@ impl<'a, K: Kernel, M: Maps> Stored<'a, K, M> {
     pub fn new(caller: &Caller<'a, K>, grants: Grants, maps: M) -> Self {
         let objects = Kind {
             meta: &store::META,
+            groups: None,
             client: |mut channel: Session<'a, K>| {
                 // `change` tries again itself, and minds the time. The runtime
                 // would send a last time that can't be answered any more, and
@@ -186,6 +187,7 @@ impl<'a, K: Kernel, M: Maps> Stored<'a, K, M> {
         };
         let numbers = Kind {
             meta: &sequence::META,
+            groups: None,
             client: |channel| sequence::Client { channel },
             channel: |client: &mut Numbers<'a, K>| &mut client.channel,
         };

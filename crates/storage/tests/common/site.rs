@@ -22,7 +22,12 @@ use aspis_session::{
     testing::{Node, Thread},
 };
 use aspis_storage::wire;
-use idl_rt::{cap::Rights, channel::CallOptions, meta::InterfaceMeta, view::Unknown};
+use idl_rt::{
+    cap::Rights,
+    channel::CallOptions,
+    meta::InterfaceMeta,
+    view::{Seq, Str, Unknown},
+};
 
 /// 1,000 counts a second, so a count is a millisecond.
 pub const T: Timing = Timing::at(1_000);
@@ -104,6 +109,8 @@ pub struct Site {
     offers: Cell<Option<u8>>,
     /// The pages of each run's buffers for long messages.
     pages: Cell<usize>,
+    /// What the grants allow, if not all.
+    groups: Cell<Option<&'static [Str<'static>]>>,
 }
 
 impl Site {
@@ -120,12 +127,20 @@ impl Site {
             run: RefCell::new(None),
             offers: Cell::new(None),
             pages: Cell::new(PAGES),
+            groups: Cell::new(None),
         }
     }
 
     /// Each run from now on has buffers of so many pages.
     pub fn buffers(self, pages: usize) -> Site {
         self.pages.set(pages);
+        self
+    }
+
+    /// The grants that are minted from now on allow these groups alone, of each
+    /// interface that has them all.
+    pub fn groups(self, names: &'static [Str<'static>]) -> Site {
+        self.groups.set(Some(names));
         self
     }
 
@@ -261,12 +276,15 @@ impl Site {
             let offered = self.offers.get().map(usize::from);
             let bound = self.served.iter().enumerate();
             for (_, s) in bound.filter(|(i, _)| Some(*i) != offered) {
+                let has = |names: &&[Str<'static>]| {
+                    Groups::named(s.meta, names.iter().cloned()).is_some()
+                };
                 let req = minting::allow::Request {
                     number,
                     allows: grants::types::Allowed {
                         interface: s.meta.id,
                         major: s.meta.major,
-                        groups: None,
+                        groups: self.groups.get().filter(has).map(Seq::Slice),
                         unknown_: unknown_(),
                     },
                     unknown_: unknown_(),

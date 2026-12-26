@@ -26,7 +26,7 @@ use aspis_session::{Caller, Kernel, Long, Session};
 use idl_rt::{
     error::CallError,
     meta::InterfaceMeta,
-    view::{Array, Seq, Unknown},
+    view::{Array, Seq, Str, Unknown},
 };
 
 use crate::link::{Kind, Link, Undone, Why};
@@ -59,6 +59,9 @@ pub struct KeyGrants {
     /// The one for `aspis.keys.manage`, with the group `watch`.
     pub watch: CSlot,
 }
+
+/// What the grant for the management allows.
+const WATCH: &[Str<'static>] = &[Str::Borrowed("watch")];
 
 type Signer<'a, K> = keys::Client<Session<'a, K>>;
 type Manager<'a, K> = manage::Client<Session<'a, K>>;
@@ -103,11 +106,13 @@ impl<'a, K: Kernel> Keys<'a, K> {
     ) -> Self {
         let signer = Kind {
             meta: &keys::META,
+            groups: None,
             client: |channel| keys::Client { channel },
             channel: |client: &mut Signer<'a, K>| &mut client.channel,
         };
         let manager = Kind {
             meta: &manage::META,
+            groups: Some(WATCH),
             client: |channel| manage::Client { channel },
             channel: |client: &mut Manager<'a, K>| &mut client.channel,
         };
