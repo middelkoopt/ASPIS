@@ -1,0 +1,145 @@
+<!-- SPDX-FileCopyrightText: 2026 Nicole Roy -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# 0094. The realm ceremony on one node
+
+- **Status:** Proposed
+- **Date:** 2026-12-26
+
+## Context
+
+A realm begins with a ceremony on its first node ([0029](0029-founding-node-self-signed-certificate.md); [0021](0021-entropy-before-keys.md), rule 6). It makes the realm's keys and first certificates, the first authorization tree, and the first person's way in. Those records say what a ceremony has to bring about. They leave open how a person holds one, in which order things become durable, and how a secret gets from the node to the person.
+
+What was there before this record:
+
+- **The keys.** The key service makes the realm's keys and holds the root key for one session ([0086](0086-key-records-and-the-key-service.md), rules 7 and 11). The root key's file opens only with a recovery key of 32 random octets.
+- **The commit.** The authorization service takes a whole first tree in one call, `found`, and signs its first root ([0091](0091-the-authorization-service-and-signed-roots.md), rule 6).
+- **No console.** A node has no program yet that a person can answer. It has a log, and disks.
+- **No enterprise number.** ASPIS has none of its own, so no production build can make a realm's certificates ([0083](0083-the-certificate-profile-and-its-library.md), rule 9).
+
+**What the project owner decided** on 2026-12-22, from options that Claude offered, as far as it touches a ceremony:
+
+- The root key is an encrypted file on removable media, with a long random recovery key that is shown once.
+- The first administrator is one named person.
+- The realm's name is permanent. A new name means a new realm.
+- The first node takes its time from secured public servers, with a person as the backup.
+- After a restore the old access rules aren't used until somebody with the root key's file and its recovery key has looked through them.
+- A node that is cut off may grant new access for 10 minutes, and the contents of access records are kept for a year. Each realm can change both.
+
+**Everything else in this record is Claude's default,** and open to change: the questions, the places on the disk, the hand-over, the order, the command, and every number and text.
+
+The choices, for the defaults that shape the others:
+
+- **How answers reach a node whose ID nobody knows yet.** (a) Two boots: the node writes its questions down, and the answers are there at the next start. (b) One boot, in which the Mac writes the answers into the second disk's file while the node waits. (b) is chosen: one passphrase and one start, and the rule stays that an answer repeats the node's own facts. A test showed that a guest sees what the host writes into a raw disk file that QEMU has open.
+- **How the recovery key gets to the person.** (a) In the log. (b) In the open on the removable disk. (c) Encrypted to a key that the person's program made for this one founding. (c) is chosen. A log is kept, and what was once on a disk in the open can be found there later.
+- **When the first person's login becomes durable.** (a) After the realm. (b) Before it. (b) is chosen: with (a) a loss of power could leave a realm that nobody can log in to.
+
+## Decision
+
+1. **A program holds the ceremony, and it is in one image alone.**
+   - `programs/ceremony` runs the ceremony. All that it decides is in the library `crates/ceremony`, which tests on the host run on a modeled node.
+   - The boot manifest has it as `founding`, in the image that `cargo xtask found` boots. It runs once, and isn't started again by itself. No other image has it, so a node that runs every day has no program with these rights.
+   - Its rights are: to make and to certify the node's keys, and to use the realm's root key; to sign with the keys of the RPC CA and the HTTPS CA; to call `found`; to confirm the time; to store one object as the realm's provider; to take sequence numbers; to draw entropy; and to read and write the second disk.
+   - It is `never_debug`: nobody may attach a debugger to it, and nothing keeps a copy of its memory when it crashes ([0098](0098-encrypted-copies-of-crashed-servers.md), rule 1).
+   - Its heap clears each block that it frees. Its stack is cleared after each step.
+
+2. **The person and the node talk over a second disk, and the node's log.** The disk is the removable medium that keeps the root key's file. The program knows it by its serial number. It has four areas, each at a fixed place. An area begins with a mark, a format number, its length and its SHA3-256 hash, and it is read whole or not at all.
+
+   | Area | Who writes it | What it holds |
+   |---|---|---|
+   | Answers | The person's program | The answers to the questions, and the public key of rule 5 |
+   | Root key | The node | The realm's root key, encrypted under the recovery key |
+   | Hand-over | The node | The recovery key and the first administrator's code, encrypted (rule 5) |
+   | Results | The node | The realm's certificates and its first revocation list, two requests of the CAs, and what the realm is |
+
+   Their records are in `aspis.ceremony.record`. **No area ever holds the recovery key in the open.** `cargo xtask check-production` refuses the mark of an earlier design that did.
+
+3. **The node asks, and changes nothing before each question is answered.** Its questions are in the log. Each has a number and the facts that it is about, such as the node's ID.
+
+   | Number | Question |
+   |---|---|
+   | 1 | Shall a realm be founded, or its revocation list be renewed? |
+   | 2 | What is the realm called? The name is given twice, and is permanent |
+   | 3 | Is this the time? With the earliest and the latest time that the person vouches for, at most an hour apart |
+   | 4 | Who is the first administrator? One named person |
+   | 5 | Under which number are the realm's policies? Only the number for documentation can be taken, so the realm is a test realm for good |
+   | 6 | May the keys be destroyed that an earlier attempt left on this node? |
+   | 7 | May the root key's file and the hand-over on this disk be replaced? |
+   | 8 | Did this node ever have a realm? (rule 9) |
+
+   - Questions 6 to 8 are asked only where there is something to ask about.
+   - **An answer counts only if it repeats the question's facts octet for octet.** So an answer for one node, or for one state of a disk, is worth nothing for another.
+   - Questions 4 and 5 name the realm, so they come in a second round. The program waits up to 10 minutes for the answers to each round, for 16 rounds at most.
+   - The time comes from the person. The library can also wait up to 5 minutes for public time servers first ([0088](0088-time-on-a-node-and-between-nodes.md), rule 11). The program has that switched off: a founding on QEMU has no need of a network.
+
+4. **What becomes durable, and in which order.** Each line is on the disk before the next begins.
+   1. The clock is confirmed, and keys that were left over are destroyed.
+   2. The node's key service makes five keys: those of the RPC CA and the HTTPS CA, the one that signs the tree, the one that signs tokens, and the one for login sessions. It makes the realm's root key, which stays in memory, and the realm's emergency key ([0098](0098-encrypted-copies-of-crashed-servers.md), rule 3).
+   3. The root signs its own certificate and the first revocation list. It also signs the certificates of both CAs and of the tree's key, each from a request that the key service made.
+   4. **The root key's file and the hand-over go to the second disk.** The program reads both back, compares them with what it wrote, and has the key service open the file with the recovery key. Only then is the root key erased from the node's memory. If this fails three times, the ceremony ends, and there is no realm.
+   5. The node's own certificate is stored, with the realm's name and the emergency key's public half.
+   6. The first administrator's login is stored: an object of the realm's provider ([0099](0099-the-token-profile-and-login.md), rule 22), with nothing but the hash of the first code.
+   7. The program looks at everything once more, both areas among them.
+   8. **The first tree is handed in, and the realm exists.**
+   9. The results are written. A program that starts later writes them again if they are missing.
+
+   Before the eighth line there is no realm, however the ceremony ends. After it there is a whole one. The keys and files of an attempt that didn't get so far are named by questions 6 and 7 the next time.
+
+5. **The hand-over goes to a key of this one founding.**
+   - The person's program makes a key pair of X-Wing, which joins ML-KEM-768 with X25519. Only the public key leaves it, in the answers. The private one is never stored.
+   - The node encrypts 48 octets to it: the recovery key and the first administrator's code. The content is encrypted with ChaCha20-Poly1305, under a key derived from X-Wing's shared secret with SHA3-256. The realm, the node, the root key's file and the public key all go into that derivation, so a hand-over opens beside its own file only.
+   - X-Wing is an Internet-Draft (`draft-connolly-cfrg-xwing-kem-11`, 23 September 2026). So the record has a format number.
+   - **It doesn't prove who made it.** Anybody who has the public key can write such a record. So the node logs the first 16 octets of the public key's hash, and the person's program compares them, the realm, the node and the root key's file before it shows anything. Somebody who can change both the log and the disk during a founding could still replace it. That person has the Mac's files already.
+
+6. **What the first tree holds.** It has 72 changes, of the 96 that the authorization service takes at once.
+   - The realm's own record: its name, how long a node that is cut off may grant new access (600 seconds), how long the contents of access records are kept (365 days), the emergency key, and the founding node.
+   - The principals: the founding node, the first administrator, the authorization service, the workload registry and dm. The group `administrators` has one member.
+   - The realm's issuers, four certificates (both CAs', the tree key's and the founding node's), and the first token key.
+   - 49 fragments of Cedar schemas, and the eight policies of [0092](0092-the-node-pdp-and-the-policy-service.md), rule 11.
+   - The revocation list lasts 366 days, and the node's certificate 7 days. **Nothing renews either yet** (rule 10).
+
+7. **A second founding is refused.** A node with a realm says which one it is, that nothing of it was changed, and asks what is to be done. The answer "found" isn't taken there. The person's file and the hand-over on a disk stay as they are.
+
+8. **`cargo xtask found` is the person's side.**
+   - It founds a realm in a test build, on a new disk for QEMU. It takes no realm's name or secret from the command line, and it refuses to start where there is no terminal, or one that can't hide what was shown.
+   - It asks for the realm's name, the first administrator's, whether the Mac's clock is right, and a passphrase for the node's disk ([0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md)). It starts when the word `found` is typed. It then boots the node once and answers its questions.
+   - **It shows the recovery key and the first code once,** on the terminal's second screen, which goes away again. The recovery key is 64 hexadecimal digits in 8 groups. The person types it back, without seeing it, in at most five tries. What a terminal program keeps by itself can't be cleared from there, and the command says so.
+   - **The names of the two files come last.** Until then they end in `.founding`. Once the key was typed back, the hand-over is overwritten with zeros, the image gets the system without the ceremony, and both files get their names. Whatever fails before that, and a person who stops, leaves no file and so no realm.
+   - It makes real keys, never the committed test keys, whose private halves everybody has.
+   - It never touches a file that is there already under one of the two names.
+
+9. **The question about an earlier realm has a cost.** A node whose volume was restored or copied without its realm can't always tell whether there was one ([0091](0091-the-authorization-service-and-signed-roots.md), rule 6). Then the ceremony asks. A wrong "no" doesn't endanger another realm. But the old tree stays on the volume unread, up to 49 MiB of it, for good, and the keys that the ceremony destroys may have been that realm's. The question says so.
+
+10. **What isn't built.**
+    - **Renewing the revocation list.** The library can do it, and the host tests show it. The program refuses, with "This build can't renew the revocation list yet. Nothing was changed." The recovery key would have to go from the person to the node, and rule 5 only goes the other way. That has to be there within 12 months of a realm's founding.
+    - **What a person sees after a restore.** Nobody is shown the old tree yet before it is taken over, and no command unlocks the keys of a restored node. So a copy of a founded node's disk is no working backup today.
+    - **A node with a screen of its own.** Rule 8 is for QEMU on a Mac. How a person answers at the node itself is open.
+    - **The realm's fingerprint.** It is in the founding's log. The command doesn't show it, though whoever brings a second node into the realm has to compare it ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 1).
+
+11. **A production build refuses.** It says that it can't found a realm, since ASPIS has no enterprise number of its own, and that nothing was changed. Two more things are missing beside the number: a way for the ceremony to turn the node off, where `found` uses the test builds' boot monitor, and an answer to who runs the person's side.
+
+12. **How it is tested.**
+    - On the host the whole run is tested on a modeled node, with the real logic of the key service and the authorization service, and a crash at each call.
+    - In QEMU, `ceremony-found` runs on each change. It founds a realm with `found`'s own code, starts the everyday image on the disk, finds the same realm, and looks for both secrets in each file of the run and in every log. The nightly has six more rows ([0036](0036-qemu-configuration-and-test-builds.md), rule 5).
+    - `tools/first-login` tries the first code on the host, with the provider's own library, on what the founding left on the disk. The code is good once.
+
+## Consequences
+
+- **A realm can be founded on a development machine,** by a person at a terminal. It is a realm for trials: its policies are under the number for documentation, and that can't be changed later.
+- **Nobody can log in to it yet.** The provider's program comes with M6. The code is stored and tried on the host, and it stays good until it is used.
+- **Three things have to be kept:** the passphrase of the node's disk, the recovery key, and the disk with the root key's file. The last two are useless without each other, and together they open the realm's root. They belong in two places, neither of them the node. [Founding a realm](../design/founding-a-realm.md) is for the person who does it.
+- **What the ceremony costs,** measured on the development Mac, on QEMU with 4 cores: about 100 seconds with test keys. With real keys it was run once, by a script in place of a person: 284 seconds, of which 193 went to making the keys. How long the search for primes takes varies.
+- **No person has founded a realm yet.** The fuzzing campaigns for the ceremony's records are owed, and CI hasn't run the nightly rows.
+- **Nobody outside ASPIS has reviewed the hand-over, or the seal of the root key's file.** Both use reviewed algorithms in a construction of ASPIS's own.
+- **Losing power is safe.** 976 losses of power, at 325 writes of a founding, left no realm or a whole one each time.
+- **Still open:** rule 10's four points, the production build's way (rule 11), and how a node other than the first is brought in, which is [0095](0095-admission-enrollment-and-the-rpc-ca.md)'s.
+
+## References
+
+- [0020](0020-realm-certificate-authority.md), the realm's certificate authorities; [0021](0021-entropy-before-keys.md), rule 6, what a ceremony makes; [0029](0029-founding-node-self-signed-certificate.md), the founding node's certificate and the first tree
+- [0083](0083-the-certificate-profile-and-its-library.md), the certificates; [0084](0084-the-authorization-trees-format.md), the tree's records
+- [0086](0086-key-records-and-the-key-service.md), rules 7, 11 and 16, the keys; [0091](0091-the-authorization-service-and-signed-roots.md), rule 6, `found` and `settle`
+- [0092](0092-the-node-pdp-and-the-policy-service.md), rule 11, the policies that ship; [0099](0099-the-token-profile-and-login.md), rules 17 and 22, the first code and the provider's object
+- [0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), the disk's passphrase; [0098](0098-encrypted-copies-of-crashed-servers.md), rule 3, the emergency key
+- [Key flows](../design/key-flows.md#3-realm-creation-ceremony), flow 3, the ceremony as a diagram
+- `draft-connolly-cfrg-xwing-kem-11`, "X-Wing: general-purpose hybrid post-quantum KEM", an Internet-Draft of 23 September 2026
