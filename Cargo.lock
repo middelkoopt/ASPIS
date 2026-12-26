@@ -334,6 +334,7 @@ version = "1.0.0-beta.1"
 dependencies = [
  "aspis-call",
  "aspis-display-svg",
+ "aspis-input",
  "aspis-interfaces",
  "aspis-raster",
  "aspis-rt",

@@ -343,6 +343,7 @@ impl Model {
                 let reserved = |(m, u): &(u8, u32)| *u == usage && held & m == *m;
                 let to = match self.target() {
                     _ if !matches!(self.mode, Keys::Open | Keys::Entry(_)) => To::Nobody,
+                    _ if [common::F1, F24].contains(&usage) => To::Manager,
                     _ if self.chords.iter().any(reserved) => To::Manager,
                     Some(s) => To::Surface(s),
                     None => To::Nobody,
@@ -1119,8 +1120,10 @@ pub struct Run {
 }
 
 const SIZES: [u32; 4] = [40, 100, 130, 200];
-/// The keys that may be reserved. Others have larger numbers.
-const FEW: u64 = 6;
+/// The keys that may be reserved, of which the last two always are: F1 and F24,
+/// from the system's table. Others have larger numbers.
+const FEW: [u32; 6] = [1, 2, 3, 4, common::F1, F24];
+const F24: u32 = 0x7_0073;
 
 impl Run {
     /// `turns` is for a script, which may have the halves draw for long. None if
@@ -1213,7 +1216,7 @@ impl Run {
             0 => (self.finger(), Some(Action::Down)),
             1..4 => (self.finger(), Some(Action::Up)),
             4..6 => (self.finger(), Some(Action::Repeat)),
-            6..8 => (Some(1 + self.rng.below(FEW) as u32), Some(Action::Down)),
+            6..8 => (self.rng.of(&FEW), Some(Action::Down)),
             _ => {
                 self.keys += 1;
                 (Some(self.keys), None)
@@ -1323,7 +1326,7 @@ impl Run {
             }
             1 => {
                 let mut chords = vec![];
-                for usage in 1..=FEW as u32 {
+                for usage in FEW {
                     if self.rng.one_in(3) {
                         chords.push(([0, 1, 4][self.rng.below(3) as usize], usage));
                     }

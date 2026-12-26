@@ -5,6 +5,10 @@
 
 use core::fmt;
 
+use aspis_input::{
+    system::{self, Means},
+    usage::Usage,
+};
 use aspis_interfaces::aspis::{
     screen::v1::types::{Chord, u1::Modifiers as Beside},
     surface::v1::{consts::MAX_KEY_TEXT, types::Modifiers},
@@ -70,6 +74,14 @@ impl Key {
 
     pub(crate) fn is_attention(&self) -> bool {
         self.is(&ATTENTION)
+    }
+
+    /// Whether it is one of the window manager's in the table of the system's
+    /// keys, whatever is held beside it.
+    pub(crate) fn is_window_managers(&self) -> bool {
+        // The upper half is the page.
+        let usage = Usage::new((self.usage >> 16) as u16, self.usage as u16);
+        system::means(usage) == Some(Means::Dm)
     }
 }
 

@@ -11,6 +11,7 @@
 //! What one document may hold (elements, levels, text, the work to draw it
 //! once) is the document's own to limit.
 
+use aspis_input::system::{self, Means, Row};
 use aspis_interfaces::aspis::{
     screen::v1::{
         consts as screen,
@@ -252,9 +253,25 @@ pub const SHORT_OF_MEMORY: u64 = SECOND / 100;
 
 /// The attention key: F12, whatever modifiers are held, so that one which is
 /// stuck keeps nobody from the login. No interface can change it. It is matched
-/// by the key's usage, never by a text.
+/// by the key's usage, never by a text. The one table of the system's keys says
+/// which it is ([`system::KEYS`]).
 pub const ATTENTION: Chord = Chord {
     modifiers: Modifiers(0),
-    // F12 on the page of the keyboard (HID Usage Tables, 0x07).
-    usage: 0x0007_0045,
+    usage: attention(system::KEYS),
 };
+
+/// The one key that means attention. A table with none, or with more than one,
+/// doesn't build.
+const fn attention(mut rows: &[Row]) -> u32 {
+    let mut found = 0;
+    while let [row, rest @ ..] = rows {
+        if matches!(row.means, Means::Attention) {
+            assert!(found == 0, "one row is the attention key's");
+            assert!(row.first.id() == row.last.id(), "and it has one key");
+            found = (row.first.page() as u32) << 16 | row.first.id() as u32;
+        }
+        rows = rest;
+    }
+    assert!(found != 0, "there is an attention key");
+    found
+}

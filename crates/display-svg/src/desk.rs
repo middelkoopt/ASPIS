@@ -501,8 +501,9 @@ impl<G: Copy + Eq> Desk<G> {
         Ok(())
     }
 
-    /// `reserve`: all of these, or none if one of them won't do. A key that is
-    /// down stays with whoever was told of it.
+    /// `reserve`: all of these, or none if one of them won't do. They come
+    /// beside the window manager's keys in `aspis_input::system`, which are its
+    /// anyway. A key that is down stays with whoever was told of it.
     pub fn reserve(
         &mut self,
         badge: u64,

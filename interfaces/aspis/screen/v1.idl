@@ -90,7 +90,9 @@ edition 2026;
 //! The server starts locked. While it is locked, no client is drawn or shown,
 //! and no key goes anywhere.
 //!
-//! **Reserved keys** come here as events, and to no surface. A pointer event
+//! **Reserved keys** come here as events, and to no surface. These are the
+//! function keys but F12, whatever is held beside them, and what `reserve`
+//! adds. A pointer event
 //! has no fixed order against keys ([aspis.surface/1]). A reserved key that is
 //! held when the attention key is pressed is told up. While the screen is
 //! locked, reserved keys are dropped as all others are.
@@ -233,8 +235,9 @@ interface screen {
     [group(manage), idempotent]
     @6 lock() error(not_the_window_manager);
 
-    /// Which keys come here and to no surface. The list replaces the one
-    /// before.
+    /// Which keys come here and to no surface, beside the system's own, which
+    /// always do: F1 to F11 and F13 to F24, with any modifiers. So a list can
+    /// only add to those. It replaces the one before.
     [group(manage), idempotent]
     @7 reserve(chords: seq<chord, max_chords>) error(not_the_window_manager, bad_chords);
 

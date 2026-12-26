@@ -85,12 +85,14 @@ impl<G: Copy + Eq> Desk<G> {
         }
     }
 
-    /// Who is to be told of a key that goes down now.
+    /// Who is to be told of a key that goes down now. **The system's own keys
+    /// never reach a surface,** also if nobody has reserved them, and whatever
+    /// is held beside them.
     fn whose(&self, key: &Key) -> Told {
         if !matches!(self.mode, Mode::Open | Mode::Entry { .. }) {
             return Told::Nobody;
         }
-        if self.chords.iter().any(|c| key.is(c)) {
+        if key.is_window_managers() || self.chords.iter().any(|c| key.is(c)) {
             return Told::Manager;
         }
         self.target().map_or(Told::Nobody, Told::Surface)

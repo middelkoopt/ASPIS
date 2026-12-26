@@ -7,12 +7,8 @@
 //!
 //! **Only a test build has it.** The boot tests' stand-in sends what a driver
 //! would. Step D4 has the drivers' entries, and then production has this too.
-//! What it still needs then:
-//!
-//! - **`lost`.** The input side says that keys are missing. The desk has no
-//!   call for that, so a pad doesn't hear it.
-//! - **F12 from the one table,** `aspis_input::system::KEYS`, as dm has its keys.
-//!   `ATTENTION` in `aspis_display_svg::limits` is still a number of its own.
+//! What it still needs then is **`lost`:** the input side says that keys are
+//! missing. The desk has no call for that, so a pad doesn't hear it.
 
 use aspis_call::accounts::Payer;
 use aspis_call::limits::Served;

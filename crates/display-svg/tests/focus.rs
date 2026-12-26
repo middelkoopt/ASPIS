@@ -228,8 +228,52 @@ fn reserved_keys_go_to_the_window_manager_alone() {
     s.w.desk.reserve(DM.badge, many.take(CHORDS)).unwrap();
     s.w.up(F1);
     assert_eq!(s.w.heard(), [Reserved(F1, 0, false)]);
+    // What it reserved before is anybody's again, but not the system's own.
+    s.w.desk.key(&with(A, Action::Down, alt));
+    assert_eq!(s.read()[0], [Down(A, alt.0, "".into())]);
     s.w.down(F1, "");
-    assert_eq!(s.read()[0], [Down(F1, 0, "".into())]);
+    assert_eq!(s.w.heard(), [Reserved(F1, 0, true)]);
+}
+
+/// The one table of the system's keys: none of them ever reaches a surface,
+/// whatever is held beside it, whoever has the focus, and also if the window
+/// manager never named one.
+#[test]
+fn the_systems_keys_reach_no_surface() {
+    // F1 to F11, and F13 to F24.
+    let all: Vec<u32> = (0x3a..=0x44).chain(0x68..=0x73).collect();
+    let table = aspis_input::system::KEYS.iter();
+    let dms = table.filter(|r| r.means == aspis_input::system::Means::Dm);
+    let named: Vec<_> = dms.flat_map(|r| r.first.id()..=r.last.id()).collect();
+    let numbers: Vec<_> = named.into_iter().map(u32::from).collect();
+    assert_eq!(numbers, all);
+
+    for into_the_pad in [false, true] {
+        let mut s = Scene::open();
+        if into_the_pad {
+            s.press();
+            s.w.rest();
+            assert!(matches!(s.mode(), Mode::Entry { .. }));
+        }
+        s.read();
+        s.w.heard();
+        for id in &all {
+            for held in 0..=255 {
+                let usage = 0x7_0000 | id;
+                for action in [Action::Down, Action::Repeat, Action::Up] {
+                    s.w.desk.key(&with(usage, action, Modifiers(held)));
+                }
+                let want = [true, true, false].map(|down| Reserved(usage, held, down));
+                assert_eq!(s.w.heard(), want);
+            }
+        }
+        assert_eq!(s.read().concat(), []);
+    }
+
+    // The same number on another page is a key like others.
+    let mut s = Scene::open();
+    s.w.down(0x9_003a, "");
+    assert_eq!(s.read()[0], [Down(0x9_003a, 0, "".into())]);
 }
 
 /// What each mode does with each thing that the window manager may ask for.
