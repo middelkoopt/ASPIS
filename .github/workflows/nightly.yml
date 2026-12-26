@@ -83,9 +83,10 @@
 # On a runner that is too slow for the largest sets, that row sends them in
 # parts, for up to 4 minutes more, and with the display server (C45a): on 8
 # cores of the second configuration what runs on 4 with each change, over
-# restarts too, all of its limits at once, a key for each surface, and a screen
-# that goes dark, five boots of 15 to 70 s each and about 3 minutes together.
-# Four jobs share all of it.
+# restarts too, all of its limits at once, a key for each surface, a screen
+# that goes dark, and one that doesn't when its driver is started again, six
+# boots of 15 to 70 s each and about 4 minutes together. Four jobs share all of
+# it.
 #
 # Beside it, the nightly fuzzing (C71; ADR 0068, rule 8): every fuzz target
 # for 10 minutes, or its share of its shard's budget, on the merged, cached
@@ -160,13 +161,13 @@ jobs:
     # checks tokens, the three of a realm's root key, and the full tree of the
     # authorization service's (`Images::shard` in `xtask/src/boot_test.rs`).
     #
-    # Estimated at 95, 100, 92 and 93 min: 34 of shard 1's for the 26 runs
+    # Estimated at 97, 100, 92 and 93 min: 34 of shard 1's for the 26 runs
     # of the kernel's tests, two of which took 76 and 81 s here on
     # 2026-12-24, 6 to 7 of each for the builds, and the rest for the rows.
-    # Those take 37, 57, 47 and 48 on the development Mac, the boots of
+    # Those take 38, 57, 47 and 48 on the development Mac, the boots of
     # production images in shard 1's among them, and 1.4, 1.65, 1.8 and 1.8
     # times that here, by the rows that a run has shown. By the older
-    # estimates, 1.6 for all of them, it is 101, 98, 85 and 83. A runner of
+    # estimates, 1.6 for all of them, it is 103, 98, 85 and 83. A runner of
     # the slower kind would take about 111, which leaves a seventh of the
     # limit free.
     timeout-minutes: 130
