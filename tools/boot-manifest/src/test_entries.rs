@@ -78,6 +78,9 @@
 //! - [`Table::Authz`]: the authorization service with the servers that it
 //!   calls, and a client that founds a realm (`crate::test_authz`; C30a).
 //!   [`Table::AuthzMemory`] has the memory server too, for a full tree.
+//! - [`Table::Chain`]: that service and the policy decision point, which reads
+//!   the tree from it, with whoever founds the realm and changes it, a manager
+//!   that checks tokens, and its client (`crate::test_chain`).
 //! - [`Table::Input`]: the drivers of a keyboard and of a tablet, with a test's
 //!   server in Display SVG's place (`crate::test_input`; C86).
 //!   [`Table::InputShow`] shows a person which keys arrive.
@@ -120,8 +123,8 @@ use crate::table::{
     condition, ready,
 };
 use crate::{
-    test_authz, test_devices, test_display, test_input, test_keys, test_names, test_net, test_nts,
-    test_pdp, test_rpc, test_screen, test_store, test_time,
+    test_authz, test_chain, test_devices, test_display, test_input, test_keys, test_names,
+    test_net, test_nts, test_pdp, test_rpc, test_screen, test_store, test_time,
 };
 
 /// The program's name in the image.
@@ -210,6 +213,7 @@ pub enum Table {
     AuthzMemory,
     Screen,
     ScreenMemory,
+    Chain,
 }
 
 /// The phases of a shutdown of 14 s: 3 s for the servers, 2 s for the
@@ -219,7 +223,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 65] = [
+    pub const ALL: [Table; 66] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -285,6 +289,7 @@ impl Table {
         Table::AuthzMemory,
         Table::Screen,
         Table::ScreenMemory,
+        Table::Chain,
     ];
 
     pub fn name(self) -> &'static str {
@@ -354,6 +359,7 @@ impl Table {
             Table::AuthzMemory => "authz-memory",
             Table::Screen => "screen",
             Table::ScreenMemory => "screen-memory",
+            Table::Chain => "chain",
         }
     }
 
@@ -422,6 +428,7 @@ impl Table {
             Table::InputShow => test_input::shows(),
             Table::Authz | Table::AuthzMemory => test_authz::clients(),
             Table::Screen | Table::ScreenMemory => test_screen::stand_in(),
+            Table::Chain => test_chain::clients(),
         }
     }
 
@@ -551,6 +558,7 @@ impl Table {
             Table::AuthzMemory => test_authz::with_memory(self.whole()),
             Table::Screen => test_screen::table(),
             Table::ScreenMemory => test_screen::with_memory(),
+            Table::Chain => test_chain::table(self.whole()),
             _ => self.whole().into_iter().map(|(_, e)| e).collect(),
         }
     }
@@ -619,7 +627,8 @@ impl Table {
             | Table::Authz
             | Table::AuthzMemory
             | Table::Screen
-            | Table::ScreenMemory => PHASES_MS,
+            | Table::ScreenMemory
+            | Table::Chain => PHASES_MS,
             Table::Power => servers(4_500),
             Table::Hang => servers(LONG_FAULTY_MS + 3_000),
             Table::Press | Table::KeyTwice => servers(DEAF_MS),

@@ -197,7 +197,10 @@ fn orders(e: Entry) -> Entry {
     e.grant("orders", TREE, TREE, None, all)
 }
 
-fn client(name: &'static str, with: impl FnOnce(Entry) -> Entry) -> (&'static str, Entry) {
+pub(crate) fn client(
+    name: &'static str,
+    with: impl FnOnce(Entry) -> Entry,
+) -> (&'static str, Entry) {
     let e = Entry::server(name, PROGRAM)
         .thread(Thread::on(0).budget_us(1_000, 20_000))
         .route("log", Resource::LogWrite)

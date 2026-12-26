@@ -25,8 +25,8 @@ use boot_manifest::table::{
 };
 use boot_manifest::test_entries::{COUNTER_ID, FORGED, PDP, PROGRAM, STORE_ID, Table};
 use boot_manifest::{
-    Programs, entries, record, record_but, test_devices, test_display, test_input, test_pdp,
-    test_rpc, test_screen,
+    Programs, entries, record, record_but, test_chain, test_devices, test_display, test_input,
+    test_pdp, test_rpc, test_screen,
 };
 use idl_rt::view::Seq;
 
@@ -860,9 +860,10 @@ fn the_storage_server_draws_from_the_entropy_service() {
         assert!(allows[1].groups.is_none());
     }
     // Production's, `store-start`, the four with stored names, `servers`,
-    // `key`, `full`, `nts-kept`, the key service's four and the authorization
-    // service's two; and those that measure, with the time service's `time-kept`.
-    assert_eq!((with, without), (16, 5));
+    // `key`, `full`, `nts-kept`, the key service's four, the authorization
+    // service's two and `chain`; and those that measure, with the time service's
+    // `time-kept`.
+    assert_eq!((with, without), (17, 5));
 }
 
 /// The key service's row (C25; ADR 0086): what a node with its keys can't do
@@ -955,7 +956,7 @@ fn the_key_services_row() {
         assert_eq!(is("SEQUENCE"), Some(&b"1"[..]));
         assert_eq!(is("NO_TEST_AUTHORITY"), Some(&b"1"[..]));
     }
-    assert_eq!(seen, 7);
+    assert_eq!(seen, 8);
 }
 
 /// The authorization service's row (C30a): that no production image has it,
@@ -1863,7 +1864,11 @@ fn test_entry() -> PathBuf {
 /// The tables name the interfaces as their files do.
 #[test]
 fn the_test_interfaces_ids() {
-    for (name, id) in [("store", STORE_ID), ("counter", COUNTER_ID)] {
+    for (name, id) in [
+        ("store", STORE_ID),
+        ("counter", COUNTER_ID),
+        ("founder", test_chain::FOUNDER_ID),
+    ] {
         let file = test_entry().join(format!("interfaces/org/example/{name}/v1.idl"));
         let text = std::fs::read_to_string(&file).expect("read");
         assert!(text.contains(&format!("object_id({id})")), "{name}");
@@ -1918,6 +1923,7 @@ fn the_policy_decision_points_row() {
         Table::PdpRestore,
         Table::PdpProduction,
         Table::Enforce,
+        Table::Chain,
     ] {
         let m = table.manifest();
         let e = find(&m, PDP);
@@ -1977,9 +1983,57 @@ fn the_policy_decision_points_row() {
         let above: Vec<bool> = clients
             .map(|c| c.thread.priority > e.thread.priority)
             .collect();
-        // `enforce` has two of them.
-        let all = vec![false; if table == Table::Enforce { 2 } else { 1 }];
+        // Two of the tables have a manager and its client.
+        let two = matches!(table, Table::Enforce | Table::Chain);
+        let all = vec![false; if two { 2 } else { 1 }];
         assert_eq!(above, all, "{}", table.name());
+    }
+}
+
+/// Checks a manifest for a test build on a node with so many cores.
+fn checked(m: &Manifest<'_>, cores: usize, flavor: Flavor) -> Result<(), Reason> {
+    let inputs = Inputs {
+        executable: &|_| true,
+        cores: Cores::Online(cores),
+        flavor,
+        spawn: None,
+    };
+    check(m, &inputs).map(drop).map_err(|r| r.reason)
+}
+
+/// The decision point with the real authorization service (`chain`) runs on
+/// three cores and more. A node with fewer leaves it and its clients out, and
+/// starts all else, the founder too.
+#[test]
+fn the_chain_runs_on_three_cores_and_more() {
+    let m = Table::Chain.manifest();
+    for cores in 1..=MAX_CORES {
+        assert_eq!(checked(&m, cores, Flavor::Test), Ok(()), "{cores} cores");
+        let left_out = m.entries.iter();
+        let left_out = left_out.filter(|e| usize::from(e.fewest_cores) > cores);
+        let left_out: Vec<_> = left_out.map(|e| e.name.to_string()).collect();
+        let want: &[&str] = match cores {
+            1 | 2 => &[PDP, test_chain::SHOP, test_chain::BUYS],
+            _ => &[],
+        };
+        assert_eq!(left_out, want, "{cores} cores");
+    }
+    // That is this table's own choice. The row says nothing of cores, and with
+    // the stand-in one is enough.
+    for t in Table::ALL.into_iter().filter(|&t| t != Table::Chain) {
+        let m = t.manifest();
+        let mut all = m.entries.iter().filter(|e| *e.name == *PDP);
+        assert!(all.all(|e| e.fewest_cores <= 1), "{}", t.name());
+    }
+    // Two would be too few with these shares.
+    let mut entries = Table::Chain.entries();
+    for e in &mut entries {
+        *e = e.clone().fewest_cores(1);
+    }
+    let m = manifest(entries);
+    for cores in [1, 2] {
+        let full = checked(&m, cores, Flavor::Test);
+        assert!(matches!(full, Err(Reason::CoreFull { .. })), "{full:?}");
     }
 }
 
