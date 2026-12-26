@@ -13,7 +13,9 @@ use aspis_boot::{decode, env};
 use aspis_elf::writer::{Writer, layout};
 use aspis_interfaces::aspis::entropy::source::v1 as source;
 use aspis_interfaces::aspis::entropy::v1::{self as randomness, types::SourceKind};
+use aspis_interfaces::aspis::pad::v1 as pad;
 use aspis_interfaces::aspis::{entropy::v1 as entropy, time::v1 as time, tree::v1 as tree};
+use aspis_shell::shares;
 use aspis_storage::calls::LONGEST_TURN_MS;
 use boot_manifest::entries::bootfb::{BOOTFB, bootfb_with};
 use boot_manifest::entries::display_svg::{DISPLAY_SVG, display_svg};
@@ -26,7 +28,7 @@ use boot_manifest::table::{
 use boot_manifest::test_entries::{COUNTER_ID, FORGED, PDP, PROGRAM, STORE_ID, Table};
 use boot_manifest::{
     Programs, entries, record, record_but, test_chain, test_devices, test_display, test_input,
-    test_pdp, test_people, test_rpc, test_screen,
+    test_pdp, test_people, test_rpc, test_screen, test_shell,
 };
 use idl_rt::view::Seq;
 
@@ -144,6 +146,11 @@ fn who_holds_secrets_is_never_debugged() {
         if *program == entries::display_svg::DISPLAY_SVG {
             // The boot test's alone, until there is a window manager.
             assert_eq!(count, 2);
+            continue;
+        }
+        if *program == entries::shell::SHELL {
+            // The boot test's one alone, until dm serves it and there is a login.
+            assert_eq!(count, 1);
             continue;
         }
         assert!(count > 1, "{program} is in no table");
@@ -409,6 +416,8 @@ fn the_boot_tests_tables_pass() {
         test_input::PROGRAM,
         entries::display_svg::DISPLAY_SVG,
         test_screen::PROGRAM,
+        entries::shell::SHELL,
+        test_shell::PROGRAM,
         PDP,
         "test-tree",
         "node-manager",
@@ -540,6 +549,7 @@ fn each_entry_has_a_behavior() {
         (Table::DisplaySpeed, "test-display"),
         (Table::Net, "test-device"),
         (Table::Rpc, "test-rpc"),
+        (Table::Shell, "test-dm"),
     ];
     let known = |program: &str, does: &str| {
         let file = format!("{}.rs", does.replace('-', "_"));
@@ -1458,6 +1468,48 @@ fn display_svgs_row() {
             .iter()
             .all(|e| &*e.name != "display-svg" && !reads(&e))
     );
+}
+
+/// The shell's row has what its program looks for, and gives its threads what
+/// they share. **Its one right is a grant on dm.** Whatever a command needs comes
+/// from there, with the rights of whoever is logged in.
+#[test]
+fn the_shells_row() {
+    let m = Table::Shell.manifest();
+    let e = find(&m, entries::shell::SHELL);
+    let grants: Vec<_> = e.grants.iter().collect();
+    let [grant] = &grants[..] else {
+        panic!("{grants:?}");
+    };
+    assert_eq!((&*grant.name, &*grant.manager), ("pad", test_shell::DM));
+    let allows: Vec<_> = grant.allows.iter().collect();
+    let [allowed] = &allows[..] else {
+        panic!("{allows:?}");
+    };
+    assert_eq!(allowed.interface, pad::ID);
+    let groups = allowed.groups.as_ref().expect("not all of dm's groups");
+    let groups: Vec<_> = groups.iter().map(|g| g.to_string()).collect();
+    assert_eq!(groups, ["program", "shell"]);
+    let routes: Vec<_> = e.routes.iter().map(|r| r.resource).collect();
+    assert_eq!(routes, [Resource::LogWrite]);
+    assert!(e.never_debug && !e.critical);
+
+    let shares: Vec<_> = e.jobs.shares.iter().collect();
+    let [share] = &shares[..] else {
+        panic!("{shares:?}");
+    };
+    assert_eq!(
+        (share.core, share.budget_us, share.period_us),
+        (shares::CORE, 5_000, 100_000)
+    );
+    let bound = e.restart_bound.as_ref().expect("a bound");
+    assert_eq!((bound.restarts, bound.window_ms), (8, 60_000));
+    assert_eq!(e.on_late, types::OnLate::GoOn);
+    // It stops before the servers whose sessions it has.
+    assert_eq!(e.stops, StopPhase::Workload);
+    let production = manifest(entries::production());
+    let mut all = production.entries.iter();
+    assert!(all.all(|e| &*e.name != entries::shell::SHELL));
 }
 
 /// The threads that a display client makes itself get what its row leaves

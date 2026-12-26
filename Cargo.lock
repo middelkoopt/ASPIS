@@ -1870,6 +1870,7 @@ dependencies = [
  "aspis-node-manager",
  "aspis-object-id",
  "aspis-rpc-trial",
+ "aspis-shell",
  "aspis-spawn",
  "aspis-storage",
  "aspis-time",

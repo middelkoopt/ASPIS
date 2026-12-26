@@ -16,6 +16,7 @@ pub mod names;
 pub mod net;
 pub mod node;
 pub mod pdp;
+pub mod shell;
 pub mod storage;
 pub mod time;
 

@@ -39,6 +39,8 @@ aspis-ip-server.workspace = true
 aspis-network-server.workspace = true
 # The display server's.
 aspis-display-svg = { path = "../../crates/display-svg" }
+# The shell's.
+aspis-shell.workspace = true
 # The interface of the test's manager for other nodes.
 aspis-rpc-trial.workspace = true
 aspis-net = { workspace = true, features = ["test-flows"] }

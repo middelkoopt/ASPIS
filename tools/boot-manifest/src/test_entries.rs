@@ -91,6 +91,8 @@
 //! - [`Table::Screen`]: Display SVG with a stand-in for the window manager and
 //!   its clients (`crate::test_screen`; C45a), and [`Table::ScreenMemory`], the
 //!   same with the memory server.
+//! - [`Table::Shell`]: the shell with stand-ins for dm and for the node manager,
+//!   and the name service (`crate::test_shell`; C87).
 //! - [`Table::Net`]: the IP server and its clients (`crate::test_net`).
 //! - [`Table::Nts`]: a node whose date comes from time servers alone, and
 //!   [`Table::NtsKept`], one with a hardware clock and a disk too
@@ -128,8 +130,8 @@ use crate::table::{
 };
 use crate::{
     test_authz, test_chain, test_devices, test_display, test_input, test_keys, test_names,
-    test_net, test_node, test_nts, test_pdp, test_people, test_rpc, test_screen, test_store,
-    test_time,
+    test_net, test_node, test_nts, test_pdp, test_people, test_rpc, test_screen, test_shell,
+    test_store, test_time,
 };
 
 /// The program's name in the image.
@@ -222,6 +224,7 @@ pub enum Table {
     Screen,
     ScreenMemory,
     Chain,
+    Shell,
 }
 
 /// The phases of a shutdown of 14 s: 3 s for the servers, 2 s for the
@@ -231,7 +234,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 69] = [
+    pub const ALL: [Table; 70] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -301,6 +304,7 @@ impl Table {
         Table::Screen,
         Table::ScreenMemory,
         Table::Chain,
+        Table::Shell,
     ];
 
     pub fn name(self) -> &'static str {
@@ -374,13 +378,14 @@ impl Table {
             Table::Screen => "screen",
             Table::ScreenMemory => "screen-memory",
             Table::Chain => "chain",
+            Table::Shell => "shell",
         }
     }
 
     /// Every entry of it that `programs/test-entry`, `programs/test-device`,
-    /// `programs/test-display`, `programs/test-picture`, `programs/test-input`
-    /// or `programs/test-screen` is, by its name. The other entries are
-    /// production's, or the policy decision point.
+    /// `programs/test-display`, `programs/test-picture`, `programs/test-input`,
+    /// `programs/test-screen` or `programs/test-dm` is, by its name. The other
+    /// entries are production's, or the policy decision point.
     pub fn whole(self) -> Vec<(&'static str, Entry)> {
         match self {
             Table::Main => main(),
@@ -445,6 +450,7 @@ impl Table {
             Table::Authz | Table::AuthzMemory => test_authz::clients(),
             Table::Screen | Table::ScreenMemory => test_screen::stand_in(),
             Table::Chain => test_chain::clients(),
+            Table::Shell => test_shell::clients(),
         }
     }
 
@@ -578,6 +584,7 @@ impl Table {
             Table::Screen => test_screen::table(),
             Table::ScreenMemory => test_screen::with_memory(),
             Table::Chain => test_chain::table(self.whole()),
+            Table::Shell => test_shell::table(),
             _ => self.whole().into_iter().map(|(_, e)| e).collect(),
         }
     }
@@ -650,7 +657,8 @@ impl Table {
             | Table::AuthzMemory
             | Table::Screen
             | Table::ScreenMemory
-            | Table::Chain => PHASES_MS,
+            | Table::Chain
+            | Table::Shell => PHASES_MS,
             Table::Power => servers(4_500),
             Table::Hang => servers(LONG_FAULTY_MS + 3_000),
             Table::Press | Table::KeyTwice => servers(DEAF_MS),

@@ -32,6 +32,7 @@ pub mod test_pdp;
 pub mod test_people;
 pub mod test_rpc;
 pub mod test_screen;
+pub mod test_shell;
 pub mod test_store;
 pub mod test_time;
 
