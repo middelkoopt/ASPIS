@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! A stand-in for the authorization service, for the boot tests of the policy
-//! decision point until C30a's program is there (C32). **It is for test images
-//! alone, and nothing that it says may be relied on.**
+//! A stand-in for the authorization service, for boot tests of the policy
+//! decision point (C32). **It is for test images alone, and nothing that it says
+//! may be relied on.** The real service is `programs/authz-server`, and the boot
+//! test `chain` has it. This one stays for what that can't do: a client says when
+//! there is a tree, which one, and how much of it, and it fits on one core beside
+//! the decision point (`xtask/src/boot_test.rs` says it of each row).
 //!
 //! - [`who`] says who and what is in its realm, and what each epoch changes.
 //! - [`realm`] makes the records, the trees and the signed roots.

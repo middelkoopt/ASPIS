@@ -11,7 +11,8 @@
 //! decision point 40%, the entropy service 4% and the time service 1%. So the
 //! stand-in and the clients of a table have less than 21% together.
 //!
-//! The runs that boot them are in `xtask/src/boot_test.rs`.
+//! The runs that boot them are in `xtask/src/boot_test.rs`, which says of each why
+//! it has the stand-in. The real authorization service is in `crate::test_chain`.
 
 use aspis_interfaces::aspis::{
     entropy::v1 as randomness,

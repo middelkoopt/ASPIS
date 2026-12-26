@@ -1,10 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The entry of the policy decision point (ADR 0092, proposed; C32). **It isn't
-//! in production's table yet:** no production image has the authorization
-//! service, and ASPIS has no enterprise number to check a realm's certificates
-//! with. The boot test's tables have it (`crate::test_pdp`).
+//! The entry of the policy decision point (ADR 0092, proposed; C32). The boot
+//! test's tables have it: with the real authorization service
+//! (`crate::test_chain`), and with a stand-in for it (`crate::test_pdp`).
+//!
+//! **It isn't in production's table yet.** No production image has the
+//! authorization service, since none has the key service (`super::authz`,
+//! `super::keys`), and ASPIS has no enterprise number to check a realm's
+//! certificates with. Once both are there, the entry is
+//! `pdp(AUTHZ, ENDPOINT)` after that service's, with `fewest_cores`: 3 by
+//! `crate::test_chain`, and 4 for all that a login needs
+//! (`docs/design/node-components.md`, section 5). **Such an entry can't be
+//! critical as well** (check 39 of `aspis-boot`), and ADR 0082, rule 2 wants it
+//! critical once binds need it. That is still to be settled.
 //!
 //! It draws the secret key of its hash maps from the entropy service, so it
 //! waits for that service's gate. It is ready before it has a tree, and answers

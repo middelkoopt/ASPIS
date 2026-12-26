@@ -18,7 +18,7 @@
 //!
 //! In a test build `BEHAVIOR` in its environment can name something else that it
 //! is to do ([`fixed`]), with a key that everybody knows. Without that it is the
-//! service, for the realm of `programs/test-tree`.
+//! service, for the realms of the boot tests.
 //!
 //! | Status | What it says |
 //! |---|---|

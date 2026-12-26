@@ -4,7 +4,8 @@
 //! The stand-in for the authorization service, as a process: `aspis.tree/1`
 //! with its long answers, on the endpoint `tree`, from the realm that the
 //! library makes. It is an entry of the boot test's tables `pdp-serves`,
-//! `pdp-restore` and `pdp-production` (`tools/boot-manifest/src/test_pdp.rs`).
+//! `pdp-sizes`, `pdp-restore`, `pdp-production` and `enforce`
+//! (`tools/boot-manifest/src/test_pdp.rs`).
 //!
 //! 1. It gets the date. A node of the boot tests has no hardware clock, so if
 //!    nobody knows the date yet, this program is the person who confirms one:

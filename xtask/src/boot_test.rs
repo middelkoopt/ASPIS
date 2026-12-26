@@ -8477,8 +8477,11 @@ const PDP_TIMES: Run = Run {
 /// policies and a schema at their limits (C32; ADR 0090, rule 11). It holds its
 /// heap, its stack and its longest turn to bounds, and panics over one. Each of
 /// the questions has to be decided to its end, for which it may take longer here
-/// than on a node. The stand-in makes a tree of that size. The real service
-/// takes one in sets of 64 changes at most, each stored and signed.
+/// than on a node.
+///
+/// **Only the stand-in can do this:** it makes a tree of that size by itself, and
+/// holds back its last page. The real service takes 64 changes in one set at
+/// most, and stores and signs each set.
 const PDP_SIZES: Run = Run {
     name: "pdp-sizes",
     images: Images::PdpSizes,
@@ -8526,8 +8529,10 @@ const PDP_SIZES: Run = Run {
 /// `max-v3` has RNDRRS, which opens the entropy service's gate without a
 /// device.
 ///
-/// [`CHAIN`] has the real service. Only the stand-in can hold back the last page
-/// of a tree, have none at first, and say which epoch comes when.
+/// [`CHAIN`] has the real service. **This row stays on the stand-in,** whose client
+/// says when there is a tree and which epoch it is, for a new run of it too. The
+/// real service has a tree from its founding on, and the same one after a start.
+/// It doesn't fit on the one core of `pdp-serves-1-core` either.
 const PDP_SERVES: Run = Run {
     name: "pdp-serves",
     images: Images::PdpServes,
@@ -8596,8 +8601,9 @@ const PDP_SERVES: Run = Run {
 /// start, and is given up. Then the entropy service is stopped, and the
 /// decision point ends once more, since nobody can say whether a restore came.
 ///
-/// With the real service ([`CHAIN`]) the node would have no realm within that
-/// minute.
+/// It would take restores with the real service ([`CHAIN`]) too, once a realm is
+/// founded. This row stays on the stand-in since it also runs on one core, where
+/// both don't fit, and a founding would add 20 s and say nothing of restores.
 const PDP_RESTORE: Run = Run {
     name: "pdp-restore",
     images: Images::PdpRestore,
@@ -8671,9 +8677,11 @@ const KEYS_WORD: &str = "pdp: its key makes ";
 /// The policy decision point as it will ship: it has no other key than the
 /// entropy service's, and no enterprise number, so that it takes no tree
 /// (ADR 0083, rule 9). It serves all the same, and the root server hears more
-/// than once that it does. No production image has it yet. The stand-in offers it
-/// a tree all the same, which a production build of the real service, with no
-/// number either, never could.
+/// than once that it does. No production image has it yet.
+///
+/// All that this row needs is somebody who offers a tree, so it stays on the
+/// stand-in, which needs no disk and no founding. A production build of the real
+/// service has no number either, and so never a tree to offer.
 const PDP_PRODUCTION: Run = Run {
     name: "pdp-production",
     images: Images::PdpProduction,
@@ -8710,7 +8718,8 @@ const PDP_PRODUCTION: Run = Run {
 /// for people to read.
 ///
 /// The stand-in serves each epoch when the client says so, so that it can count
-/// who is asked about again after which. [`CHAIN`] has the real service.
+/// who is asked about again after which. [`CHAIN`] has the real service, and
+/// counts nobody. This row runs on one core too, where that one doesn't fit.
 const ENFORCE: Run = Run {
     name: "enforce",
     images: Images::Enforce,
