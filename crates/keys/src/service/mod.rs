@@ -129,8 +129,8 @@ pub enum Problem {
     AuthoritiesFull,
     /// Somebody gave the node's identity up.
     Renounced,
-    /// The slot can't be opened: there is no key for it, or another one, or
-    /// the slot was changed.
+    /// The slot can't be opened: this run got no key for it
+    /// ([`Note::NoSlotKey`]), or it was changed ([`Note::NotOpened`]).
     Sealed,
 }
 

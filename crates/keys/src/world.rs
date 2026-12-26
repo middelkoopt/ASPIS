@@ -247,6 +247,16 @@ pub enum Note {
     /// The slot isn't sealed: an earlier test build wrote it. It isn't used,
     /// and stays as it is.
     NotSealed,
+    /// The slot, or what is inside its seal, is of another version. It stays
+    /// as it is.
+    OtherVersion,
+    /// This run got a key for the slot, and the slot doesn't open with it. The
+    /// key comes from the passphrase that opened the disk, so the passphrase
+    /// was right: the slot was changed, or it belongs to another state of the
+    /// disk. It stays as it is.
+    NotOpened,
+    /// This run got no key for the slot, so it wasn't even read.
+    NoSlotKey,
     /// The service has stopped, and why.
     Stopped(crate::service::Problem),
     /// The slot couldn't be marked, so the next start may not know that this

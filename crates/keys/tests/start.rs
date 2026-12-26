@@ -417,11 +417,22 @@ fn is_refused(good: &Disk, slot: &[u8], key: Option<[u8; 32]>, problem: Problem)
         let see = world.see();
         assert!(see.disk == disk, "it was written to");
         assert_eq!(see.searches, 0, "it looks for an identity");
-        // Each problem is told once, and whether the slot is in the open.
+        // Each problem is told once.
         let stopped = see.notes.iter().filter(|n| **n == Note::Stopped(problem));
         assert_eq!(stopped.count(), 1);
-        let open = key.is_some() && slot.starts_with(&[0, 1, 0]);
-        assert_eq!(see.notes.contains(&Note::NotSealed), open);
+        // And so is what a person can do, where one problem has two causes.
+        let why = match (problem, key) {
+            (_, None) => Some(Note::NoSlotKey),
+            (Problem::Sealed, _) => Some(Note::NotOpened),
+            (Problem::UnknownFormat, _) if slot.starts_with(&[0, 1, 0]) => Some(Note::NotSealed),
+            (Problem::UnknownFormat, _) => Some(Note::OtherVersion),
+            _ => None,
+        };
+        let told = see.notes.iter().filter(|n| {
+            use Note::{NoSlotKey, NotOpened, NotSealed, OtherVersion};
+            matches!(n, NoSlotKey | NotOpened | NotSealed | OtherVersion)
+        });
+        assert!(told.eq(&why), "{:?}", see.notes);
         // Without a key it asks for nothing, the slot least of all.
         assert_eq!(see.trace.is_empty(), key.is_none(), "{:?}", see.trace);
     }

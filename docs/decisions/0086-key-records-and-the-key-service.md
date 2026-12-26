@@ -110,12 +110,13 @@ C25's work has six steps, and the first four are built. **A node in QEMU makes i
    - **The checks, in order:** the length, the version, the sealing method, the form of the sealed record, and the tag. Then what is inside: its version, the algorithm, every other field's bounds, the authority against the one that the public key gives ([0070](0070-the-object-id-format.md), rule 8), and the private key against the public one. **Nothing uses the slot's key before the method is known, and nothing looks inside before the tag was right.**
    - **What isn't known or doesn't open is never written over.** The service has then failed for this boot (rule 14), forgets every key, and leaves the slot as it is. It makes no new identity. A mistake there would end the node's. `status` gives a `problem`, and the log says what helps:
 
-   | What is wrong | `problem` |
-   |---|---|
-   | Another version or sealing method, or another version or algorithm inside. **A slot in the open is one of these,** and the log names it | `unknown_format` |
-   | The tag is wrong: the key is another one, or something was changed | `sealed` |
-   | This start brought no key for the slot. Then the service doesn't read the slot at all, and makes no identity for an empty one either | `sealed` |
-   | The record is too long or has no right form, or what is inside a right seal is wrong | `damaged` |
+   | What is wrong | `problem` | What helps |
+   |---|---|---|
+   | Another version or sealing method, or another version or algorithm inside | `unknown_format` | The version of ASPIS that wrote it |
+   | A slot in the open, which an earlier test build wrote | `unknown_format` | Only erasing the disk |
+   | The tag is wrong: something was changed or damaged. **The passphrase was right,** since the slot's key comes from the one that opened the disk (rule 6) | `sealed` | A copy of the disk from before, and erasing it only if there is none |
+   | This start brought no key for the slot. Then the service doesn't read the slot at all, and makes no identity for an empty one either | `sealed` | Another start, with the disk's passphrase |
+   | The record is too long or has no right form, or what is inside a right seal is wrong | `damaged` | As for a wrong tag |
 
    - **Every change of the format raises its version.** A reader that skipped a field it didn't know would lose it at its next write.
 3. **All other keys are in one stored object, the key table.**
@@ -282,7 +283,7 @@ C25's work has six steps, and the first four are built. **A node in QEMU makes i
 - **The format is hard to change** once a node keeps its identity in it: the slot's fields and how they are sealed, the row's layout, what is authenticated, and one wrapping key for each row. The version comes first in both, so a later format can be told from this one. The interfaces, the limits and the number of rows are easy to change until they are published.
 - **A lost slot is a lost identity.** Nothing else holds the genesis key. The node then takes a new one, and enrolls again ([0087](0087-restores-copies-and-a-nodes-new-authority.md)).
 - **One process holds every key of the node.** A bug in it reaches them all. It parses only its three records, its clients' small requests and its servers' answers.
-- **An unknown state of the slot stops the node's identity for that boot.** That is the safe side: the right passphrase, a later version or another copy of the disk may still open it, and after a wrong write nothing would. If nothing opens it, the disk has to be erased, and the node gets a new identity.
+- **An unknown state of the slot stops the node's identity for that boot.** That is the safe side: a later version of ASPIS or an older copy of the disk may still open it, and after a wrong write nothing would. Another passphrase doesn't help, since the disk opened with this one. If nothing opens it, the disk has to be erased, and the node gets a new identity.
 - **Tested in QEMU:** a first boot and a second one of the same disk, a restart of the service and of the storage server, a node without physical entropy, and a client that has a key for every purpose, on 1, 4 and 8 cores; and a slot in the open and a changed one, which are refused and stay as they are, on 4 cores; all with test keys ([0036](0036-qemu-configuration-and-test-builds.md), rules 5 and 6). The clients verify each signature themselves. The one with a key for every purpose checks each of the six signatures with each of the six keys: the right six are good, and the other 30 aren't.
 - **A realm's root key in QEMU** (C35), on 4 cores, on 1 and on 8. A key is made, signs, is saved on a second disk, read back, checked and ended, and its file gives the same key again. A second client is refused by every method. The key goes when its client is stopped, when the service starts again and when the machine was resumed. A wrong recovery key and a changed file get the same answer, `bad_file`.
   - **A search of the machine's whole memory** finds pieces of the key while it is open. Its recovery key is then in one place, where the client keeps it: the service has just had it in a message, and has no copy left. After the last session it finds none, of this key or of the one whose client was stopped, and none of the recovery keys. Neither disk has any of them in the open, and nor has the log. The test build's own stock of keys, which is in its image, isn't counted.

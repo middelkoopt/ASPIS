@@ -179,6 +179,24 @@ impl Watcher for Outside<'_> {
                 ERROR,
                 "the stored identity isn't encrypted: an old test build wrote it, and only a new disk helps (erase-node)"
             ),
+            Note::OtherVersion => fixed!(
+                LOG,
+                ERROR,
+                "the stored identity stays as it is: the version of ASPIS that wrote it can still read it"
+            ),
+            Note::NotOpened => {
+                fixed!(
+                    LOG,
+                    ERROR,
+                    "the passphrase was right, but the stored identity doesn't open: it was changed or damaged, or is from another state of this disk"
+                );
+                older_copy();
+            }
+            Note::NoSlotKey => fixed!(
+                LOG,
+                ERROR,
+                "this start brought no key for the node's identity, so nothing was read or changed: start the node again, with the passphrase of its disk"
+            ),
             Note::NothingFound => fixed!(LOG, NOTICE, "a search found no key"),
             Note::Stopped(problem) => stopped(problem),
             Note::MarkNotStored => fixed!(
@@ -200,10 +218,28 @@ impl Watcher for Outside<'_> {
     }
 }
 
+/// What helps if the slot was changed. **Erasing is the last way,** since it
+/// can't be undone.
+fn older_copy() {
+    fixed!(
+        LOG,
+        ERROR,
+        "nothing was written to it: a copy of this disk from before may still be good"
+    );
+    fixed!(
+        LOG,
+        ERROR,
+        "only if there is none: erase-node gives the disk a new start, and all that is on it is lost, this identity too"
+    );
+}
+
 fn stopped(problem: Problem) {
     match problem {
         Problem::NewMachine => fixed!(LOG, WARNING, "this machine is a copy: no more signatures"),
-        Problem::Damaged => fixed!(LOG, ERROR, "the stored identity is damaged"),
+        Problem::Damaged => {
+            fixed!(LOG, ERROR, "the stored identity is damaged");
+            older_copy();
+        }
         Problem::UnknownFormat => {
             fixed!(
                 LOG,
@@ -211,18 +247,12 @@ fn stopped(problem: Problem) {
                 "the stored identity has a format of another version"
             )
         }
-        Problem::Sealed => {
-            fixed!(
-                LOG,
-                ERROR,
-                "the stored identity can't be opened, and stays as it is: it needs the passphrase of this disk"
-            );
-            fixed!(
-                LOG,
-                ERROR,
-                "if that is lost, erase-node gives the disk a new start, without this identity"
-            )
-        }
+        // A note has said why, and what helps.
+        Problem::Sealed => fixed!(
+            LOG,
+            ERROR,
+            "the node has no identity in this run, and gives no key"
+        ),
         Problem::NoKeyFound => fixed!(LOG, ERROR, "the searches find no key"),
         Problem::AuthoritiesFull => {
             fixed!(LOG, ERROR, "the disk has no room for another identity")

@@ -114,6 +114,7 @@ impl<W: World, S: Scheme> Keys<W, S> {
     /// one.
     fn ask(&mut self) -> Result<Next, Trouble> {
         if self.slot_key().is_none() {
+            self.world.note(Note::NoSlotKey);
             self.fail(Problem::Sealed);
             return Ok(Next::Sleep);
         }
@@ -145,8 +146,12 @@ impl<W: World, S: Scheme> Keys<W, S> {
     pub(super) fn decide(&mut self) -> Result<Next, Trouble> {
         let record = self.read_slot().map_err(|_| Trouble::Offline)?;
         let slot = found::<S>(record.as_ref(), self.slot_key());
-        if matches!(slot, Err(SlotError::Unknown(Unknown::Sealing(0)))) {
-            self.world.note(Note::NotSealed);
+        // What helps differs where the problem's number doesn't.
+        match slot {
+            Err(SlotError::Unknown(Unknown::Sealing(0))) => self.world.note(Note::NotSealed),
+            Err(SlotError::Unknown(_)) => self.world.note(Note::OtherVersion),
+            Err(SlotError::Sealed) => self.world.note(Note::NotOpened),
+            _ => {}
         }
         let slot = slot.map_err(|e| match e {
             SlotError::Unknown(_) => Problem::UnknownFormat,

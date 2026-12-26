@@ -3508,9 +3508,12 @@ const KEYS_CHANGED: Run = Run {
     name: "keys-refused",
     args: "root.keys.test-key=4 root.signs.refused=sealed",
     require: &[
-        "keys: the stored identity can't be opened, and stays as it is: it needs the passphrase \
-         of this disk",
-        "keys: if that is lost, erase-node gives the disk a new start, without this identity",
+        "keys: the passphrase was right, but the stored identity doesn't open: it was changed or \
+         damaged, or is from another state of this disk",
+        "keys: nothing was written to it: a copy of this disk from before may still be good",
+        "keys: only if there is none: erase-node gives the disk a new start, and all that is on \
+         it is lost, this identity too",
+        "keys: the node has no identity in this run, and gives no key",
         "shutdown: keys: finished, after ",
     ],
     reject: &[
