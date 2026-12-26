@@ -198,8 +198,8 @@ impl Floods {
     }
 }
 
-/// How long the three have to make their documents.
-const STARTS_MS: u64 = 60_000;
+/// How long the three have to make their documents, which took 18 s on a laptop.
+const STARTS_MS: u64 = 120_000;
 
 /// The pictures, the batches and the texts so far.
 pub fn done() -> [u64; 3] {

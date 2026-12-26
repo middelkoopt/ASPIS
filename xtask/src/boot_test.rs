@@ -6509,6 +6509,7 @@ const SCREEN: Run = Run {
     ],
     reject: SCREENS_REJECT,
     script: &[
+        HAS_THE_SCREEN,
         ("test-screen: there is no root document yet", DUMP_CONSOLE),
         ("test-screen: its picture is on the screen", DUMP_PICTURE),
         ("test-screen: the kernel has logged a fault", DUMP_LOGGED),
@@ -6522,6 +6523,10 @@ const SCREEN: Run = Run {
     qemu: &["-no-shutdown"],
     ..EMPTY
 };
+/// The first step of these rows, which waits for the boot alone: that may take
+/// most of a step's time on a slow machine. The stand-in says it before all else.
+const HAS_THE_SCREEN: (&str, &str) = ("test-screen: it has the screen, ", "");
+
 /// Writes QEMU's picture of the screen into the run's directory.
 macro_rules! dump {
     ($name:literal) => {
@@ -6562,6 +6567,7 @@ const SCREEN_NOBODY: Run = Run {
         "display-svg: it has the display",
     ],
     script: &[
+        ("ready display-svg run 1", ""),
         ("test-screen: it has the screen, and shows nothing", ""),
         ("ever:boot complete: 3 entries", DUMP_CONSOLE),
         ("ever:boot complete: 3 entries", "poweroff"),
@@ -6583,7 +6589,10 @@ const SCREEN_LARGE: Run = Run {
         "test-screen: one of 65600 is refused by its client: malformed",
         "ready test-screen run 1",
     ],
-    script: &[("test-screen: its picture is on the screen", "")],
+    script: &[
+        HAS_THE_SCREEN,
+        ("test-screen: its picture is on the screen", ""),
+    ],
     look: None,
     picture: Some(screens::large),
     end: End::Line("boot complete: 3 entries"),
@@ -6640,6 +6649,7 @@ const SCREEN_RESTARTS: Run = Run {
         "display-svg: a batch of the console's text was refused",
     ],
     script: &[
+        HAS_THE_SCREEN,
         ("test-screen: beat 3 ", dump!("first")),
         ("test-screen: beat 5 ", "restart bootfb"),
         ("ended bootfb run 1: ", ""),
@@ -6698,10 +6708,18 @@ const SCREEN_FLOOD: Run = Run {
         "test-screen: the floods have begun",
         "test-screen: the floods drew ",
     ],
-    script: &[(
-        "test-screen: the pad is up for a picture of it",
-        dump!("pad"),
-    )],
+    // The three make their documents before the floods begin, in 18 s on a
+    // laptop. The stand-in itself waits 120 s for that.
+    script: &[
+        HAS_THE_SCREEN,
+        ("test-screen: the floods have begun", ""),
+        (
+            "test-screen: the pad is up for a picture of it",
+            dump!("pad"),
+        ),
+    ],
+    limit_s: LONG,
+    script_step: WHOLE_BOOT,
     look: Some(|_| screens::the_pad_in_a_flood(&out().join("run-screen-flood"))),
     end: End::Line("test-screen: the attention key was heard each time"),
     off_within_s: 0,
@@ -6716,6 +6734,7 @@ const SCREEN_DARK: Run = Run {
     when: When::Nightly,
     args: "root.test-screen.does=draw",
     script: &[
+        HAS_THE_SCREEN,
         ("test-screen: its picture is on the screen", DUMP_PICTURE),
         ("ever:boot complete: 3 entries", "stop display-svg"),
         ("ended display-svg run 1: stopped", ""),
@@ -6741,6 +6760,7 @@ const SCREEN_STILL: Run = Run {
     when: When::Nightly,
     args: "root.test-screen.does=still",
     script: &[
+        HAS_THE_SCREEN,
         ("test-screen: its picture is on the screen", ""),
         ("ever:boot complete: 3 entries", "restart bootfb"),
         ("ended bootfb run 1: stopped", ""),
@@ -6824,6 +6844,10 @@ const SCREEN_FULL: Run = Run {
         ("test-screen: every limit is reached", "jobs"),
         ("jobs of test-screen: ", "poweroff"),
     ],
+    // The texts of the window manager's part take 19 s on a laptop, and those
+    // of the clients 29.
+    limit_s: LONG,
+    script_step: WHOLE_BOOT,
     look: None,
     end: End::Off(OPERATOR),
     off_within_s: 60,
