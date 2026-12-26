@@ -276,7 +276,7 @@ What was read, on 2026-12-24:
     - They come with the ordinary bind, in the arm `tokens` of its credentials, by `aspis.bind/1` 1.1 ([0072](0072-the-bind-interface-and-bootstrap-binding.md), rules 1 and 4). A request with the three longest tokens has 28,308 octets without its header, and a renewal 27,622.
     - `word` gives the manager's word (rule 6). It needs no credentials.
     - The answer to a bind has the session's number, and the value of the node's count at which the session ends without a renewal.
-    - **`renew` shows new tokens for that number.** It works only through the same bind capability, and for the same person and the same program. The manager first looks what became of the session's own paths, so a new token brings back nobody whose session is over. Then it checks the tokens, and asks the whole question again. A refusal leaves the session as it was, until its old end.
+    - **`renew` shows new tokens for that number.** It works only through the same bind capability: any other number is `session_ended`. And it works only for the same person and the same program: for others it is `bind_refused`, and the session goes on. The manager first looks what became of the session's own paths, so a new token brings back nobody whose session is over. Then it checks the tokens, and asks the whole question again. A refusal leaves the session as it was, until its old end.
     - Of the program's side there is `TokenBinder` in `crates/session`. It asks for the word, has the program make a proof, and tries once more if the word is another one by then. It never sends one proof twice, since the manager may have used it up.
 
 25. **A bind with tokens, in this order.** *Built, in `crates/enforce`.*
@@ -284,7 +284,7 @@ What was read, on 2026-12-24:
     2. The manager learns the newest tree and the realm's token keys from the PDP (`newest` and `realm` of `aspis.pdp/1`; [0092](0092-the-node-pdp-and-the-policy-service.md), rule 14, proposed). If it can't, the bind ends here, and the tokens weren't looked at.
     3. **The WIT, the access token, the proof** (rules 7 to 9).
     4. **The proof is noted as used before anybody is asked about the person.** So a bind that fails later has used it up too.
-    5. The program itself has to be a principal of the tree that isn't revoked. The PDP isn't told of the program, so it can't say.
+    5. The program itself has to have a principal's record in the tree, and one that isn't revoked. The PDP isn't told of the program, so it can't say.
     6. **The question:** may this person do each of these methods to this object, as the object is now? `discover` comes first. All batches are sent, whatever the first one says ([0072](0072-the-bind-interface-and-bootstrap-binding.md), rule 3).
     7. A permit from an older tree than the newest one that the manager knows doesn't count ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 8, proposed).
     8. The session opens, tagged with everything that the answer rests on, the person and the program always among it.
@@ -299,14 +299,16 @@ What was read, on 2026-12-24:
     |---|---|
     | One of the session's paths was newly revoked, alone or with a whole branch | Ends it at once |
     | The same, but all that was revoked is exactly principals whom an attribute of the object names, none of them the session's person, its program or this node | Asks again |
-    | A path changed or is gone without a marker; a static policy or the schema changed; an attribute of the object or what it is in changed; a directory was moved or taken away and the object is in one | Asks again, first about sessions whose own person or program changed |
+    | The program's own record is gone from the tree, without a marker. The PDP isn't told of the program, so asking it would help nobody | Ends it at once |
+    | Any other path is gone without a marker, or a path changed; a static policy or the schema changed; an attribute of the object or what it is in changed; a directory was moved or taken away and the object is in one | Asks again, first about sessions whose own person or program changed |
+    | The PDP answers from another tree than the newest one that it had named | Learns the newest tree anew. Until then no session does anything |
     | A new tree in which nothing of that happened | Nothing. The session goes on, once the manager has looked |
     | The permit's `expires` has come | Asks again |
     | A key that signed its tokens is no longer the realm's | Ends it |
     | Its tokens have ended, and nobody renewed it | Ends it, at the first end of the two with the leeway that the check itself has (rule 7) |
 
     - **Two of these are the project owner's decisions.** Of 2026-12-24: when somebody is removed whom only an attribute names, such as a file's owner, the manager asks again about the sessions of others on that file, keeps each if the answer is still yes, and ends it only on a no. Of 2026-12-25: while a manager asks again, the session does nothing new, and it ends if no answer comes in time. The times themselves are Claude's defaults (rule 27).
-    - **After a yes** the new answer's tags take the place of the old ones. **After a no** the session ends, with all its badges.
+    - **After a yes** the new answer's tags take the place of the old ones, and need no more room than the difference. If there is no room for that difference (rule 28), the manager couldn't notice what becomes of the permit, so that session ends all the same. **After a no** the session ends, with all its badges.
     - What was revoked already when the last yes was given ends nothing again.
     - A session that a method of another session makes acts with the same tokens. It is asked about at its first use, and ends with them. Only the bound session can be renewed, and that renews the others.
     - The client hears `expired` where a time was over, and `revoked` otherwise. If the session ended while the manager was idle, its capability is gone, and the client hears `unknown`. For all three it does the same: it binds anew.
@@ -314,23 +316,24 @@ What was read, on 2026-12-24:
     - *Open:* **a suspended program isn't noticed.** The PDP is asked about the person, and a suspension is only a change of the program's record. So a program that is suspended while a person uses it goes on, and may bind again, until its WIT ends. A removed one ends at once.
     - *Open:* the project owner's decision that a **suspended** owner closes nothing to others is built on another branch. The managers' check needs no change for it, by reading, and a joined test is owed.
 
-27. **While the manager asks, and when nobody answers.** *Built. The times are Claude's defaults, each a constant in `crates/enforce/src/limits.rs`.*
+27. **While the manager asks, and when nobody answers.** *Built. The times are Claude's defaults, each a constant in `crates/enforce/src/limits.rs`, but for the one that is the realm's.*
 
     | Time | Value |
     |---|---|
     | From a new tree, or whatever else made the manager ask, to an answer. Then the session ends. A later tree doesn't begin the time anew | 60 s |
     | The same after a permit's `expires`, since each second would be access that nobody gave | 10 s |
-    | Since somebody last confirmed that the tree is the newest one. Then every session ends | 600 s |
+    | Since somebody last confirmed that the tree is the newest one. Then every session ends, and nobody new gets in | The realm's choice, from 2 minutes to 24 hours, and 600 s if it chose nothing (the project owner's decision of 2026-12-22) |
     | Between two questions whether that is still so | 60 s |
-    | For one call to the PDP; for a new session with it | 5 s; 1 s |
-    | For a whole bind; for one use of a session | 10 s; 2 s |
+    | For one call to the PDP; for a new session with it, its eventcount included | 5 s; 1 s |
+    | After which a bind begins no further call; the same for one use of a session | 10 s; 2 s |
 
-    - **While it asks, a session does nothing.** A request that comes on it has its own session asked about first, for up to 2 seconds. If there is no answer by then, the client gets `overloaded` with a time to wait, and nothing ran. So the manager holds no request: the client's runtime comes again by itself, a few times and never past its deadline. No other badge of the session is given out meanwhile either. What the client holds already, such as mapped memory, stays until the answer.
-    - **A PDP that is away lets nobody new in.** An open session goes on as long as no newer tree and nothing else makes the manager ask, until its tokens end or the 600 seconds are over.
-    - **It takes at most a fifth of the manager's time.** After a call without an answer the manager waits four times as long as the call took, between 1 and 5 seconds, before it asks again. Everybody else is served meanwhile.
+    - **While it asks, a session does nothing.** A request that comes on it has its own session asked about first. No further call begins after 2 seconds. If there is no answer by then, the client gets `overloaded` with a time to wait, and nothing ran. So the manager holds no request: the client's runtime comes again by itself, a few times and never past its deadline. No other badge of the session is given out meanwhile either. What the client holds already, such as mapped memory, stays until the answer.
+    - **The last call may still take its 5 seconds.** So one use of a session can keep the manager for up to 7 seconds, and one bind for up to 15, with a second more if the time service has to be asked for the date. A manager with one thread serves nobody else meanwhile. A call isn't cut shorter, since a hard question takes the PDP up to 4 seconds, and would never be answered then.
+    - **A PDP that is away lets nobody new in.** An open session goes on as long as no newer tree and nothing else makes the manager ask, until its tokens end or the realm's time without a confirmation is over. What the PDP says to one client's bind, such as `overloaded`, is nothing to the open sessions of others.
+    - **A PDP that ended or hangs takes at most a fifth of the manager's time.** After a call without an answer the manager waits four times as long as the call took, at least 1 second and at most 20, before it asks again. Everybody else is served meanwhile. The price is that nobody new may get in for up to 20 seconds after a PDP that hung is well again. If the PDP itself says how long to wait, the manager waits that long, and never more than 5 seconds.
     - After a new run of the PDP, whatever is in a directory is denied to new binds until the directories' manager has said again where they are ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 4, proposed). **An open session on such a thing is asked about too, and ends if that manager wasn't quicker.** *Open, for L8:* how the name service gets there first.
     - **A node without a date** opens no session with tokens and renews none (rule 7). An open session keeps the end that was worked out when it was opened, as a value of the node's count, which no change of the date moves.
-    - *Open:* **the 600 seconds don't follow the realm's own choice.** A realm may choose 2 minutes to 24 hours. With less, the PDP refuses new binds sooner, and open sessions still have up to 600 seconds, which [0016](0016-authorization-sparse-merkle-tree.md), rule 7 allows. With more, sessions end and binds stop after 600 seconds all the same. That is a yes too few. `aspis.pdp/1` would have to say what the realm chose.
+    - **How long a tree stands is the realm's choice for open sessions too.** `newest` of `aspis.pdp/1` says it, so a manager hears of another choice with the tree that brings it.
 
 28. **What a manager keeps.** *Built. The numbers are Claude's defaults, and a manager may have its own.*
 
@@ -338,11 +341,13 @@ What was read, on 2026-12-24:
     |---|---|
     | Checked WITs, about 45 KB each with the key ready | 16 |
     | Checked access tokens, up to 4 KB each | 64 |
-    | Used proofs, of all programs and of one | 2,048 and 512 |
+    | Used proofs: places that all bind grants share; that one grant can use; that each grant has for itself, beside the shared ones | 2,048; 512; 32 |
     | Sessions that were bound with tokens | 256 |
     | Different paths of the tree, over all sessions | 4,096 |
     | The same, counted for each session | 32,768 |
 
+    - **Used proofs are counted by the bind grant, never by the program's key.** A program can have a key for each of its instances, and a bind that fails uses up its proof too. By the key, one program with four keys could have filled the memory, and kept everybody else from binding and from renewing. With 32 places of its own, which come free again after 3 minutes at most, a grant can always bind and renew a little.
+    - **A question has as many calls as the time of rule 27 allows.** For an object with very many attributes only a few methods fit into one call. If all of them take more than 10 seconds, that bind never succeeds, and hears `overloaded`. The client can bind for fewer groups.
     - **What doesn't fit is refused,** with `resource_limit`. The one memory that forgets by itself is that of checked tokens, and such a token is just checked again.
     - A checked token is remembered by its hash. At each bind the manager still looks whether it holds now, and whether its key is still the realm's.
     - The library has no clock, draws nothing and knows no kernel. The manager gives it the node, the PDP and its own objects. **It reads an object's attributes anew each time, and notes by itself which principals they name.** So no manager can forget to say that somebody is an owner.
