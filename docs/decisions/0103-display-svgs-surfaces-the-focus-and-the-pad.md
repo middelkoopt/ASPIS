@@ -22,7 +22,7 @@ Three things make this harder than it looks:
 
 - **The logic,** tested on the host: `crates/display-svg` (`aspis-display-svg`), with the server's side of both interfaces over the call runtime, the documents of [0104](0104-the-svg-profile-and-the-documents-tree.md) in it, and all that is on the screen as one picture in memory: the surfaces, the kernel's text, the pointer and the text cursor.
 - **The program,** `programs/display-svg`, which draws on QEMU's screen in the boot tests ([0036](0036-qemu-configuration-and-test-builds.md), rule 5). There a program of the tests, `programs/test-screen`, is dm and its clients in one, and presses the keys itself. **No production image has the program yet.** It gets there with dm.
-- **Still to come:** the keys of real devices, for which the program has a place already ([0100](0100-input-from-keyboards-and-pointers.md)), and dm.
+- **Still to come:** the keys of real devices, for which the program has a place already ([0100](0100-input-from-keyboards-and-pointers.md)), and dm. Its logic is there, `crates/dm` ([0106](0106-dm-pads-and-keys.md)), and is tested on the host against this logic. The program around it isn't.
 
 **Terms.** A **surface** is one rectangle of Display SVG's with a document of its own. A **pad** in this record is dm's surface for a passphrase, and not one of its transcripts. A **press** is one press of the attention key. A **batch** is a list of operations that change a document. A **frame** is one picture of the whole screen.
 
