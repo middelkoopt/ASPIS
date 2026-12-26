@@ -170,9 +170,8 @@ pub struct Identity {
     /// start.
     pub incarnation: u32,
     /// The volume had another authority that nobody can name any more, since
-    /// it was restored without its genesis slot. **The key service doesn't
-    /// say this yet** (C25). It then says incarnation 1 and no `former`, as
-    /// on a first start.
+    /// it was restored without its genesis slot. The key service then says
+    /// incarnation 1 and no `former`, as on a first start, and says this too.
     pub lost_slot: bool,
 }
 

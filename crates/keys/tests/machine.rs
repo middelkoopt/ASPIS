@@ -96,6 +96,8 @@ struct Judge {
     named: BTreeSet<(EmergencyDigest, String)>,
     /// The one that the slot had when it was last looked at.
     emergency: Option<(EmergencyDigest, String)>,
+    /// A slot with an identity was taken away.
+    lost: bool,
     /// The random octets of every signature.
     used: BTreeSet<Vec<u8>>,
     /// The identity was given up, and the answer said so.
@@ -118,6 +120,7 @@ impl Judge {
             secrets: BTreeMap::new(),
             named: BTreeSet::new(),
             emergency: None,
+            lost: false,
             used: BTreeSet::new(),
             renounced: None,
             asked: None,
@@ -224,6 +227,7 @@ impl Judge {
         // emergency key that nobody named for its realm, and none loses it but
         // to another realm.
         if let Some(slot) = sim.disk.slot() {
+            assert_eq!(slot.lost_slot, self.lost, "of {:?}", slot.authority());
             let realm = slot.realm.as_ref().map(|r| r.as_str());
             let is = |e: &aspis_keys::Emergency| (*e.key.digest(), e.realm.as_str().to_string());
             let has = slot.emergency.as_ref().map(is);
@@ -777,6 +781,7 @@ fn between_boots(rng: &mut Rng, judge: &mut Judge) {
         4 => sim.generation = Some([rng.below(3) as u8; 16]),
         5 => sim.generation = None,
         6 => {
+            judge.lost |= !sim.disk.slot[0].is_empty();
             sim.disk.set_slot(Vec::new());
             judge.emergency = None;
             judge.damaged.clear();

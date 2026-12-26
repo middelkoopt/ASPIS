@@ -512,6 +512,7 @@ impl<W: World, S: Scheme> manage::Server for On<'_, W, S> {
             realm: s.realm.as_ref().map(|r| Str::Borrowed(r.as_str())),
             root_key: s.root_key,
             emergency: s.emergency.as_ref().map(|d| Array(Seq::Slice(d))),
+            lost_slot: s.lost_slot,
             unknown_: u(),
         })
     }

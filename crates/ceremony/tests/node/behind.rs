@@ -119,7 +119,7 @@ impl KeyService for Behind {
                 node,
                 former: status.former,
                 incarnation: status.incarnation,
-                lost_slot: false,
+                lost_slot: status.lost_slot,
             })
         })?;
         self.files.sim().identity = identity;

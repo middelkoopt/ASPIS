@@ -35,7 +35,7 @@ t-emergency--key---len = len32
     ; constraint: at most 1216
 
 ; genesis_record
-t-genesis-record = u16 t-sealing t-algorithm uuid t-genesis-record--private-key t-genesis-record--public-key t-genesis-record--wrapping-keys t-genesis-record--incarnation u64 bool t-genesis-record--former t-genesis-record---tail
+t-genesis-record = u16 t-sealing t-algorithm uuid t-genesis-record--private-key t-genesis-record--public-key t-genesis-record--wrapping-keys t-genesis-record--incarnation u64 bool t-genesis-record--former bool t-genesis-record---tail
 t-genesis-record--private-key = t-genesis-record--private-key---len *416OCTET
     ; constraint: exactly t-genesis-record--private-key---len octets
 t-genesis-record--private-key---len = len32
@@ -89,15 +89,15 @@ t-genesis-record--emergency---body = t-emergency
     ; constraint: exactly t-genesis-record--emergency---len octets
 t-genesis-record--next = %x00.11 %x00.00.00.01 u8
 t-genesis-record---unknown = t-genesis-record---unknown-tag octets
-t-genesis-record---unknown-tag = %x00 %x12-FF / %x01-FF OCTET
-    ; constraint: at least 18
+t-genesis-record---unknown-tag = %x00 %x13-FF / %x01-FF OCTET
+    ; constraint: at least 19
 t-genesis-record---tail = tail-count *t-genesis-record---opt
     ; constraint: ascending tags
     ; constraint: exactly tail-count t-genesis-record---opt elements
 t-genesis-record---opt = t-genesis-record--disk-serial / t-genesis-record--vm-generation / t-genesis-record--key-table / t-genesis-record--realm / t-genesis-record--emergency / t-genesis-record--next / t-genesis-record---unknown
 
 ; genesis_record, strict
-r-genesis-record = u16 t-sealing t-algorithm uuid r-genesis-record--private-key r-genesis-record--public-key r-genesis-record--wrapping-keys r-genesis-record--incarnation u64 bool r-genesis-record--former r-genesis-record---tail
+r-genesis-record = u16 t-sealing t-algorithm uuid r-genesis-record--private-key r-genesis-record--public-key r-genesis-record--wrapping-keys r-genesis-record--incarnation u64 bool r-genesis-record--former bool r-genesis-record---tail
 r-genesis-record--private-key = r-genesis-record--private-key---len *416OCTET
     ; constraint: exactly r-genesis-record--private-key---len octets
 r-genesis-record--private-key---len = len32

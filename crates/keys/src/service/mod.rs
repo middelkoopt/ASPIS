@@ -243,6 +243,9 @@ pub struct Status {
     pub root_key: bool,
     /// The digest of the emergency public key that is stored, if there is one.
     pub emergency: Option<EmergencyDigest>,
+    /// Whether the volume had an authority that nobody can name, since its
+    /// slot was gone. False if `node` is absent.
+    pub lost_slot: bool,
 }
 
 /// A row of `list`'s answer.
@@ -395,6 +398,7 @@ const NOBODY: Status = Status {
     realm: None,
     root_key: false,
     emergency: None,
+    lost_slot: false,
 };
 
 impl<W: World, S: Scheme> Keys<W, S> {
@@ -500,6 +504,7 @@ impl<W: World, S: Scheme> Keys<W, S> {
             emergency: slot
                 .and_then(|s| s.emergency.as_ref())
                 .map(|e| *e.key.digest()),
+            lost_slot: slot.is_some_and(|s| s.lost_slot),
         }
     }
 

@@ -35,9 +35,10 @@ m-status--results--emergency = %x22 %s"emergency" %x22 ":" m-status--results--em
 m-status--results--emergency---value = "[" m-status--results--emergency---value---elem 31( "," m-status--results--emergency---value---elem ) "]"
 m-status--results--emergency---value---elem = json-uint
     ; constraint: at most 255
+m-status--results--lost-slot = %x22 %s"lost_slot" %x22 ":" json-bool
 m-status--results---unknown = %x22 "@" m-status--results---unknown-tag %x22 ":" json-bytes
 m-status--results---unknown-tag = json-uint
-    ; constraint: in 16..65535
+    ; constraint: in 17..65535
 m-status--results---unknowns = m-status--results---unknown *( "," m-status--results---unknown )
 m-status--results---a1 = "," m-status--results--sealing m-status--results---a2
 m-status--results---a2 = "," m-status--results--detects m-status--results---a3
@@ -53,7 +54,8 @@ m-status--results---a11 = [ "," m-status--results--former ] m-status--results---
 m-status--results---a12 = [ "," m-status--results--realm ] m-status--results---a13
 m-status--results---a13 = "," m-status--results--root-key m-status--results---a14
 m-status--results---a14 = [ "," m-status--results--emergency ] m-status--results---a15
-m-status--results---a15 = *1( "," m-status--results---unknowns )
+m-status--results---a15 = "," m-status--results--lost-slot m-status--results---a16
+m-status--results---a16 = *1( "," m-status--results---unknowns )
     ; constraint: ascending m-status--results---unknown-tag
 m-status--reply = %s"ok" [ SP m-status--results ] / outcome-word SP error-ref
 

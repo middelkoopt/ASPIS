@@ -475,6 +475,7 @@ fn a_client_waits_for_the_key_and_signs() {
     assert_eq!(s.detects, manage::types::Signs::DISK_SERIAL);
     assert_eq!(s.sealing, manage::types::u2::Sealing::NONE);
     assert!(s.node.is_some() && s.problem.is_none() && s.realm.is_none());
+    assert!(!s.lost_slot && s.former.is_none());
 }
 
 /// The grant's role says which key a session is of, and nothing else does.

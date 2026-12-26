@@ -321,6 +321,46 @@ fn a_first_boot_makes_an_identity() {
     assert_eq!(renew, pieces.last().unwrap() + 1);
 }
 
+/// What `status` says of a lost slot is so of every later identity, and it is
+/// what tells the first one apart from a first start's.
+#[test]
+fn a_lost_slot_is_told_by_every_later_identity() {
+    let first = World::new(41);
+    let mut keys = first.start(true);
+    assert!(!keys.status().lost_slot, "nobody has looked yet");
+    settle(&mut keys);
+    assert!(!keys.status().lost_slot);
+    drop(keys);
+    // Nor does another machine lose it.
+    first.reboot();
+    first.sim().serial = Some(b"DISK-9".to_vec());
+    let mut keys = first.start(true);
+    let status = settle(&mut keys);
+    assert_eq!((status.incarnation, status.lost_slot), (2, false));
+
+    let before = before(42);
+    before.world.sim().disk.set_slot(Vec::new());
+    let mut keys = before.world.start(true);
+    assert!(!keys.status().lost_slot, "it tells no node yet");
+    let status = settle(&mut keys);
+    // But for this, it looks like a first start.
+    assert_eq!((status.incarnation, status.former), (1, None));
+    assert!(status.lost_slot);
+    drop(keys);
+    before.world.reboot();
+    let mut keys = before.world.start(true);
+    let again = settle(&mut keys);
+    assert_eq!((again.node, again.boots), (status.node, 2));
+    assert!(again.lost_slot);
+    drop(keys);
+    before.world.reboot();
+    before.world.sim().serial = Some(b"DISK-9".to_vec());
+    let mut keys = before.world.start(true);
+    let later = settle(&mut keys);
+    assert_eq!((later.incarnation, later.former), (2, status.node));
+    assert!(later.lost_slot);
+}
+
 /// The counters came back from a backup, and the slot didn't.
 #[test]
 fn a_volume_without_its_slot_gets_a_new_identity() {

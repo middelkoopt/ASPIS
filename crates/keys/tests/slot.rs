@@ -43,6 +43,7 @@ fn full() -> Fields {
         ),
         ("must_renew", vec![1]),
         ("former", formers),
+        ("lost_slot", vec![1]),
         ("tail", tail(&full_tail())),
     ])
 }
@@ -120,7 +121,7 @@ fn the_format_is_the_one_written_by_hand() {
             "wrapping_keys" | "former" | "tail" => *value = vec![0; 4],
             "incarnation" => *value = vec![0, 0, 0, 1],
             "boots" => *value = vec![0; 8],
-            "must_renew" => *value = vec![0],
+            "must_renew" | "lost_slot" => *value = vec![0],
             _ => {}
         }
     }
@@ -146,6 +147,7 @@ fn a_slot_reads_back() {
     assert_eq!(slot.signs.vm_generation, Some([0x77; 16]));
     assert_eq!(slot.key_table, Some(id(0x1_0001, 5)));
     assert_eq!(slot.realm.as_ref().unwrap().as_str(), REALM);
+    assert!(slot.lost_slot);
     assert!((0..8).all(|row| slot.wrapping_keys.get(row).is_some()));
     assert_eq!(slot.emergency, None);
     assert!(encoded(&slot).unwrap() == golden("slot-full"));
@@ -168,6 +170,7 @@ fn a_slot_reads_back() {
     assert_eq!(slot.incarnation, NonZeroU32::MIN);
     assert!((0..9).all(|row| slot.wrapping_keys.get(row).is_none()));
     assert_eq!((slot.key_table, slot.boots), (None, 0));
+    assert!(!slot.lost_slot);
     assert!(encoded(&slot).unwrap() == golden("slot-first"));
 }
 
@@ -270,6 +273,7 @@ fn each_field_is_checked() {
         // Not more than the 16 former ones.
         ("incarnation", vec![0, 0, 0, 16], Malformed),
         ("must_renew", vec![2], Malformed),
+        ("lost_slot", vec![2], Malformed),
         ("former", formers(&[own]), Malformed),
         ("former", formers(&[Uuid::from_octets([1; 16])]), Malformed),
         (
@@ -288,7 +292,7 @@ fn each_field_is_checked() {
         ("tail", realm("none.invalid"), Malformed),
         ("tail", optional(15, long(b"realm\xff.test")), Malformed),
         // A field of a later minor, which would have a later format too.
-        ("tail", tail(&[(18, vec![1])]), Malformed),
+        ("tail", tail(&[(19, vec![1])]), Malformed),
         // The next key's row is one of the eight, in one octet.
         ("tail", tail(&[(17, vec![8])]), Malformed),
         ("tail", tail(&[(17, vec![255])]), Malformed),
@@ -334,6 +338,7 @@ fn each_field_is_checked() {
         ("incarnation", vec![0xff; 4]),
         ("boots", vec![0xff; 8]),
         ("must_renew", vec![0]),
+        ("lost_slot", vec![0]),
         ("former", formers(&[former(1)])),
         ("tail", optional(12, long(b"x"))),
         ("tail", tail(&[])),
@@ -402,7 +407,7 @@ fn lengths_are_bounded() {
     }
 }
 
-/// What a slot takes: 2,820 octets at first, 5,179 at most.
+/// What a slot takes: 2,821 octets at first, 5,180 at most.
 #[test]
 fn a_slot_is_far_under_its_bound() {
     let label = "a".repeat(63);
@@ -417,9 +422,9 @@ fn a_slot_is_far_under_its_bound() {
         golden("row-operational").len(),
         golden("row-tree").len(),
     );
-    assert_eq!(golden("slot-first").len(), 2_820);
-    assert_eq!(encoded(&full_slot(&realm)).unwrap().len(), 3_693);
-    assert_eq!(most.len(), 5_179);
+    assert_eq!(golden("slot-first").len(), 2_821);
+    assert_eq!(encoded(&full_slot(&realm)).unwrap().len(), 3_694);
+    assert_eq!(most.len(), 5_180);
     assert!(Slot::decode(&most).is_ok());
 }
 

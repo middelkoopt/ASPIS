@@ -318,8 +318,12 @@ impl<W: World, S: Scheme> Keys<W, S> {
             // would give the key again. `certify_node` for another realm drops
             // it.
             new.emergency = old.emergency.clone();
+            new.lost_slot = old.lost_slot;
         } else {
             new.incarnation = NonZeroU32::MIN;
+            // An empty slot is either a first start's or a lost one, and what
+            // tells them apart decided the case too ([`case`]).
+            new.lost_slot = self.seen.counters;
         }
         Some(new)
     }

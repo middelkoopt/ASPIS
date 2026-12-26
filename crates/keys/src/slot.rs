@@ -131,6 +131,10 @@ pub struct Slot {
     /// place, below [`ROWS`]. If that row has no key, neither is there a next
     /// one.
     pub next: Option<u8>,
+    /// The volume had an identity whose slot was gone when a new one was made
+    /// ([`Why::SlotLost`](crate::decide::Why::SlotLost)), so nobody can name
+    /// its authority. Every later identity keeps it (ADR 0087, rule 9).
+    pub lost_slot: bool,
 }
 
 impl Slot {
@@ -156,6 +160,7 @@ impl Slot {
             realm: None,
             emergency: None,
             next: None,
+            lost_slot: false,
         }
     }
 
@@ -269,6 +274,7 @@ impl Slot {
                 key: Bytes::Borrowed(e.key.octets()),
             }),
             next: self.next,
+            lost_slot: self.lost_slot,
             unknown_: Later::default(),
         };
         let mut out = Record::zeros(measure(|w| record.encode(w, &EncodeCx::ANY))?);
@@ -324,6 +330,7 @@ impl Slot {
             realm,
             emergency,
             next: record.next,
+            lost_slot: record.lost_slot,
         };
         slot.is_sound().then_some(slot)
     }

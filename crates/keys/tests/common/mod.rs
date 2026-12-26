@@ -188,6 +188,7 @@ pub fn full_slot(realm: &str) -> Slot {
     };
     slot.key_table = Some(id(0x1_0001, 0x0005));
     slot.realm = Some(RealmDomain::parse(realm).unwrap());
+    slot.lost_slot = true;
     slot
 }
 

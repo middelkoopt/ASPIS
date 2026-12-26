@@ -221,6 +221,12 @@ interface manage {
         /// copies of crashed servers' memory are encrypted. Absent if there is
         /// none, and while `node` is.
         emergency: array<u8, 32>?,
+        /// Whether this volume once had an authority that nobody here can name:
+        /// it held a store, and the slot with its identity was gone, as after a
+        /// restore without the slot. Every later identity says so too. **With
+        /// it, no `former` and an `incarnation` of 1 don't mean a first
+        /// start.** False while `node` is absent, which says nothing.
+        lost_slot: bool,
     );
 
     /// The eventcount that advances whenever `status` or `list` would say

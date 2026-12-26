@@ -153,6 +153,8 @@ pub fn slot(octets: &[u8], formed: impl Fn(&[u8]) -> bool) -> Verdict {
         let uuid = f.take(16);
         sound &= is_v8(uuid) && uuid != own;
     }
+    // Whether an earlier slot was lost.
+    f.take(1);
     for (tag, value) in f.tail() {
         sound &= match tag {
             12 => !bare(value).is_empty(),

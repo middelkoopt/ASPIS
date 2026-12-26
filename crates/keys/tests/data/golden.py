@@ -94,6 +94,8 @@ def main():
     slot += struct.pack(">IQBI", 0x01020304, 0x1112131415161718, 1, 16)
     for n in range(16):
         slot += bytes.fromhex("010101010101810181010101010101") + bytes([n])
+    # An earlier slot was lost.
+    slot += bytes([1])
     fields = [
         (12, long(b"ASPIS-TEST-SERIAL-20")),
         (13, long(bytes([0x77] * 16))),

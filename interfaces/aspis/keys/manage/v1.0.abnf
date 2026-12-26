@@ -8,7 +8,7 @@
 m-status--req = %x00.00.00.00
 
 ; method 1 "status": the reply
-m-status--rep = t-phase u2--t-sealing t-signs bool u8 u32 u64 bool bool m-status--rep---tail
+m-status--rep = t-phase u2--t-sealing t-signs bool u8 u32 u64 bool bool bool m-status--rep---tail
 m-status--rep--waits-for = %x00.09 %x00.00.00.01 u1--t-waits-for
 m-status--rep--problem = %x00.0A %x00.00.00.01 t-problem
 m-status--rep--node = %x00.0B %x00.00.00.10 uuid
@@ -25,8 +25,8 @@ m-status--rep--realm---body = m-status--rep--realm---value
 m-status--rep--emergency = %x00.0F %x00.00.00.20 m-status--rep--emergency---value
 m-status--rep--emergency---value = 32u8
 m-status--rep---unknown = m-status--rep---unknown-tag octets
-m-status--rep---unknown-tag = %x00 %x10-FF / %x01-FF OCTET
-    ; constraint: at least 16
+m-status--rep---unknown-tag = %x00 %x11-FF / %x01-FF OCTET
+    ; constraint: at least 17
 m-status--rep---tail = tail-count *m-status--rep---opt
     ; constraint: ascending tags
     ; constraint: exactly tail-count m-status--rep---opt elements

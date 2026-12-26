@@ -500,6 +500,11 @@ pub fn record_seeds() -> Seeds {
     push("slot-wrapping-zeros", slot(&put(&full, 2_800, &[0; 32])));
     push("slot-incarnation", slot(&put(&full, 3_063, &[0, 0, 0, 16])));
     push("slot-former", slot(&put(&full, 3_080, &[0; 16])));
+    // Whether an earlier slot was lost is after the sixteen former ones.
+    for lost in [0, 2] {
+        let name = format!("slot-lost-{lost}");
+        push(&name, slot(&put(&full, 3_336, &[lost])));
+    }
     push("slot-domain", slot(&put(&full, full.len() - 5, b"-")));
     // The emergency key is the slot's last 1,216 octets, and the last of its
     // numbers of 12 bits ends 64 octets before them. Its realm is before it.

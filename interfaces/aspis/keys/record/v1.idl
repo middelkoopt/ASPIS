@@ -183,6 +183,11 @@ interface record {
         /// the row turns out to be empty, there is no such key, and the next
         /// write of the slot leaves this out.
         next: u8?,
+        /// This volume had an identity whose slot was gone when a new one was
+        /// made, so nobody here can name its authority. Every later identity
+        /// keeps it. False on a volume that never had another identity, and
+        /// where each new one found the slot of the one before.
+        lost_slot: bool,
     }
 
     /// A key, in the key table. Everything but `wrapped` is the associated
