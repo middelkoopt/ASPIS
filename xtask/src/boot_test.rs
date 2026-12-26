@@ -38,6 +38,8 @@
 //! matrix`, nightly, the others. `cargo xtask boot-test [NAME...]` builds
 //! and runs the rows named, or all of them but those that only measure.
 
+mod ceremony;
+
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::net::Ipv6Addr;
@@ -747,6 +749,9 @@ enum Store {
     /// The power goes at every write of the whole run, and `tools/authz-replay`
     /// judges what each of these leaves ([`authz_power`]).
     AuthzPower,
+    /// A person founds a realm ([`ceremony`]), and this run is the first start
+    /// after that.
+    Founds(&'static Run),
     /// The realm that this boot founds gets a tree near its limit
     /// (`tools/authz-replay`), and the next boot starts with that.
     FillsTree(&'static Run),
@@ -5946,6 +5951,7 @@ const RUNS: &[Run] = &[
     keys("authz-1-core", 1, AUTHZ),
     keys("authz-8-cores", 8, AUTHZ),
     AUTHZ_AGAIN,
+    ceremony::CEREMONY_FOUND,
     keys("authz-again-1-core", 1, AUTHZ_AGAIN),
     keys("authz-again-8-cores", 8, AUTHZ_AGAIN),
     AUTHZ_LOCKED,
@@ -10182,6 +10188,21 @@ pub fn founding_image() -> Vec<u8> {
     image(Images::Founding)
 }
 
+/// The directory of the images that found a realm, made after a test build.
+pub fn founding_images() -> PathBuf {
+    made(Images::Founding)
+}
+
+/// That of the images that a founded realm's node boots from then on.
+pub fn founded_images() -> PathBuf {
+    made(Images::Founded)
+}
+
+fn made(images: Images) -> PathBuf {
+    make(images, &images.build());
+    out().join(images.name())
+}
+
 /// The same of the key service's runs.
 pub fn keys_image() -> Vec<u8> {
     image(Images::Keys)
@@ -10558,6 +10579,9 @@ fn boot(r: &Run) -> Result<String, String> {
         }
         eprintln!("xtask: {}", restarts.said());
     }
+    if let Some(Store::Founds(next)) = r.store {
+        return ceremony::founds(&r, next);
+    }
     if let Some(store) = r.store {
         return boot_store(&r, store);
     }
@@ -10913,6 +10937,7 @@ fn boot_store(r: &Run, store: Store) -> Result<String, String> {
         Store::LosesPower(next) => lose_power(&disk, next),
         Store::AuthzPower => authz_power(&disk),
         Store::FillsTree(next) => fills_tree(&disk, next),
+        Store::Founds(_) => Err("a founding makes its own disk".into()),
         Store::NamesPower { next, torn } => lose_names(&disk, next, torn),
         Store::Cut => {
             let mut last = String::new();

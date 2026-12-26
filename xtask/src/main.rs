@@ -13,6 +13,9 @@
 //!                                           disk image: asks first, and
 //!                                           nobody can undo it
 //!                                           (`erase_node`'s module docs)
+//! cargo xtask found --test-build            found a realm on a new disk, for
+//!                   [--disk <disk>]         a person at a terminal
+//!                                           (`found`'s module docs)
 //! cargo xtask run [options]                 boot in QEMU
 //! cargo xtask test [--host [--shard i/4] | --qemu [--shard i/4]
 //!                   | --keep-core | --no-iommu]
@@ -154,6 +157,7 @@ mod boot_test;
 mod echo;
 mod erase_node;
 mod esp;
+mod found;
 mod fuzz;
 mod fuzz_dict;
 mod fuzz_kernel;
@@ -241,6 +245,7 @@ impl Flavor {
 }
 
 pub fn fail(msg: impl AsRef<str>) -> ! {
+    found::clear_up();
     eprintln!("xtask: {}", msg.as_ref());
     exit(1)
 }
@@ -259,7 +264,7 @@ fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let Some(cmd) = args.first() else {
         eprintln!(
-            "usage: cargo xtask build|image|erase-node|run|test|check-production|boot-test|std-programs|matrix|lint|grammars|idl|fuzz-dict|fuzz|tlc|grub|crash-copies|symbolize|time-servers [options]"
+            "usage: cargo xtask build|image|erase-node|found|run|test|check-production|boot-test|std-programs|matrix|lint|grammars|idl|fuzz-dict|fuzz|tlc|grub|crash-copies|symbolize|time-servers [options]"
         );
         exit(2)
     };
@@ -275,6 +280,7 @@ fn main() {
         }
         "image" => image::run(rest),
         "erase-node" => erase_node::run(rest),
+        "found" => found::run(rest),
         "run" => {
             let mut opts = qemu::Options::parse(rest);
             build(opts.flavor);

@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! A recovery key as a person types it: 64 hexadecimal digits, among which
-//! spaces and hyphens don't count. **This isn't the realm's form of it yet.**
-//! The program that will show a recovery key to its owner decides that form,
-//! and this one then follows it.
+//! spaces and hyphens don't count. `cargo xtask found` shows it so, in eight
+//! groups with a space between them (`xtask/src/found/person.rs`).
 
 use aspis_keys::RecoveryKey;
 use aspis_seal::Phrase;

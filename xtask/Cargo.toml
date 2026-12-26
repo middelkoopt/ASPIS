@@ -43,6 +43,15 @@ aspis-power-loss.workspace = true
 # at the weak cost of tests too, which no program accepts (C22; lint's
 # `check_seal_testing_users`).
 aspis-seal = { workspace = true, features = ["passphrase", "testing"] }
+# What `cargo xtask found` writes and reads on a founding's second disk, and how
+# the realm's two secrets reach the person (C36). Without its `run`, which would
+# build composite signatures (ADR 0069, rule 2).
+aspis-ceremony = { path = "../crates/ceremony", default-features = false }
+aspis-interfaces.workspace = true
+idl-rt.workspace = true
+# The form of the first administrator's name.
+aspis-names.workspace = true
+zeroize = { workspace = true, features = ["alloc"] }
 # Whether the stub of a run asks for that passphrase.
 aspis-unlock.workspace = true
 sha2.workspace = true
@@ -72,6 +81,11 @@ addr2line = { version = "=0.27.1", default-features = false, features = ["std", 
 nix = { version = "=0.32.0", default-features = false, features = ["socket"] }
 
 [dev-dependencies]
+# The tests of `found` have a node that asks the ceremony's own questions, and
+# hold the names that it takes to the realm's own rule.
+aspis-ceremony = { path = "../crates/ceremony" }
+aspis-x509.workspace = true
+aspis-time.workspace = true
 # The stack that the link peer is for reads what the peer writes, and plays its
 # scenes. The feature has a second reader of DHCPv6. It is for these tests only.
 aspis-net = { workspace = true, features = ["testing"] }
