@@ -25,9 +25,10 @@ const PAGES: u32 = 768;
 /// The most that it may use, 4 MiB.
 const LIMIT: u32 = 1_024;
 
-/// A run that ends in order, after `lo` or a line that couldn't be stopped, is
-/// started again at once. So this many logins and such lines may come within a
-/// minute, and one more waits until the minute is over.
+/// A run that ends by itself, after `lo` or a line that couldn't be stopped, is
+/// started again, and counts. So this many logouts and such lines may come within
+/// a minute. **One more, and the shell stays stopped** until the node starts again
+/// (ADR 0082, rule 1). When dm runs, somebody has to look at that again.
 const RESTARTS: u32 = 8;
 const WINDOW_MS: u32 = 60_000;
 /// Before the first of them in a row, and twice as long before each more.
