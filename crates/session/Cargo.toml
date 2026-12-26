@@ -80,6 +80,10 @@ name = "bind"
 path = "tests/bind.rs"
 
 [[test]]
+name = "shown"
+path = "tests/shown.rs"
+
+[[test]]
 name = "manager"
 path = "tests/manager.rs"
 

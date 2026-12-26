@@ -153,7 +153,7 @@ impl<'a, K: Kernel> Binder<'a, K> {
 /// Closes the sessions that the thread kept and that may be in this grant's way,
 /// within the time of one operation's closes and of the bind. Says whether any
 /// is closed.
-fn make_room<K: Kernel>(caller: &Caller<'_, K>, grant: CSlot, until: Until) -> bool {
+pub(crate) fn make_room<K: Kernel>(caller: &Caller<'_, K>, grant: CSlot, until: Until) -> bool {
     let own = match until {
         Until::At(count) => Some(count),
         Until::Never => None,
@@ -180,7 +180,7 @@ fn ask_again<'a, K: Kernel, const BUF: usize>(
 }
 
 /// The session that a bind gave, if it will do.
-fn made<'a, 'r, K: Kernel, const BUF: usize>(
+pub(crate) fn made<'a, 'r, K: Kernel, const BUF: usize>(
     caller: &Caller<'a, K>,
     grant: CSlot,
     want: &Want<'_>,

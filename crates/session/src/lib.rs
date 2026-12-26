@@ -17,6 +17,8 @@
 //! - [`session`]: [`Session`], a client's handle, which closes itself when
 //!   it is dropped.
 //! - [`bind`]: [`Binder`], which asks an object's manager for a session.
+//! - [`shown`]: [`TokenBinder`], which shows tokens to a manager that asks who
+//!   its client is.
 //! - [`manager`]: [`Manager`], the process's session with whoever started it.
 //! - [`lifecycle`]: what every server answers the root server that asks
 //!   whether it still takes calls.
@@ -94,6 +96,7 @@ pub mod port;
 pub mod release;
 pub mod server;
 pub mod session;
+pub mod shown;
 pub mod space;
 pub mod stream;
 #[cfg(feature = "testing")]
@@ -110,6 +113,7 @@ pub use port::ServerPort;
 pub use release::{Bounds, Releaser, Releases, Ring};
 pub use server::{LongParts, NotServing, Parts, Passive, Server, Stop, Turn};
 pub use session::{Session, Until};
+pub use shown::{Prover, TokenBinder};
 pub use space::Space;
 pub use stream::Pull;
 pub use transport::{Caller, Long, Wire};

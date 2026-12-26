@@ -578,6 +578,32 @@ pub fn mixed(body: &[u8]) -> Vec<u8> {
 }
 
 impl Shop {
+    /// The service of this process, which has a memory object in a slot.
+    pub fn new(process: &Process, memory: CSlot) -> Shop {
+        Shop {
+            k: process.k.clone(),
+            space: process.space,
+            runs: BTreeMap::new(),
+            total: 0,
+            came: Vec::new(),
+            ends: Vec::new(),
+            feeds: BTreeMap::new(),
+            over: None,
+            repeats: false,
+            cookie: 0,
+            memory,
+            elsewhere: None,
+            keeps: false,
+            kept: Vec::new(),
+            takes: 0,
+            nested: None,
+            nested_ends: Vec::new(),
+            rings: None,
+            told: Vec::new(),
+            bodies: Vec::new(),
+        }
+    }
+
     /// The most often that a request ran.
     pub fn most(&self) -> u32 {
         self.runs.values().copied().max().unwrap_or(0)
@@ -1036,28 +1062,7 @@ impl Desk {
         };
         let accounts = (0..3).map(|_| server.split().0.open_account().unwrap());
         let accounts = accounts.collect();
-        let shop = Shop {
-            k: k.clone(),
-            space: process.space,
-            runs: BTreeMap::new(),
-            total: 0,
-            came: Vec::new(),
-            ends: Vec::new(),
-            feeds: BTreeMap::new(),
-            over: None,
-            repeats: false,
-            cookie: 0,
-            memory,
-            elsewhere: None,
-            keeps: false,
-            kept: Vec::new(),
-            takes: 0,
-            nested: None,
-            nested_ends: Vec::new(),
-            rings: None,
-            told: Vec::new(),
-            bodies: Vec::new(),
-        };
+        let shop = Shop::new(&process, memory);
         let d = Desk {
             node: node.clone(),
             process,
