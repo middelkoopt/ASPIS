@@ -355,6 +355,9 @@ pub struct Action {
     /// The names that cover it: its own, and each of its groups'. A token's
     /// scopes and a grant's actions are compared with them.
     pub scopes: Vec<Arc<str>>,
+    /// Its whole major, such as `aspis.directory/1/*`, which covers it as a
+    /// token's scope (ADR 0085, rule 9). No grant's action is one.
+    pub whole: Arc<str>,
 }
 
 /// The fragments of a realm, joined.
@@ -475,8 +478,9 @@ impl Schemas {
                     kind.actions.insert(name.clone());
                 }
             }
+            let whole = format!("{}/*", parts_of_action(name).0).into();
             let uid = (*uid).clone();
-            actions.insert(name.clone(), Action { uid, scopes });
+            actions.insert(name.clone(), Action { uid, scopes, whole });
         }
         for name in [PRINCIPAL, GROUP] {
             if !types.contains_key(name) {

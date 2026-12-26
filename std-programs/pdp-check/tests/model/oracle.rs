@@ -196,6 +196,8 @@ impl<'w> Oracle<'w> {
             Action::Look => vec![LOOK, READ],
             one => vec![one.name()],
         };
+        let whole = action.name().rsplit_once('/').unwrap().0.to_owned() + "/*";
+        let scopes: Vec<_> = scopes.into_iter().chain([&*whole]).collect();
         let mut context = json!({
             "channel": if session.node.is_some() { "remote" } else { "local" },
             "action_scopes": scopes,

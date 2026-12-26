@@ -30,7 +30,7 @@ use aspis_tree::{
 };
 use cedar_policy::{Decision, Entities, EntityUid, EvalResult};
 use common::{
-    LOOK, READ, SCHEMAS, SHAKE, committed, decide, fixtures, joined_by_cedar, one,
+    ALL, LOOK, READ, SCHEMAS, SHAKE, committed, decide, fixtures, joined_by_cedar, one,
     realm::{Flat, active, group, group_record, node, object, person, principal},
 };
 use serde_json::{Value, json};
@@ -697,6 +697,46 @@ fn an_action_or_a_type_that_nobody_declares_is_a_mistake() {
     assert_eq!(with("org.example.base/1/ping", BOX), action);
 }
 
+/// A scope with `*` covers every method of its major, those in no group too,
+/// and no other major or interface (ADR 0085, rule 9).
+#[test]
+fn a_whole_major_as_a_scope() {
+    let (tree, table) = (tree(), Table::new());
+    let covers = |scope: &'static str, action: &str| {
+        let context = Context {
+            token: Some(Token {
+                iss: "https://idp.example",
+                scopes: Box::leak(Box::new([scope])),
+                exp: 1_800_000_000,
+                acr: None,
+                auth_time: None,
+            }),
+            channel: Channel::Local,
+            min_epoch: None,
+        };
+        let mut request = asked(&context, vec![]);
+        request["action"]["name"] = json!(action);
+        let ceiling = "context.token.scopes.containsAny(context.action_scopes)";
+        holds(&tree, &table, &request, ceiling)
+    };
+    for action in [LOOK, SHAKE] {
+        for scope in [ALL, action] {
+            assert!(covers(scope, action), "{scope} {action}");
+        }
+        for scope in [
+            "org.example.shelf/2/*",
+            "org.example.shelf/*",
+            "org.example.shelf/1/",
+            "org.example.shelf/1/@*",
+            "org.example.*",
+            "org.example.shel/1/*",
+            "*",
+        ] {
+            assert!(!covers(scope, action), "{scope} {action}");
+        }
+    }
+}
+
 #[test]
 fn the_session_is_in_the_context() {
     let (tree, table) = (tree(), Table::new());
@@ -721,7 +761,7 @@ fn the_session_is_in_the_context() {
         "context.token.exp == 1800000000",
         "context.token has acr && !(context.token has auth_time)",
         &format!("context.token.scopes == [\"{SHAKE}\"]"),
-        &format!("context.action_scopes == [\"{LOOK}\", \"{READ}\"]"),
+        &format!("context.action_scopes == [\"{LOOK}\", \"{READ}\", \"{ALL}\"]"),
     ] {
         assert!(holds(&tree, &table, &request, condition), "{condition}");
     }

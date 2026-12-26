@@ -41,7 +41,7 @@ use idl_rt::names::is_member_name;
 
 use crate::{
     Schemas,
-    schema::{Attribute, GROUP, PRINCIPAL, REVOKED, Type, Values},
+    schema::{Action, Attribute, GROUP, PRINCIPAL, REVOKED, Type, Values},
 };
 
 /// Why there is no question for Cedar.
@@ -149,7 +149,7 @@ impl Schemas {
             .add_entities(everybody, Some(&schema), computed, extensions)
             .map_err(|_| Denial::Object)?;
         let principal = self.known(PRINCIPAL, subject)?;
-        let context = self.context(context, &action.scopes)?;
+        let context = self.context(context, action)?;
         let schema = Some(&self.schema);
         let request = Request::new(principal, action.uid.clone(), resource, context, schema)
             .map_err(|_| Denial::Object)?;
@@ -236,7 +236,7 @@ impl Schemas {
     }
 
     /// What a session is, by the type `aspis::Context`.
-    fn context(&self, of: &request::Context, scopes: &[Arc<str>]) -> Result<Context, No> {
+    fn context(&self, of: &request::Context, action: &Action) -> Result<Context, No> {
         let text = |s: &str| RestrictedExpression::new_string(s.into());
         let texts = |all: &mut dyn Iterator<Item = &str>| {
             RestrictedExpression::new_set(all.map(text).collect::<Vec<_>>())
@@ -249,7 +249,7 @@ impl Schemas {
             ("channel".to_string(), text(channel)),
             (
                 "action_scopes".into(),
-                texts(&mut scopes.iter().map(|s| &**s)),
+                texts(&mut action.scopes.iter().chain([&action.whole]).map(|s| &**s)),
             ),
         ];
         if let Some(node) = node {

@@ -73,6 +73,8 @@ pub fn joined_by_cedar() -> Schema {
 pub const LOOK: &str = "org.example.shelf/1/look";
 pub const SHAKE: &str = "org.example.shelf/1/shake";
 pub const READ: &str = "org.example.shelf/1/@read";
+/// Every method of the interface, as a token's scope.
+pub const ALL: &str = "org.example.shelf/1/*";
 
 /// Cedar's decision, and the errors that policies raised.
 pub fn decide(request: &Request, set: &PolicySet, entities: &Entities) -> (Decision, usize) {
