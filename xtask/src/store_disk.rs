@@ -20,7 +20,7 @@ use aspis_store::format::log::{Item, LogRef};
 use aspis_store::format::node::{Content, NodeRef, scan};
 use aspis_store::format::record::Value;
 use aspis_store::format::root::{ROOT_LEN, Root, SEED_LEN, SLOTS};
-use aspis_store::format::{DATA_START, Volume as Of};
+use aspis_store::format::{DATA_START, Refusal, Volume as Of};
 use aspis_store::seal::Seal;
 use aspis_store::{BLOCK_SIZE, KEY_LEN, Work, mount};
 
@@ -190,13 +190,19 @@ impl Numbers {
     }
 }
 
-/// Reads the root record in `slot` of a partition's octets, and opens it.
-fn root(octets: &[u8], slot: usize, key: &[u8; KEY_LEN]) -> Result<Box<Root>, String> {
+/// The octets of the root record in `slot` of a partition, unchecked.
+fn record(octets: &[u8], slot: usize) -> Result<Box<Root>, String> {
     let at = SLOTS[slot] as usize * BLOCK_SIZE;
     let mut root = Box::new(Root::ZERO);
     let record = octets.get(at..at + ROOT_LEN);
     root.octets_mut()
         .copy_from_slice(record.ok_or("the partition is too small for a volume")?);
+    Ok(root)
+}
+
+/// Reads the root record in `slot` of a partition's octets, and opens it.
+fn root(octets: &[u8], slot: usize, key: &[u8; KEY_LEN]) -> Result<Box<Root>, String> {
+    let mut root = record(octets, slot)?;
     let bad = |e| format!("root record {slot}: {e:?}");
     root.check(slot).map_err(bad)?;
     root.open(key).map_err(bad)?;
@@ -263,19 +269,52 @@ impl std::fmt::Debug for Volume {
 /// Reads the volume on `disk`, whose key is `key`. Both root records must be
 /// whole, of one volume, and with one seed.
 pub fn look(disk: &Path, key: &[u8; KEY_LEN]) -> Result<Volume, String> {
+    look_at(&partition(disk)?, key)
+}
+
+/// The same after QEMU was ended while the storage server may have been
+/// writing. A root record is three blocks, so one of the two may have parts of
+/// its old text and of its new one, and then the other says what the volume is.
+/// A mount does the same. Its checksum must be what is wrong with it: a record
+/// that is whole and doesn't open was changed by somebody.
+pub fn look_after_a_stop(disk: &Path, key: &[u8; KEY_LEN]) -> Result<Volume, String> {
     let octets = partition(disk)?;
-    let read = |slot: usize| {
-        let root = root(&octets, slot, key)?;
-        let seed = root
-            .seed()
-            .ok_or(format!("root record {slot} has no seed"))?;
-        let fields = root.fields();
-        Ok::<_, String>(Volume {
-            uuid: fields.volume.uuid,
-            generation: fields.generation,
-            seed: *seed,
-        })
-    };
+    match the_other(&octets) {
+        Some(slot) => volume_of(&octets, slot, key),
+        None => look_at(&octets, key),
+    }
+}
+
+/// The slot of the root record that is left, if the other one is torn.
+fn the_other(octets: &[u8]) -> Option<usize> {
+    match [0, 1].map(|slot| is_torn(octets, slot)) {
+        [true, false] => Some(1),
+        [false, true] => Some(0),
+        _ => None,
+    }
+}
+
+/// Whether the root record in `slot` has a checksum of something else.
+fn is_torn(octets: &[u8], slot: usize) -> bool {
+    record(octets, slot).is_ok_and(|root| root.check(slot) == Err(Refusal::Checksum))
+}
+
+/// What the root record in `slot` says.
+fn volume_of(octets: &[u8], slot: usize, key: &[u8; KEY_LEN]) -> Result<Volume, String> {
+    let root = root(octets, slot, key)?;
+    let seed = root
+        .seed()
+        .ok_or(format!("root record {slot} has no seed"))?;
+    let fields = root.fields();
+    Ok(Volume {
+        uuid: fields.volume.uuid,
+        generation: fields.generation,
+        seed: *seed,
+    })
+}
+
+fn look_at(octets: &[u8], key: &[u8; KEY_LEN]) -> Result<Volume, String> {
+    let read = |slot: usize| volume_of(octets, slot, key);
     let (a, b) = (read(0)?, read(1)?);
     if a.uuid != b.uuid {
         return Err("the root records are of two volumes".into());
@@ -364,6 +403,40 @@ mod tests {
             assert!(e.contains(why), "{e}");
         }
         assert!(!format!("{before:?}").contains("7, 7"));
+    }
+
+    /// A record that a hard stop tore is passed over, and nothing else is.
+    #[test]
+    fn a_torn_root_record_leaves_the_other() {
+        use crate::erase_node::tests::{Disk, KEY};
+        let disk = Disk::encrypted("torn");
+        let was = partition(&disk.0).unwrap();
+        assert_eq!(the_other(&was), None);
+        for slot in [0, 1] {
+            // Each of its three blocks.
+            for block in 0..3 {
+                let flip = |octets: &mut [u8], slot: usize| {
+                    octets[(SLOTS[slot] as usize + block) * BLOCK_SIZE + 100] ^= 1;
+                };
+                let mut torn = was.clone();
+                flip(&mut torn, slot);
+                assert_eq!(the_other(&torn), Some(1 - slot));
+                put(&disk.0, &torn).unwrap();
+                let left = look_after_a_stop(&disk.0, &KEY).unwrap_err();
+                // That volume has no seed yet, so this is the one it read.
+                assert_eq!(left, format!("root record {} has no seed", 1 - slot));
+                // Both, and it is no volume any more.
+                flip(&mut torn, 1 - slot);
+                assert_eq!(the_other(&torn), None);
+                put(&disk.0, &torn).unwrap();
+                let none = look_after_a_stop(&disk.0, &KEY).unwrap_err();
+                assert_eq!(none, "root record 0: Checksum");
+            }
+        }
+        // A record that somebody wrote anew, with its checksum, isn't torn.
+        put(&disk.0, &was).unwrap();
+        change(&disk.0, Change::NewerLock).unwrap();
+        assert_eq!(the_other(&partition(&disk.0).unwrap()), None);
     }
 
     /// A changed volume is what each row takes it for: whole and of another

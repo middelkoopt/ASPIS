@@ -8859,9 +8859,27 @@ impl Disk<'_> {
     /// Looks at the disk after boot `n`, which showed `seen`: the volume must
     /// be whole, and none of its keys in the log.
     fn look(&self, n: u32, seen: &str) -> Result<Left, String> {
+        self.look_with(n, seen, store_disk::look)
+    }
+
+    /// The same after boot `n`, which was `r`. If that ends with a line, QEMU
+    /// was ended there, whatever the storage server was writing.
+    fn look_after(&self, r: &Run, n: u32, seen: &str) -> Result<Left, String> {
+        match r.end {
+            End::Line(_) => self.look_with(n, seen, store_disk::look_after_a_stop),
+            _ => self.look(n, seen),
+        }
+    }
+
+    fn look_with(
+        &self,
+        n: u32,
+        seen: &str,
+        look: fn(&Path, &[u8; 32]) -> Result<Volume, String>,
+    ) -> Result<Left, String> {
         let of = |e| format!("the disk after boot {n}: {e}");
         let keys = store_disk::unlock(&self.image, FIXED).map_err(of)?;
-        let volume = store_disk::look(&self.image, &keys.key).map_err(of)?;
+        let volume = look(&self.image, &keys.key).map_err(of)?;
         eprintln!("xtask: after boot {n}: {volume:?}");
         no_key_in(seen, &keys).map_err(of)?;
         Ok(Left { volume, keys })
@@ -8910,12 +8928,12 @@ fn boot_store(r: &Run, store: Store) -> Result<String, String> {
             let mut compare = |seen: &str| kept.as_mut().map_or(Ok(()), |k| k.boot(seen));
             let first = disk.boot(r, 1)?;
             compare(&first)?;
-            let (mut seen, mut was) = (first.clone(), disk.look(1, &first)?);
+            let (mut seen, mut was) = (first.clone(), disk.look_after(r, 1, &first)?);
             let mut all = first.clone();
             for (next, n) in later(r).zip(2..) {
                 seen = disk.boot(&disk.on(next), n)?;
                 compare(&seen)?;
-                let is = disk.look(n, &seen)?;
+                let is = disk.look_after(next, n, &seen)?;
                 store_disk::went_on(&was.volume, &is.volume)?;
                 was = is;
                 if let Some(before) = next.floor {
@@ -9088,7 +9106,7 @@ fn authz_power(disk: &Disk<'_>) -> Result<String, String> {
 /// ([`Store::FillsTree`]).
 fn fills_tree(disk: &Disk<'_>, next: &Run) -> Result<String, String> {
     let seen = disk.boot(disk.run, 1)?;
-    let left = disk.look(1, &seen)?;
+    let left = disk.look_after(disk.run, 1, &seen)?;
     authz_replay("fill", &disk.image, &left.keys.key, &seen, |_| {})?;
     let seen = disk.boot(&disk.on(next), 2)?;
     let is = disk.look(2, &seen)?;
