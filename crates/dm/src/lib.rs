@@ -8,6 +8,7 @@
 //! - [`typed`]: the keys of a program that takes them itself.
 //! - [`errands`]: what dm asks of managers for whoever is logged in, on a
 //!   second thread, so that the first never waits.
+//! - [`serve`]: `aspis.pad/1`, which programs call.
 //! - [`limits`]: every bound, with its reason.
 //!
 //! Windows, keys, commands and the picture come in the next step.
@@ -24,4 +25,5 @@ pub mod errands;
 pub mod limits;
 pub mod pads;
 mod rate;
+pub mod serve;
 pub mod typed;

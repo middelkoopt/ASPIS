@@ -26,10 +26,19 @@ aspis-pad.workspace = true
 aspis-input.workspace = true
 # The types, the bounds and the errors of `aspis.pad`.
 aspis-interfaces.workspace = true
+# A server's runtime (`serve`).
+aspis-call.workspace = true
+idl-rt = { workspace = true, features = ["rpc", "alloc"] }
 # The first line of each new pad.
 aspis-version.workspace = true
 # People type passphrases into the wrong line, and keys go to programs.
 zeroize = { workspace = true, features = ["alloc"] }
+
+[dev-dependencies]
+# The fake kernel that the server's tests run on.
+aspis-session = { workspace = true, features = ["testing"] }
+aspis-rt.workspace = true
+aspis-startup-block.workspace = true
 
 [[test]]
 name = "pads"
@@ -42,3 +51,7 @@ path = "tests/hostile.rs"
 [[test]]
 name = "errands"
 path = "tests/errands.rs"
+
+[[test]]
+name = "serve"
+path = "tests/serve.rs"
