@@ -6,6 +6,14 @@
 
 namespace aspis {
   action "aspis.collection/1/@read";
-  action "aspis.collection/1/list" in ["aspis.collection/1/@read"];
-  action "aspis.collection/1/watch" in ["aspis.collection/1/@read"];
+  action "aspis.collection/1/list" in ["aspis.collection/1/@read"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::directory],
+    context: aspis::Context
+  };
+  action "aspis.collection/1/watch" in ["aspis.collection/1/@read"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::directory],
+    context: aspis::Context
+  };
 }

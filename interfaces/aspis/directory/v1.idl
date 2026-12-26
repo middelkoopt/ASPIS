@@ -48,7 +48,7 @@ interface directory {
     const max_rename_path: u32 = 320;
 
     /// A directory.
-    [type(aspis.directory), parents(aspis.directory)]
+    [type(aspis.directory), parents(aspis.directory), implements(aspis.directory/1, aspis.collection/1, aspis.base/1)]
     object directory {
         /// How many entries it has.
         entries: u32,

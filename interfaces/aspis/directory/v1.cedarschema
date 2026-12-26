@@ -12,14 +12,54 @@ namespace aspis {
   action "aspis.directory/1/@list";
   action "aspis.directory/1/@lookup";
   action "aspis.directory/1/@mount";
-  action "aspis.directory/1/walk" in ["aspis.directory/1/@lookup"];
-  action "aspis.directory/1/open" in ["aspis.directory/1/@lookup"];
-  action "aspis.directory/1/open_collection" in ["aspis.directory/1/@list"];
-  action "aspis.directory/1/link" in ["aspis.directory/1/@change"];
-  action "aspis.directory/1/link_symbolic" in ["aspis.directory/1/@change"];
-  action "aspis.directory/1/link_variant" in ["aspis.directory/1/@change"];
-  action "aspis.directory/1/make_directory" in ["aspis.directory/1/@change"];
-  action "aspis.directory/1/unlink" in ["aspis.directory/1/@change"];
-  action "aspis.directory/1/rename" in ["aspis.directory/1/@change"];
-  action "aspis.directory/1/mount" in ["aspis.directory/1/@mount"];
+  action "aspis.directory/1/walk" in ["aspis.directory/1/@lookup"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::directory],
+    context: aspis::Context
+  };
+  action "aspis.directory/1/open" in ["aspis.directory/1/@lookup"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::directory],
+    context: aspis::Context
+  };
+  action "aspis.directory/1/open_collection" in ["aspis.directory/1/@list"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::directory],
+    context: aspis::Context
+  };
+  action "aspis.directory/1/link" in ["aspis.directory/1/@change"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::directory],
+    context: aspis::Context
+  };
+  action "aspis.directory/1/link_symbolic" in ["aspis.directory/1/@change"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::directory],
+    context: aspis::Context
+  };
+  action "aspis.directory/1/link_variant" in ["aspis.directory/1/@change"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::directory],
+    context: aspis::Context
+  };
+  action "aspis.directory/1/make_directory" in ["aspis.directory/1/@change"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::directory],
+    context: aspis::Context
+  };
+  action "aspis.directory/1/unlink" in ["aspis.directory/1/@change"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::directory],
+    context: aspis::Context
+  };
+  action "aspis.directory/1/rename" in ["aspis.directory/1/@change"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::directory],
+    context: aspis::Context
+  };
+  action "aspis.directory/1/mount" in ["aspis.directory/1/@mount"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::directory],
+    context: aspis::Context
+  };
 }

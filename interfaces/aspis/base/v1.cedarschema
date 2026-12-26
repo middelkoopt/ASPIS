@@ -6,6 +6,14 @@
 
 namespace aspis {
   action "aspis.base/1/@describe";
-  action "aspis.base/1/describe" in ["aspis.base/1/@describe"];
-  action "aspis.base/1/supports" in ["aspis.base/1/@describe"];
+  action "aspis.base/1/describe" in ["aspis.base/1/@describe"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::directory],
+    context: aspis::Context
+  };
+  action "aspis.base/1/supports" in ["aspis.base/1/@describe"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::directory],
+    context: aspis::Context
+  };
 }
