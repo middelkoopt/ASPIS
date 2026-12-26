@@ -108,10 +108,11 @@ fn by_halves<const BUF: usize>(
     change: impl Fn(u32) -> Change,
 ) -> u64 {
     let (began, mut sets) = (now_ms(p), 0);
-    let mut parts = vec![0..count];
-    while let Some(part) = parts.pop() {
-        let size = part.end - part.start;
-        let changes: Vec<_> = part.clone().map(&change).collect();
+    // Where each part begins and ends, the next one last.
+    let mut parts = vec![(0, count)];
+    while let Some((start, end)) = parts.pop() {
+        let size = end - start;
+        let changes: Vec<_> = (start..end).map(&change).collect();
         let from = now_ms(p);
         let done = if size > FITS {
             sets::submit_large(client, changes)
@@ -130,9 +131,9 @@ fn by_halves<const BUF: usize>(
                 say!(p, "a set of {size} was refused after {ms} ms: {why:?}");
                 let s = status(client);
                 assert_eq!((s.phase, s.epoch), (Phase::SERVING, epoch), "{what}");
-                let middle = part.start + size / 2;
-                parts.push(middle..part.end);
-                parts.push(part.start..middle);
+                let middle = start + size / 2;
+                parts.push((middle, end));
+                parts.push((start, middle));
             }
             Err(e) => panic!("{what}: {e:?}"),
         }
