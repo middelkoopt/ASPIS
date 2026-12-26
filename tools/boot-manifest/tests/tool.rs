@@ -9,6 +9,7 @@ use std::process::{Command, Output};
 
 use aspis_boot::check::{Cores, Flavor, Inputs, MAX_CORES, MAX_PAGES, Reason, check};
 use aspis_boot::manifest::types::{self, Manifest, OnLate};
+use aspis_boot::shutdown::{WORK_MS, times};
 use aspis_boot::{decode, env};
 use aspis_display_svg::shares::{ENDPOINT, FEWEST_CORES};
 use aspis_elf::writer::{Writer, layout};
@@ -307,36 +308,55 @@ fn display_svgs_row_fits_beside_all_servers() {
 /// last steps, and of those since that have the time service, the IP server and
 /// the key service too, with other work on the machine. A longer time that
 /// somebody sees belongs here. Storage's was in a test image.
-const LONGEST_STOPS_MS: [(&str, u32); 10] = [
+const LONGEST_STOPS_MS: [(&str, u32); 11] = [
     ("keys", 953),
     ("network-time", 222),
     ("ip-server", 910),
     ("time", 882),
     ("names", 405),
     ("bootfb", 519),
+    ("display-svg", 45),
     ("storage", 1_431),
     ("virtio-blk", 57),
     ("pcie", 327),
     ("entropy", 318),
 ];
 
+/// The most that a shutdown's own work took there beside those, in milliseconds,
+/// with the display server at each of its limits (the boot test `full-screen`).
+const LONGEST_WORK_MS: u64 = 4_748;
+
 /// Every limit of a shutdown has room for a machine that is 1.6 times slower,
-/// three times over. So has each phase, for all who are asked in it.
+/// three times over. So has each phase, for all who are asked in it. The work
+/// beside the questions has twice that machine's, and all of it together is over
+/// before a watchdog that can't count further than its usual time resets the
+/// node.
 #[test]
 fn a_shutdowns_limits_fit_the_times_that_were_measured() {
-    let m = Table::Full.manifest();
-    let needs = |ms: u32| ms * 48 / 10;
-    let mut phases = PHASES_MS;
-    let asked = m.entries.iter().filter(|e| e.lifecycle);
-    for e in asked.filter(|e| e.stops != StopPhase::Last) {
-        let measured = LONGEST_STOPS_MS.iter().find(|(name, _)| &*e.name == *name);
-        let (name, longest) = *measured.unwrap_or_else(|| panic!("{} wasn't measured", &*e.name));
-        let (needs, has) = (needs(longest), e.stop_within_ms);
-        assert!(needs <= has, "{name} needs {needs} ms, and has {has}");
-        let left = &mut phases[e.stops as usize - 1];
-        let fits = left.checked_sub(needs);
-        *left = fits.unwrap_or_else(|| panic!("{name}'s phase is too short"));
+    for (table, limits) in [
+        (Table::Full, PHASES_MS),
+        (Table::FullScreen, test_screen::PHASES_WITH_SCREEN_MS),
+    ] {
+        let m = table.manifest();
+        assert_eq!(times(&m), limits, "{table:?}");
+        let needs = |ms: u32| ms * 48 / 10;
+        let mut phases = limits;
+        let asked = m.entries.iter().filter(|e| e.lifecycle);
+        for e in asked.filter(|e| e.stops != StopPhase::Last) {
+            let measured = LONGEST_STOPS_MS.iter().find(|(name, _)| &*e.name == *name);
+            let (name, longest) =
+                *measured.unwrap_or_else(|| panic!("{} wasn't measured", &*e.name));
+            let (needs, has) = (needs(longest), e.stop_within_ms);
+            assert!(needs <= has, "{name} needs {needs} ms, and has {has}");
+            let left = &mut phases[e.stops as usize - 1];
+            let fits = left.checked_sub(needs);
+            *left = fits.unwrap_or_else(|| panic!("{name}'s phase is too short"));
+        }
+        let all: u32 = limits.iter().sum();
+        let watch = m.watchdog.as_ref().expect("a watch");
+        assert!(u64::from(all) + WORK_MS < 2 * u64::from(watch.timeout_ms));
     }
+    assert!(LONGEST_WORK_MS * 32 / 10 <= WORK_MS);
 }
 
 /// Who is asked whether it still takes calls, how often, and what the node

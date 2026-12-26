@@ -30,7 +30,7 @@ const PAGES: u32 = 2_048;
 /// nearly all for the pictures of the surfaces (`aspis_display_svg::limits`),
 /// and that thread writes to a page only when it is needed. The boot test
 /// `screen-full` reaches every limit: the run has 21,000 pages then, 82 MiB, and
-/// a shutdown clears them in 2.4 to 3.3 s.
+/// a shutdown clears them in 2.2 to 3.3 s.
 const LIMIT: u32 = 24_576;
 
 /// How long it may take over the `stop` of a shutdown: at most 2 s for the

@@ -58,12 +58,19 @@ use crate::{ENTRIES, PerEntry};
 /// What the steps themselves may take beside the questions, before the
 /// scale: a job's stop for each entry, the ends of the jobs with secrets,
 /// and a log line for each step. Nearly all of it is the clearing of memory. In
-/// QEMU on a busy laptop all of it took up to 2,881 ms on 8 cores, on a node
-/// with every server that M4 has so far: 1,588 for the 18 MiB of the network
-/// server, 512 for the storage server, 416 for the key service, and the rest for
-/// the entropy service and the boot disk's driver. A machine for tests is 1.6
-/// times slower, and this is over 2 times that.
-pub const WORK_MS: u64 = 10_000;
+/// QEMU on a busy laptop all of it took 3,712 to 4,748 ms on 4 cores, on a node
+/// with every server so far, and the display server with each of its limits
+/// reached (C45a, the boot test `full-screen`): 2,227 to 3,104 for that one's 82
+/// MiB, up to 811 for the network server, 264 for the storage server and 230 for
+/// the key service, and the rest for the drivers of the boot disk and of the
+/// keys and the entropy service. Without the display server, all of it took up to
+/// 2,881 on 8 cores. A machine for tests is 1.6 times slower, and this is over 2
+/// times the longest there.
+///
+/// The watchdog waits for half of the longest shutdown and of 30 s more, twice
+/// (`programs/root-server/src/supervise.rs`). Hardware that can't count so far
+/// has its usual 60 s, twice. So the phases and this have to stay below 120 s.
+pub const WORK_MS: u64 = 16_000;
 /// How long the end of an entry's jobs may take, in milliseconds, before a line
 /// says that the clear was slow: half a second, and 1 ms for each page that
 /// its service and cache jobs may hold. The storage server's 2,048 pages took

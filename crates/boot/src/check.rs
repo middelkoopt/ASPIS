@@ -196,9 +196,8 @@ pub const MIN_KEPT_PHASE_MS: u32 = 500;
 /// 96 MiB are the display server's limit (C45a), of which it borrows nearly all,
 /// and only for the pictures of the windows that are there. With each of its
 /// limits reached it has 82 MiB, which took up to 3.3 s to clear in QEMU on the
-/// development machine. **Whoever puts it into production's table looks at
-/// [`WORK_MS`](crate::shutdown::WORK_MS) again:** beside the other servers'
-/// 2.9 s that is over 6 of its 10.
+/// development machine. [`WORK_MS`](crate::shutdown::WORK_MS) has room for that
+/// beside the other servers'. **Whoever raises this looks at that one again.**
 ///
 /// Production's servers with the key service and the display server together may
 /// hold 128 MiB and 100 pages. The rest, 31 MiB, is for the window manager and
