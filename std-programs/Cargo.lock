@@ -60,6 +60,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-boot"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-interfaces",
+ "aspis-object-id",
+ "aspis-panic-record",
+ "aspis-startup-block",
+ "idl-rt",
+ "kargs",
+ "kmem",
+ "ksched",
+ "kvm",
+]
+
+[[package]]
 name = "aspis-call"
 version = "1.0.0-beta.1"
 dependencies = [
@@ -131,6 +146,14 @@ name = "aspis-kil-format"
 version = "1.0.0-beta.1"
 
 [[package]]
+name = "aspis-log"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-interfaces",
+ "idl-rt",
+]
+
+[[package]]
 name = "aspis-names"
 version = "1.0.0-beta.1"
 dependencies = [
@@ -139,11 +162,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-node-manager"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-authzen",
+ "aspis-boot",
+ "aspis-call",
+ "aspis-enforce",
+ "aspis-interfaces",
+ "aspis-log",
+ "aspis-object-id",
+ "aspis-rt",
+ "aspis-session",
+ "aspis-time",
+ "idl-rt",
+]
+
+[[package]]
 name = "aspis-object-id"
 version = "1.0.0-beta.1"
 dependencies = [
  "aspis-crypto",
 ]
+
+[[package]]
+name = "aspis-panic-record"
+version = "1.0.0-beta.1"
 
 [[package]]
 name = "aspis-pdp"
@@ -177,10 +221,12 @@ dependencies = [
  "abnf",
  "aspis-authz",
  "aspis-authzen",
+ "aspis-boot",
  "aspis-call",
  "aspis-crypto",
  "aspis-enforce",
  "aspis-interfaces",
+ "aspis-node-manager",
  "aspis-object-id",
  "aspis-pdp",
  "aspis-policy",
@@ -297,6 +343,7 @@ dependencies = [
 name = "aspis-test-tree"
 version = "1.0.0-beta.1"
 dependencies = [
+ "aspis-ceremony",
  "aspis-crypto",
  "aspis-interfaces",
  "aspis-object-id",
@@ -1100,6 +1147,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "kargs"
+version = "1.0.0-beta.1"
+
+[[package]]
+name = "kcap"
+version = "1.0.0-beta.1"
+dependencies = [
+ "kmem",
+]
+
+[[package]]
 name = "keccak"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1120,8 +1178,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "kipc"
+version = "1.0.0-beta.1"
+dependencies = [
+ "kcap",
+ "ksched",
+]
+
+[[package]]
 name = "kmem"
 version = "1.0.0-beta.1"
+
+[[package]]
+name = "ksched"
+version = "1.0.0-beta.1"
+
+[[package]]
+name = "kvm"
+version = "1.0.0-beta.1"
+dependencies = [
+ "kcap",
+ "kipc",
+ "kmem",
+ "ksched",
+]
 
 [[package]]
 name = "lalrpop"

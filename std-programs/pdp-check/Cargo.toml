@@ -44,6 +44,10 @@ aspis-interfaces.workspace = true
 # A manager that asks it, and what it serves (tests/enforce.rs, C39a).
 aspis-enforce = { workspace = true, features = ["client"] }
 idl-fixtures.workspace = true
+# The node manager, with the servers behind it as its own tests have them
+# (tests/node.rs).
+aspis-node-manager.workspace = true
+aspis-boot.workspace = true
 # On one line and without features, as `cargo xtask lint` checks.
 aspis-token = { workspace = true }
 # The realm that the boot tests of the program have (tests/stand_in.rs), and
@@ -95,6 +99,11 @@ path = "tests/enforce.rs"
 [[test]]
 name = "stops"
 path = "tests/stops.rs"
+
+# What people may ask of a node, by the policies that ship.
+[[test]]
+name = "node"
+path = "tests/node.rs"
 
 # 10,000 questions about 1,000 realms, against an unmodified Cedar.
 [[test]]

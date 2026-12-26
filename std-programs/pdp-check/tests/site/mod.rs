@@ -30,6 +30,7 @@ use aspis_interfaces::aspis::{
     lifecycle::v1::{self as lifecycle, methods as living},
     pdp::v1::{self as pdp, methods as asking},
 };
+use aspis_object_id::well_known;
 use aspis_pdp::{
     Pdp, Piece,
     life::{KEY, Life, Machine},
@@ -37,7 +38,7 @@ use aspis_pdp::{
 };
 use aspis_policy::{
     grants::Moment,
-    roles::{Managed, Role, Roles},
+    roles::{Managed, NODE_MANAGER, Role, Roles},
 };
 use aspis_rt::slots::CSlot;
 use aspis_session::{
@@ -80,9 +81,19 @@ pub static ROLES: &[Role<'static>] = &[
         may_search: true,
         may_place: true,
     },
+    // The one that ships.
+    Role {
+        number: NODE_MANAGER,
+        types: &[Managed {
+            name: "aspis.node",
+            id: Some(well_known::node_type()),
+        }],
+        may_search: false,
+        may_place: false,
+    },
 ];
 /// What the clients' grants have, in this order.
-pub const GRANTS: [Option<u32>; 7] = [
+pub const GRANTS: [Option<u32>; 8] = [
     Some(9),
     Some(10),
     Some(11),
@@ -90,6 +101,7 @@ pub const GRANTS: [Option<u32>; 7] = [
     None,
     Some(10),
     Some(10),
+    Some(NODE_MANAGER),
 ];
 
 const LIMITS: Limits = Limits {
@@ -126,7 +138,7 @@ const SHARES: Table = Table {
 };
 
 type Pdps<R> = Pdp<'static, Thread, Model, R, Count>;
-type Serving = Server<'static, Thread, ByRole<'static>, 7, 10, 70, 1, 28, 24>;
+type Serving = Server<'static, Thread, ByRole<'static>, 8, 11, 70, 1, 28, 24>;
 
 /// How often the machine was restored.
 #[derive(Clone)]

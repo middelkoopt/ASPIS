@@ -35,11 +35,13 @@ aspis-policy-load = { path = "policy-load" }
 abnf = { path = "product/crates/abnf" }
 aspis-authz = { path = "product/crates/authz" }
 aspis-authzen = { path = "product/crates/authzen" }
+aspis-boot = { path = "product/crates/boot" }
 aspis-call = { path = "product/crates/call" }
 aspis-ceremony = { path = "product/crates/ceremony" }
 aspis-crypto = { path = "product/crates/crypto", default-features = false }
 aspis-enforce = { path = "product/crates/enforce" }
 aspis-interfaces = { path = "product/crates/interfaces" }
+aspis-node-manager = { path = "product/crates/node-manager" }
 aspis-object-id = { path = "product/crates/object-id", default-features = false }
 aspis-policy = { path = "product/crates/policy" }
 aspis-random = { path = "product/crates/random" }
