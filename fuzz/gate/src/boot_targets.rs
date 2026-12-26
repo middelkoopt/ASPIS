@@ -161,6 +161,8 @@ kinds! {
         Reason::SlotKeyDebugged => "slot-key-debugged",
         Reason::SlotKeyWithoutStore => "slot-key-without-store",
         Reason::KeysWithoutSlotKey => "keys-without-slot-key",
+        Reason::SecondLogReader => "second-log-reader",
+        Reason::LogReaderDebugged => "log-reader-debugged",
     }
 }
 
@@ -398,6 +400,7 @@ fn promises(m: &Manifest<'_>, sums: &Sums, cores: impl Iterator<Item = usize>, f
     restore(&entries);
     disk_key(&entries);
     slot_key(&entries);
+    log_reader(&entries);
     shutdown(m, &entries, find);
     supervision(m, &entries, find);
     entries.iter().for_each(|e| roots(e, &entries));
@@ -496,6 +499,18 @@ fn slot_key(entries: &[Entry<'_>]) {
         }
     }
     assert!(pages <= 1, "two with the slot's key");
+}
+
+/// Who reads the log: one entry, once, and no debugger reads that.
+fn log_reader(entries: &[Entry<'_>]) {
+    let mut routes = 0;
+    for e in entries {
+        let mine = e.routes.iter().filter(|r| r.resource == Resource::LogRead);
+        let mine = mine.count();
+        assert!(mine == 0 || e.never_debug, "the log for a debugger");
+        routes += mine;
+    }
+    assert!(routes <= 1, "two that read the log");
 }
 
 /// What a passive server's guardian needs (C18): a thread of its own that
@@ -921,6 +936,18 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
         ("second-restore", CLIENT, |e| {
             e.role = Some(aspis_object_id::well_known::ENTROPY_SERVICE);
             let twice = ["a", "b"].map(|n| route(n, Resource::RestoreSignal));
+            e.routes = seq(twice.into());
+        }),
+        ("log-reader", CLIENT, |e| {
+            e.never_debug = true;
+            e.routes = seq(vec![route("log_read", Resource::LogRead)]);
+        }),
+        ("log-reader-debugged", CLIENT, |e| {
+            e.routes = seq(vec![route("log_read", Resource::LogRead)]);
+        }),
+        ("second-log-reader", CLIENT, |e| {
+            e.never_debug = true;
+            let twice = ["a", "b"].map(|n| route(n, Resource::LogRead));
             e.routes = seq(twice.into());
         }),
         ("passive-by-main", GATE, |e| {

@@ -50,6 +50,7 @@
 //! | 38 | Only the network server has a grant marked `remote`, by its program ([`NETWORK_PROGRAM`]). The grant's endpoint takes such grants, and no interface that it allows is `[local]` or `[kernel]`: what comes with it comes from other nodes |
 //! | 39 | `fewest_cores` is 1 to 8, and 1 for a critical entry. An entry has no less than one it can't start without: a manager of its, one that offers it a session, or the maker of a condition it waits for. Rule 5 leaves an entry out where there are fewer cores than it needs |
 //! | 40 | The page with the genesis slot's key goes to one entry, whose program is the key service ([`SLOT_KEY_PROGRAM`]), and each entry of that program gets it. The entry has `never_debug`, so its memory is cleared in a shutdown, before the page is. It has a grant on the entry that gets the page with the disk's key, so a node without a store goes on without it, for want of its manager |
+//! | 41 | At most one entry reads the log (`log_read`), and once. It has `never_debug`: the log may name people, and whoever reads it keeps some of it |
 //!
 //! `lifecycle` counts as the entry's offer number 0, of `aspis.lifecycle`,
 //! for rules 4 and 10. So do the pool as number 1, of `aspis.memory.manage`,
@@ -603,6 +604,11 @@ pub enum Reason {
     SlotKeyWithoutStore,
     /// The entry is of [`SLOT_KEY_PROGRAM`], and doesn't get the page.
     KeysWithoutSlotKey,
+    // Rule 41.
+    /// Another entry reads the log already, or this one gets it twice.
+    SecondLogReader,
+    /// The entry reads the log, and isn't marked `never_debug`.
+    LogReaderDebugged,
     // The marks of C25, C29 and C49.
     /// The capability table's size isn't in [`TABLE_BITS`].
     BadTable,
@@ -746,6 +752,8 @@ impl fmt::Display for Reason {
             KeysWithoutSlotKey => {
                 "is the key service, and doesn't get the page with the slot's key"
             }
+            SecondLogReader => "is the second to read the log",
+            LogReaderDebugged => "reads the log, and isn't marked never_debug",
             BadTrustedCore => "has a trusted core that isn't one of 1 to 7",
         })
     }
@@ -868,6 +876,7 @@ pub fn check(m: &Manifest<'_>, inputs: &Inputs<'_>) -> Result<Sums, Refusal> {
     once(m)?;
     disk_key(m)?;
     slot_key(m)?;
+    log_reader(m)?;
     order(m, &rows)?;
     managers(m, &rows)?;
     roots(m)?;
@@ -1387,6 +1396,22 @@ fn slot_key(m: &Manifest<'_>) -> Result<(), Refusal> {
         let on_store = |g: Grant<'_>| store.as_ref().is_some_and(|s| s.name == g.manager);
         if !e.grants.iter().any(on_store) {
             return Err(at(i, Reason::SlotKeyWithoutStore));
+        }
+    }
+    Ok(())
+}
+
+/// Rule 41.
+fn log_reader(m: &Manifest<'_>) -> Result<(), Refusal> {
+    let mut has = false;
+    for (i, e) in m.entries.iter().enumerate() {
+        for _ in e.routes.iter().filter(|r| r.resource == Resource::LogRead) {
+            if core::mem::replace(&mut has, true) {
+                return Err(at(i, Reason::SecondLogReader));
+            }
+            if !e.never_debug {
+                return Err(at(i, Reason::LogReaderDebugged));
+            }
         }
     }
     Ok(())

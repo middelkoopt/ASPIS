@@ -118,6 +118,13 @@ pub fn find(on: &Starts<'_>, route: &Route<'_>, run: Run) -> Answer {
             },
             None => Answer::Absent,
         },
+        // To read what everybody wrote, and to write nothing. Whoever reads
+        // has no badge: the kernel looks at one for a write alone.
+        Resource::LogRead => Answer::Given {
+            address: on.log_ring,
+            rights: Rights::READ,
+            badge: 0,
+        },
         // One core's. The number is taken modulo the cores online, as every
         // core number of the manifest is.
         Resource::SchedControl => {

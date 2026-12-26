@@ -2236,6 +2236,8 @@ fn reasons_read_as_sentences() {
         Reason::SlotKeyDebugged,
         Reason::SlotKeyWithoutStore,
         Reason::KeysWithoutSlotKey,
+        Reason::SecondLogReader,
+        Reason::LogReaderDebugged,
     ] {
         let t = r.to_string();
         assert!(
@@ -2425,4 +2427,50 @@ fn rule_40_the_page_with_the_slots_key() {
     );
     let last = with_keys(|e| e[KEYS].stops = StopPhase::Last);
     assert!(last.is_err(), "{last:?}");
+}
+
+// Rule 41.
+
+#[test]
+fn rule_41_one_entry_reads_the_log() {
+    // The entry at `CLIENT` reads it, less what `f` changes.
+    let with_reader = |f: &dyn Fn(&mut Vec<Entry<'static>>)| {
+        let mut e = entries();
+        e[CLIENT].routes = seq(vec![route("log_read", Resource::LogRead)]);
+        e[CLIENT].never_debug = true;
+        f(&mut e);
+        check(&manifest_of(e), &inputs())
+    };
+    let refused = |i, why| Err(at(i, why));
+    with_reader(&|_| {}).expect("passes");
+    // It may write there too, as any number of others may.
+    let both = [("log_read", Resource::LogRead), ("log", Resource::LogWrite)];
+    let both = both.map(|(name, r)| route(name, r)).to_vec();
+    with_reader(&|e| e[CLIENT].routes = seq(both.clone())).expect("passes");
+    let writes = |e: &mut Vec<Entry<'static>>| {
+        let mut other = entry("other");
+        other.routes = seq(vec![route("log", Resource::LogWrite)]);
+        e.push(other);
+    };
+    with_reader(&writes).expect("passes");
+
+    // One that a debugger may read.
+    assert_eq!(
+        with_reader(&|e| e[CLIENT].never_debug = false),
+        refused(CLIENT, Reason::LogReaderDebugged)
+    );
+    // Two entries, and one that gets it twice.
+    let second = |e: &mut Vec<Entry<'static>>| {
+        let mut other = entry("other");
+        other.routes = seq(vec![route("mine", Resource::LogRead)]);
+        other.never_debug = true;
+        e.push(other);
+    };
+    let last = entries().len();
+    assert_eq!(with_reader(&second), refused(last, Reason::SecondLogReader));
+    let twice = ["log_read", "again"].map(|n| route(n, Resource::LogRead));
+    assert_eq!(
+        with_reader(&|e| e[CLIENT].routes = seq(twice.to_vec())),
+        refused(CLIENT, Reason::SecondLogReader)
+    );
 }
