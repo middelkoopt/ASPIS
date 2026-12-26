@@ -318,6 +318,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-dm"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-interfaces",
+ "aspis-pad",
+]
+
+[[package]]
 name = "aspis-driver"
 version = "1.0.0-beta.1"
 dependencies = [

@@ -2050,6 +2050,8 @@ fn services_tests() {
                 "-p",
                 "aspis-display-svg",
                 "-p",
+                "aspis-dm",
+                "-p",
                 "aspis-test-tree",
             ]),
     );
@@ -3851,6 +3853,8 @@ fn lint() {
         "-p",
         "aspis-display-svg",
         "-p",
+        "aspis-dm",
+        "-p",
         "aspis-input",
         "-p",
         "aspis-pad",
@@ -4197,7 +4201,8 @@ fn lint() {
     // drawing library, and aspis-svg, the document that it draws (C44),
     // aspis-display-svg, the display server's logic (C45a), aspis-input, that
     // of keyboards and pointers (C86), aspis-pad, the text in the display
-    // manager's windows, and aspis-words, the language of commands (C46),
+    // manager's windows, aspis-words, the language of commands (C46), and
+    // aspis-dm, the display manager's logic (C46a),
     // aspis-seal, how a node's keys are sealed, without its `testing` feature
     // (C25), aspis-unlock, what
     // the stub does with the disk's passphrase (C22), aspis-panic-record, what
@@ -4247,7 +4252,7 @@ fn lint() {
             .args(["-p", "aspis-display", "-p", "aspis-seal"])
             .args(["-p", "aspis-raster", "-p", "aspis-svg"])
             .args(["-p", "aspis-display-svg", "-p", "aspis-input"])
-            .args(["-p", "aspis-pad", "-p", "aspis-words"])
+            .args(["-p", "aspis-pad", "-p", "aspis-words", "-p", "aspis-dm"])
             .args(["-p", "aspis-unlock"])
             .args(["-p", "aspis-x509", "-p", "aspis-tree", "-p", "aspis-keys"])
             .args(["-p", "aspis-key-sessions"])

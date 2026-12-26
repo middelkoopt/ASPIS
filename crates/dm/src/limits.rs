@@ -1,0 +1,97 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+
+//! Every bound of dm's, in one place, with its reason. What a pad's text may
+//! hold is in [`aspis_pad::limits`].
+//!
+//! Times are in nanoseconds.
+
+use aspis_interfaces::aspis::{pad::v1::consts, surface::v1::consts as surface};
+use aspis_pad::limits as text;
+
+const SECOND: u64 = 1_000_000_000;
+const MILLISECOND: u64 = 1_000_000;
+
+/// Most pads at once. Each has a transcript of 1 MiB, so they are 16 MiB. It is
+/// a guess, to be measured.
+pub const PADS: usize = 16;
+/// Most programs with a grant for `aspis.pad/1`: each pad has one at most.
+pub const PROGRAMS: usize = 16;
+
+/// How often something may be done: so much at once, and then so much in each
+/// second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rate {
+    pub burst: u32,
+    pub per_second: u32,
+}
+
+/// What a program may write into a pad, in octets. A burst has room for the
+/// longest message, and a log of 1 MiB takes about a second. Both are guesses,
+/// to be measured.
+pub const WRITES: Rate = Rate {
+    burst: 256 << 10,
+    per_second: 1 << 20,
+};
+/// What a line counts at least, so that lines without text cost something too.
+/// It is what the transcript needs for a line itself.
+pub const LEAST_LINE: usize = 16;
+
+/// How often a pad is drawn at most. More can't be told apart by anybody, and
+/// what is in between is never drawn.
+pub const DRAWS: u32 = 30;
+/// The time between two drawings of a pad.
+pub const DRAW_EVERY: u64 = SECOND.div_ceil(DRAWS as u64);
+
+/// Octets of what one key types, as Display SVG has it.
+pub const KEY_TEXT: usize = surface::MAX_KEY_TEXT as usize;
+/// Keys that wait for a program. A quick typist makes some 20 a second, with
+/// one more for each when it goes up.
+pub const KEYS_WAIT: usize = consts::MAX_WAITING_KEYS as usize;
+/// Keys in one answer. An answer with more wouldn't fit into a message.
+pub const KEYS_AT_ONCE: usize = consts::MAX_KEYS as usize;
+
+/// Octets of a title that a program sets.
+pub const TITLE: usize = consts::MAX_TITLE as usize;
+/// Octets of what a change says of itself, once each broken octet is a mark.
+pub const CHANGE: usize = 3 * consts::MAX_CHANGE as usize;
+
+/// Questions of programs that wait for a manager. A question takes 5 seconds at
+/// most, and nobody waits longer than [`QUEUE_WAIT`]: more than this many would
+/// only be refused later.
+pub const QUESTIONS: usize = 8;
+/// What dm itself has to ask.
+pub const OWN_QUESTIONS: usize = 4;
+/// Sessions of the person who is logged in that dm keeps for the next question.
+/// Each takes a manager's badge and a slot of dm's.
+pub const SESSIONS: usize = 32;
+/// Most action groups that a question names, and octets of a group's name.
+pub const GROUPS: usize = consts::MAX_GROUPS as usize;
+pub const GROUP_NAME: usize = 63;
+
+/// How long a manager has for a bind, with the policy decision point's part.
+pub const ASK: u64 = 5 * SECOND;
+/// How long a question may wait for its turn.
+pub const QUEUE_WAIT: u64 = 10 * SECOND;
+/// How long a session may take to end or to be copied.
+pub const SHORT: u64 = SECOND;
+/// How long an answer is kept for a program that doesn't come back for it.
+pub const ANSWER_KEPT: u64 = 30 * SECOND;
+/// When a program is told to ask again. The eventcount says it sooner.
+pub const ASK_AGAIN: u64 = 50 * MILLISECOND;
+
+// What the interface says, and what a pad has.
+const _: () = {
+    assert!(consts::MAX_TEXT as usize == text::LINE_TEXT);
+    assert!(consts::MAX_SPANS as usize == text::LINE_SPANS);
+    assert!(consts::MAX_NAMES as usize == text::LINE_NAMES);
+    assert!(consts::MAX_NAME as usize == text::NAME);
+    assert!(consts::MAX_PROMPT as usize == text::PROMPT);
+    assert!(consts::MAX_LINE as usize == text::Input::PAD.text);
+    // Any call may be made at once by a program that has waited.
+    let longest = consts::MAX_ENTRIES * (consts::MAX_TEXT + consts::MAX_NAMES);
+    assert!(longest <= WRITES.burst);
+    // A full queue can be reached: each program has one question.
+    assert!(QUESTIONS < PROGRAMS);
+    assert!(PROGRAMS >= PADS);
+};

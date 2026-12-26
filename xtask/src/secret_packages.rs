@@ -16,11 +16,12 @@
 /// person types comes by the input devices' driver, through `aspis-input` and
 /// by the display server's logic, a passphrase's too. `aspis-pad` has what a
 /// person typed into a window, where people type passphrases by mistake, and the
-/// line that a passphrase is typed into.
+/// line that a passphrase is typed into, and `aspis-dm` hands both on to programs.
 pub const PACKAGES: &[&str] = &[
     "crates/ceremony",
     "crates/crypto",
     "crates/display-svg",
+    "crates/dm",
     "crates/entropy",
     "crates/input",
     "crates/key-sessions",
