@@ -56,8 +56,8 @@ name = "keys"
 path = "tests/keys.rs"
 
 [[test]]
-name = "outside"
-path = "tests/outside.rs"
+name = "helpers"
+path = "tests/helpers.rs"
 
 [[test]]
 name = "wire"
