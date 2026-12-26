@@ -226,6 +226,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-ceremony-program"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-call",
+ "aspis-ceremony",
+ "aspis-crypto",
+ "aspis-driver",
+ "aspis-interfaces",
+ "aspis-object-id",
+ "aspis-provider",
+ "aspis-random",
+ "aspis-rt",
+ "aspis-session",
+ "aspis-time",
+ "aspis-tree",
+ "aspis-x509",
+ "idl-rt",
+]
+
+[[package]]
 name = "aspis-checked-names"
 version = "1.0.0-beta.1"
 dependencies = [

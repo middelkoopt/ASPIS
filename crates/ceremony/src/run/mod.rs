@@ -236,6 +236,11 @@ impl<W: World> Run<W> {
         &mut self.world
     }
 
+    /// The world, for the next run.
+    pub fn into_world(self) -> W {
+        self.world
+    }
+
     /// Does the next step. Once the run is over, it says how again, and does
     /// nothing.
     ///

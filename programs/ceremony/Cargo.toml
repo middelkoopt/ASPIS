@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: 2026 Nicole Roy
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "aspis-ceremony-program"
+description = "The program that founds a realm on this node (ADR 0029, C36)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+# A no_std, no_main user program for EL0 (aarch64-unknown-none), built by
+# `cargo xtask build` with the `user` profile and linked with the flags its
+# build.rs gives (ADR 0035, rule 5). It doesn't build for the host, so the
+# host test and clippy lists leave it out, and what can be tested there is
+# in `aspis-ceremony`.
+autobins = false
+autotests = false
+autobenches = false
+
+[[bin]]
+name = "aspis-ceremony-program"
+path = "src/main.rs"
+test = false
+bench = false
+
+[features]
+# The enterprise number for documentation, with which a test build founds a
+# test realm (ADR 0083, rule 9). ASPIS has none of its own yet, so any other
+# build founds no realm.
+example-number = ["aspis-x509/example-number"]
+
+[dependencies]
+# What a run does: the questions, the certificates, the first tree and what is
+# handed over.
+aspis-ceremony = { path = "../../crates/ceremony" }
+# What the first administrator logs in with, as the provider reads it.
+aspis-provider = { path = "../../crates/provider" }
+# The stack is cleared after the work with secrets.
+aspis-crypto = { workspace = true, features = ["composite"] }
+aspis-object-id.workspace = true
+aspis-random.workspace = true
+aspis-time.workspace = true
+aspis-tree = { path = "../../crates/tree" }
+# The enterprise number's type, and the realm's name.
+aspis-x509.workspace = true
+# The process, and its sessions with the servers.
+aspis-driver.workspace = true
+aspis-session.workspace = true
+aspis-call.workspace = true
+aspis-interfaces.workspace = true
+idl-rt = { workspace = true, features = ["rpc"] }
+# The entry point and the heap.
+aspis-rt = { workspace = true, features = ["heap"] }
+
+[lints]
+workspace = true

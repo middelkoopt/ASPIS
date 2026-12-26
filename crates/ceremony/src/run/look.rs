@@ -224,16 +224,16 @@ pub(super) fn ask<W: World>(cx: &mut Cx<'_, W>, looked: &Looked) -> Result<Outco
 
 /// Logs a question in words, and its facts as an answer must repeat them.
 fn show<W: World>(cx: &mut Cx<'_, W>, question: &Question) {
-    for line in question.to_string().lines() {
-        cx.log(format_args!("{line}"));
-    }
+    let words = question.to_string();
     let number = question.number as u8;
-    let count = question.facts.chunks(FACTS_IN_LINE).count();
-    for (n, part) in (1..).zip(question.facts.chunks(FACTS_IN_LINE)) {
+    let parts = question.facts.chunks(FACTS_IN_LINE);
+    let count = parts.len();
+    let facts = (1..).zip(parts).map(|(n, part)| {
         let part = Hexadecimal(part);
-        cx.log(format_args!(
-            "question {number} facts {n} of {count}: {part}"
-        ));
+        format!("question {number} facts {n} of {count}: {part}")
+    });
+    for line in words.lines().map(String::from).chain(facts) {
+        cx.log(format_args!("{line}"));
     }
 }
 

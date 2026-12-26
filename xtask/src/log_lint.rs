@@ -50,10 +50,11 @@ const METHODS: [&str; 2] = ["say", "log"];
 /// service's and storage's go when they move to `aspis-log`. The ceremony's
 /// have what a person must see and `fixed!` can't print: names, dates, IDs, and
 /// the questions with their facts, all of them public.
-/// The ceremony's own tests search each of its lines for its secrets.
+/// The ceremony's own tests search each of its lines for its secrets, and its
+/// program writes them in one place.
 const OLD: &[(&str, usize)] = &[
     ("crates/ceremony/src/run/clock.rs", 2),
-    ("crates/ceremony/src/run/look.rs", 6),
+    ("crates/ceremony/src/run/look.rs", 5),
     ("crates/ceremony/src/run/mod.rs", 2),
     ("crates/ceremony/src/run/save.rs", 1),
     ("crates/ceremony/src/run/tell.rs", 1),
@@ -61,6 +62,7 @@ const OLD: &[(&str, usize)] = &[
     ("crates/storage/src/prefixes.rs", 1),
     ("crates/storage/src/serve.rs", 3),
     ("crates/storage/src/start.rs", 11),
+    ("programs/ceremony/src/log.rs", 1),
     ("programs/entropy-service/src/sampler.rs", 5),
     ("programs/entropy-service/src/seed.rs", 1),
     ("programs/entropy-service/src/setup.rs", 4),
