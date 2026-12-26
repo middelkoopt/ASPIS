@@ -342,6 +342,7 @@ fn the_boot_tests_tables_pass() {
         "pl031",
         entries::net::NETWORK_TIME,
         entries::names::PROGRAM,
+        entries::authz::PROGRAM,
     ];
     // An image has the storage server's program and the key service's exactly
     // when its table has their entries.
@@ -652,6 +653,7 @@ fn a_server_has_room_for_its_grants() {
     let network = aspis_ip_server::serving::LIMITS.grants;
     let keys = aspis_key_sessions::wire::LIMITS.grants;
     let time = aspis_time::service::LIMITS.grants;
+    let authz = aspis_authz_sessions::wire::LIMITS.grants;
     let tables = Table::ALL.map(|t| (t.name(), t.manifest()));
     let production = [("production", manifest(entries::production()))];
     for (table, m) in production.into_iter().chain(tables) {
@@ -662,6 +664,7 @@ fn a_server_has_room_for_its_grants() {
                 entries::net::IP_SERVER => network,
                 entries::keys::PROGRAM => keys,
                 entries::time::TIME_SERVICE => time,
+                entries::authz::PROGRAM => authz,
                 _ => continue,
             };
             let clients = m.entries.iter();
@@ -772,9 +775,9 @@ fn the_storage_server_draws_from_the_entropy_service() {
         assert!(allows[1].groups.is_none());
     }
     // Production's, `store-start`, the four with stored names, `servers`,
-    // `key`, `full`, `nts-kept` and the key service's three; and those that
+    // `key`, `full`, `nts-kept`, the key service's three and `authz`; and those that
     // measure, with the time service's `time-kept`.
-    assert_eq!((with, without), (13, 5));
+    assert_eq!((with, without), (14, 5));
 }
 
 /// The key service's row (C25; ADR 0086): what a node with its keys can't do
@@ -865,7 +868,59 @@ fn the_key_services_row() {
         assert_eq!(is("SEQUENCE"), Some(&b"1"[..]));
         assert_eq!(is("NO_TEST_AUTHORITY"), Some(&b"1"[..]));
     }
-    assert_eq!(seen, 4);
+    assert_eq!(seen, 5);
+}
+
+/// The authorization service's row (C30a): that no production image has it,
+/// that it signs with the tree's key alone and sees no more of the key service
+/// than what that does, and that the root server waits long enough for it.
+#[test]
+fn the_authorization_services_row() {
+    use aspis_authz::limits::LONGEST_TURN_MS;
+    use aspis_interfaces::aspis::keys::{manage::v1 as manage, record::v1::types::Purpose};
+    use aspis_object_id::well_known;
+
+    let program = entries::authz::PROGRAM;
+    let production = manifest(entries::production());
+    assert!(production.entries.iter().all(|e| *e.executable != *program));
+
+    let m = Table::Authz.manifest();
+    let e = find(&m, "authz");
+    assert_eq!(*e.executable, *program);
+    assert!(!e.critical && e.lifecycle && e.class == Class::Restart);
+    assert_eq!((e.stops, e.thread.core), (StopPhase::Server, 2));
+    let thread = (e.thread.priority, e.thread.calls_at);
+    assert_eq!(thread, (130, 130));
+    let share = e.jobs.shares.iter().next().expect("a share");
+    assert_eq!(share.budget_us * 10, share.period_us);
+    // A `mint` waits for the turn under way, and the question whether it
+    // hangs for two.
+    assert!(u64::from(e.ready_within_ms) > LONGEST_TURN_MS);
+    let within = u64::from(e.liveness_ms.expect("is asked"));
+    assert!((2 * LONGEST_TURN_MS + 5_000..120_000).contains(&within));
+
+    let grant = |name: &str| e.grants.iter().find(|g| *g.name == *name).expect("a grant");
+    let role = |name| grant(name).role;
+    assert_eq!(role("store"), Some(well_known::AUTHZ.into()));
+    assert_eq!(role("tree_key"), Some(Purpose::TREE.0.into()));
+    let restarts = e.grants.iter().filter(|g| g.restart_with);
+    let restarts: Vec<_> = restarts.map(|g| g.manager.to_string()).collect();
+    assert_eq!(restarts, ["storage"]);
+    let status = grant("key_status");
+    let allowed = status.allows.iter().next().expect("something");
+    assert_eq!((status.allows.len(), allowed.interface), (1, manage::ID));
+    let groups = allowed.groups.as_ref().expect("not all of them");
+    let groups: Vec<_> = groups.iter().map(|g| g.to_string()).collect();
+    assert_eq!(groups, ["watch"]);
+
+    // The program knows each by the row's name.
+    let source = programs_dir().join(program).join("src/serve.rs");
+    let text = std::fs::read_to_string(source).expect("read");
+    let grants = e.grants.iter().map(|g| g.name.to_string());
+    let served = e.serves.iter().map(|e| e.name.to_string());
+    for name in grants.chain(served).chain(["numbers".into()]) {
+        assert!(text.contains(&format!(": &str = \"{name}\";")), "{name}");
+    }
 }
 
 /// The boot test's client with every purpose has one grant for each, whose

@@ -1627,6 +1627,8 @@ dependencies = [
 name = "boot-manifest"
 version = "1.0.0-beta.1"
 dependencies = [
+ "aspis-authz",
+ "aspis-authz-sessions",
  "aspis-boot",
  "aspis-devices",
  "aspis-driver",

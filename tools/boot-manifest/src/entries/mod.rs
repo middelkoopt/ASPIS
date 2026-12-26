@@ -5,6 +5,7 @@
 //! to the chunk that builds its servers, so two chunks don't edit one
 //! table.
 
+pub mod authz;
 pub mod bootfb;
 pub mod devices;
 pub mod entropy;
@@ -31,6 +32,7 @@ pub fn production() -> Vec<Entry> {
         keys::entries(),
         names::entries(),
         time::entries(),
+        authz::entries(),
         net::entries(),
     ]
     .into_iter()

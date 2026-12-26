@@ -75,6 +75,8 @@
 //!   (`crate::test_keys`).
 //! - [`Table::Full`]: production's table with the key service too
 //!   ([`crate::test_keys::full`]).
+//! - [`Table::Authz`]: the authorization service with the servers that it
+//!   calls, and a client that founds a realm (`crate::test_authz`; C30a).
 //! - [`Table::Input`]: the drivers of a keyboard and of a tablet, with a test's
 //!   server in Display SVG's place (`crate::test_input`; C86).
 //!   [`Table::InputShow`] shows a person which keys arrive.
@@ -114,8 +116,8 @@ use crate::table::{
     condition, ready,
 };
 use crate::{
-    test_devices, test_display, test_input, test_keys, test_names, test_net, test_nts, test_pdp,
-    test_rpc, test_store, test_time,
+    test_authz, test_devices, test_display, test_input, test_keys, test_names, test_net, test_nts,
+    test_pdp, test_rpc, test_store, test_time,
 };
 
 /// The program's name in the image.
@@ -199,6 +201,7 @@ pub enum Table {
     Full,
     Input,
     InputShow,
+    Authz,
 }
 
 /// The phases of a shutdown of 14 s: 3 s for the servers, 2 s for the
@@ -208,7 +211,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 60] = [
+    pub const ALL: [Table; 61] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -269,6 +272,7 @@ impl Table {
         Table::Full,
         Table::Input,
         Table::InputShow,
+        Table::Authz,
     ];
 
     pub fn name(self) -> &'static str {
@@ -333,6 +337,7 @@ impl Table {
             Table::Full => "full",
             Table::Input => "input",
             Table::InputShow => "input-show",
+            Table::Authz => "authz",
         }
     }
 
@@ -398,6 +403,7 @@ impl Table {
             Table::Full => Vec::new(),
             Table::Input => test_input::server(),
             Table::InputShow => test_input::shows(),
+            Table::Authz => test_authz::clients(),
         }
     }
 
@@ -522,6 +528,7 @@ impl Table {
             Table::Full => test_keys::full(),
             Table::Input => test_input::table(),
             Table::InputShow => test_input::show(),
+            Table::Authz => test_authz::table(self.whole()),
             _ => self.whole().into_iter().map(|(_, e)| e).collect(),
         }
     }
@@ -585,7 +592,8 @@ impl Table {
             | Table::KeysWait
             | Table::Full
             | Table::Input
-            | Table::InputShow => PHASES_MS,
+            | Table::InputShow
+            | Table::Authz => PHASES_MS,
             Table::Power => servers(4_500),
             Table::Hang => servers(LONG_FAULTY_MS + 3_000),
             Table::Press | Table::KeyTwice => servers(DEAF_MS),

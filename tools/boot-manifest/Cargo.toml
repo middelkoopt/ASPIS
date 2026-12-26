@@ -29,6 +29,8 @@ aspis-driver.workspace = true
 # directories are stored.
 aspis-memory.workspace = true
 aspis-names = { workspace = true, features = ["kept"] }
+# How long a turn of the authorization service may take (C30a).
+aspis-authz = { path = "../../crates/authz" }
 # The time service's endpoint and the bindings' numbers (C34a).
 aspis-time.workspace = true
 # The IP server's share and its endpoint, and the roles of its clients.
@@ -51,6 +53,8 @@ aspis-storage.workspace = true
 # The same of the key service.
 aspis-key-sessions = { path = "../../crates/key-sessions" }
 aspis-keys = { path = "../../crates/keys" }
+# And of the authorization service.
+aspis-authz-sessions = { path = "../../crates/authz-sessions" }
 # Whether the boot stub asks for a passphrase, from the initial image.
 aspis-unlock.workspace = true
 initfs = { workspace = true, features = ["std"] }
