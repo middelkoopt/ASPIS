@@ -4,7 +4,7 @@
 # 0085. Cedar schemas from the IDL, and the ASPIS AuthZEN profile
 
 - **Status:** Proposed
-- **Date:** 2026-12-21, updated 2026-12-25
+- **Date:** 2026-12-21, updated 2026-12-26
 
 ## Context
 
@@ -100,7 +100,7 @@ The project owner decided on 2026-12-22 that dependencies may also be under 0BSD
    - `idlc check` and `idlc lock` print each method that a minor adds to a group an earlier minor has, so that a reviewer sees the widening. It is a note, never an error, and there is none for an interface without actions.
    - The audit log's entry of the change holds the new fragment, and an earlier entry the old one, so the log shows each widening. The policy service also writes each method that joined a group to the kernel log.
 6. **`aspis.pdp/1` carries AuthZEN's JSON unchanged, as text.**
-   - It has four methods: `evaluate`, `evaluations`, `search_subject` and `search_action`. Requests and answers are at most 65,536 octets each. A PDP that can't read a request, or can't answer it whole, gives the error `bad_request`. The interface takes the reserved number `0x021e` ([0070](0070-the-object-id-format.md), rule 5), and C32 serves and publishes it. Resource search has no method number yet ([0019](0019-authzen-decision-protocol.md), rule 9; C61).
+   - Four of its methods carry AuthZEN's texts: `evaluate`, `evaluations`, `search_subject` and `search_action`. Requests and answers are at most 65,536 octets each. Eight more decide nothing, and aren't AuthZEN's (C39a; [0092](0092-the-node-pdp-and-the-policy-service.md), rule 14, proposed). A PDP that can't read a request, or can't answer it whole, gives the error `bad_request`. The interface takes the reserved number `0x021e` ([0070](0070-the-object-id-format.md), rule 5), and C32 serves and publishes it. Resource search has no method number yet ([0019](0019-authzen-decision-protocol.md), rule 9; C61).
    - Both sides are `[sensitive]`: they hold token claims and other people's access.
    - **One `no_std` library**, `aspis-authzen`, writes requests and reads answers for every manager. It escapes every string, so no attribute's value can add a member to a request. A request that doesn't fit is an error, and never a shortened request. So is one with a string that ASPIS may not hold: the library never replaces a character, since the changed string could match another policy.
    - **Its limits:** 64 questions in a batch, 64 scopes, 64 direct parents, 64 members in an object's `properties` (`@parents` is one of them), and attributes nested 8 deep. **A request holds at most 2,560 JSON values,** its objects and lists included, and 4,096 octets in one string, as it is written there. Without that a small request could take more memory than a PDP has, since one value costs Cedar up to 2,300 octets, and a pattern in a policy could take long to match ([0090](0090-a-small-std-for-the-policy-engine.md), rule 9). The library gives an error past either, and the grammar can count neither. An answer names at most 128 `policies` and 512 `depends`, and a search page holds at most 256 results.
@@ -108,7 +108,7 @@ The project owner decided on 2026-12-22 that dependencies may also be under 0BSD
    - **The reader is strict.** The whole answer must be I-JSON, with no name given twice in one object. Whatever it refuses means no.
    - **Its grammar** is `grammars/authzen.abnf`: the requests as the library writes them, and the answers as a PDP writes them. The reader takes more, such as members in another order. It is a parser at a trust boundary, with the fuzz target `authzen-answer` ([0068](0068-the-fuzzing-and-differential-testing-gate.md), rule 4).
    - **A batch** is checked whole before its first decision counts. AuthZEN's answers carry no index, so a batch with the wrong number of answers is refused. With a semantic that stops early, the answer that stops the batch must be the last.
-   - **A manager sends an object's direct parents** as the resource property `@parents`. No attribute's name can begin with `@`, so none can collide with it. A PDP that can't complete the chain above them denies. How a manager learns that its object was linked or unlinked is C39's.
+   - **A manager sends an object's direct parents** as the resource property `@parents`. No attribute's name can begin with `@`, so none can collide with it. A PDP that can't complete the chain above them denies. The chain comes from what the directories' managers have told it ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 4, proposed). *Open:* how a manager learns that its object was linked or unlinked (C39; [0078](0078-the-realm-namespace-and-path-resolution.md), rule 7).
 7. **One member, `aspis`, in AuthZEN's context.** A reader has one place to look, and nothing collides with AuthZEN's drafts.
    - **In a request:** `token`, with the verified claims `iss`, `scopes` and `exp`, and `acr` and `auth_time` when the token has them; `channel`, `"local"` or `"remote"`, with the remote `node`; and `min_epoch`, the oldest tree the caller accepts.
    - **In an answer:** `policies`, `depends` and `epoch`; on a permit `expires`, when something it rests on ends by itself; and on a denial `step_up` (`acr_values` and `max_age`) and `reason`.
@@ -144,7 +144,7 @@ The project owner decided on 2026-12-22 that dependencies may also be under 0BSD
    ```
 
    - **The PDP works out `action_scopes`**, the names that would cover the action: the method and each of its groups. It never takes them from the caller, and it ignores an `action_scopes` or an `epoch` that a caller sends.
-   - **A scope with `*` covers every method of its major,** in a group or not, and no other major ([0099](0099-the-token-profile-and-login.md), rule 10, proposed). So `action_scopes` also has `<interface>/<major>/*`. *Planned:* the PDP doesn't put it in yet, so such a scope covers nothing until then.
+   - **A scope with `*` covers every method of its major,** in a group or not, and no other major ([0099](0099-the-token-profile-and-login.md), rule 10, proposed). So `action_scopes` also has `<interface>/<major>/*` for every action (built with C39a).
    - **`context has token` is needed.** With no token, the shorter form errors, and Cedar skips a `forbid` that errors. A request with no token is denied, but for the next one.
    - **A node asks for its certificate without a token** ([0095](0095-admission-enrollment-and-the-rpc-ca.md)). It has none before it is in the realm. So the ceiling leaves the two actions of `aspis.ca/1` to nodes that show no token. It names actions, and not the connection that a question came over: the founding node asks on its own machine, and a node that joins has no node connection yet. A token that is there still counts, so one without the scope denies.
    - A grant's template lists its actions as methods and groups, never `*`.
