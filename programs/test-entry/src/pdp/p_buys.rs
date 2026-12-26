@@ -2,28 +2,19 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! A client that shows tokens to `p_shop` (C39a; ADR 0099, proposed), for Ann
-//! and for Bob, who use the same program. There is no provider yet that issues
-//! tokens, and no service that has the program's key. So it signs all of them
-//! itself, with keys that everybody can read (`programs/test-tree`), which is
-//! why no image that ships may have it.
+//! and for Bob, who use the same program ([`shows`](super::shows)).
 //!
 //! It is the name service too, as far as the policy decision point needs one,
 //! and it says which epoch of [`checked`] the stand-in serves.
 
 use aspis_interfaces::aspis::pdp::v1::methods as m;
 use aspis_object_id::ObjectId;
-use aspis_rt::window::Copier;
-use aspis_session::{
-    Binder, Buffer, Long, NotBound, Rt, Session, TokenBinder, Want,
-    shown::{BODY_LEN, Bound, Lasts, NotShown},
-};
+use aspis_session::{Binder, NotBound, Rt, Session, Want, shown::NotShown};
 use aspis_test_tree::{
     MARKER,
     checked::{self, FAR, NEAR, PROGRAM, THING},
-    papers::DOMAIN,
-    tokens::{Program, Signer},
+    tokens::SCOPES,
 };
-use aspis_time::client::Time;
 use idl_fixtures::org::example::shelf::v1::{self as shelf, methods::look};
 use idl_rt::{
     channel::CallOptions,
@@ -34,12 +25,11 @@ use idl_rt::{
 
 use super::{
     Asker, By, CALL_MS, Orders, WAIT_MS, now,
+    shows::{Opened, Shows, since},
     who::{ANN, BOB, CASE, EVE},
 };
 use crate::{Process, sleep_ms, stay, until_ms};
 
-/// How long a person's token holds, in seconds: as long as one may.
-pub const LIFE: u64 = 600;
 /// How many sessions Bob has when a policy changes.
 const MANY: usize = 7;
 /// How long the shop may take to hear of a tree and to ask about all of them,
@@ -59,7 +49,7 @@ pub fn options() -> CallOptions {
     CallOptions::new(until_ms(CALL_MS).deadline())
 }
 
-fn wanted<'a>(thing: ObjectId, groups: &'a [Str<'a>]) -> Want<'a> {
+pub fn wanted<'a>(thing: ObjectId, groups: &'a [Str<'a>]) -> Want<'a> {
     Want {
         object: Some(thing.octets()),
         groups: Some(groups),
@@ -67,12 +57,16 @@ fn wanted<'a>(thing: ObjectId, groups: &'a [Str<'a>]) -> Want<'a> {
     }
 }
 
-const READ: [Str<'static>; 1] = [Str::Borrowed("read")];
+pub const READ: [Str<'static>; 1] = [Str::Borrowed("read")];
 
 /// A session with the thing.
 pub struct Open<'p>(shelf::Client<Session<'p, Rt>>);
 
-impl Open<'_> {
+impl<'p> Open<'p> {
+    pub const fn on(channel: Session<'p, Rt>) -> Self {
+        Self(shelf::Client { channel })
+    }
+
     /// Uses it, and comes again as long as it is told to. How many sessions
     /// went on after another question, or why this one is over.
     pub fn looks(&mut self) -> Result<u16, SessionEnd> {
@@ -92,104 +86,6 @@ impl Open<'_> {
             }
         }
         panic!("the session can't be used and doesn't end");
-    }
-}
-
-pub struct Buyer<'p> {
-    /// What it binds, and the program that it is.
-    thing: ObjectId,
-    program: ObjectId,
-    binder: TokenBinder<'p, Rt>,
-    time: Time<'p, Rt>,
-}
-
-impl<'p> Buyer<'p> {
-    pub fn new(p: &mut Process<'p, '_>, thing: ObjectId, program: ObjectId) -> Self {
-        let pages = BODY_LEN.div_ceil(4_096) as u64;
-        let object = p.memory(pages);
-        let window = p.map(object, pages);
-        let out = match Buffer::new(&p.caller.kernel, p.caller.space, object, window) {
-            Ok(out) => out,
-            Err(e) => panic!("no buffer: {e:?}"),
-        };
-        // No answer is long.
-        let long = Long {
-            copier: Copier::new(p.addresses(pages + 1)),
-            answer: &mut [],
-            out: Some(out),
-        };
-        Self {
-            thing,
-            program,
-            binder: TokenBinder::new(p.caller, p.named("shop"), long),
-            time: Time::new(p.caller, p.named("time")),
-        }
-    }
-
-    /// The date, in seconds since 1970.
-    fn date(&mut self) -> u64 {
-        let by = By::ms(CALL_MS);
-        match self.time.now(by.0).map(|now| now.time.seconds()) {
-            Ok(seconds) => u64::try_from(seconds).unwrap_or(0),
-            Err(e) => panic!("no date: {e:?}"),
-        }
-    }
-
-    /// New tokens for whoever uses the program, or for the program alone.
-    /// `n` tells the names of what each signs apart.
-    pub fn who(&mut self, person: Option<ObjectId>, n: u64) -> Program {
-        let Some(mut signer) = Signer::committed(DOMAIN) else {
-            panic!("no keys");
-        };
-        signer.count_from(n << 32);
-        match Program::new(signer, self.program, person, self.date(), LIFE) {
-            Ok(program) => program,
-            Err(failed) => panic!("it can't make {}", failed.0),
-        }
-    }
-
-    /// One try with a new proof, and how many milliseconds it took.
-    pub fn once(&mut self, by: &mut Program) -> (Result<Bound<'p, Rt>, NotShown>, u64) {
-        by.now = self.date();
-        let began = now();
-        let wanted = wanted(self.thing, &READ);
-        let bound = self.binder.bind(&wanted, by, until_ms(CALL_MS));
-        (bound, since(began))
-    }
-
-    /// Binds the thing, coming again as long as it is told to.
-    pub fn binds(&mut self, by: &mut Program) -> Result<(Open<'p>, Lasts, u64), &'static str> {
-        let end = By::ms(WAIT_MS);
-        while !end.is_over() {
-            match self.once(by) {
-                (Ok(Bound { session, lasts }), ms) => {
-                    let Some(lasts) = lasts else {
-                        panic!("a session without an end");
-                    };
-                    let mut channel = session;
-                    channel.set_auto_retries(0);
-                    return Ok((Open(shelf::Client { channel }), lasts, ms));
-                }
-                (
-                    Err(NotShown::Call {
-                        retry_after: Some(ns),
-                        ..
-                    }),
-                    _,
-                ) => sleep_ms((ns / 1_000_000).clamp(10, 1_000)),
-                (Err(NotShown::Call { error, .. }), _) => return Err(error),
-                (Err(other), _) => panic!("no session: {other:?}"),
-            }
-        }
-        panic!("it is never the time for a session");
-    }
-}
-
-/// The milliseconds since the node had this count.
-pub fn since(began: u64) -> u64 {
-    match aspis_rt::time::frequency() {
-        Ok(hz) => (now() - began) * 1_000 / hz,
-        Err(e) => panic!("no clock: {e:?}"),
     }
 }
 
@@ -232,7 +128,7 @@ pub(super) fn places(names: &mut Asker<'_>, near: ObjectId, far: ObjectId) {
 }
 
 /// Nobody gets in without tokens, and a program for nobody gets nothing.
-fn is_refused(p: &Process<'_, '_>, buyer: &mut Buyer<'_>) {
+fn is_refused(p: &Process<'_, '_>, buyer: &mut Shows<'_>) {
     let mut plain = Binder::new(p.caller, p.named("shop"));
     match plain.bind(&wanted(THING, &READ), until_ms(CALL_MS)) {
         Err(NotBound::Call(e)) if matches!(e.rpc(), Some(RpcError::BindRefused(_))) => {}
@@ -241,10 +137,16 @@ fn is_refused(p: &Process<'_, '_>, buyer: &mut Buyer<'_>) {
     }
     say!(p, "without tokens: bind_refused");
     let mut nobody = buyer.who(None, 1);
-    assert_eq!(buyer.binds(&mut nobody).err(), Some("no_such_object"));
+    assert_eq!(
+        buyer.binds(&wanted(THING, &READ), &mut nobody).err(),
+        Some("no_such_object")
+    );
     say!(p, "a program for nobody: no_such_object");
     let mut eve = buyer.who(Some(EVE), 2);
-    assert_eq!(buyer.binds(&mut eve).err(), Some("no_such_object"));
+    assert_eq!(
+        buyer.binds(&wanted(THING, &READ), &mut eve).err(),
+        Some("no_such_object")
+    );
     say!(p, "eve, who has no right: no_such_object");
 }
 
@@ -253,7 +155,7 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     let p = &mut *p;
     let mut names: Asker<'_> = Asker::new(p, ("names", &["follow", "place"]));
     let mut orders = Orders(None);
-    let mut buyer = Buyer::new(p, THING, PROGRAM);
+    let mut buyer = Shows::new(p, "shop", PROGRAM, &SCOPES);
     p.ready();
     orders.serve(p, checked::BEGUN);
     has(p, &mut names, checked::BEGUN);
@@ -264,14 +166,18 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     let mut by_ann = buyer.who(Some(ANN), 3);
     say!(p, "signs two tokens in {} ms", since(began));
     let mut by_bob = buyer.who(Some(BOB), 4);
-    let (mut ann, lasts, ms) = match buyer.binds(&mut by_ann) {
-        Ok(bound) => bound,
+    let Opened {
+        session, lasts, ms, ..
+    } = match buyer.binds(&wanted(THING, &READ), &mut by_ann) {
+        Ok(opened) => opened,
         Err(e) => panic!("ann: {e}"),
     };
+    let mut ann = Open::on(session);
     say!(p, "ann has a session after {ms} ms, with the proof");
-    let Ok((mut bob, ..)) = buyer.binds(&mut by_bob) else {
+    let Ok(opened) = buyer.binds(&wanted(THING, &READ), &mut by_bob) else {
         panic!("bob has no session");
     };
+    let mut bob = Open::on(opened.session);
     assert_eq!((ann.looks(), bob.looks()), (Ok(0), Ok(0)));
 
     // Newer tokens, with a later end.
@@ -298,7 +204,10 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     has(p, &mut names, checked::ENDED);
     assert!(ann.looks().is_err());
     assert_eq!(bob.looks(), Ok(1));
-    assert_eq!(buyer.binds(&mut by_ann).err(), Some("no_such_object"));
+    assert_eq!(
+        buyer.binds(&wanted(THING, &READ), &mut by_ann).err(),
+        Some("no_such_object")
+    );
     say!(
         p,
         "ann's right is gone, and so is her session; bob's goes on"
@@ -306,10 +215,10 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
 
     let mut others = [const { None }; MANY - 1];
     for other in &mut others {
-        let Ok((session, ..)) = buyer.binds(&mut by_bob) else {
+        let Ok(opened) = buyer.binds(&wanted(THING, &READ), &mut by_bob) else {
             panic!("bob gets no more sessions");
         };
-        *other = Some(session);
+        *other = Some(Open::on(opened.session));
     }
     orders.serve(p, checked::RULED);
     has(p, &mut names, checked::RULED);
@@ -338,9 +247,10 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
         }
         sleep_ms(200);
     }
-    match buyer.once(&mut by_bob).0 {
+    match buyer.once(&wanted(THING, &READ), &mut by_bob) {
         Err(NotShown::Call { error, .. }) => assert_eq!(error, "overloaded"),
-        other => panic!("without a decision point: {other:?}"),
+        Err(other) => panic!("without a decision point: {other:?}"),
+        Ok(_) => panic!("a session without a decision point"),
     }
     // As long as the manager tries again and again, too.
     let by = By::ms(GOES_ON_MS);

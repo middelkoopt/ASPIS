@@ -29,12 +29,17 @@
 //! measurement.
 
 use aspis_interfaces::aspis::pdp::v1::methods as m;
-use aspis_test_tree::{MARKER, tokens::Program};
+use aspis_object_id::ObjectId;
+use aspis_test_tree::{
+    MARKER,
+    tokens::{Program, SCOPES},
+};
 use idl_rt::{channel::CallOptions, error::RpcError, rpc::v1::types::SessionEnd};
 
 use super::{
     Asker, By, WAIT_MS, now,
-    p_buys::{Buyer, Open, options, places, since, u},
+    p_buys::{Open, READ, options, places, u, wanted},
+    shows::{Shows, since},
 };
 use crate::{
     Process,
@@ -55,7 +60,7 @@ struct Chain<'p> {
     cast: Cast,
     founder: Founder<'p>,
     names: Asker<'p>,
-    buyer: Buyer<'p>,
+    buyer: Shows<'p>,
     ann: Program,
     bob: Program,
     /// The number of the next new person.
@@ -101,14 +106,15 @@ impl<'p> Chain<'p> {
 
     /// Bob gets in, and Ann doesn't. Returns Bob's session.
     fn only_bob(&mut self) -> Open<'p> {
-        let bob = match self.buyer.binds(&mut self.bob) {
-            Ok((mut session, ..)) => {
+        let thing = self.cast.thing;
+        let bob = match binds(&mut self.buyer, thing, &mut self.bob) {
+            Ok(mut session) => {
                 assert!(session.looks().is_ok(), "bob's new session is no good");
                 session
             }
             Err(e) => panic!("bob: {e}"),
         };
-        assert_eq!(self.buyer.binds(&mut self.ann).err(), Some(NO));
+        assert_eq!(binds(&mut self.buyer, thing, &mut self.ann).err(), Some(NO));
         bob
     }
 
@@ -143,6 +149,17 @@ impl<'p> Chain<'p> {
     }
 }
 
+/// A session with the thing, for whoever has these tokens. Comes again as long
+/// as it is told to.
+fn binds<'p>(
+    shows: &mut Shows<'p>,
+    thing: ObjectId,
+    by: &mut Program,
+) -> Result<Open<'p>, &'static str> {
+    let opened = shows.binds(&wanted(thing, &READ), by)?;
+    Ok(Open::on(opened.session))
+}
+
 /// Whether an error is the word of a run that doesn't know the session.
 fn is_another_run(e: &RpcError<'_>) -> bool {
     matches!(e, RpcError::SessionEnded(_) | RpcError::NoSuchObject(_))
@@ -164,7 +181,7 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     let realm = founder.realm();
     let cast = Cast::of(&realm.id);
     let names = Asker::new(p, ("names", &["follow", "place"]));
-    let mut buyer = Buyer::new(p, cast.thing, cast.program);
+    let mut buyer = Shows::new(p, "shop", cast.program, &SCOPES);
     p.ready();
     let ann = buyer.who(Some(cast.ann), 1);
     let bob = buyer.who(Some(cast.bob), 2);
@@ -215,10 +232,16 @@ fn second<'p>(p: &Process<'p, '_>, all: &mut Chain<'p>, epoch: u64) {
 }
 
 fn first<'p>(p: &Process<'p, '_>, all: &mut Chain<'p>) {
-    assert_eq!(all.buyer.binds(&mut all.ann).err(), Some(NO));
+    assert_eq!(
+        binds(&mut all.buyer, all.cast.thing, &mut all.ann).err(),
+        Some(NO)
+    );
     let ms = uptime(p);
     say!(p, "the first answer came {ms} ms after the boot's start");
-    assert_eq!(all.buyer.binds(&mut all.bob).err(), Some(NO));
+    assert_eq!(
+        binds(&mut all.buyer, all.cast.thing, &mut all.bob).err(),
+        Some(NO)
+    );
     say!(p, "before the grants nobody gets in");
 
     let began = now();
@@ -226,7 +249,7 @@ fn first<'p>(p: &Process<'p, '_>, all: &mut Chain<'p>) {
     let made = since(began);
     all.has(p, epoch);
     let there = since(began);
-    let Ok((mut ann, ..)) = all.buyer.binds(&mut all.ann) else {
+    let Ok(mut ann) = binds(&mut all.buyer, all.cast.thing, &mut all.ann) else {
         panic!("ann has a right and gets no session");
     };
     let ms = since(began);
@@ -234,7 +257,7 @@ fn first<'p>(p: &Process<'p, '_>, all: &mut Chain<'p>) {
         p,
         "a grant counts after {ms} ms: the set {made}, the tree {there}"
     );
-    let Ok((mut bob, ..)) = all.buyer.binds(&mut all.bob) else {
+    let Ok(mut bob) = binds(&mut all.buyer, all.cast.thing, &mut all.bob) else {
         panic!("bob has a right and gets no session");
     };
     assert!(ann.looks().is_ok() && bob.looks().is_ok());

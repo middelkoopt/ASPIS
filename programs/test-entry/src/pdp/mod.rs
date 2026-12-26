@@ -10,8 +10,9 @@
 //! [`who::may_look`] says. Each wait has a bound.
 //!
 //! With the feature `enforce` there are also a manager that checks tokens and
-//! its client, `p_shop` and `p_buys` (C39a). With `chain` the same two are there
-//! for a realm of the real authorization service, `c_shop` and `c_buys`.
+//! its client, `p_shop` and `p_buys`, and the people who use a node through
+//! the node manager, `p_people` (C39a). With `chain` the first two are there
+//! for a realm of the real authorization service too, `c_shop` and `c_buys`.
 
 #[cfg(feature = "chain")]
 pub mod c_buys;
@@ -21,11 +22,15 @@ pub mod p_alive;
 pub mod p_asks;
 #[cfg(feature = "enforce")]
 pub mod p_buys;
+#[cfg(feature = "enforce")]
+pub mod p_people;
 pub mod p_restores;
 #[cfg(feature = "enforce")]
 pub mod p_shop;
 pub mod p_sizes;
 pub mod restored;
+#[cfg(feature = "enforce")]
+mod shows;
 
 use core::num::NonZeroU64;
 

@@ -446,6 +446,8 @@ fn main(start: &mut Start<'_>) -> u64 {
         b"pdp/p-asks" => pdp::p_asks::run(p),
         #[cfg(feature = "enforce")]
         b"pdp/p-buys" => pdp::p_buys::run(p),
+        #[cfg(feature = "enforce")]
+        b"pdp/p-people" => pdp::p_people::run(p),
         b"pdp/p-restores" => pdp::p_restores::run(p),
         #[cfg(feature = "enforce")]
         b"pdp/p-shop" => pdp::p_shop::run(p),
