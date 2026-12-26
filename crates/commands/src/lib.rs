@@ -7,6 +7,12 @@
 //! **A command is written as if it were a program of its own,** since it is to
 //! become one. It reaches nothing of the shell's, and can't: this crate doesn't
 //! depend on any shell.
+//!
+//! - `world`: what a command gets from whoever runs it.
+//! - `run`: the order in which a line runs, and how it ends.
+//! - `path`: paths as they were typed.
+//! - `commands`: the commands themselves.
+//! - `sentences`, `limits`: what they say, and what they wait and hold.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -20,4 +26,10 @@
 
 extern crate alloc;
 
+pub mod commands;
 pub mod limits;
+mod path;
+pub mod run;
+pub mod sentences;
+mod text;
+pub mod world;
