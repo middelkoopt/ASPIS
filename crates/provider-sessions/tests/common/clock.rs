@@ -258,6 +258,10 @@ impl Clock {
         self.site.stop();
     }
 
+    pub fn starts(&self) {
+        self.start();
+    }
+
     pub fn asked(&self) -> Vec<&'static str> {
         self.c.asked.take()
     }

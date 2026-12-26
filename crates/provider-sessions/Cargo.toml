@@ -66,3 +66,7 @@ path = "tests/each.rs"
 [[test]]
 name = "whole"
 path = "tests/whole.rs"
+
+[[test]]
+name = "life"
+path = "tests/life.rs"

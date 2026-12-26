@@ -20,7 +20,7 @@ use aspis_call::{
     streams::{Pulled, Source},
 };
 use aspis_interfaces::aspis::{
-    authz::v1::{self as authz, types::Role},
+    authz::v1::{self as authz, methods::submit, types::Role},
     tree::v1 as tree,
 };
 use aspis_rt::slots::CSlot;
@@ -32,6 +32,7 @@ use aspis_tree::{Hash, Key, Path, hash};
 use idl_rt::{
     cap::Rights,
     channel::{Request, Responder},
+    wire::{DecodeCx, Mode, decode_all},
 };
 
 use super::{
@@ -71,6 +72,34 @@ pub struct Control {
     pub takes: Cell<u64>,
     /// How often each method was asked for, by its interface's place.
     pub asked: RefCell<BTreeMap<(u8, u16), u32>>,
+    /// The tree's records, as the sets that were made left them.
+    pub records: RefCell<BTreeMap<Path, Vec<u8>>>,
+    /// Which of them the provider changed.
+    pub changed: RefCell<Vec<Path>>,
+}
+
+impl Control {
+    /// Remembers what a set changed.
+    fn made(&self, body: &[u8]) {
+        let mut cx = DecodeCx::new(authz::MINOR, Mode::Strict, 0);
+        let set = decode_all(body, &mut cx, submit::Request::decode).unwrap();
+        let octets: Vec<u8> = set.records.to_vec();
+        let mut octets = &octets[..];
+        let is_providers = set.next.is_some();
+        for change in set.changes.iter() {
+            let authz::types::Change::Put(put) = change else {
+                panic!("nobody here takes anything away")
+            };
+            let path: Vec<u8> = put.path.0.iter().collect();
+            let path = Path::new(path[0], path[1..].try_into().unwrap()).unwrap();
+            let (record, rest) = octets.split_at(put.length as usize);
+            octets = rest;
+            self.records.borrow_mut().insert(path, record.to_vec());
+            if is_providers {
+                self.changed.borrow_mut().push(path);
+            }
+        }
+    }
 }
 
 struct Timed {
@@ -81,6 +110,11 @@ struct Timed {
 }
 
 impl Timed {
+    fn epoch(&self) -> Option<u64> {
+        let state = self.machine.look().durable_state();
+        state.map(|state| state.epoch())
+    }
+
     fn begin(&self) {
         let mut sim = self.machine.sim();
         sim.now = sim.now.max(self.k.node().now() * COUNT);
@@ -135,8 +169,14 @@ impl Service<CSlot> for Timed {
         *asked.entry((served, req.method)).or_default() += 1;
         drop(asked);
         self.begin();
+        let is_set = served == 0 && req.method == submit::NUMBER;
+        let body = is_set.then(|| req.body.to_vec());
+        let before = self.epoch();
         self.serve.dispatch(host, served, req, resp);
         self.machine.sim().end_turn();
+        if let Some(body) = body.filter(|_| self.epoch() != before) {
+            self.c.made(&body);
+        }
     }
 }
 
@@ -160,6 +200,7 @@ impl Desk {
         let mut all = records.clone();
         all.insert(Key::Realm.path(), realm_record(realm(), 365));
         all.insert(issuer_path(realm()), issuer_head(realm()));
+        *desk.c.records.borrow_mut() = all.clone();
         let set = Asks::new(all.into_iter().map(|(path, r)| Ask::put(path, r, None)));
         let mut first = started::<Composite>(&desk.machine);
         desk.idle(&mut first);

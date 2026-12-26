@@ -69,7 +69,11 @@ pub struct Control {
     pub asked: RefCell<Vec<&'static str>>,
     /// What was signed, with the key that did it.
     pub signed: RefCell<Vec<(usize, Vec<u8>)>>,
+    /// Looks at each key that is to sign, by its public half.
+    pub looks: RefCell<Option<Looks>>,
 }
+
+type Looks = Box<dyn Fn(&[u8])>;
 
 impl Control {
     pub fn key_name(&self) -> &'static str {
@@ -153,6 +157,9 @@ impl keys::Server for False {
             return Err(Fail::app(ke::Error::Locked(ke::detail::Locked {
                 unknown_: u(),
             })));
+        }
+        if let Some(looks) = &*self.c.looks.borrow() {
+            looks(&self.c.public());
         }
         let digest: Vec<u8> = req.digest.0.iter().collect();
         let digest: [u8; PREHASH_LEN] = digest.try_into().unwrap();
@@ -301,6 +308,7 @@ impl Keys {
                 takes: Cell::new(0),
                 asked: RefCell::default(),
                 signed: RefCell::default(),
+                looks: RefCell::default(),
             }),
         };
         keys.start();
@@ -329,6 +337,10 @@ impl Keys {
     /// It ends, and nobody starts it. Whoever calls it waits.
     pub fn stop(&self) {
         self.site.stop();
+    }
+
+    pub fn starts(&self) {
+        self.start();
     }
 
     pub fn asked(&self) -> Vec<&'static str> {

@@ -16,7 +16,7 @@ use aspis_interfaces::aspis::{
     },
     people::v1::{self as people, methods as asks},
 };
-use aspis_object_id::{ObjectId, well_known};
+use aspis_object_id::well_known;
 use common::{
     outside::{ADAS, BAD, DISCOVER, PROGRAM_KEY, ada, administrators, first_code, public},
     serving::{NOBODY, On, PAD, SHELL, STRANGER, Serving, Tokens, opts, u},
@@ -144,6 +144,68 @@ fn a_login_a_token_and_a_bind() {
     assert_eq!(left.logins.iter().count(), 0);
 }
 
+/// What a client does with a login besides, each over its session.
+#[test]
+fn a_login_from_its_begin_to_its_end() {
+    const ANOTHER: &str = "a passphrase that she takes instead";
+    let serving = Serving::new();
+    let mut pad = serving.program(PAD).login();
+    let login = first_passphrase(&mut pad);
+
+    let change = |pad: &mut Pad, old: &str, new: &str| {
+        let req = asked::change_passphrase::Request {
+            login,
+            old: old.into(),
+            new: new.into(),
+            unknown_: u(),
+        };
+        let done = pad.change_passphrase(&opts(), req).map(drop);
+        done.map_err(|e| name_of(e.app().unwrap()))
+    };
+    assert_eq!(change(&mut pad, ADAS, "ada"), Err("BadPassphrase".into()));
+    assert_eq!(change(&mut pad, ADAS, ANOTHER), Ok(()));
+    assert_eq!(log_in(&mut pad, ADAS), Err("Wrong".into()));
+    log_in(&mut pad, ANOTHER).unwrap();
+
+    let clock = |pad: &mut Pad, seconds: i64, go_back: bool| {
+        let time = login::types::u1::Date { seconds, nanos: 0 };
+        let req = asked::confirm_time::Request {
+            login,
+            time,
+            at: serving.town.node.now(),
+            go_back,
+            unknown_: u(),
+        };
+        let done = pad.confirm_time(&opts(), req).map(drop);
+        done.map_err(|e| name_of(e.app().unwrap()))
+    };
+    assert_eq!(clock(&mut pad, serving.town.date(), false), Ok(()));
+    assert_eq!(serving.town.clock.c.confirms.borrow().len(), 1);
+
+    // Another program's session has no use of the login's number.
+    let mut other = serving.program(PAD).login();
+    let renew = |pad: &mut Pad, key: &[u8]| {
+        let req = asked::renew::Request {
+            login,
+            key: Bytes::from(key),
+            scopes: DISCOVER.into(),
+            unknown_: u(),
+        };
+        let done = pad.renew(&opts(), req).map(drop);
+        done.map_err(|e| name_of(e.app().unwrap()))
+    };
+    let key = public(PROGRAM_KEY).to_bytes();
+    assert_eq!(renew(&mut other, &key[..]), Err("Ended".into()));
+    assert_eq!(renew(&mut pad, &vec![0; key.len()]), Err("BadKey".into()));
+    assert_eq!(renew(&mut pad, &key[..]), Ok(()));
+    let req = asked::log_out::Request {
+        login,
+        unknown_: u(),
+    };
+    pad.log_out(&opts(), req).unwrap();
+    assert_eq!(renew(&mut pad, &key[..]), Err("Ended".into()));
+}
+
 /// Every other caller is refused, whatever its grant allows.
 #[test]
 fn a_login_is_for_the_programs_alone() {
@@ -254,5 +316,4 @@ fn the_provider_starts_again() {
     };
     let all = people.logins(&opts(), req).unwrap();
     assert_eq!(all.logins.iter().count(), 1);
-    let _: ObjectId = ada();
 }

@@ -64,7 +64,9 @@ thread_local! {
     static OVER: Cell<u64> = const { Cell::new(0) };
 }
 
-fn before(n: usize, k: Thread, f: impl FnOnce() -> Option<Fault> + 'static) {
+/// Runs `f` once, just before the call at this place, unless [`sent`] was
+/// asked meanwhile.
+pub fn before(n: usize, k: Thread, f: impl FnOnce() -> Option<Fault> + 'static) {
     let armed = OVER.get();
     fn hook(armed: u64, n: usize, k: Thread, f: Hook) {
         let again = k.clone();
@@ -86,7 +88,13 @@ fn before(n: usize, k: Thread, f: impl FnOnce() -> Option<Fault> + 'static) {
 /// wrong with it. `run` arms what it gets, makes the call, and gives the thread
 /// that made it. Afterwards it may do as it likes, but on another thread, or
 /// after it has asked [`sent`]. At least so many messages must be there.
-pub fn each(least: usize, mut run: impl FnMut(Wrong) -> Sent) {
+pub fn each(least: usize, run: impl FnMut(Wrong) -> Sent) {
+    each_part(least, 1, run);
+}
+
+/// The same for a long `run`: each thing goes wrong at one place in `share`,
+/// and one after another at the next places.
+pub fn each_part(least: usize, share: usize, mut run: impl FnMut(Wrong) -> Sent) {
     let lost = Fault::ALL.map(|fault| (false, Some(fault)));
     let again = [
         None,
@@ -95,8 +103,9 @@ pub fn each(least: usize, mut run: impl FnMut(Wrong) -> Sent) {
         Some(Fault::TimeOutAfter),
     ];
     let again = again.map(|fault| (true, fault));
-    for (is_restart, fault) in lost.into_iter().chain(again) {
-        let mut n = 0;
+    let all = lost.into_iter().chain(again);
+    for (i, (is_restart, fault)) in all.enumerate() {
+        let mut n = i % share;
         loop {
             let wrong = match (is_restart, fault) {
                 (true, fault) => Wrong::Restart(n, fault),
@@ -107,7 +116,7 @@ pub fn each(least: usize, mut run: impl FnMut(Wrong) -> Sent) {
             if (if is_restart { calls } else { messages }) <= n {
                 break;
             }
-            n += 1;
+            n += share;
             assert!(n < MOST, "{wrong:?}: it never ends");
         }
         assert!(n >= least, "{is_restart} {fault:?}: only {n} messages");

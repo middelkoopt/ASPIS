@@ -729,3 +729,47 @@ impl<O: Node> people::Server for About<'_, O> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use alloc::format;
+
+    use aspis_interfaces::aspis::login::v1::types::{Ending, WaitsFor, Weakness};
+
+    use super::*;
+
+    /// The part before the first field.
+    fn name(text: &str) -> &str {
+        text.split(['(', ' ']).next().unwrap()
+    }
+
+    #[test]
+    fn a_refusal_goes_by_its_own_name() {
+        let clock = Clock { time: None, at: 7 };
+        let all = [
+            Refused::NotNow(WaitsFor::TREE),
+            Refused::Unfinished,
+            Refused::Wrong(3),
+            Refused::Wait(4),
+            Refused::Suspended,
+            Refused::Restored,
+            Refused::BadPassphrase(Weakness::LISTED),
+            Refused::CodeUsed,
+            Refused::CodeEnded,
+            Refused::Ended(Ending::REPLACED),
+            Refused::NoDate,
+            Refused::NotAdministrator,
+            Refused::BeforeBuild(seconds(5)),
+            Refused::BeforeFloor(seconds(6)),
+            Refused::ClockMoved(clock),
+            Refused::BadScopes,
+            Refused::BadKey,
+            Refused::NotAProgram,
+        ];
+        for why in all {
+            let own = format!("{why:?}");
+            let shown = format!("{:?}", says(why));
+            assert_eq!(name(&own), name(&shown));
+        }
+    }
+}
