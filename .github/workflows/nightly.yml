@@ -71,8 +71,12 @@
 # search of the machine's whole memory for the key of the genesis slot (C25),
 # two boots of one disk, 97 s, and with a keyboard and a tablet (C86), on the
 # second configuration and on 1 and 8 cores, without them, and with a search of
-# the machine's memory for what was typed, five boots of 13 to 30 s each. Four
-# jobs share all of it.
+# the machine's memory for what was typed, five boots of 13 to 30 s each, and
+# with the authorization service (C30a), a realm that is founded, and one that a
+# second boot finds again, on 1 and 8 cores, a disk that is copied, 19 sets with
+# a loss of power at every write of them, judged on the host, and the largest
+# sets of a full tree, seven rows of 63 to 160 s and about 12 minutes together.
+# Four jobs share all of it.
 #
 # Beside it, the nightly fuzzing (C71; ADR 0068, rule 8): every fuzz target
 # for 10 minutes, or its share of its shard's budget, on the merged, cached
@@ -135,23 +139,24 @@ jobs:
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'matrix' }}
     runs-on: ubuntu-24.04-arm
     # Shard 1 is the kernel's tests on each machine, the boot test's nightly
-    # rows without a driver, the boots of production images, and four of the
-    # name service's rows with stored directories, for the balance. Shard 2 is
-    # the rows with the drivers, the entropy service, the storage server and
-    # the key service, and the attack on the memory server. Shard 3 is the IP
-    # server's, the calls between two nodes, and the rows of production's own
-    # table, with the key service's client that has every purpose for the
-    # balance. Shard 4 is those of the time from servers and the policy decision
-    # point's, with the manager that checks tokens (`Images::shard` in
-    # `xtask/src/boot_test.rs`).
+    # rows without a driver, the boots of production images, and, for the
+    # balance, four of the name service's rows with stored directories and those
+    # of the key service's client that has every purpose. Shard 2 is the rows
+    # with the drivers, the entropy service, the storage server and the key
+    # service, and the attack on the memory server. Shard 3 is the IP
+    # server's, the calls between two nodes, the authorization service's but
+    # one, and the rows of production's own table. Shard 4 is those of the
+    # time from servers, the policy decision point's, with the manager that
+    # checks tokens, and the full tree of the authorization service's
+    # (`Images::shard` in `xtask/src/boot_test.rs`).
     #
-    # Estimated at 84, 97, 83 and 80 min: 34 of shard 1's for the 26 runs of the
+    # Estimated at 90, 97, 92 and 85 min: 34 of shard 1's for the 26 runs of the
     # kernel's tests, two of which took 76 and 81 s here on 2026-12-24, 6 to 7
-    # of each for the builds, and the rest for the rows. Those take 30, 55, 42
-    # and 41 on the development Mac, the boots of production images in shard
+    # of each for the builds, and the rest for the rows. Those take 34, 55, 47
+    # and 44 on the development Mac, the boots of production images in shard
     # 1's among them, and 1.4, 1.65, 1.8 and 1.8 times that here, by the rows
     # that a run has shown. By the older estimates, 1.6 for all of them, it is
-    # 89, 95, 77 and 72. A runner of the slower kind would take about 108, which
+    # 96, 95, 85 and 76. A runner of the slower kind would take about 108, which
     # leaves a sixth of the limit free.
     timeout-minutes: 130
     strategy:

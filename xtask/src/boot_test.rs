@@ -246,12 +246,12 @@ impl Images {
     /// too.
     /// The night has a fourth, for what is the
     /// longest there. Its third has the IP server's rows, the calls between two
-    /// nodes, the authorization service's, the rows of production's own table
-    /// and, for the balance, the key service's client with every purpose, and
-    /// the fourth those of the time from public servers, the policy decision
-    /// point's and the full tree. The name service's rows with images of their
-    /// own for one core, a full store and a late authority are in shard 1, for
-    /// that balance. `ci.yml` and `nightly.yml` say what each job takes.
+    /// nodes, the authorization service's and the rows of production's own
+    /// table, and the fourth those of the time from public servers, the policy
+    /// decision point's and the full tree. The name service's rows with images
+    /// of their own for one core, a full store and a late authority and the key
+    /// service's client with every purpose are in shard 1, for the balance.
+    /// `ci.yml` and `nightly.yml` say what each job takes.
     fn shard(self, when: When) -> usize {
         match self {
             Images::Memory
@@ -277,12 +277,12 @@ impl Images {
             | Images::Net
             | Images::Rpc
             | Images::Full
-            | Images::KeysPurposes
             | Images::Authz
                 if when == When::Nightly =>
             {
                 3
             }
+            Images::KeysPurposes if when == When::Nightly => 1,
             Images::Nts
             | Images::NtsKept
             | Images::PdpServes
