@@ -6,21 +6,43 @@
 //! (`found`): the same questions, disks and images, and the same boot. **Only
 //! the keys are a test's,** which everybody has: a real search takes minutes.
 
+use std::cell::RefCell;
 use std::path::Path;
+use std::rc::Rc;
 use std::time::Duration;
 
 use aspis_ceremony::code::Code;
+use aspis_ceremony::disk::Body;
 use aspis_ceremony::hand_over::RecoveryKey;
+use aspis_ceremony::types;
+use idl_rt::view::Bytes;
 
 use super::*;
 use crate::found::scripted::Scripted;
-use crate::found::{self, Founded, InQemu, Names, person};
+use crate::found::{self, Founded, InQemu, Machine, Machines, Names, person};
 
-/// What the person answers.
-const DOMAIN: &str = "realm.example";
+/// What the person answers. The name is the one of the provider's own tests,
+/// whose world the code is tried in (`tools/first-login`).
+const DOMAIN: &str = "realm.test";
 const ADMINISTRATOR: &str = "alice";
 /// The node's disk.
 const DISK: &str = "realm.img";
+
+/// What a row does with the disk of a founding.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Then {
+    /// Starts it without the ceremony, and tries the first code.
+    Starts,
+    /// Tries to found another realm on it.
+    Again,
+    /// The founding itself is ended at each of [`ENDS`], and the disk starts
+    /// once more.
+    Stops,
+    /// The power goes at every write of the founding.
+    Power,
+    /// Searches the machine's memory, once the ceremony has ended.
+    Memory,
+}
 
 /// A realm from a person's answers, and the first start after it (C36).
 ///
@@ -29,37 +51,96 @@ const DISK: &str = "realm.img";
 ///    there: the same realm and node, the live keys, the first signed root, and
 ///    the object that the provider starts with. It ends by an orderly shutdown.
 ///
-/// Then neither secret may be in any file of the run or in any line.
-pub(super) const CEREMONY_FOUND: Run = Run {
+/// Then neither secret may be in any file of the run or in any line. The code is
+/// good once, on this very disk (`tools/first-login`).
+pub(super) const FOUND: Run = Run {
     name: "ceremony-found",
     images: Images::FoundedAsked,
     args: "root.keys.test-key=0",
     limit_s: LONG,
-    store: Some(Store::Founds(&FOUNDED_ASKED)),
+    store: Some(Store::Founds(Then::Starts)),
     ..EMPTY
 };
-const FOUNDED_ASKED: Run = Run {
-    name: "ceremony-found",
-    images: Images::FoundedAsked,
+/// A second founding on a node that has a realm. Between the two, the disk
+/// starts the everyday image as it is. Then somebody has the first answers on
+/// the root key's disk, and insists on "found". After all of it the realm and
+/// its keys are the same.
+pub(super) const AGAIN: Run = Run {
+    name: "ceremony-again",
+    when: When::Nightly,
+    store: Some(Store::Founds(Then::Again)),
+    ..FOUND
+};
+/// QEMU is ended behind five lines of the ceremony, with no shutdown. The next
+/// start of the same image has no realm and asks anew, or it has the whole one.
+/// Behind the last line it has it.
+pub(super) const STOPS: Run = Run {
+    name: "ceremony-stops",
+    images: Images::Founding,
+    when: When::Nightly,
+    store: Some(Store::Founds(Then::Stops)),
+    ..FOUND
+};
+/// The power goes at every write of a founding on the smallest volume. What each
+/// leaves has no realm, or a whole one in which the code is good
+/// (`tools/first-login`).
+pub(super) const POWER: Run = Run {
+    name: "ceremony-power",
+    images: Images::Founding,
+    when: When::Nightly,
+    store: Some(Store::Founds(Then::Power)),
+    ..FOUND
+};
+/// Neither secret is in the machine's memory once the ceremony has ended, before
+/// the shutdown begins.
+pub(super) const MEMORY: Run = Run {
+    name: "ceremony-memory",
+    images: Images::Founding,
+    when: When::Nightly,
+    store: Some(Store::Founds(Then::Memory)),
+    ..FOUND
+};
+
+/// Any start after a founding.
+const LATER: Run = Run {
     // The founding has the first nine.
     args: "root.keys.test-key=9",
     types: LATER_START,
     require: &[
-        "asked: its root is signed at epoch 1",
-        "asked: its live keys are for the purposes [",
         "shutdown: authz: finished, after ",
         "shutdown: keys: finished, after ",
         "shutdown: storage: finished, after ",
     ],
     reject: SICK,
-    script: &[(AS_FOUNDED, "poweroff")],
     script_step: LONG,
     limit_s: LONG,
     end: End::Off(OPERATOR),
     off_within_s: 60,
     ..EMPTY
 };
-const AS_FOUNDED: &str = "asked: the realm is as it was founded";
+/// The everyday image, with a client that looks.
+const ASKED: Run = Run {
+    images: Images::FoundedAsked,
+    script: &[("asked: the realm is as it was founded", "poweroff")],
+    ..LATER
+};
+/// The everyday image itself.
+const EVERYDAY: Run = Run {
+    images: Images::Founded,
+    script: &[(SERVES, ""), ("ever:boot complete: ", "poweroff")],
+    ..LATER
+};
+const SERVES: &str = "authz: serves the realm's tree at epoch 1, by its key 1";
+/// The image that founds a realm, once more.
+const ASKS_AGAIN: Run = Run {
+    images: Images::Founding,
+    script: &[(QUESTIONS, "poweroff")],
+    ..LATER
+};
+/// The end of a run that has questions.
+const QUESTIONS: &str = "Open questions: ";
+const NOTHING: &str = "There is no realm, and nothing was changed. ";
+
 /// What no boot with these servers may show.
 const SICK: &[&str] = &[
     " panicked: ",
@@ -73,55 +154,269 @@ const SICK: &[&str] = &[
 ];
 const ASKED_REALM: &str = "asked: the realm's ID is ";
 const ASKED_NODE: &str = "asked: this is the node ";
+/// What the client says the same of in each boot of one disk.
+const AS_BEFORE: &[&str] = &[
+    ASKED_REALM,
+    ASKED_NODE,
+    "asked: its live keys' IDs have the hash ",
+    "asked: the provider's object has 279040 octets, and their hash is ",
+];
+
+/// Whether the ceremony found the realm, changed nothing, and said `why`.
+fn says(seen: &str, done: &Done, why: &str) -> Result<(), String> {
+    let stands = format!(
+        "The realm {} exists, and nothing of it was changed. {QUESTIONS}1",
+        done.founded.realm
+    );
+    let missing = [&*stands, why].into_iter().find(|t| !seen.contains(t));
+    missing.map_or(Ok(()), |text| {
+        Err(format!("a second founding didn't say \"{text}\""))
+    })
+}
+
+/// Answers "found" to the first question as the node asked it in `seen`.
+fn insists(root_key: &Path, seen: &str) -> Result<(), String> {
+    let facts = "founding: ceremony: question 1 facts 1 of 1: ";
+    let [digits] = words_after(seen, facts)[..] else {
+        return Err("the first question has no facts, or came twice".into());
+    };
+    let octet = |at| u8::from_str_radix(digits.get(at..at + 2)?, 16).ok();
+    let facts: Option<Vec<u8>> = (0..digits.len()).step_by(2).map(octet).collect();
+    let facts = facts.ok_or("the facts aren't digits")?;
+    let mut disk = found::disk::Second::open(root_key)?;
+    let old = disk.answers()?;
+    let mut answers = old.as_answers().ok_or("no answers")?;
+    answers.session = Some(types::SessionAnswer {
+        facts: Bytes::from(&facts[..]),
+        kind: types::SessionKind::Found,
+    });
+    disk.answer(&Body::of_answers(&answers).ok_or("too long")?)
+}
+
+/// Whether a log has come so far.
+type Reached = fn(&str) -> bool;
+
+/// What is done to the machine, beside the person.
+#[derive(Clone, Copy, Default)]
+enum Meanwhile {
+    #[default]
+    Nothing,
+    /// QEMU is ended once the log is like this, and both disks are kept.
+    Ends(Reached),
+    /// The memory is written down before the machine is turned off.
+    Memory,
+}
+
+/// What the test keeps of a founding.
+#[derive(Default)]
+struct Kept {
+    /// How long the log of writes was when the node said that the realm exists.
+    writes: Option<u64>,
+    /// Why something couldn't be kept.
+    failed: Option<String>,
+}
+
+/// [`InQemu`], with what a test does to it.
+struct Watched {
+    inner: InQemu,
+    does: Meanwhile,
+    kept: Rc<RefCell<Kept>>,
+}
+
+struct Machined {
+    qemu: qemu::Qemu,
+    does: Meanwhile,
+    kept: Rc<RefCell<Kept>>,
+    write_log: Option<PathBuf>,
+    /// Both disks, and where they are kept.
+    disks: [(PathBuf, PathBuf); 2],
+    is_ended: bool,
+}
+
+const BEFORE: &str = "before.img";
+const STOPPED: [&str; 2] = ["stopped.img", "stopped-root-key.img"];
+const MEMORY_FILE: &str = "ended.mem";
+
+impl Machines for Watched {
+    fn new_disk(&mut self, disk: &Path) -> Result<(), String> {
+        self.inner.new_disk(disk)
+    }
+
+    fn start(
+        &mut self,
+        disk: &Path,
+        root_key: &Path,
+        serial: &str,
+    ) -> Result<Box<dyn Machine>, String> {
+        let dir = disk.parent().ok_or("no directory")?;
+        if self.inner.write_log.is_some() {
+            copy(disk, &dir.join(BEFORE))?;
+        }
+        Ok(Box::new(Machined {
+            qemu: self.inner.launch(disk, root_key, serial),
+            does: self.does,
+            kept: self.kept.clone(),
+            write_log: self.inner.write_log.clone(),
+            disks: [
+                (disk.into(), dir.join(STOPPED[0])),
+                (root_key.into(), dir.join(STOPPED[1])),
+            ],
+            is_ended: false,
+        }))
+    }
+
+    fn everyday(&mut self, disk: &Path) -> Result<(), String> {
+        self.inner.everyday(disk)
+    }
+
+    fn log(&self) -> Option<PathBuf> {
+        self.inner.log()
+    }
+}
+
+impl Machine for Machined {
+    fn take_lines(&mut self, seen: &mut String) {
+        self.qemu.take_lines(seen);
+        let mut kept = self.kept.borrow_mut();
+        // All that is in the log of writes from here on came after the line.
+        if let Some(log) = &self.write_log
+            && kept.writes.is_none()
+            && exists(seen)
+        {
+            kept.writes = fs::metadata(log).ok().map(|m| m.len());
+        }
+        if let Meanwhile::Ends(at) = self.does
+            && !self.is_ended
+            && at(seen)
+        {
+            self.is_ended = true;
+            self.qemu.kill();
+            for (from, to) in &self.disks {
+                if let Err(e) = copy(from, to) {
+                    kept.failed = Some(e);
+                }
+            }
+        }
+    }
+
+    fn rest(&self) -> &str {
+        self.qemu.rest()
+    }
+
+    fn send(&mut self, text: &str) {
+        if matches!(self.does, Meanwhile::Memory) && text.trim() == "poweroff" {
+            let dump = format!(
+                "pmemsave {{\"val\": 1073741824, \"size\": 1073741824, \"filename\": \
+                 \"{MEMORY_FILE}\"}}"
+            );
+            let told = ["stop", &dump, "cont"].map(|c| self.qemu.tell(c));
+            let failed = told.into_iter().find_map(Result::err);
+            self.kept.borrow_mut().failed = failed;
+        }
+        self.qemu.send(text);
+    }
+
+    fn ended(&mut self) -> Option<i32> {
+        self.qemu.exited()
+    }
+
+    fn wait(&mut self) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Whether the node has said that the realm exists.
+fn exists(seen: &str) -> bool {
+    let mut lines = seen
+        .lines()
+        .filter_map(|l| l.split_once("ceremony: the realm "));
+    lines.any(|(_, rest)| rest.trim_end().ends_with(" exists"))
+}
 
 /// A founding that is done.
 struct Done {
     founded: Founded,
-    names: Names,
     /// The two secrets, as the person saw them.
     secrets: [String; 2],
+    kept: Rc<RefCell<Kept>>,
 }
 
-/// Founds a realm in the run's directory, as a person would.
-fn by_a_person(r: &Run) -> Result<Done, String> {
-    let dir = out().join(format!("run-{}", r.name));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let names = Names::of(&dir.join(DISK))?;
-    let mut person = Scripted::new(DOMAIN, ADMINISTRATOR, FIXED, names.disk.clone());
-    let mut machines = InQemu {
-        founding: made(Images::Founding),
-        everyday: made(Images::Founded),
-        work: format!("boot-test/run-{}", r.name),
-        args: format!("{} {}", found::ARGS, r.args),
-        smp: r.smp,
-        config: r.config.into(),
-    };
-    let most = Duration::from_secs(limit(r, env::var_os("CI").is_some()));
-    let founded = found::found(&names, &mut person, &mut machines, most)?;
-    eprintln!(
-        "xtask: the node took {:.1} s to found a realm",
-        founded.took.as_secs_f32()
-    );
-    for line in founded.log.lines().filter(|l| l.contains("measured: ")) {
-        eprintln!("xtask: {line}");
+/// Where a row has its files, and the person's two among them.
+struct Place {
+    dir: PathBuf,
+    names: Names,
+}
+
+impl Place {
+    /// An empty directory.
+    fn new(r: &Run) -> Result<Self, String> {
+        let dir = out().join(format!("run-{}", r.name));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let names = Names::of(&dir.join(DISK))?;
+        Ok(Self { dir, names })
     }
-    if !person.is_done() {
-        return Err("the secrets were left on the screen".into());
+
+    fn disk<'r>(&self, r: &'r Run) -> Disk<'r> {
+        Disk {
+            run: r,
+            image: self.names.disk.clone(),
+            dir: self.dir.clone(),
+        }
     }
-    let secrets = person.secrets.map(|s| s.map(|s| s.to_string()));
-    let secrets = secrets.ok_or("nobody saw the secrets")?;
-    healthy(&founded.log)?;
-    if let Some(line) = phrase::shown(&founded.log, &phrase::phrases(FIXED)) {
-        return Err(format!(
-            "line {line} of the founding's log has a passphrase"
-        ));
+
+    /// Founds a realm, as a person would.
+    fn founds(&self, r: &Run, does: Meanwhile, is_logged: bool) -> Result<Done, String> {
+        let not_yet = self.names.disk.clone();
+        let mut person = Scripted::new(DOMAIN, ADMINISTRATOR, FIXED, not_yet);
+        let kept = Rc::new(RefCell::new(Kept::default()));
+        let mut machines = Watched {
+            inner: InQemu {
+                founding: made(Images::Founding),
+                everyday: made(Images::Founded),
+                work: format!("boot-test/run-{}", r.name),
+                args: format!("{} {}", found::ARGS, r.args),
+                smp: r.smp,
+                config: r.config.into(),
+                store_mib: if is_logged {
+                    POWER_MIB
+                } else {
+                    found::STORE_MIB
+                },
+                write_log: is_logged.then(|| self.dir.join("writes.log")),
+            },
+            does,
+            kept: kept.clone(),
+        };
+        let most = Duration::from_secs(limit(r, env::var_os("CI").is_some()));
+        let founded = found::found(&self.names, &mut person, &mut machines, most)?;
+        eprintln!(
+            "xtask: the node took {:.1} s to found a realm",
+            founded.took.as_secs_f32()
+        );
+        for line in founded.log.lines().filter(|l| l.contains("measured: ")) {
+            eprintln!("xtask: {line}");
+        }
+        if !person.is_done() {
+            return Err("the secrets were left on the screen".into());
+        }
+        let secrets = person.secrets.map(|s| s.map(|s| s.to_string()));
+        let secrets = secrets.ok_or("nobody saw the secrets")?;
+        healthy(&founded.log)?;
+        if let Some(why) = kept.borrow_mut().failed.take() {
+            return Err(why);
+        }
+        if let Some(line) = phrase::shown(&founded.log, &phrase::phrases(FIXED)) {
+            return Err(format!(
+                "line {line} of the founding's log has a passphrase"
+            ));
+        }
+        Ok(Done {
+            founded,
+            secrets,
+            kept,
+        })
     }
-    Ok(Done {
-        founded,
-        names,
-        secrets,
-    })
 }
 
 /// Whether nothing went wrong beside the founding.
@@ -131,30 +426,226 @@ fn healthy(seen: &str) -> Result<(), String> {
 }
 
 /// [`Store::Founds`].
-pub(super) fn founds(r: &Run, next: &Run) -> Result<String, String> {
-    let done = by_a_person(r)?;
-    let dir = out().join(format!("run-{}", r.name));
-    let disk = Disk {
-        run: r,
-        image: done.names.disk.clone(),
-        dir: dir.clone(),
-    };
+pub(super) fn founds(r: &Run, then: Then) -> Result<String, String> {
+    let at = Place::new(r)?;
+    match then {
+        Then::Starts => starts(r, &at),
+        Then::Again => again(r, &at),
+        Then::Stops => stops(r, &at),
+        Then::Power => power(r, &at),
+        Then::Memory => in_memory(r, &at),
+    }
+}
+
+/// [`FOUND`].
+fn starts(r: &Run, at: &Place) -> Result<String, String> {
+    let done = at.founds(r, Meanwhile::Nothing, false)?;
+    let disk = at.disk(r);
     let first = disk.look(1, &done.founded.log)?;
-    let next = disk.on(next);
-    boots(&disk, next.images)?;
-    let seen = disk.boot(&next, 2)?;
+    let seen = boot(&disk, &ASKED, 2, None)?;
     let second = disk.look(2, &seen)?;
     store_disk::went_on(&first.volume, &second.volume)?;
     is_the_same(&done.founded, &seen)?;
-    nowhere(&done.secrets, &dir, &[&done.founded.log, &seen])?;
+    nowhere(&done.secrets, &at.dir, &[&done.founded.log, &seen])?;
+    let key = &second.keys.key;
+    // The second time is another run of the tool, over what the first left.
+    for does in ["take", "taken"] {
+        first_login(does, &disk.image, key, &done, |_| {})?;
+    }
     Ok(seen)
 }
 
-/// Has the disk boot other images from now on.
-fn boots(disk: &Disk<'_>, images: Images) -> Result<(), String> {
+/// [`AGAIN`].
+fn again(r: &Run, at: &Place) -> Result<String, String> {
+    let done = at.founds(r, Meanwhile::Nothing, false)?;
+    let disk = at.disk(r);
+    boot(&disk, &EVERYDAY, 2, None)?;
+    let before = boot(&disk, &ASKED, 3, None)?;
+    is_the_same(&done.founded, &before)?;
+
+    let root_key = &at.names.root_key;
+    let read = || fs::read(root_key).map_err(|e| format!("{}: {e}", root_key.display()));
+    let was = read()?;
+    // The answers of the founding are about a node without a realm.
+    let asks = boot(&disk, &ASKS_AGAIN, 4, Some(root_key))?;
+    says(&asks, &done, "was given for other facts")?;
+    if read()? != was {
+        return Err("a second start changed the root key's disk".into());
+    }
+    // So somebody who insists answers what the node asks now.
+    insists(root_key, &asks)?;
+    let was = read()?;
+    let refused = boot(&disk, &ASKS_AGAIN, 5, Some(root_key))?;
+    says(
+        &refused,
+        &done,
+        "The answer on the disk can't be taken: a realm is founded only where there is none",
+    )?;
+    if read()? != was {
+        return Err("the second founding changed the root key's disk".into());
+    }
+
+    let after = boot(&disk, &ASKED, 6, None)?;
+    let both = before + &after;
+    if let Some(why) = same_words(&both, AS_BEFORE) {
+        return Err(format!("after a second founding: {why}"));
+    }
+    nowhere(&done.secrets, &at.dir, &[&asks, &refused, &both])?;
+    Ok(after)
+}
+
+/// Where a founding is ended: what each is called, and when the log is so far.
+/// The key service names no key in the log, so the first is after two pauses
+/// for more entropy, or once all the keys are there.
+const ENDS: [(&str, Reached); 5] = [
+    ("while the realm's keys are made", |seen| {
+        let after = seen.split_once("ceremony: the root key is there");
+        let waits = |rest: &str| rest.matches("keys: waits for entropy").count() >= 2;
+        after.is_some_and(|(_, rest)| waits(rest) || rest.contains("ceremony: step 6: "))
+    }),
+    ("behind the save", |seen| {
+        seen.contains("ceremony: the root key is saved, was read back")
+    }),
+    ("behind the node's certificate", |seen| {
+        seen.contains("ceremony: step 9: ")
+    }),
+    ("behind the first login", |seen| {
+        seen.contains("ceremony: the first administrator can log in")
+    }),
+    ("behind the commit", exists),
+];
+
+/// [`STOPS`].
+fn stops(r: &Run, at: &Place) -> Result<String, String> {
+    let mut all = String::new();
+    for (n, (what, ends)) in ENDS.into_iter().enumerate() {
+        let of = |e: String| format!("ended {what}: {e}");
+        eprintln!("xtask: a founding that is ended {what}");
+        let done = at.founds(r, Meanwhile::Ends(ends), false);
+        match done.map(|d| d.founded.realm) {
+            Ok(realm) => return Err(of(format!("the realm {realm} was founded"))),
+            Err(e) if e.contains("The node stopped too early") => {}
+            Err(e) => return Err(of(e)),
+        }
+        // Whoever founds a realm has nothing left of it.
+        let Names { disk, root_key, .. } = &at.names;
+        at.names.are_free().map_err(of)?;
+        for (from, to) in STOPPED.iter().zip([disk, root_key]) {
+            let from = at.dir.join(from);
+            fs::rename(&from, to).map_err(|e| of(format!("{}: {e}", from.display())))?;
+        }
+        let on = at.disk(r);
+        let seen = boot(&on, &ASKS_AGAIN, 2, Some(root_key)).map_err(of)?;
+        on.look(2, &seen).map_err(of)?;
+        let has_none = seen.contains(NOTHING);
+        let has_one = seen.contains(" exists, and nothing of it was changed. ");
+        eprintln!("xtask: ended {what}, there is a realm: {has_one}");
+        let is_last = n + 1 == ENDS.len();
+        if has_none == has_one || has_one != seen.contains(SERVES) || is_last && !has_one {
+            return Err(of("there is no realm, or not a whole one".into()));
+        }
+        for file in [disk, root_key] {
+            fs::remove_file(file).map_err(|e| of(format!("{}: {e}", file.display())))?;
+        }
+        all += &seen;
+    }
+    Ok(all)
+}
+
+/// [`POWER`].
+fn power(r: &Run, at: &Place) -> Result<String, String> {
+    let done = at.founds(r, Meanwhile::Nothing, true)?;
+    let left = at.disk(r).look(1, &done.founded.log)?;
+    let writes = done.kept.borrow().writes;
+    let writes = writes.ok_or("nobody saw when the realm existed")?;
+    let seed = match env::var(SEED) {
+        Ok(seed) => seed.parse().map_err(|e| format!("{SEED}: {e}"))?,
+        Err(_) => LOSSES,
+    };
+    let before = at.dir.join(BEFORE);
+    first_login("replay", &before, &left.keys.key, &done, |c| {
+        c.arg("--log").arg(at.dir.join("writes.log"));
+        c.args(["--after", &writes.to_string(), "--seed", &seed.to_string()]);
+    })?;
+    Ok(done.founded.log)
+}
+
+/// [`MEMORY`].
+fn in_memory(r: &Run, at: &Place) -> Result<String, String> {
+    let done = at.founds(r, Meanwhile::Memory, false)?;
+    // The search is only good if it finds what must be there.
+    let mut realm = Secrets::new();
+    realm.whole("the realm's ID", done.founded.realm.octets().to_vec());
+    for file in [at.dir.join(MEMORY_FILE), at.names.root_key.clone()] {
+        let of = |e| format!("{}: {e}", file.display());
+        let found = fs::File::open(&file)
+            .and_then(|f| realm.find(f))
+            .map_err(of)?;
+        eprintln!(
+            "xtask: {} has the realm's ID {} times",
+            file.display(),
+            found.len()
+        );
+        if found.is_empty() {
+            return Err(of(std::io::Error::other("no ID, so the search is no good")));
+        }
+    }
+    let judged = nowhere(&done.secrets, &at.dir, &[&done.founded.log]);
+    let _ = fs::remove_file(at.dir.join(MEMORY_FILE));
+    judged.map(|()| done.founded.log)
+}
+
+/// Boot `n` of the disk, with the images of `r` on it from now on, and the root
+/// key's disk if there is one.
+fn boot(disk: &Disk<'_>, r: &Run, n: u32, root_key: Option<&Path>) -> Result<String, String> {
     let esp = disk.dir.join("esp.img");
-    let images = made(images);
-    image::replace_esp(&disk.image, &esp, &images, &esp::Boot::default())
+    let images = made(r.images);
+    image::replace_esp(&disk.image, &esp, &images, &esp::Boot::default())?;
+    disk.boot_with(&disk.on(r), n, |o| qemu::Options {
+        second: root_key.map(found::second),
+        ..o
+    })
+}
+
+/// Runs `tools/first-login` on the disk of a founding.
+fn first_login(
+    does: &str,
+    disk: &Path,
+    key: &[u8; 32],
+    done: &Done,
+    more: impl FnOnce(&mut Command),
+) -> Result<(), String> {
+    let hex = |octets: &[u8]| {
+        octets
+            .iter()
+            .map(|o| format!("{o:02x}"))
+            .collect::<String>()
+    };
+    let place = image::partition(disk, Guid::ASPIS_STORE)?;
+    let mut c = Command::new(env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    c.current_dir(root()).stdin(Stdio::piped());
+    c.args(["run", "--locked", "--quiet", "-p", "first-login", "--"]);
+    c.arg(does).arg("--image").arg(disk);
+    c.args(["--first", &place.first.to_string()]);
+    c.args(["--last", &place.last.to_string()]);
+    c.args(["--node", &hex(&done.founded.node.authority().octets())]);
+    c.args(["--name", ADMINISTRATOR]);
+    more(&mut c);
+    let [_, code] = &done.secrets;
+    let ended = c.spawn().and_then(|mut tool| {
+        // Neither is on a command line.
+        let lines = format!("{}\n{code}\n", hex(key));
+        let sent = tool
+            .stdin
+            .take()
+            .map(|mut to| to.write_all(lines.as_bytes()));
+        sent.unwrap_or(Ok(())).and(tool.wait())
+    });
+    match ended {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("tools/first-login {does}: {status}")),
+        Err(e) => Err(format!("tools/first-login {does}: {e}")),
+    }
 }
 
 /// Whether the client of a later boot found the realm that was founded.
@@ -163,6 +654,7 @@ fn is_the_same(founded: &Founded, seen: &str) -> Result<(), String> {
     for (before, want) in [
         (ASKED_REALM, hex(&founded.realm.octets())),
         (ASKED_NODE, hex(&founded.node.authority().octets())),
+        ("asked: its live keys are for the purposes ", "[1,".into()),
     ] {
         if words_after(seen, before)[..] != [&want[..]] {
             return Err(format!("no \"{before}{want}\""));
@@ -283,6 +775,32 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
         assert!(wanted("no key", &secrets[1]).is_err());
         assert!(wanted(&secrets[0], "no code").is_err());
+    }
+
+    /// Where a founding is ended.
+    #[test]
+    fn the_ends_come_with_their_lines() {
+        let line = |text: &str| format!("user:8f: founding: ceremony: {text}\r\n");
+        let waits = "user:8a: keys: waits for entropy\r\n".to_string();
+        let mut log = waits.repeat(3) + &line("step 5: the keys");
+        let reached = |log: &str| ENDS.iter().filter(|(_, at)| at(log)).count();
+        for (n, more) in [
+            line("the root key is there, and stored nowhere") + &waits,
+            waits,
+            line("the root key is saved, was read back, and is erased from memory"),
+            line("step 9: the first login"),
+            line("the first administrator can log in with the code, once there is a realm"),
+            line("the realm b05f0d15-2a0b exists"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            log += &more;
+            assert_eq!(reached(&log), n, "{more}");
+        }
+        assert!(!exists(
+            "ceremony: the realm on its disk: none\n it exists\n"
+        ));
     }
 
     #[test]

@@ -77,6 +77,15 @@ fn keys(p: &mut Process<'_, '_>) -> Uuid {
         live.filter_map(|row| Some(row.purpose?.0)).collect();
     purposes.sort_unstable();
     say!(p, "its live keys are for the purposes {purposes:?}");
+    let mut ids = Sha3_256::new();
+    for row in rows.iter().filter(|row| row.state == KeyState::LIVE) {
+        ids.update(&need("a live key's ID", row.key.ok_or("none")));
+    }
+    say!(
+        p,
+        "its live keys' IDs have the hash {}",
+        hex(&ids.finalize())
+    );
     Uuid::from_octets(node)
 }
 

@@ -96,7 +96,11 @@
 # together, which haven't run on CI yet,
 # and with the shell and its commands (C87), beside stand-ins for dm and the
 # node manager: on 1 core, and on 8 of the second configuration, what runs on 4
-# with each change, two boots of 90 to 145 s each. Four jobs share all of it.
+# with each change, two boots of 90 to 145 s each, and with a realm that a
+# person founds (C36), on 1 and 8 cores, a second time on one disk, ended behind
+# five of its steps, with a loss of power at each of its writes, and with a
+# search of the machine's memory for its secrets, six rows of 100 s to 12
+# minutes and about 27 minutes together. Five jobs share all of it.
 #
 # Beside it, the nightly fuzzing (C71; ADR 0068, rule 8): every fuzz target
 # for 10 minutes, or its share of its shard's budget, on the merged, cached
@@ -157,7 +161,7 @@ env:
 
 jobs:
   matrix:
-    name: QEMU matrix (shard ${{ matrix.shard }}/4)
+    name: QEMU matrix (shard ${{ matrix.shard }}/5)
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'matrix' }}
     runs-on: ubuntu-24.04-arm
     # Shard 1 is the kernel's tests on each machine, the boot test's nightly
@@ -170,7 +174,8 @@ jobs:
     # one, and the rows of production's own table. Shard 4 is those of the
     # time from servers, the policy decision point's, with the manager that
     # checks tokens and with the real authorization service, the three of a
-    # realm's root key, and the full tree of the authorization service's
+    # realm's root key, and the full tree of the authorization service's.
+    # Shard 5 is the founding of a realm by a person
     # (`Images::shard` in `xtask/src/boot_test.rs`).
     #
     # Estimated at 108, 100, 96 and 96 min: 34 of shard 1's for the 26 runs
@@ -182,15 +187,16 @@ jobs:
     # estimates, 1.6 for all of them, it is 114, 98, 88 and 86. The shell's two
     # rows (C87) are 5 and 7 of shard 1's. A runner of the slower kind would
     # take about 122, which leaves a fifteenth of the limit free.
+    # Shard 5 has 27 on the Mac, so about 55 here with its builds.
     timeout-minutes: 130
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
-      - run: cargo xtask matrix --shard ${{ matrix.shard }}/4
+      - run: cargo xtask matrix --shard ${{ matrix.shard }}/5
 
   # Every fuzz target for 10 minutes of fuzzing, on the corpus the last
   # night saved (docs/design/call-language.md, "Nightly"), in a matrix of

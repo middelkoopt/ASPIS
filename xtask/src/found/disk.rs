@@ -57,7 +57,6 @@ impl Second {
     }
 
     /// Opens one that is there.
-    #[cfg(test)]
     pub fn open(path: &Path) -> Result<Self, String> {
         Self::with(path, OpenOptions::new().read(true).write(true), |_| Ok(()))
     }
@@ -98,6 +97,11 @@ impl Second {
             Ok(None) => Err(format!("{} has no {what}.", self.path.display())),
             Err(e) => Err(self.of(what, &e)),
         }
+    }
+
+    /// The answers that are there.
+    pub fn answers(&mut self) -> Result<Body, String> {
+        self.body(Area::Answers, "answers")
     }
 
     /// What the node says that it made.

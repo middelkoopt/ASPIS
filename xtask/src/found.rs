@@ -65,7 +65,7 @@ const USAGE: &str = "usage: cargo xtask found --test-build [--disk <disk image>]
 /// Where the node's disk goes if nobody says it.
 const DISK: &str = "realm.img";
 /// How large the store's partition is, in MiB.
-const STORE_MIB: u64 = image::DEFAULT_STORE_MIB;
+pub const STORE_MIB: u64 = image::DEFAULT_STORE_MIB;
 /// The kernel's arguments: a test kernel boots the root server instead of its
 /// own tests.
 pub const ARGS: &str = "test.boot";
@@ -104,6 +104,8 @@ pub fn run(args: &[String]) {
         smp: 4,
         config: "a72-v2".into(),
         work: "found".into(),
+        store_mib: STORE_MIB,
+        write_log: None,
     };
     let done = {
         let mut person = terminal::Terminal::new().unwrap_or_else(|e| fail(e));
@@ -281,6 +283,11 @@ pub trait Machines {
     fn log(&self) -> Option<PathBuf>;
 }
 
+/// The root key's disk, as QEMU's second one: its file and its serial number.
+pub fn second(root_key: &Path) -> (PathBuf, String) {
+    (root_key.into(), ROOT_KEY_SERIAL.into())
+}
+
 /// Machines in QEMU.
 pub struct InQemu {
     /// The images that found a realm.
@@ -292,6 +299,10 @@ pub struct InQemu {
     pub config: String,
     /// The run's directory, below the build's.
     pub work: String,
+    /// How large the store's partition is, in MiB.
+    pub store_mib: u64,
+    /// Where QEMU logs each write of the node's disk, for a test.
+    pub write_log: Option<PathBuf>,
 }
 
 const LOG: &str = "founding.log";
@@ -304,6 +315,26 @@ impl InQemu {
 
     fn dir(&self) -> PathBuf {
         build_dir().join(&self.work)
+    }
+
+    /// Starts QEMU with these two disks ([`Machines::start`]).
+    pub fn launch(&self, disk: &Path, root_key: &Path, serial: &str) -> qemu::Qemu {
+        qemu::start(&qemu::Options {
+            flavor: Flavor::Test,
+            config: self.config.clone(),
+            smp: self.smp,
+            args: self.args.clone(),
+            images: Some(self.founding.clone()),
+            work: Some(self.work.clone()),
+            log: self.log(),
+            disk: Some(disk.into()),
+            disk_serial: Some(serial.into()),
+            second: Some(second(root_key)),
+            write_log: self.write_log.clone(),
+            is_talked_to: true,
+            timeout: None,
+            ..qemu::Options::default()
+        })
     }
 
     fn boot(args: &str) -> esp::Boot {
@@ -319,7 +350,7 @@ impl Machines for InQemu {
         let work = self.dir();
         fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
         let boot = Self::boot(&self.args);
-        image::write_from(disk, &self.esp(), &self.founding, &boot, STORE_MIB);
+        image::write_from(disk, &self.esp(), &self.founding, &boot, self.store_mib);
         Ok(())
     }
 
@@ -329,22 +360,7 @@ impl Machines for InQemu {
         root_key: &Path,
         serial: &str,
     ) -> Result<Box<dyn Machine>, String> {
-        let options = qemu::Options {
-            flavor: Flavor::Test,
-            config: self.config.clone(),
-            smp: self.smp,
-            args: self.args.clone(),
-            images: Some(self.founding.clone()),
-            work: Some(self.work.clone()),
-            log: self.log(),
-            disk: Some(disk.into()),
-            disk_serial: Some(serial.into()),
-            second: Some((root_key.into(), ROOT_KEY_SERIAL.into())),
-            is_talked_to: true,
-            timeout: None,
-            ..qemu::Options::default()
-        };
-        Ok(Box::new(qemu::start(&options)))
+        Ok(Box::new(self.launch(disk, root_key, serial)))
     }
 
     fn everyday(&mut self, disk: &Path) -> Result<(), String> {

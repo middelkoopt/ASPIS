@@ -38,7 +38,7 @@
 //!                                           that check looks for
 //! cargo xtask boot-test [<run>...]          the root server's boot test: the
 //!                                           runs named, or all (`boot_test`)
-//! cargo xtask matrix [--shard i/4]          the nightly QEMU matrix
+//! cargo xtask matrix [--shard i/5]          the nightly QEMU matrix
 //! cargo xtask lint                          no log line in a package that
 //!                                           holds secrets but `fixed!`'s
 //!                                           (`log_lint`), rustfmt and clippy,
@@ -323,7 +323,7 @@ fn main() {
         }
         "matrix" => match shard(rest, boot_test::NIGHT_SHARDS) {
             Ok(shard) => matrix(shard),
-            Err(e) => fail(format!("{e}\nusage: cargo xtask matrix [--shard i/4]")),
+            Err(e) => fail(format!("{e}\nusage: cargo xtask matrix [--shard i/5]")),
         },
         "lint" => lint(),
         "grammars" => grammars::check(),
@@ -2136,6 +2136,8 @@ fn services_tests() {
                 "aspis-authz-sessions",
                 "-p",
                 "authz-replay",
+                "-p",
+                "first-login",
                 "-p",
                 "aspis-tree-replica",
                 "-p",
@@ -4060,6 +4062,8 @@ fn lint() {
         "aspis-authz-sessions",
         "-p",
         "authz-replay",
+        "-p",
+        "first-login",
         "-p",
         "aspis-tree-replica",
         "-p",

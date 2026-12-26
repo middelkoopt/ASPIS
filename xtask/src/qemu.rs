@@ -789,7 +789,7 @@ impl Qemu {
     /// Has QEMU do `command`, one of QMP's: its name, and after a space its
     /// arguments, if it has some ([`Send::Qemu`]). Unlike [`Qemu::ask`], it
     /// doesn't stop the guest.
-    fn tell(&self, command: &str) -> Result<(), String> {
+    pub fn tell(&self, command: &str) -> Result<(), String> {
         self.tell_all([command.into()].into_iter(), Duration::ZERO)
     }
 

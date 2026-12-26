@@ -262,9 +262,9 @@ enum Images {
 /// `--shard i/4` of `cargo xtask test --qemu` runs the rows of shard i alone.
 pub const SHARDS: usize = 4;
 
-/// The jobs that it gives those of the night, `--shard i/4` of `cargo xtask
+/// The jobs that it gives those of the night, `--shard i/5` of `cargo xtask
 /// matrix`.
-pub const NIGHT_SHARDS: usize = 4;
+pub const NIGHT_SHARDS: usize = 5;
 
 /// The name of the copy in the tool's table.
 const FORGED: &str = "test-entry-forged";
@@ -288,7 +288,8 @@ impl Images {
     /// the policy decision point's, with the real authorization service too, the
     /// root key's and the full tree. The name service's rows with images of their
     /// own for one core, a full store and a late authority and the key service's
-    /// client with every purpose are in shard 1, for the balance.
+    /// client with every purpose are in shard 1, for the balance. The night's
+    /// fifth is the founding of a realm by a person.
     /// `ci.yml` and `nightly.yml` say what each job takes.
     fn shard(self, when: When) -> usize {
         match self {
@@ -338,6 +339,7 @@ impl Images {
             }
             Images::KeysRoot if when == When::Change => 1,
             Images::KeysPurposes if when == When::Nightly => 1,
+            Images::Founding | Images::Founded | Images::FoundedAsked if when == When::Nightly => 5,
             Images::Nts
             | Images::NtsKept
             | Images::PdpServes
@@ -749,9 +751,9 @@ enum Store {
     /// The power goes at every write of the whole run, and `tools/authz-replay`
     /// judges what each of these leaves ([`authz_power`]).
     AuthzPower,
-    /// A person founds a realm ([`ceremony`]), and this run is the first start
-    /// after that.
-    Founds(&'static Run),
+    /// A person founds a realm, and more is done with the node's disk then
+    /// ([`ceremony`]).
+    Founds(ceremony::Then),
     /// The realm that this boot founds gets a tree near its limit
     /// (`tools/authz-replay`), and the next boot starts with that.
     FillsTree(&'static Run),
@@ -5951,7 +5953,13 @@ const RUNS: &[Run] = &[
     keys("authz-1-core", 1, AUTHZ),
     keys("authz-8-cores", 8, AUTHZ),
     AUTHZ_AGAIN,
-    ceremony::CEREMONY_FOUND,
+    ceremony::FOUND,
+    keys("ceremony-found-1-core", 1, ceremony::FOUND),
+    keys("ceremony-found-8-cores", 8, ceremony::FOUND),
+    ceremony::AGAIN,
+    ceremony::STOPS,
+    ceremony::POWER,
+    ceremony::MEMORY,
     keys("authz-again-1-core", 1, AUTHZ_AGAIN),
     keys("authz-again-8-cores", 8, AUTHZ_AGAIN),
     AUTHZ_LOCKED,
@@ -10579,8 +10587,8 @@ fn boot(r: &Run) -> Result<String, String> {
         }
         eprintln!("xtask: {}", restarts.said());
     }
-    if let Some(Store::Founds(next)) = r.store {
-        return ceremony::founds(&r, next);
+    if let Some(Store::Founds(then)) = r.store {
+        return ceremony::founds(&r, then);
     }
     if let Some(store) = r.store {
         return boot_store(&r, store);
@@ -11885,7 +11893,9 @@ mod tests {
                 Images::Authz,
                 Images::AuthzMemory,
                 Images::Chain,
-                Images::FullScreen
+                Images::FullScreen,
+                Images::Founding,
+                Images::FoundedAsked
             ]
         );
         // The key service's own rows end in order, so the page is cleared. Some
@@ -11896,7 +11906,9 @@ mod tests {
                 r.images,
                 Images::Authz | Images::AuthzMemory | Images::Chain
             );
-            assert!(off || hard, "{}", r.name);
+            // Each boot of these says itself how it ends.
+            let founds = matches!(r.store, Some(Store::Founds(_)));
+            assert!(off || hard || founds, "{}", r.name);
         }
         let cleared = "shutdown: keys's memory is cleared, after 9 ms";
         let good = [
@@ -12077,7 +12089,7 @@ mod tests {
         }
         // The eleven that boot production's own table draw too, and the four in
         // which the name service checks people.
-        assert_eq!((draw, given, longest), (73, 10, 3));
+        assert_eq!((draw, given, longest), (80, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");
@@ -12123,14 +12135,16 @@ mod tests {
     }
 
     /// Every row whose image has a storage server types a passphrase, or
-    /// stands for a disk that nobody is asked for. None has a phrase in its
+    /// stands for a disk that nobody is asked for, or for a person. None has a phrase in its
     /// arguments, or in what it waits for or sends.
     #[test]
     fn every_disk_is_asked_for_or_says_why_not() {
         for r in RUNS {
             let silent = r.reject.contains(&ASKS);
             let is_cut = matches!(r.store, Some(Store::Cut));
-            let asks = r.store.is_some() && !silent;
+            // The scripted person of a founding types it themself.
+            let is_founding = matches!(r.store, Some(Store::Founds(_)));
+            let asks = r.store.is_some() && !silent && !is_founding;
             assert_eq!(!r.types.is_empty(), asks || is_cut, "{}", r.name);
             let said = format!("{r:?} {:?}", options(r));
             assert_eq!(phrase::shown(&said, &phrase::phrases(FIXED)), None);

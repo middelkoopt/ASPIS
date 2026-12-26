@@ -184,8 +184,8 @@ jobs:
   # store (C22), a forced panic, symbolized, an LLDB attach, a boot whose
   # root-server entry's digest doesn't match, and the root server's boot test
   # (C19, C72, C20b, C83, C21, C73, C22, C24, C23, C26a, C75, C34a, C34c, C25,
-  # C29, C86, C39a, C30a, C45a, C87): 110 boots, of the production root server's
-  # code on test manifests or of the kernel alone, 58 to 72 min on the
+  # C29, C86, C39a, C30a, C45a, C87): 111 boots, of the production root server's
+  # code on test manifests or of the kernel alone, 60 to 75 min on the
   # development Mac, by what else it does. The production boots take 27 and
   # 40 s of it. Most is the drivers', the memory server's and the network's:
   # four boots for the device runs, of 40 to 60 s, and two fault runs of 30
@@ -232,11 +232,13 @@ jobs:
   # C39a's last two, people at the node manager and at the name service, take
   # 42 to 51 and about 110 s there. They haven't run here.
   # The shell's (C87), in which a program types a list of 226 lines, takes 90 to
-  # 145 s, with a limit of 420.
+  # 145 s, with a limit of 420. A realm that a scripted person founds (C36), and
+  # the first start after it, take 140 to 165 s, with a limit of 300 each.
   #
   # Four jobs share them (`Images::shard` in `xtask/src/boot_test.rs`), and a
   # test proves that every row of the boot test is in one: shard 1 has all else
-  # and the shorter boots, and the realm's root key's and the shell's, 18 min
+  # and the shorter boots, and the realm's root key's, the shell's and the
+  # founding by a person, 21 min
   # of rows on the Mac. Shard 2 has those with the drivers and the storage server, the
   # keyboards, the display server's with them among these, the entropy bus and
   # the clock, and the attack on the memory server, 18 min. Shard 3 has those of
@@ -246,12 +248,12 @@ jobs:
   # service, the policy decision point, with the manager that checks tokens and
   # with the real authorization service, and the display server's others, 14 min.
   #
-  # Estimated at 32, 37, 35 and 28 min by the rows' own times in the runs of
-  # 2026-12-24 to 26: 19, 31, 28 and 18 min of the boot test's rows, and 13, 6,
+  # Estimated at 37, 37, 35 and 28 min by the rows' own times in the runs of
+  # 2026-12-24 to 26: 24, 31, 28 and 18 min of the boot test's rows, and 13, 6,
   # 7 and 10 of all else, as pull request 68's took, with fuzz/nts-peer in
   # shard 3 and Rust's `std` and Cedar in shard 4 alone. By the older factors,
   # the rows at 1.6 times the Mac's time, 13 to 18 of builds, and 3 of setup,
-  # it is 46, 45, 43 and 43. With the key service's rows in shard 4, that one
+  # it is 51, 45, 43 and 43. With the key service's rows in shard 4, that one
   # would come to 52. No run has had these four yet.
   # None of these numbers has C39a's last two rows, which are in shard 4.
   qemu-tests:
