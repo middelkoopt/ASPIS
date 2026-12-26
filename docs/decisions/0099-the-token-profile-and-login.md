@@ -344,12 +344,14 @@ What was read, on 2026-12-24:
     | Checked access tokens, up to 4 KB each | 64 |
     | Used proofs: places that all bind grants share; that one grant can use; that each grant has for itself, beside the shared ones | 2,048; 512; 32 |
     | Sessions that were bound with tokens | 256 |
+    | Of them, one person's; at the name service; at the node manager | 64; 4; 6 |
     | Different paths of the tree, over all sessions | 4,096 |
     | The same, counted for each session | 32,768 |
 
     - **Used proofs are counted by the bind grant, never by the program's key.** A program can have a key for each of its instances, and a bind that fails uses up its proof too. By the key, one program with four keys could have filled the memory, and kept everybody else from binding and from renewing. With 32 places of its own, which come free again after 3 minutes at most, a grant can always bind and renew a little.
     - **A question has as many calls as the time of rule 27 allows.** For an object with very many attributes only a few methods fit into one call. If all of them take more than 10 seconds, that bind never succeeds, and hears `overloaded`. The client can bind for fewer groups.
-    - **What doesn't fit is refused,** with `resource_limit`. The one memory that forgets by itself is that of checked tokens, and such a token is just checked again.
+    - **What doesn't fit is refused,** with `resource_limit`. Two things make room by themselves. One is the memory of checked tokens, and such a token is just checked again. The other is a person's own sessions.
+    - **A person's new session ends the one that the same person used least recently,** if they have as many as one person may (C39a's default). Its client gets `session_ended` with the reason `expired`, and binds again if it needs to. Everybody's programs may come with the same bind grant, such as the shell's, and one grant has 16 sessions at most. So without this one person who leaves sessions open would keep everybody else out.
     - A checked token is remembered by its hash. At each bind the manager still looks whether it holds now, and whether its key is still the realm's.
     - The library has no clock, draws nothing and knows no kernel. The manager gives it the node, the PDP and its own objects. **It reads an object's attributes anew each time, and notes by itself which principals they name.** So no manager can forget to say that somebody is an owner.
     - One thread is enough. Between two messages the library makes at most one call.
