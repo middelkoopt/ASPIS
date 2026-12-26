@@ -42,3 +42,11 @@ aspis-rt.workspace = true
 [[test]]
 name = "typed"
 path = "tests/typed.rs"
+
+[[test]]
+name = "servers"
+path = "tests/servers.rs"
+
+[[test]]
+name = "names"
+path = "tests/names.rs"

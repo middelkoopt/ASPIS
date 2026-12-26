@@ -10,14 +10,23 @@
 
 mod common;
 
-use std::fmt::Write as _;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write as _,
+};
 
 use aspis_interfaces::aspis::node::v1::types::State;
 use aspis_session::testing::Fault;
-use aspis_words::ending::{Changed, Ending};
+use aspis_words::{
+    ending::{Changed, Ending},
+    shell::SHELL,
+    table::Place,
+};
 use common::{stand_in::Instead, town::Town};
 
 const TYPED: &str = include_str!("typed.txt");
+/// Of an answer that makes no sense to the caller's own runtime.
+const UNREAD: &str = "- One of the two couldn't read what the other sent.";
 
 /// What can't be seen in a file is written as Rust does.
 fn escaped(text: &str) -> String {
@@ -54,7 +63,11 @@ fn arrange(town: &mut Town, directory: &mut String, text: &str) {
         ("clock", ["alone"]) => stand.state = State::HOLDOVER,
         ("lost", [n]) => stand.lost = n.parse().unwrap(),
         ("under-way", []) => stand.under_way = true,
-        ("forbids", []) => stand.instead = Some(Instead::Forbids),
+        ("forbids", []) => {
+            stand.instead = Some(Instead::Forbids);
+            drop(stand);
+            town.hands.may_no_names = true;
+        }
         ("fails", []) => stand.instead = Some(Instead::Fails),
         ("circles", []) => stand.instead = Some(Instead::Circles),
         ("silent", ["names"]) => {
@@ -73,6 +86,7 @@ fn arrange(town: &mut Town, directory: &mut String, text: &str) {
             let fault = match *how {
                 "unanswered" => Fault::TimeOutAfter,
                 "ends" => Fault::Exit,
+                "unreadable" => Fault::Unreadable,
                 other => panic!("{other}"),
             };
             drop(stand);
@@ -131,4 +145,36 @@ fn every_typed_line_shows_exactly_this() {
         assert_eq!(now, then, "line {}", n + 1);
     }
     assert_eq!(now, TYPED);
+}
+
+/// The file has each command, by its exact words, on a server that refuses, that
+/// fails, that never answers and that ends in the middle.
+#[test]
+fn each_command_is_there_with_each_failure() {
+    let mut seen: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for line in TYPED.lines().filter(|line| line.starts_with("  ?")) {
+        let Some((_, rest)) = line.split_once("? (") else {
+            continue;
+        };
+        let (command, rest) = rest.split_once(')').unwrap();
+        let how = if rest.contains("- No answer came in time.") {
+            "never answers"
+        } else if rest.contains("- No answer came.") {
+            "ends"
+        } else if rest.contains("- Something went wrong in the server.") || rest.contains(UNREAD) {
+            "fails"
+        } else if rest.ends_with("(aspis.rpc)") || rest.ends_with("(aspis.directory)") {
+            "refuses"
+        } else {
+            continue;
+        };
+        seen.entry(command).or_default().insert(how);
+    }
+    let commands = SHELL.commands.iter().filter(|c| c.place == Place::First);
+    let ours = commands.filter(|c| !["wd", "help", "stcode", "lo"].contains(&c.name));
+    for command in ours {
+        let seen = seen.remove(command.name).unwrap_or_default();
+        let all = ["ends", "fails", "never answers", "refuses"];
+        assert_eq!(seen, all.into(), "{}", command.name);
+    }
 }

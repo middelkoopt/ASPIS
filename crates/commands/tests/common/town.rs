@@ -42,11 +42,11 @@ use idl_rt::{
     cap::Rights,
     error::{Outcome, RpcError},
     meta::InterfaceMeta,
-    view::{Seq, Str},
+    view::{Bytes, Seq, Str},
 };
 
 use super::{
-    place::{Dir, MOST, NOW, Place, Process, service, u},
+    place::{At, Dir, MOST, NOW, Place, Process, service, u},
     stand_in::{self, SERVED, StandIn},
 };
 
@@ -54,6 +54,8 @@ use super::{
 const NAMES: u64 = 1;
 const STAND_IN: u64 = 2;
 const SERVICE: u64 = 3;
+/// A grant of names that allows no interface of a directory.
+const NO_NAMES: u64 = 4;
 
 /// The octets of the longest answer of the two interfaces, `logs`' own, in whole
 /// pages, with its header. A real world has a session take such an answer too
@@ -114,6 +116,8 @@ pub struct Hands {
     pub shows_left: Option<usize>,
     /// Nobody takes the news that a change comes.
     pub deaf: bool,
+    /// The person has no right to any directory.
+    pub may_no_names: bool,
     pub transcript: Vec<String>,
     pub events: Vec<Event>,
     /// What was asked for, each with its interface, its groups and its object.
@@ -188,6 +192,8 @@ impl Town {
         let slot = person.k.slot(SERVICE);
         let allows = [(&base::META, None)];
         names.grant((&person, slot), None, Some(service()), &allows);
+        let slot = person.k.slot(NO_NAMES);
+        names.grant((&person, slot), None, None, &allows);
         let req = minting::mint::Request {
             number: 1,
             object: None,
@@ -233,6 +239,7 @@ impl Town {
             answers: VecDeque::new(),
             shows_left: None,
             deaf: false,
+            may_no_names: false,
             transcript: Vec::new(),
             events: Vec::new(),
             asks: Vec::new(),
@@ -304,6 +311,56 @@ impl Town {
         arm(self.person.k.clone(), n, Box::new(what));
     }
 
+    /// All that a command can change: every entry with its kind and where it
+    /// leads, the time that somebody vouched for, and whether the node was shut
+    /// down.
+    pub fn truth(&mut self) -> Vec<String> {
+        let mut all = Vec::new();
+        let mut open = vec![Vec::new()];
+        while let Some(path) = open.pop() {
+            assert!(all.len() < 1_000, "directories in a circle");
+            for (key, kind) in self.entries(&path) {
+                let whole = [&path[..], b"/", &key].concat();
+                let shown = whole.escape_ascii();
+                all.push(match self.maker.walk(&whole[1..]).unwrap() {
+                    At::Link(_, target, _) => {
+                        format!("{shown} {kind} {}", target.escape_ascii())
+                    }
+                    _ => format!("{shown} {kind}"),
+                });
+                if kind == 2 {
+                    open.push(whole);
+                }
+            }
+        }
+        let stand = self.stand.borrow();
+        all.push(format!("{:?} {:?}", stand.set, stand.shut));
+        all
+    }
+
+    /// The entries of a directory.
+    pub fn entries(&mut self, path: &[u8]) -> Vec<(Vec<u8>, u8)> {
+        let path = path.strip_prefix(b"/").unwrap_or(path);
+        let mut list = self.maker.collection(path).unwrap();
+        let mut all: Vec<(Vec<u8>, u8)> = Vec::new();
+        // A page has one entry at least, and a directory 512 at most.
+        for _ in 0..512 {
+            let after = all.last().map(|(key, _)| key.clone());
+            let req = collection::methods::list::Request {
+                after_key: after.as_deref().map(Bytes::Borrowed),
+                limit: None,
+                unknown_: u(),
+            };
+            let page = list.of.list(&NOW, req).unwrap();
+            let rows = page.rows.iter();
+            all.extend(rows.map(|row| (row.key.to_vec(), row.kind.0)));
+            if !page.more {
+                return all;
+            }
+        }
+        panic!("a directory that never ends");
+    }
+
     /// A server that never answers again.
     pub fn silence(&self, names: bool) {
         if names {
@@ -338,11 +395,23 @@ impl Town {
         Until::At(self.node.now() + 1_000)
     }
 
-    /// Nothing is left of any session: no badge with a server, and no slot with
-    /// the person.
-    pub fn is_at_rest(&mut self) -> bool {
+    /// How many sessions the person's thread keeps, since their close failed.
+    /// Nothing else is left, but for `lost` sessions of the servers' that
+    /// the person can't know of any more: no badge with a server, and no slot with the
+    /// person. Whoever kept one closes it once there is no room for another
+    /// (`aspis_session::Space`).
+    pub fn left(&mut self, lost: u64) -> Result<usize, String> {
         self.tidy();
-        self.free() == self.rest
+        let kept = self.person.space.unclosed();
+        let [person, servers @ ..]: [u64; 3] =
+            std::array::from_fn(|i| self.rest[i] - self.free()[i]);
+        let theirs: u64 = servers.iter().sum();
+        if person == kept as u64 && theirs <= person + lost {
+            return Ok(kept);
+        }
+        Err(format!(
+            "{person} slots, {kept} kept, and with the servers {servers:?}"
+        ))
     }
 }
 
@@ -362,12 +431,13 @@ impl Hands {
         for op in self.caller.kernel.take_ops() {
             match op {
                 Op::Delete(slot) => self.speaks.retain(|(at, _)| *at != slot),
-                Op::Call(sent) | Op::Send(sent) | Op::NbSend(sent) => {
+                // What is sent and no call takes back one that nobody waits for.
+                Op::Call(sent) => {
                     if ProtocolMethod::from_number(sent.method()).is_some() {
                         continue;
                     }
-                    let grants =
-                        [NAMES, STAND_IN, SERVICE].map(|n| self.caller.kernel.slot(n).address);
+                    let grants = [NAMES, STAND_IN, SERVICE, NO_NAMES]
+                        .map(|n| self.caller.kernel.slot(n).address);
                     if grants.contains(&sent.on) {
                         continue;
                     }
@@ -424,6 +494,7 @@ impl World<'static, Thread> for Hands {
         let mut groups: Vec<Str<'_>> = Vec::new();
         groups.extend(ask.groups.iter().map(|g| Str::Borrowed(g)));
         let grant = match name {
+            _ if name == directory::NAME && self.may_no_names => NO_NAMES,
             _ if name == directory::NAME => NAMES,
             _ if name == base::NAME => SERVICE,
             _ => STAND_IN,

@@ -25,7 +25,6 @@ use aspis_session::{Kernel, Session, Until};
 use aspis_words::{
     ending::Why,
     pipe::{Field, Record},
-    written::word,
 };
 use idl_rt::{
     channel::CallOptions,
@@ -284,7 +283,7 @@ pub fn dlt<'r, 'a, K: Kernel, W: World<'a, K>>(run: &mut Run<'r, 'a, K, W>) -> R
     for typed in paths(run) {
         unlink(run, &mut names, typed, true)?;
         if run.asked().has("l") {
-            run.did_and_says(&word(typed)?)?;
+            run.did_to(typed)?;
         } else {
             run.did();
         }

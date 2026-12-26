@@ -931,7 +931,7 @@ const SAYS: &[(&str, &str)] = &[
     // The system errors, which every call can end with.
     (
         "aspis.rpc/1.malformed",
-        "The server couldn't read what was asked. That is a mistake in ASPIS.",
+        "One of the two couldn't read what the other sent. That is a mistake in ASPIS.",
     ),
     ("aspis.rpc/1.too_large", "It is too long for one call."),
     (

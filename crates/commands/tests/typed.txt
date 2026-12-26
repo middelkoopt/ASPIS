@@ -734,6 +734,35 @@ $ shut
     nothing happened
 = error
 
+== somebody who may see no names
+! forbids
+$ ld
+  ? (ld) - It isn't there, or you may not see it. (aspis.rpc)
+= error
+$ crd a
+  ? (crd) "a" - It isn't there, or you may not see it. (aspis.rpc)
+    nothing happened
+= error
+$ chn a b
+  ? (chn) "a" - It isn't there, or you may not see it. (aspis.rpc)
+    nothing happened
+= error
+$ dlt a
+  ? (dlt) "a" - It isn't there, or you may not see it. (aspis.rpc)
+    nothing happened
+= error
+$ crl a b
+  ? (crl) "a" - It isn't there, or you may not see it. (aspis.rpc)
+    nothing happened
+= error
+$ dll a
+  ? (dll) "a" - It isn't there, or you may not see it. (aspis.rpc)
+    nothing happened
+= error
+$ obty services
+  ? (obty) "services" - It isn't there, or you may not see it. (aspis.rpc)
+= error
+
 == a server that fails
 ! fails
 $ date
@@ -765,6 +794,46 @@ $ shut -nq
   ? (shut) - Something went wrong in the server. (aspis.rpc)
     it may have changed something
 = error, nobody knows whether changed
+
+== a name service whose answers can't be read
+! call 2 unreadable
+$ ld services
+  ? (ld) "services" - One of the two couldn't read what the other sent. That is a mistake in ASPIS. (aspis.rpc)
+= error
+! call 3 unreadable
+$ crd a
+  ?? (crd) "a" - One of the two couldn't read what the other sent. That is a mistake in ASPIS. (aspis.rpc)
+     it may or may not have happened. Look with: ld
+= unknown, nobody knows whether changed
+! call 3 unreadable
+$ chn a b
+  ?? (chn) "a" - One of the two couldn't read what the other sent. That is a mistake in ASPIS. (aspis.rpc)
+     it may or may not have happened. Look with: ld
+= unknown, nobody knows whether changed
+! call 3 unreadable
+$ dlt a
+  ?? (dlt) "a" - One of the two couldn't read what the other sent. That is a mistake in ASPIS. (aspis.rpc)
+     it may or may not have happened. Look with: ld
+= unknown, nobody knows whether changed
+! call 3 unreadable
+$ crl a b
+  ?? (crl) "a" - One of the two couldn't read what the other sent. That is a mistake in ASPIS. (aspis.rpc)
+     it may or may not have happened. Look with: ld
+= unknown, nobody knows whether changed
+! call 3 unreadable
+$ dll a
+  ? (dll) "a" - One of the two couldn't read what the other sent. That is a mistake in ASPIS. (aspis.rpc)
+    nothing happened
+= error
+! call 4 unreadable
+$ dll a
+  ?? (dll) "a" - One of the two couldn't read what the other sent. That is a mistake in ASPIS. (aspis.rpc)
+     it may or may not have happened. Look with: ld
+= unknown, nobody knows whether changed
+! call 2 unreadable
+$ obty services
+  ? (obty) "services" - One of the two couldn't read what the other sent. That is a mistake in ASPIS. (aspis.rpc)
+= error
 
 == a server that leads in circles
 ! circles
@@ -923,10 +992,27 @@ $ crl l z
   ?? (crl) "l" - No answer came. (aspis.rpc)
      it may or may not have happened. Look with: ld
 = unknown, nobody knows whether changed
+! call 3 ends
+$ dlt z
+  ?? (dlt) "z" - No answer came. (aspis.rpc)
+     it may or may not have happened. Look with: ld
+= unknown, nobody knows whether changed
+$ crl k z
+= ok, changed
 ! call 4 unanswered
 $ dll l
   ?? (dll) "l" - No answer came in time. (aspis.rpc)
      it may or may not have happened. Look with: ld
+= unknown, nobody knows whether changed
+! call 4 ends
+$ dll k
+  ?? (dll) "k" - No answer came. (aspis.rpc)
+     it may or may not have happened. Look with: ld
+= unknown, nobody knows whether changed
+! call 2 ends
+$ calendar 2026-12-24 14:05
+  ?? (calendar) - No answer came. (aspis.rpc)
+     it may or may not have happened. Look with: date -a
 = unknown, nobody knows whether changed
 ! call 2 unanswered
 $ calendar 2026-12-24 14:05
@@ -997,6 +1083,10 @@ $ lusr -me
 ! call 2 ends
 $ obty services
   ? (obty) "services" - No answer came. (aspis.rpc)
+= error
+! call 2 ends
+$ logs
+  ? (logs) - No answer came. (aspis.rpc)
 = error
 
 == stopped

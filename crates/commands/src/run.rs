@@ -28,10 +28,10 @@ use aspis_words::{
     filter::{self, Chain, Stop},
     help,
     pipe::{End, Put, Record, Taken, Unfit},
-    screen::{Around, Line, Screen, as_in_a_pipe},
+    screen::{Around, Line, Screen, Span, as_in_a_pipe},
     table::{Command, Holds, Kind},
     when::Moment,
-    written::word,
+    written::{in_double, plain, word},
 };
 use idl_rt::{
     channel::CallOptions,
@@ -409,12 +409,28 @@ impl<'r, 'a, K: Kernel, W: World<'a, K>> Run<'r, 'a, K, W> {
         self.close();
     }
 
-    /// The change happened, and the command says so in a line.
-    pub fn did_and_says(&mut self, line: &str) -> Result<(), Halt> {
+    /// The change happened, and the command names what it was made to. The path
+    /// stands there as it can be typed, and somebody who chooses it gets it into
+    /// the input line.
+    pub fn did_to(&mut self, path: &[u8]) -> Result<(), Halt> {
         self.work.did();
         self.through += 1;
-        self.line(line)?;
-        self.flow()?;
+        let mut lines = Vec::new();
+        let mut line = Vec::new();
+        push(
+            &mut line,
+            Span {
+                // As a table has it.
+                text: match plain(path) {
+                    Some(_) => word(path)?,
+                    None => in_double(path)?,
+                },
+                kind: aspis_words::screen::Kind::Path,
+                names: Some(word(path)?),
+            },
+        )?;
+        push(&mut lines, line)?;
+        self.show(lines)?;
         self.close();
         Ok(())
     }
@@ -473,8 +489,8 @@ impl<'r, 'a, K: Kernel, W: World<'a, K>> Run<'r, 'a, K, W> {
         }
     }
 
-    /// Hands on a line of a command that prints no table. Others' names stand in
-    /// it as [`word`] has them.
+    /// Hands on a line of a command that prints no table. It is the command's own
+    /// words: what somebody else named or wrote doesn't belong in it.
     pub fn line(&mut self, text: &str) -> Result<(), Halt> {
         self.row(Record::text(text.as_bytes()))
     }

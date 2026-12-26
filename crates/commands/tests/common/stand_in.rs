@@ -62,6 +62,7 @@ pub const NOW: i64 = 1_798_120_931;
 /// 09:00:00 of the day before.
 pub const FLOOR: i64 = 1_798_016_400;
 
+#[allow(dead_code, reason = "not every program that has this file uses each")]
 /// What it does with a call instead of what the interface says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Instead {
