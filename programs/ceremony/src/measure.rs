@@ -4,17 +4,17 @@
 //! What a test build says of its own memory. No test holds the program to it:
 //! the numbers behind its constants were read there, and are beside each.
 
-use alloc::format;
+use alloc::{format, vec::Vec};
 
 use aspis_driver::Log;
 use aspis_rt::testing::{clear_stack, stack_used};
 
-/// The deepest that a step of the runs so far went.
+/// How deep each step of a run went.
 #[derive(Debug, Default)]
 pub struct Depth {
     /// Where the steps begin, in octets from the stack's top.
     begins: u64,
-    most: u64,
+    steps: Vec<u64>,
 }
 
 impl Depth {
@@ -24,7 +24,7 @@ impl Depth {
         clear_stack();
         Depth {
             begins: stack_used().unwrap_or(0),
-            most: 0,
+            steps: Vec::new(),
         }
     }
 
@@ -32,18 +32,19 @@ impl Depth {
     /// it.
     pub fn look(&mut self) {
         let deep = stack_used().unwrap_or(0).saturating_sub(self.begins);
-        self.most = self.most.max(deep);
+        self.steps.push(deep);
     }
 
-    /// Says how much of the heap and the stack was in use at the most.
-    pub fn say(&self, log: &Log) {
+    /// Says how much of the heap was in use at the most, and of the stack in
+    /// each step since the last time.
+    pub fn say(&mut self, log: &Log) {
         let heap = crate::HEAP.inner().most() >> 10;
-        let (most, begins) = (self.most, self.begins);
+        let (steps, begins) = (core::mem::take(&mut self.steps), self.begins);
         crate::log::line(
             log,
             &format!(
-                "measured: the heap has had {heap} KiB, and a step {most} octets of the stack \
-                 below {begins}"
+                "measured: the heap has had {heap} KiB, and the steps {steps:?} octets of the \
+                 stack below {begins}"
             ),
         );
     }

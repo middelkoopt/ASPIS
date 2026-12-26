@@ -12,12 +12,14 @@ fn main() {
     stack();
 }
 
-/// Asks for a main stack of 1 MiB, four times the default. The session that
-/// sends the first tree has room for its request, 128 KiB, and is moved a few
-/// times on its way (`src/node/authz.rs`). `src/rounds.rs` has the numbers.
+/// Asks for a main stack of 2 MiB, eight times the default. The session that
+/// hands in the first tree has a message of 128 KiB in itself, and is made on
+/// the stack and moved several times on the way to its place: 0.8 MiB for one
+/// call. The program is in one image, for one boot, so its memory costs nobody
+/// anything.
 fn stack() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none") {
-        println!("cargo:rustc-link-arg-bins=-zstack-size=0x100000");
+        println!("cargo:rustc-link-arg-bins=-zstack-size=0x200000");
     }
 }
 

@@ -56,9 +56,9 @@ const SERIAL: &str = "DISK_SERIAL";
 /// ceremony writes (`aspis_provider::rows::MANAGER`).
 pub const PROVIDER: u32 = well_known::LOGIN as u32;
 
-/// Its pages: the heap has 384, the stack 256, and the rest is the program
+/// Its pages: the heap has 384, the stack 512, and the rest is the program
 /// and its messages.
-const PAGES: u32 = 1_156;
+const PAGES: u32 = 1_412;
 
 /// The program that founds a realm. It is ready at once, and says in the log
 /// what it does.

@@ -47,9 +47,14 @@ const LOOK: u64 = SECOND;
 /// How long one look may take.
 const CALL: u64 = 60 * SECOND;
 
-/// How much of the stack is cleared after each step. The deepest step with a
-/// secret goes DEEPEST octets below it.
+/// How much of the stack is cleared after each step.
 const WIPED: usize = 512 << 10;
+/// How deep a step with a secret goes: the one that makes the keys, in a test
+/// build (`measure`). Those with X-Wing and the first login's hash go 95,360.
+/// The step after them hands in the first tree, 869,176 octets deep. It has no
+/// secret any more, and what it leaves deeper than [`WIPED`] is public.
+const DEEPEST: usize = 111_912;
+const _: () = assert!(WIPED >= DEEPEST + DEEPEST / 4);
 
 /// Which octets the answers' sectors had.
 type Seen = Option<[u8; 32]>;
