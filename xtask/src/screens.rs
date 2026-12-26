@@ -120,15 +120,26 @@ pub fn kernels_console(p: &Ppm) -> Judged {
 /// record.
 const SAID: &str = " cores online";
 
+/// The kernel's record of a thread that faults, which comes while nothing else
+/// happens on the screen, as the console has it.
+const FAULT: &str = "thread 0x";
+
 /// The pictures of the run `screen`: the kernel's console before the claim, the
-/// stand-in's picture after it, and the same when the machine is off.
+/// stand-in's picture after it, that with one more record in the console's text,
+/// and the same when the machine is off.
 pub fn the_picture(run: &Path) -> Judged {
     let before = read(run, "console.ppm")?;
     kernels_console(&before)?;
     let picture = read(run, "picture.ppm")?;
     stand_ins(&picture, false)?;
+    let logged = read(run, "logged.ppm")?;
+    stand_ins(&logged, false)?;
+    let has = |p: &Ppm| text(p).map(|rows| rows.iter().any(|r| r.starts_with(FAULT)));
+    if (has(&picture)?, has(&logged)?) != (false, true) {
+        return Err("the console doesn't show the kernel's last record".into());
+    }
     let after = read(run, "after.ppm")?;
-    if picture != after {
+    if logged != after {
         return Err("something was drawn after the claim".into());
     }
     let [x, y, w, h] = LEFT.map(|n| n as usize);

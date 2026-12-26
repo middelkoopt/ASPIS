@@ -6483,13 +6483,15 @@ fn the_test_picture(p: &Ppm) -> Result<(), String> {
 /// Display SVG with a stand-in for the window manager and its clients (C45a;
 /// `programs/test-screen`). Until there is a root document the kernel's console
 /// stays. Then the screen has the stand-in's picture, with the console's surface
-/// in it, whose text is the kernel's, pixel for pixel. The kernel writes on
-/// until the machine is off, and draws nothing over it.
+/// in it, whose text is the kernel's, pixel for pixel. A record that the kernel
+/// writes while nothing else happens is there too. The kernel writes on until
+/// the machine is off, and draws nothing over it.
 ///
 /// QEMU stays when the node goes off, for a last picture of the screen.
 const SCREEN: Run = Run {
     name: "screen",
     images: Images::Screen,
+    args: "root.test-screen.does=log",
     resolution: Some("1024x768"),
     require: &[
         "display-svg: ready, on a screen of 1024x768",
@@ -6501,6 +6503,7 @@ const SCREEN: Run = Run {
     script: &[
         ("test-screen: there is no root document yet", DUMP_CONSOLE),
         ("test-screen: its picture is on the screen", DUMP_PICTURE),
+        ("test-screen: the kernel has logged a fault", DUMP_LOGGED),
         ("ever:boot complete: 3 entries", "poweroff"),
         ("ever:power: off, reason 1", DUMP_AFTER),
         ("ever:power: off, reason 1", "qemu:quit"),
@@ -6523,6 +6526,7 @@ macro_rules! dump {
 }
 const DUMP_CONSOLE: &str = dump!("console");
 const DUMP_PICTURE: &str = dump!("picture");
+const DUMP_LOGGED: &str = dump!("logged");
 const DUMP_AFTER: &str = dump!("after");
 
 /// No run of Display SVG's may lose it, its driver or its client.

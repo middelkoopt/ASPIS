@@ -15,6 +15,7 @@
 //! | `does` | What |
 //! |---|---|
 //! | `draw` | The picture, which then stays |
+//! | `log` | The same picture, and once nothing happens any more the kernel writes a record |
 //! | `wait` | Opens the screen and makes a window, but no root document |
 //! | `busy` | The picture, then the whole screen in one color after the other without a pause, and then the kernel panics |
 //! | `keys` | The picture, and then letters for the window and the pad ([`keys`]) |
@@ -110,6 +111,7 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
     assert!(HEAP.inner().claim(MAIN_ARENA), "no heap");
     match p.text("does") {
         "draw" => draw::<ROOM>(p, |_, w| w.draws(&window(0)).map(|_| ())),
+        "log" => log(p),
         "busy" => busy(p),
         "flood" => flood::flood(p),
         "keys" => keys::keys(p),
@@ -166,6 +168,23 @@ fn draw<const BUF: usize>(
     let _picture = expected(Picture::draw(p, first, |_| ()));
     sleep_ms(TEXT_MS);
     say!(p, "its picture is on the screen");
+    p.ready();
+    stay()
+}
+
+/// The picture, and then, when every program rests, one more record of the
+/// kernel's. Nothing but that record tells the server to read the log.
+#[inline(never)]
+fn log(p: &mut Process<'_, '_>) -> u64 {
+    let first = |_: &Process<'_, '_>, w: &mut Surface<'_, ROOM>| w.draws(&window(0)).map(|_| ());
+    let _picture = expected(Picture::draw(p, first, |_| ()));
+    sleep_ms(TEXT_MS);
+    say!(p, "its picture is on the screen");
+    // Time for a picture of it.
+    sleep_ms(TEXT_MS);
+    threads::faults(p);
+    sleep_ms(TEXT_MS);
+    say!(p, "the kernel has logged a fault");
     p.ready();
     stay()
 }

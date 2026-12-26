@@ -47,8 +47,37 @@ pub fn start<T>(
     place: &'static Place<T>,
     own: T,
 ) {
+    make(p, true, entry, place, own);
+}
+
+/// Has a thread fault that nobody hears of but the kernel, which logs it: it
+/// has no fault endpoint, so the root server doesn't end the program. That is a
+/// record of the kernel's while nothing else happens.
+pub fn faults(p: &mut Process<'_, '_>) {
+    static PLACE: Place<()> = Place::new();
+    extern "C" fn fault(_: u64) -> ! {
+        begin(&PLACE, |_, ()| {
+            // The root server's threads alone may call this.
+            let _ = aspis_rt::testing::uart_read();
+        })
+    }
+    make(p, false, fault, &PLACE, ());
+}
+
+/// `heard` says whether the thread has the process's fault endpoint.
+fn make<T>(
+    p: &mut Process<'_, '_>,
+    heard: bool,
+    entry: extern "C" fn(u64) -> !,
+    place: &'static Place<T>,
+    own: T,
+) {
     let block = &p.start.block;
-    let builder = Builder::new(block.self_, 0)
+    let mut process = block.self_;
+    if !heard {
+        process.fault_endpoint = 0;
+    }
+    let builder = Builder::new(process, 0)
         .stack(STACK)
         .priority(PRIORITY, PRIORITY)
         .tls(Tls::of(&block.main_thread));
