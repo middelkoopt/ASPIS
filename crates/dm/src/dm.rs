@@ -104,13 +104,19 @@ struct View {
     cursor: Option<Area>,
     /// How often programs had written when dm looked last.
     writes: u64,
+    /// It calls: a program wrote where nobody could see all of it, and the
+    /// person hasn't accepted that. The number is higher for a later call.
+    calls: Option<u64>,
 }
 
 /// A question about a window whose program runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Question {
     window: u32,
     stops: bool,
+    /// Its words. They are on the screen for as long as it stands, whatever
+    /// else dm has to say meanwhile.
+    says: String,
 }
 
 /// A button is held in a pad.
@@ -143,8 +149,8 @@ pub struct Dm {
     copied: Copied,
     /// The pad where a search goes on.
     search: Option<u32>,
-    /// The window that called.
-    alarm: Option<u32>,
+    /// How many calls there were ([`View::calls`]).
+    calls: u64,
     /// The pad of dm's own with its help.
     page: Option<u32>,
     drag: Option<Drag>,
@@ -215,7 +221,7 @@ impl Dm {
             question: None,
             copied: Copied::new(),
             search: None,
-            alarm: None,
+            calls: 0,
             page: None,
             drag: None,
             is_new: false,
@@ -265,9 +271,20 @@ impl Dm {
         self.question.is_some()
     }
 
-    /// The window that called, while the alarm is lit.
+    /// The window that calls, while the alarm is lit. If several do, it is the
+    /// one that has waited longest.
     pub fn alarm(&self) -> Option<u32> {
-        self.alarm
+        let calls = self.views.iter().filter_map(|v| Some((v.calls?, v.pad)));
+        let (_, pad) = calls.min()?;
+        self.windows.of(Holds::Pad(pad)).map(|w| w.number)
+    }
+
+    /// What dm says beside its line: its question while there is one.
+    pub fn says(&self) -> &str {
+        match (&self.question, &self.line) {
+            (Some(question), _) => &question.says,
+            (None, line) => line.as_ref().map_or("", Line::said),
+        }
     }
 
     /// The root document.
@@ -379,7 +396,6 @@ impl Dm {
         self.in_line = false;
         self.question = None;
         self.search = None;
-        self.alarm = None;
         self.page = None;
         self.drag = None;
         self.focused = None;
@@ -410,11 +426,12 @@ impl Dm {
         self.in_line = false;
     }
 
-    /// Something else is done, so the question is answered with no and a window
-    /// stays where it is.
+    /// Something else is done, so the question is answered with no, a window
+    /// stays where it is, and a search ends.
     fn interrupt(&mut self) {
         self.windows.end(false);
         self.question = None;
+        self.search = None;
     }
 
     // What Display SVG says.
@@ -538,18 +555,18 @@ impl Dm {
 
     fn root_key<D: Display, S: Sessions>(&mut self, cx: &mut Cx<'_, D, S>, key: &Key) {
         let is_enter = [ENTER, KEYPAD_ENTER].contains(&key.usage);
-        if let Some(question) = self.question {
+        if let Some(Question { window, stops, .. }) = self.question {
             match (key.action, key.usage) {
                 (typed::Action::Down, _) if is_enter => {
                     self.question = None;
-                    self.close(cx, question.window, question.stops);
+                    self.close(cx, window, stops);
                 }
                 (typed::Action::Down, ESCAPE) => {
                     self.question = None;
                     self.say_so("It stays.");
                 }
                 // The question stands until one of the two comes.
-                _ => self.is_new = true,
+                _ => {}
             }
             return;
         }
@@ -600,7 +617,7 @@ impl Dm {
     }
 
     /// Does what was entered on dm's line, one line after the other, until one
-    /// of them won't do.
+    /// of them won't do or asks something.
     fn work<D: Display, S: Sessions>(&mut self, cx: &mut Cx<'_, D, S>) {
         let mut stays = false;
         while let Some(line) = self.line.as_mut().and_then(Line::take) {
@@ -608,12 +625,13 @@ impl Dm {
                 Ok(does) => {
                     stays = matches!(does, Does::ToLine);
                     self.does(cx, does, false);
+                    if self.question.is_none() {
+                        continue;
+                    }
                 }
-                Err(why) => {
-                    self.say_so(&why);
-                    while self.line.as_mut().and_then(Line::take).is_some() {}
-                }
+                Err(why) => self.say_so(&why),
             }
+            while self.line.as_mut().and_then(Line::take).is_some() {}
         }
         if !stays {
             self.leave_line();
@@ -624,10 +642,7 @@ impl Dm {
         if cx.pads.key(pad, key) || key.action == typed::Action::Up {
             return;
         }
-        // Whatever is typed there ends a search.
-        if self.search == Some(pad) {
-            self.search = None;
-        }
+        self.end_search(pad);
         if let Some(action) = taste::action(key.usage, key.modifiers) {
             self.act(cx, pad, action);
             return;
@@ -642,7 +657,14 @@ impl Dm {
         }
     }
 
+    /// Whatever else is done in a pad ends a search there. dm says nothing then,
+    /// since it hasn't looked everywhere.
+    fn end_search(&mut self, pad: u32) {
+        self.search = self.search.filter(|p| *p != pad);
+    }
+
     fn act<D, S>(&mut self, cx: &mut Cx<'_, D, S>, pad: u32, action: Action) {
+        self.end_search(pad);
         match cx.pads.act(pad, action, &mut self.copied) {
             Some(Ok(Done::Searches)) => self.search = Some(pad),
             Some(Ok(Done::Stop)) if cx.pads.get(pad).is_some_and(|p| !p.has_program()) => {
@@ -727,15 +749,16 @@ impl Dm {
     }
 
     fn point<D, S>(&mut self, cx: &mut Cx<'_, D, S>, pad: u32, cell: (Part, usize, usize)) {
-        self.search = self.search.filter(|p| *p != pad);
+        self.end_search(pad);
         cx.pads.with(pad, |text| text.point(cell.0, cell.1, cell.2));
     }
 
-    /// A click on a frame, a title, or at the bottom.
+    /// A click on what isn't a pad's own. Wherever it is, it answers a question
+    /// with no.
     fn root_click(&mut self, (x, y): (i32, i32)) {
+        self.interrupt();
         let [line, ..] = root::bottom(self.screen);
         if line.has(x, y) {
-            self.interrupt();
             self.go_to_line();
         } else if let Some(holds) = self.windows.at(x, y).map(|w| w.holds) {
             self.click(holds);
@@ -850,8 +873,16 @@ impl Dm {
             Does::Close { stops } => self.ask_to_close(cx, stops),
             Does::Search(direction, text) => self.look_for(cx, direction, text),
             Does::Accept { pops } => {
-                if let Some(window) = self.alarm.take().filter(|_| pops) {
-                    self.windows.show(window);
+                // One call at a time, so that none is lost among others.
+                if let Some(window) = self.alarm() {
+                    let holds = self.windows.get(window).map(|w| w.holds);
+                    let mut views = self.views.iter_mut();
+                    if let Some(view) = views.find(|v| holds == Some(Holds::Pad(v.pad))) {
+                        view.calls = None;
+                    }
+                    if pops {
+                        self.windows.show(window);
+                    }
                 }
             }
             Does::ShowKeys => match help::keys(self.keys.rows()) {
@@ -962,6 +993,7 @@ impl Dm {
             stale: true,
             cursor: None,
             writes: 0,
+            calls: None,
         });
         self.fit(cx);
         Some(pad)
@@ -984,6 +1016,7 @@ impl Dm {
             return;
         };
         self.page = Some(pad);
+        self.end_search(pad);
         if let Some(window) = self.windows.of(Holds::Pad(pad)).map(|w| w.number) {
             self.windows.show(window);
         }
@@ -1070,8 +1103,11 @@ impl Dm {
             "A program runs in {}. Enter {what}closes the window, Escape keeps it.",
             name(pad.number())
         );
-        self.question = Some(Question { window, stops });
-        self.say_so(&says);
+        self.question = Some(Question {
+            window,
+            stops,
+            says,
+        });
     }
 
     fn close<D: Display, S>(&mut self, cx: &mut Cx<'_, D, S>, window: u32, stops: bool) {
@@ -1089,8 +1125,7 @@ impl Dm {
             cx.pads.act(pad, Action::Stop, &mut self.copied);
         }
         self.windows.close(window);
-        self.alarm = self.alarm.filter(|w| *w != window);
-        self.search = self.search.filter(|p| *p != pad);
+        self.end_search(pad);
         self.page = self.page.filter(|p| *p != pad);
         self.drag = None;
         if let Some(at) = self.views.iter().position(|v| v.pad == pad) {
@@ -1101,9 +1136,15 @@ impl Dm {
             view.canvas.close(cx.display);
         }
         if let Some(change) = cx.pads.close(pad) {
-            let nobody_knows =
-                ": it may or may not have happened. Its window was closed before it said.";
-            self.say_so(&joined(&["?? ", change.as_str(), nobody_knows]));
+            // dm's own words come first, and the program's are one row at most:
+            // this place is dm's, and nothing may push them out of it.
+            let (_, columns) = root::bottom_columns(self.screen);
+            self.say_so(&joined(&[
+                "?? ",
+                &name(pad),
+                " was closed before it said how this ended, so it may or may not have happened: ",
+                &paint::cut(&change, columns),
+            ]));
         }
     }
 
@@ -1146,8 +1187,9 @@ impl Dm {
         self.search = None;
     }
 
-    /// A program that wrote where nobody can see all of it lights the alarm,
-    /// once.
+    /// A program that wrote where nobody can see all of it lights the alarm. Each
+    /// window calls once until that is accepted, and keeps its place among
+    /// others that call.
     fn look_for_calls<D, S>(&mut self, cx: &mut Cx<'_, D, S>) {
         for view in &mut self.views {
             let writes = cx.pads.get(view.pad).map_or(0, |p| p.writes());
@@ -1156,10 +1198,11 @@ impl Dm {
             }
             view.writes = writes;
             if let Some(window) = self.windows.of(Holds::Pad(view.pad)).map(|w| w.number)
-                && self.alarm.is_none()
+                && view.calls.is_none()
                 && !self.windows.is_clear(window)
             {
-                self.alarm = Some(window);
+                self.calls += 1;
+                view.calls = Some(self.calls);
             }
         }
     }
@@ -1330,11 +1373,12 @@ impl Dm {
             root::hollow(&mut scene, hollow.area);
         }
         let cursor = root::line(&mut scene, self.screen, self.line.as_ref().map(Line::pad));
-        root::alarm(&mut scene, self.screen, self.alarm.is_some());
+        root::alarm(&mut scene, self.screen, self.alarm().is_some());
         let (_, columns) = root::bottom_columns(self.screen);
-        let most = if self.is_new { SAID_ROWS } else { 1 };
-        let said = self.line.as_ref().map_or("", Line::said);
-        root::output(&mut scene, self.screen, &said_in_rows(said, columns, most));
+        let is_whole = self.is_new || self.asks();
+        let most = if is_whole { SAID_ROWS } else { 1 };
+        let said = said_in_rows(self.says(), columns, most);
+        root::output(&mut scene, self.screen, &said);
         // Last, so that nothing is ever over it.
         root::bar(&mut scene, self.screen.0, &bar);
         (scene, cursor.filter(|_| self.in_line))

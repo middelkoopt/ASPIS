@@ -172,6 +172,8 @@ pub const LINE_BOX: (i32, i32, i32, i32, i32) = (27, 3, 25, 24, 3);
 /// the second one is.
 pub const BELL: (i32, i32) = (10, 8);
 pub const SECOND_BELL: i32 = 17;
+/// Their color. No picture of Apollo's was found, so it is a guess.
+pub const BELL_INK: Color = INK;
 
 const fn at(x: i32, y: i32) -> Point {
     Point::new(Num::from_raw(x * 4096), Num::from_raw(y * 4096))

@@ -16,10 +16,11 @@ use zeroize::Zeroizing;
 
 use crate::{
     look::{
-        ALARM_WIDE, BAR, BELL, BELL_SHAPE, BOTTOM, BOX_HIGH, BOX_TOP, BOX_WIDE, BOXES, ENTRY_HIGH,
-        ENTRY_WIDE, HOLLOW, IN_BOX, INK, INSIDE_BOTTOM, INSIDE_LEFT, INSIDE_RIGHT, INSIDE_TOP,
-        LETTERS, LINE_BOX, NAME_LEFT, NAME_STAND, OF_ALARM, OF_BAR, OF_LINE, OF_OUTPUT, Pair,
-        SECOND_BELL, TITLE_HIGH, TITLE_INK, TITLE_LEFT, TITLE_TOP, alarm_left,
+        ALARM_WIDE, BAR, BELL, BELL_INK, BELL_SHAPE, BOTTOM, BOX_HIGH, BOX_TOP, BOX_WIDE, BOXES,
+        ENTRY_HIGH, ENTRY_WIDE, HOLLOW, IN_BOX, INK, INSIDE_BOTTOM, INSIDE_LEFT, INSIDE_RIGHT,
+        INSIDE_TOP, LETTERS, LINE_BOX, MARK_ABOVE, MARK_HIGH, NAME_LEFT, NAME_STAND, OF_ALARM,
+        OF_BAR, OF_LINE, OF_OUTPUT, Pair, SECOND_BELL, TITLE_HIGH, TITLE_INK, TITLE_LEFT,
+        TITLE_TOP, alarm_left,
     },
     paint::{cut, letters},
     scene::Scene,
@@ -195,9 +196,9 @@ pub fn line(scene: &mut Scene, screen: (i32, i32), pad: Option<&Pad>) -> Option<
         let cell = |columns: usize| i32::try_from(columns).unwrap_or(0) * LETTERS.width;
         let ground = Area::new(
             x + cell(marked.start),
-            y - 1,
+            y - MARK_ABOVE,
             cell(marked.len()),
-            LETTERS.line,
+            MARK_HIGH,
         );
         scene.rect(LINE_FROM + 21, ROOT, ground, OF_LINE.dark);
         letters(scene, (LINE_FROM + 22, ROOT), (x, y), INK, &row);
@@ -216,7 +217,7 @@ pub fn alarm(scene: &mut Scene, screen: (i32, i32), is_lit: bool) {
     if is_lit {
         let (x, y) = (at.x + BELL.0, at.y + BELL.1);
         for (x, number) in [x, x + SECOND_BELL].into_iter().zip(ALARM_FROM + 5..) {
-            scene.path(number, ROOT, (x, y), &BELL_SHAPE, OF_ALARM.dark);
+            scene.path(number, ROOT, (x, y), &BELL_SHAPE, BELL_INK);
         }
     }
 }

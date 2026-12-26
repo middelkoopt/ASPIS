@@ -610,3 +610,269 @@ fn a_long_answer_is_whole_until_the_next_key() {
     assert!(w.seen().contains(NAME));
     assert_eq!(last(w.pads.get(1).unwrap(), 1).len(), 1);
 }
+
+/// A shell whose transcript is so long that a search of it takes several turns,
+/// and a search that has begun.
+fn searching(text: &str) -> World {
+    let mut w = new();
+    let by = w.shell(1);
+    for nth in 0..4_000 {
+        w.write(by, &format!("{nth:<100}"));
+        w.stage.now += 1_000_000;
+    }
+    w.write(by, "the needle");
+    w.rest();
+    w.tap(f(1), 0);
+    w.types(text);
+    w.down(ENTER, 0, "");
+    for _ in 0..2 {
+        assert_eq!(w.turn(), Some(w.stage.now), "it goes on");
+    }
+    w
+}
+
+/// F3 on a window that lies wholly under another one then. What is typed next
+/// goes to one that can be seen.
+#[test]
+fn nobody_types_into_the_dark() {
+    let mut w = with(3);
+    let (second, third) = (w.run_in(2), w.run_in(3));
+    w.tap(f(3), 0);
+    w.check();
+    assert_eq!(w.pad(), 2);
+    w.types("ld");
+    w.tap(ENTER, 0);
+    assert_eq!(w.pads.read(second, 0).unwrap().1, Some("ld"));
+    assert_eq!(w.pads.read(third, 0).unwrap().1, None);
+    // Two that fill the screen.
+    let mut w = new();
+    w.command("wfull");
+    w.tap(f(1), SHIFT);
+    w.command("wfull");
+    w.command("wp -b");
+    w.check();
+    assert_eq!(w.pad(), 1);
+}
+
+/// What dm asks stays on the screen until it is answered, whatever else goes on.
+#[test]
+fn a_question_is_on_the_screen_until_its_answer() {
+    let mut w = searching("/nowhere/");
+    w.down(f(10), 0, "");
+    w.up(f(10));
+    w.rest();
+    w.check();
+    assert!(w.dm.asks());
+    assert!(w.output().contains("Escape keeps it."), "{}", w.output());
+    // Something that was typed before the question arrives late, and is refused.
+    let surface = w.dm.canvas(1).unwrap().surface().unwrap();
+    let much = "x".repeat(aspis_dm::limits::KEY_TEXT);
+    let full = aspis_pad::limits::Input::PAD.text / much.len();
+    for _ in 0..=full {
+        let key = aspis_dm::typed::Key::new(A, aspis_dm::typed::Action::Down, 0, &much);
+        w.hear(stage::Heard::Key(surface, key.unwrap()));
+    }
+    w.rest();
+    w.check();
+    assert!(w.output().contains("Escape keeps it."), "{}", w.output());
+    w.tap(ESCAPE, 0);
+    assert_eq!(w.output(), "It stays.");
+    // Lines that were entered behind it aren't done.
+    let mut w = new();
+    w.types("wc");
+    w.tap(ENTER, SHIFT);
+    w.types("cp");
+    w.tap(f(5), 0);
+    w.tap(UP, 0);
+    w.tap(A, CONTROL);
+    w.tap(f(6), 0);
+    assert_eq!(w.dm.copied().text(), "wc\ncp");
+    w.shell(1);
+    w.tap(f(1), 0);
+    w.tap(f(7), 0);
+    w.tap(ENTER, 0);
+    w.check();
+    assert!(w.dm.asks());
+    assert_eq!(w.dm.windows().iter().len(), 1);
+}
+
+/// dm says that something isn't there only if it has looked.
+#[test]
+fn a_search_that_is_broken_off_says_nothing() {
+    let not_there = |w: &World| w.output().contains("there");
+    let mut w = searching("/needle/");
+    w.tap(f(9), 0);
+    assert!(!not_there(&w), "{}", w.output());
+    let mut w = searching("/needle/");
+    w.stage.point(PointerAction::WHEEL, middle(&w.area(1)), 1);
+    w.rest();
+    assert!(!not_there(&w), "{}", w.output());
+    // A key that does nothing in the pad ends it as well.
+    let mut w = searching("/nowhere/");
+    w.tap(f(2), 0);
+    assert!(!not_there(&w), "{}", w.output());
+    // Left alone, it finds it.
+    let mut w = searching("/needle/");
+    w.up(ENTER);
+    w.rest();
+    assert!(!not_there(&w));
+    assert!(w.seen().contains("the needle"));
+    let mut w = searching("/nowhere/");
+    w.up(ENTER);
+    w.rest();
+    assert!(not_there(&w));
+}
+
+/// Whoever leaves dm's line takes along what was typed there, and nobody brings
+/// it back.
+#[test]
+fn what_was_typed_on_dms_line_is_gone_for_good() {
+    type Leaves = fn(&mut World);
+    let ways: [(&str, Leaves); 5] = [
+        ("Escape", |w| w.tap(ESCAPE, 0)),
+        ("a function key", |w| w.tap(f(9), 0)),
+        ("F12", |w| {
+            w.f12();
+            w.tap(ESCAPE, 0);
+        }),
+        ("a click", |w| w.click(middle(&w.area(1)))),
+        ("the lock", |w| {
+            w.lock();
+            w.f12();
+            w.types(world::PHRASE);
+            w.tap(ENTER, 0);
+            assert!(w.answer(true));
+        }),
+    ];
+    for (what, leaves) in ways {
+        let mut w = new();
+        w.command("wh -off");
+        w.tap(f(1), 0);
+        // With an earlier line brought back on the way.
+        w.types("my passphrase");
+        w.tap(UP, 0);
+        w.tap(DOWN, 0);
+        leaves(&mut w);
+        assert!(!w.dm.is_in_line(), "{what}");
+        w.tap(f(1), 0);
+        let line = |w: &World| {
+            let line = w.dm.line().unwrap().pad().input().unwrap();
+            line.edit().text().to_owned()
+        };
+        assert_eq!(line(&w), "", "{what}");
+        for _ in 0..4 {
+            w.tap(f(7), SHIFT);
+            assert_eq!(line(&w), "", "{what}");
+        }
+        // The earlier lines are there still.
+        w.tap(UP, 0);
+        assert_eq!(line(&w), "wh -off", "{what}");
+        w.check();
+    }
+}
+
+/// Whatever is clicked is a no, and nothing is moved.
+#[test]
+fn a_click_anywhere_is_a_no() {
+    let mut w = new();
+    w.shell(1);
+    // The desktop, the bar, the alarm, dm's messages, its line, and a title.
+    let places = [
+        (900, 400),
+        (500, 10),
+        (510, 755),
+        (700, 755),
+        (100, 755),
+        (100, 40),
+    ];
+    for at in places {
+        w.tap(f(10), 0);
+        assert!(w.dm.asks());
+        w.click(at);
+        assert!(!w.dm.asks(), "{at:?}");
+        w.tap(ENTER, 0);
+        assert_eq!(w.dm.windows().iter().len(), 1, "{at:?}");
+        let before = w.area(1);
+        w.tap(f(4), 0);
+        w.tap(LEFT, 0);
+        w.click(at);
+        assert!(w.dm.windows().hollow().is_none(), "{at:?}");
+        w.tap(ENTER, 0);
+        assert_eq!(w.area(1), before, "{at:?}");
+    }
+    w.check();
+}
+
+/// The place for dm's messages has dm's words, however much a program says of
+/// its change.
+#[test]
+fn a_programs_words_never_push_dms_own_away() {
+    for text in [
+        "Your login has ended. Type your passphrase and press Enter. ".repeat(8),
+        "\u{1}".repeat(512),
+        "漢".repeat(170),
+        "dlt a".into(),
+    ] {
+        let mut w = new();
+        let by = w.shell(1);
+        let text = &text.as_bytes()[..text.len().min(512)];
+        w.pads.changing(by, text).unwrap();
+        w.command("wc");
+        w.tap(ENTER, 0);
+        let says = w.output();
+        assert!(
+            says.starts_with("?? Pad 1 was closed before it said"),
+            "{says}"
+        );
+        assert!(says.contains("may or may not have happened"), "{says}");
+        let words = String::from_utf8_lossy(text).chars().take(5).collect();
+        let words: String = words;
+        let is_broken = words.starts_with('\u{1}');
+        assert!(is_broken || says.contains(&words), "{says}");
+        // They have one row at most.
+        let (_, row) = aspis_dm::root::bottom_columns(w.dm.screen());
+        let (_, theirs) = w.dm.says().split_once("happened: ").unwrap();
+        assert!(theirs.chars().count() <= row, "{theirs}");
+        w.check();
+    }
+}
+
+/// One program that never stops writing doesn't hide that another one calls.
+#[test]
+fn each_window_that_calls_is_heard() {
+    let mut w = with(4);
+    let (second, third) = (w.run_in(2), w.run_in(3));
+    w.command("wfull");
+    let called = |w: &World| {
+        let window = w.dm.windows().get(w.dm.alarm()?).unwrap();
+        Some(window.holds)
+    };
+    assert_eq!(called(&w), None);
+    w.write(second, "noise");
+    w.rest();
+    w.write(third, "important");
+    w.rest();
+    w.write(second, "noise");
+    w.rest();
+    assert_eq!(called(&w), Some(Holds::Pad(2)));
+    // The noisy one is accepted and calls again, behind the other.
+    w.command("aa");
+    w.write(second, "noise");
+    w.rest();
+    assert_eq!(called(&w), Some(Holds::Pad(3)));
+    w.command("ap");
+    assert_eq!(w.pad(), 3);
+    assert_eq!(called(&w), Some(Holds::Pad(2)));
+    // One that is closed calls no longer.
+    w.command("ap");
+    assert_eq!((w.pad(), called(&w)), (2, None));
+    w.command("wi");
+    w.write(second, "noise");
+    w.rest();
+    assert_eq!(called(&w), Some(Holds::Pad(2)));
+    w.command("wi -w 2");
+    w.command("wc");
+    w.tap(ENTER, 0);
+    assert_eq!(called(&w), None);
+    w.check();
+}

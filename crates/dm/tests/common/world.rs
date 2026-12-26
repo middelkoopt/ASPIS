@@ -328,7 +328,20 @@ impl World {
     }
 
     pub fn said(&self) -> &str {
-        self.dm.line().map_or("", |l| l.said())
+        self.dm.says()
+    }
+
+    /// The words that dm's output window has on the screen, in one line.
+    pub fn output(&self) -> String {
+        let at = root::bottom(self.dm.screen())[2].x;
+        // Its rows are the last that are drawn over the windows, so the numbers
+        // of their elements say which they are.
+        let first = 70..100;
+        let texts = texts(self.root());
+        let rows = texts
+            .iter()
+            .filter(|((_, x, number), _)| *x >= at && first.contains(number));
+        rows.map(|(_, text)| text.as_str()).collect()
     }
 
     pub fn root(&self) -> &Document {
@@ -366,6 +379,10 @@ impl World {
         let shown = windows.shown().count();
         let focus = windows.focus().map(|w| w.is_hidden());
         assert_eq!(focus, (shown > 0).then_some(false), "one has the focus");
+        if let Some(window) = windows.focus() {
+            let area = window.area;
+            assert!(windows.is_seen(window.number), "{area:?} is covered");
+        }
         assert!(windows.iter().len() <= aspis_dm::limits::WINDOWS);
         assert_eq!(self.dm.person().is_logged_in(), self.errands.is_logged_in());
         self.check_focus();
@@ -396,8 +413,17 @@ impl World {
         }
     }
 
-    /// The root document is what a full redraw gives.
+    /// The root document is what a full redraw gives. While dm asks something,
+    /// all of the question is there.
     fn check_root(&self) {
+        if self.dm.asks() {
+            let words = |text: &str| text.replace(' ', "");
+            let (says, output) = (words(self.dm.says()), words(&self.output()));
+            assert!(
+                says.starts_with("Aprogramruns") && output == says,
+                "{output}"
+            );
+        }
         let (scene, _) = self.dm.picture(&self.pads);
         same(self.root(), &scene, "the root document");
         if self.dm.person().up() != Up::Windows {

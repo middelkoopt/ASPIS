@@ -456,7 +456,7 @@ fn all_holds_after_each_thing() {
 #[test]
 fn all_holds_with_the_real_display_svg() {
     let mut reached = Reached::default();
-    for seed in 1_000..1_000 + runs(4) {
+    for seed in 1_000..1_000 + runs(12) {
         reached.join(run(seed, Stage::real(640, 400), 60));
     }
     reached.all(
