@@ -7,7 +7,7 @@ mod common;
 
 use aspis_authz::world::{Identity, KeyService, NoKey};
 use aspis_object_id::Uuid;
-use aspis_session::testing::Fault;
+use aspis_session::{Kernel, testing::Fault};
 use common::keys::World;
 
 fn uuid(n: u8) -> Uuid {
@@ -127,4 +127,33 @@ fn a_lost_answer_is_no_key() {
     w.c.takes.set(20_000);
     let mut keys = w.keys();
     assert_eq!(keys.sign(&[0; 64], w.until()), Err(NoKey));
+}
+
+/// What the service serves meanwhile has a deadline that is over, and it bounds
+/// neither a bind nor a call.
+#[test]
+fn a_call_has_its_own_limit() {
+    let w = World::new();
+    w.c.key.set(Some(0x51));
+    w.c.identity.set(Some(Identity {
+        node: uuid(9),
+        former: None,
+        incarnation: 1,
+        lost_slot: false,
+    }));
+    let mut keys = w.keys();
+    {
+        let _serving = w.client.k.serve(Some(w.node.now() + 5));
+        w.c.takes.set(10);
+        w.node.pass(10);
+        let until = w.until();
+        assert!(keys.identity(until).is_ok());
+        assert!(keys.public_key(until).is_ok());
+        assert!(keys.sign(&[1; 64], until).is_ok());
+        // 1,000 counts a second.
+        let limit = until.0 / 1_000_000;
+        assert_eq!(w.c.deadlines.take(), [Some(limit); 3]);
+    }
+    w.c.takes.set(30_000);
+    assert_eq!(keys.sign(&[1; 64], w.until()), Err(NoKey));
 }

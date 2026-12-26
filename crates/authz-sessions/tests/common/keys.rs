@@ -57,6 +57,8 @@ pub struct Control {
     pub short: Cell<usize>,
     /// Each request takes this many counts.
     pub takes: Cell<u64>,
+    /// The deadlines of the requests, as the service sees them.
+    pub deadlines: RefCell<Vec<Option<u64>>>,
     pub asked: RefCell<Vec<&'static str>>,
 }
 
@@ -123,9 +125,10 @@ impl keys::Server for False {
 
     fn sign<'a>(
         &'a mut self,
-        _: &Ctx<'a, CSlot>,
+        cx: &Ctx<'a, CSlot>,
         req: km::sign::Request<'a>,
     ) -> Told<'a, km::sign::Reply<'a>> {
+        self.c.deadlines.borrow_mut().push(cx.deadline);
         let key = self.key("sign")?;
         let first = req.digest.0.iter().next().unwrap();
         self.octets(key ^ first, 3693);
@@ -137,9 +140,10 @@ impl keys::Server for False {
 
     fn public_key<'a>(
         &'a mut self,
-        _: &Ctx<'a, CSlot>,
+        cx: &Ctx<'a, CSlot>,
         _: km::public_key::Request<'a>,
     ) -> Told<'a, km::public_key::Reply<'a>> {
+        self.c.deadlines.borrow_mut().push(cx.deadline);
         let key = self.key("public_key")?;
         self.octets(key, 2350);
         Ok(km::public_key::Reply {
@@ -175,9 +179,10 @@ impl manage::Server for False {
 
     fn status<'a>(
         &'a mut self,
-        _: &Ctx<'a, CSlot>,
+        cx: &Ctx<'a, CSlot>,
         _: mm::status::Request<'a>,
     ) -> Result<mm::status::Reply<'a>, Fail<'a, me::Error<'a>>> {
+        self.c.deadlines.borrow_mut().push(cx.deadline);
         self.c.asked.borrow_mut().push("status");
         let identity = self.c.identity.get();
         Ok(mm::status::Reply {

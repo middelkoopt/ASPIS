@@ -14,7 +14,7 @@ use aspis_authz::{
 };
 use aspis_authz_sessions::SEGMENTS_OPEN;
 use aspis_object_id::{Class, ObjectId, Uuid, well_known};
-use aspis_session::testing::Fault;
+use aspis_session::{Kernel, testing::Fault};
 use common::store::{Files, World, node};
 
 const P: u64 = PAGE as u64;
@@ -436,6 +436,46 @@ fn there_is_room_for_the_segments_that_are_open_at_once() {
     assert_eq!(none, Err(StoreError::Unknown));
     files.write(File::Segment(most), 0, b"mine");
     assert_eq!(read(&mut files, File::Segment(1), 0, 4), [0; 4]);
+}
+
+/// What the service serves meanwhile has a deadline that is over. It bounds no
+/// call, neither the binds nor the ones that change something. Each call's own
+/// limit does.
+#[test]
+fn a_call_has_its_own_limit() {
+    let w = World::new();
+    let mut files = w.stored();
+    let hurry = Some(w.node.now() + 5);
+    {
+        let _serving = w.client.k.serve(hurry);
+        w.c.takes.set(10);
+        w.node.pass(10);
+        let until = w.until();
+        files.revert(until).unwrap();
+        let log = files.create(LOG, [1; 5], P, until).unwrap();
+        files.write(LOG, 0, b"log");
+        files.resize(LOG, 2 * P, until).unwrap();
+        files.commit(&[LOG], until).unwrap();
+        files.close(LOG, until).unwrap();
+        files.open(LOG, &log, until).unwrap();
+        files.delete(LOG, until).unwrap();
+        files.revert(until).unwrap();
+        assert_eq!(w.client.k.served_deadline(), hurry);
+        let asked: std::collections::BTreeSet<_> = w.asked().into_iter().collect();
+        let all = [
+            "close", "commit", "create", "delete", "objects", "open", "reserve", "resize", "revert",
+        ];
+        assert!(asked.iter().eq(&all), "{asked:?}");
+        // 1,000 counts a second.
+        let limit = until.0 / 1_000_000;
+        let deadlines = w.c.deadlines.take();
+        assert!(deadlines.iter().all(|d| *d == Some(limit)), "{deadlines:?}");
+    }
+    // A server that takes longer than the limit.
+    w.c.takes.set(40_000);
+    files.write(LOG, 0, b"new");
+    let done = files.commit(&[LOG], w.until());
+    assert_eq!(done, Err(StoreError::Unknown));
 }
 
 /// Whether the object was closed isn't known, so its memory may be gone. It is

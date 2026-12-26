@@ -56,6 +56,10 @@ name = "keys"
 path = "tests/keys.rs"
 
 [[test]]
+name = "outside"
+path = "tests/outside.rs"
+
+[[test]]
 name = "wire"
 path = "tests/wire.rs"
 
