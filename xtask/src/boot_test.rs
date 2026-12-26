@@ -215,6 +215,9 @@ enum Images {
     Input,
     /// The same with the display driver, and a server that shows each key.
     InputShow,
+    /// The authorization service with the servers that it calls, and a client
+    /// that founds a realm (C30a).
+    Authz,
 }
 
 /// The jobs that CI gives the rows of a change, to run at the same time:
@@ -231,7 +234,7 @@ const FORGED: &str = "test-entry-forged";
 impl Images {
     /// The shard whose job boots them, for every row that does. Shard 1 has all
     /// else that its command runs, so shard 2 has more of the rows, in seconds:
-    /// 17 of a change's 45 minutes on the development Mac. On CI's runners a
+    /// 17 of a change's 46 minutes on the development Mac. On CI's runners a
     /// row takes 1.0 to 3.3 times as long, by how busy it keeps the guest's
     /// cores, and that is what the shards go by. A change's third has what
     /// needs the network, time servers, the policy engine or the key service,
@@ -379,6 +382,7 @@ impl Images {
             Images::Full => "full",
             Images::Input => "input",
             Images::InputShow => "input-show",
+            Images::Authz => "authz",
         }
     }
 
@@ -422,6 +426,7 @@ impl Images {
             Images::Full => programs::FULL_TEST,
             Images::Input => programs::INPUT_TEST,
             Images::InputShow => programs::SHOW_KEYS,
+            Images::Authz => programs::AUTHZ_TEST,
             _ => programs::BOOT_TEST,
         }
     }
@@ -3337,7 +3342,8 @@ const KEYS_FIRST: Run = Run {
     same: KEYS_SAME,
     ..EMPTY
 };
-/// A row of the key service with another number of cores, in the night.
+/// A row of the key service, or of the authorization service, with another
+/// number of cores, in the night.
 const fn keys(name: &'static str, smp: u32, of: Run) -> Run {
     let when = When::Nightly;
     Run {
@@ -3633,6 +3639,69 @@ const KEYS_WAIT: Run = Run {
 };
 const NO_KEY_YET: &str = "waits: waits for entropy, with no identity and no key for 10 s";
 const HAS_IDENTITY: &str = "waits: the node has an identity: ";
+
+/// The authorization service, from a new disk to a realm that has had some
+/// changes (C30a). The client (`programs/test-entry/src/authz/`) is the realm
+/// ceremony, three writers and the readers, and checks what each of them gets.
+///
+/// - Without a realm the service gives no root and takes no change, and the boot
+///   doesn't wait for one.
+/// - The realm is founded on a node that doesn't know the date, by the
+///   ceremony's own library, under a key that the key service made.
+/// - The service isn't started again: a turn that takes too long for the root
+///   server's question would do that.
+const AUTHZ: Run = Run {
+    name: "authz",
+    images: Images::Authz,
+    args: "root.keys.test-key=0",
+    types: FIRST_START,
+    require: &[
+        "keys: has identity 1 of this disk, at its start 1",
+        "authz: there is no realm yet",
+        "authz: serves the realm's tree at epoch 1, by its key 1",
+        "realm: there is no realm, no root, and nobody can change anything",
+        "realm: the replica has the root of epoch 1",
+        "realm: each writer's set made one epoch",
+        "realm: no writer may change another's tree",
+        "realm: the certificate was listed, and is revoked",
+        "realm: the replica sees that the grant is revoked",
+        "realm: the replica has the root of epoch 6",
+        "realm: the log has the date of the first set after it was confirmed",
+        "realm: the log has each set, and what was cleared away",
+        "shutdown: authz: finished, after ",
+        "shutdown: keys: finished, after ",
+        "shutdown: storage: finished, after ",
+    ],
+    order: &[
+        ("ready authz run 1", "ready realm run 1"),
+        ("ready realm run 1", COMPLETE),
+        ("authz: there is no realm yet", "realm: founded a realm of "),
+        ("shutdown: authz: finished", "shutdown: keys: finished"),
+        ("shutdown: keys: finished", "shutdown: storage: finished"),
+    ],
+    reject: &[
+        " panicked: ",
+        "ended realm ",
+        "started authz run 2",
+        "started keys run 2",
+        "storage: the volume has stopped",
+        "late ",
+        "it didn't answer in time",
+        "authz: what is stored isn't what it must be",
+        "authz: the tree is damaged",
+        "authz: nobody knows whether a commit was stored",
+    ],
+    // The first step waits for a whole boot, and for all that the client does.
+    limit_s: LONG,
+    script_step: LONG,
+    script: &[(REALM_IS_WELL, "jobs"), ("jobs of authz: ", "poweroff")],
+    end: End::Off(OPERATOR),
+    off_within_s: 60,
+    store: Some(Store::Once),
+    ..EMPTY
+};
+/// What the client says at its end.
+const REALM_IS_WELL: &str = "realm: the realm is as it should be";
 
 /// QEMU is killed during the first format. What the disk holds then decides
 /// what is typed in this boot: a new passphrase if nothing was made, and the
@@ -4966,6 +5035,9 @@ const RUNS: &[Run] = &[
     KEYS_WAIT,
     keys("keys-wait-1-core", 1, KEYS_WAIT),
     keys("keys-wait-8-cores", 8, KEYS_WAIT),
+    AUTHZ,
+    keys("authz-1-core", 1, AUTHZ),
+    keys("authz-8-cores", 8, AUTHZ),
     PDP_SERVES,
     Run {
         name: "pdp-serves-1-core",
@@ -7978,7 +8050,12 @@ pub fn show_keys(o: &mut qemu::Options) {
     }
 }
 
-/// The initial image of the key service's runs, after a test build.
+/// The initial image of the authorization service's runs, after a test build.
+pub fn authz_image() -> Vec<u8> {
+    image(Images::Authz)
+}
+
+/// The same of the key service's runs.
 pub fn keys_image() -> Vec<u8> {
     image(Images::Keys)
 }
@@ -8070,7 +8147,8 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::KeysWait
         | Images::Full
         | Images::Input
-        | Images::InputShow => tool_manifest(&dir, &["--table", images.name()], &built),
+        | Images::InputShow
+        | Images::Authz => tool_manifest(&dir, &["--table", images.name()], &built),
     };
     let mut img = initfs(&dir, Flavor::Test, manifest, &built, None);
     let flipped = match images {
@@ -9531,7 +9609,7 @@ mod tests {
             longest = longest.max(1 + rest.len());
         }
         // The eleven that boot production's own table draw too.
-        assert_eq!((draw, given, longest), (49, 10, 3));
+        assert_eq!((draw, given, longest), (52, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");

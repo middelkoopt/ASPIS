@@ -1380,6 +1380,8 @@ fn check_test_markers() {
     if x509_test_keys().iter().filter(|k| held(k)).count() < 3 {
         fail("the boot test's network-server lacks the test keys: check-production can't see them");
     }
+    let authz = programs::AUTHZ_SERVER.entry;
+    check_marked(&boot_test::authz_image(), authz, &EXAMPLE_NUMBER).unwrap_or_else(|e| fail(e));
     let pdp = boot_test::pdp_image();
     for (name, marker) in [
         ("pdp", FIXED_KEY_MARKER),
@@ -1407,8 +1409,8 @@ fn check_test_markers() {
 /// ([`TEST_NAMES`], [`TEST_ROOTS`]), or if `initfs.img` has no root server (ADR
 /// 0073, rule 10) or no real time server ([`asks_the_real_servers`]).
 ///
-/// **The key service's production build is checked too** (C25), though no
-/// production image has it yet.
+/// **The production builds of the key service (C25) and of the authorization
+/// service (C30a) are checked too,** though no production image has them yet.
 fn check_production() {
     let out = Flavor::Production.out();
     for name in ["aspis.efi", "kernel.elf", "initfs.img"] {
@@ -1418,7 +1420,8 @@ fn check_production() {
             asks_the_real_servers(&bytes).unwrap_or_else(|e| fail(e));
         }
     }
-    for p in programs::build(Flavor::Production, &[programs::KEY_SERVICE]) {
+    let to_come = [programs::KEY_SERVICE, programs::AUTHZ_SERVER];
+    for p in programs::build(Flavor::Production, &to_come) {
         let bytes = fs::read(&p.file).unwrap();
         production_image(p.entry, &bytes).unwrap_or_else(|e| fail(e));
     }
@@ -4349,18 +4352,21 @@ fn lint() {
     // with no program: its entry point, exit trap and start are target
     // code, and its test trap module exists only in test builds
     // (`cfg(aspis_test_build)`). The time service reads the build's date.
-    // `network-time`, the network server, the stand-in for the authorization
-    // service and the manager that checks tokens each on its own, as they are built (`programs::apart`).
+    // `network-time`, the network server, the authorization service, its client
+    // and its stand-in, and the manager that checks tokens each on its own, as
+    // they are built (`programs::apart`).
     for (flavor, list) in [Flavor::Production, Flavor::Test]
         .into_iter()
         .flat_map(|flavor| {
             let mut groups = programs::apart(programs::programs(flavor));
+            groups.push(vec![programs::AUTHZ_SERVER]);
             if flavor == Flavor::Test {
                 groups.push(vec![programs::NETWORK_TIME]);
                 groups.push(vec![programs::TEST_TREE]);
                 groups.push(vec![programs::TEST_ENTRY_ENFORCE]);
                 groups.push(vec![programs::NETWORK_SERVER]);
                 groups.push(vec![programs::NETWORK_SERVER_NODE]);
+                groups.push(vec![programs::TEST_ENTRY_AUTHZ]);
             }
             groups
                 .into_iter()

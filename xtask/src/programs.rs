@@ -112,6 +112,7 @@ impl Program {
         let twice = [
             (TEST_ENTRY_KEYS, TEST_ENTRY),
             (TEST_ENTRY_ENFORCE, TEST_ENTRY),
+            (TEST_ENTRY_AUTHZ, TEST_ENTRY),
             (NETWORK_SERVER_NODE, NETWORK_SERVER),
         ];
         let first = twice.iter().find(|(again, _)| again.name == self.name);
@@ -176,6 +177,15 @@ pub const NAME_SERVICE: Program = program("aspis-name-service", "name-service");
 /// The key service (C25), which only the boot test's tables start so far.
 pub const KEY_SERVICE: Program = program("aspis-key-service", "key-service");
 
+/// The authorization service (C30a), which only the boot test's table starts so
+/// far.
+///
+/// **It is built by a cargo of its own** ([`apart`]). A test build has the
+/// enterprise number for examples, which no program built beside it is to have.
+pub const AUTHZ_SERVER: Program = program("aspis-authz-server", "authz-server");
+/// That number, which a test build alone has.
+const AUTHZ_NUMBER: &str = "aspis-authz-server/example-number";
+
 /// **The programs with a heap** ([`aspis_rt::heap`]; C25). They are built by a
 /// cargo of their own: one build has one set of features for each library, and
 /// a library that uses `alloc` can't be linked into a program without an
@@ -189,6 +199,8 @@ const HEAP_PROGRAMS: &[Program] = &[
     NETWORK_SERVER,
     NETWORK_SERVER_NODE,
     TEST_PICTURE,
+    AUTHZ_SERVER,
+    TEST_ENTRY_AUTHZ,
 ];
 
 /// The policy decision point (C26a).
@@ -335,6 +347,16 @@ pub const TEST_ENTRY_ENFORCE: Program = Program {
 };
 /// The feature that makes it so.
 const ENFORCES: &str = "aspis-test-entry/enforce";
+
+/// The same with the authorization service's client, which signs with the
+/// committed test root and founds a realm (C30a). It has the enterprise number
+/// for examples too, so it is built by a cargo of its own ([`apart`]).
+pub const TEST_ENTRY_AUTHZ: Program = Program {
+    name: "test-entry-authz",
+    ..TEST_ENTRY
+};
+/// The feature that makes it so.
+const AUTHZ_CLIENT: &str = "aspis-test-entry/authz";
 
 /// The program that the clients of the drivers and of the IP server are.
 const TEST_DEVICE: Program = program("aspis-test-device", "test-device");
@@ -523,6 +545,22 @@ pub const KEYS_TEST: &[Program] = &[
     STORAGE_SERVER,
     KEY_SERVICE,
     TEST_ENTRY_KEYS,
+];
+
+/// Those of its runs of the authorization service (C30a): the key service's,
+/// the time service, the service, and its client.
+pub const AUTHZ_TEST: &[Program] = &[
+    ROOT_SERVER,
+    ENTROPY_SERVICE,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_RNG,
+    VIRTIO_BLK,
+    STORAGE_SERVER,
+    KEY_SERVICE,
+    TIME_SERVICE,
+    AUTHZ_SERVER,
+    TEST_ENTRY_AUTHZ,
 ];
 
 /// Those of the run with every server that a node of M4 has so far (C25):
@@ -717,6 +755,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(CLOCK_TEST)
         .chain(TIME_KEPT_TEST)
         .chain(KEYS_TEST)
+        .chain(AUTHZ_TEST)
         .chain(POWER_KEY_TEST)
         .chain(FULL_TEST)
         .chain(RPC_TEST)
@@ -741,8 +780,11 @@ fn all() -> impl Iterator<Item = &'static Program> {
 /// - the stand-in for the authorization service, whose library has tests;
 /// - the network server's test identity, whose key everybody knows, in the
 ///   calls between two nodes alone (C29);
-/// - the key service's clients in the program of the tests' entries, and the
-///   manager that checks tokens with the client that signs them.
+/// - the key service's clients in the program of the tests' entries, the
+///   manager that checks tokens with the client that signs them, and the
+///   authorization service's client;
+/// - the enterprise number for examples in the authorization service (ADR 0083,
+///   rule 9).
 ///
 /// Both flavors have the IP server's flows for `network-time`.
 ///
@@ -761,6 +803,8 @@ pub fn features(flavor: Flavor, list: &[Program]) -> Vec<&'static str> {
         (TEST_ENTRY_KEYS, KEYS_CLIENTS),
         (TEST_ENTRY_ENFORCE, ENFORCES),
         (NETWORK_SERVER_NODE, TEST_IDENTITY),
+        (AUTHZ_SERVER, AUTHZ_NUMBER),
+        (TEST_ENTRY_AUTHZ, AUTHZ_CLIENT),
     ];
     let tests = tests.into_iter().filter(|_| flavor == Flavor::Test);
     let has = |p: Program| list.iter().any(|q| q.name == p.name);
@@ -790,13 +834,16 @@ pub struct Built {
 }
 
 /// The programs that are built one by one: what each turns on in a library,
-/// no other is to have.
+/// no other is to have. One package under two names is two of them, and no
+/// image has both.
 const ALONE: &[Program] = &[
     NETWORK_TIME,
     TEST_TREE,
     TEST_ENTRY_ENFORCE,
     NETWORK_SERVER,
     NETWORK_SERVER_NODE,
+    AUTHZ_SERVER,
+    TEST_ENTRY_AUTHZ,
 ];
 
 /// The programs without `std`, in the groups that a cargo builds at once:
@@ -1314,6 +1361,11 @@ mod tests {
             (KERNEL_FUZZ, &[]),
             (BOOT_TEST, &[]),
             (DEVICE_TEST, &[]),
+            (KEYS_TEST, &[SEED_HOOK, KEYS_CLIENTS]),
+            (
+                AUTHZ_TEST,
+                &[SEED_HOOK, TIME_HOOK, AUTHZ_NUMBER, AUTHZ_CLIENT],
+            ),
         ] {
             let network = list.iter().any(|p| p.package == IP_SERVER.package);
             let always = if network { &[TIME_FLOWS][..] } else { &[] };
@@ -1323,8 +1375,8 @@ mod tests {
     }
 
     /// `network-time` is alone in its command, whatever is built beside it, and
-    /// so are the network server and the stand-in for the authorization
-    /// service. So aspis-crypto's `outside` and `quic`, and aspis-x509's
+    /// so are the network server, the authorization service with its client, and
+    /// the stand-in for it. So aspis-crypto's `outside` and `quic`, and aspis-x509's
     /// `example-number`, reach no other program, and aspis-rt's `heap` none
     /// without a heap.
     #[test]
@@ -1336,7 +1388,7 @@ mod tests {
             all
         };
         let every: Vec<Program> = all().filter(|p| !p.has_std()).copied().collect();
-        for (list, of) in [(PRODUCTION, 3), (&every, 7)] {
+        for (list, of) in [(PRODUCTION, 3), (&every, 9)] {
             let groups = apart(list);
             assert_eq!(groups.len(), of);
             for alone in ALONE.iter().map(|p| p.name) {
