@@ -821,7 +821,14 @@ fn a_dead_policy_decision_point() {
         shop.idle(5);
         assert!(shop.k.now() < died + 700 * S, "it never ends");
     };
-    assert_eq!(end, SessionEnd::EXPIRED);
+    // The idle manager may have ended it before she looked again. Then her
+    // capability is gone, and nobody is there to say why. The manager knows.
+    assert!(
+        [SessionEnd::EXPIRED, SessionEnd::UNKNOWN].contains(&end),
+        "{end:?}"
+    );
+    let counts = shop.counts();
+    assert_eq!((counts.late, counts.revoked, counts.denied), (1, 0, 0));
     // Its tokens hold for 600 s, and so does a tree without a word.
     let went_on = (last - died) / S;
     assert!((500..=600).contains(&went_on), "{went_on} s");
