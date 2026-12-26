@@ -11,8 +11,8 @@
 //!
 //! - **`lost`.** The input side says that keys are missing. The desk has no
 //!   call for that, so a pad doesn't hear it.
-//! - **Two tables of the window manager's keys,** `aspis_input::system` and the
-//!   chords that `aspis.screen/reserve` takes. Only the second counts here.
+//! - **F12 from the one table,** `aspis_input::system::KEYS`, as dm has its keys.
+//!   `ATTENTION` in `aspis_display_svg::limits` is still a number of its own.
 
 use aspis_call::accounts::Payer;
 use aspis_call::limits::Served;
