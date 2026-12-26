@@ -2041,6 +2041,8 @@ fn the_chain_runs_on_three_cores_and_more() {
 /// guesses for the programs that have none yet.
 mod first_login {
     use super::*;
+    use aspis_display_svg::shares::ENDPOINT;
+    use entries::display_svg::{DISPLAY_SVG, display_svg};
     use entries::{authz, bootfb, devices, keys, names, pdp};
 
     /// In thousandths of a core, on this core: the window system, one shell of
@@ -2050,8 +2052,6 @@ mod first_login {
     const SHELL: (u16, u32) = (1, 50);
     const PROVIDER: (u16, u32) = (1, 100);
     const NODE_MANAGER: (u16, u32) = (1, 50);
-    /// Display SVG, as its own step measured it, which isn't joined yet.
-    const DISPLAY_SVG: (u16, u32) = (3, 495);
     /// **A proposal,** in microseconds of a period: production's name service has
     /// 1% of its core until a login is measured.
     const NAMES: (u32, u32) = (10_000, 100_000);
@@ -2077,11 +2077,11 @@ mod first_login {
             ("shell-1", SHELL),
             ("provider", PROVIDER),
             ("node-manager", NODE_MANAGER),
-            ("display-svg", DISPLAY_SVG),
         ];
-        let input = |name| devices::virtio_input(name, 0, "display-svg", "input");
+        let input = |name| devices::virtio_input(name, 0, DISPLAY_SVG, ENDPOINT);
         let rows = [
             bootfb::bootfb_with(DRAWS),
+            display_svg(),
             names::stored(NAMES.0, NAMES.1),
             keys::server_with(SIGNS_US),
             authz::server(),
@@ -2114,8 +2114,9 @@ fn sums(entries: &[types::Entry<'_>], cores: usize) -> Vec<u64> {
 }
 
 /// **A first login fits on four cores, and not on three.** Core 2 has nothing
-/// left with the network server. The test prints the sums, which are told and
-/// not held to, so that a row's share may change.
+/// left with the network server. On three, core 0 would have too much, so
+/// Display SVG's row asks for four. The test prints the sums, which are told
+/// and not held to, so that a row's share may change.
 #[test]
 fn a_first_login_fits_on_four_cores() {
     let production = manifest(entries::production());

@@ -475,11 +475,11 @@ This is what a first login on one node takes of four cores, with production's sh
 - **\* A guess.** The program has no row in this manifest yet.
 - **† More than today's row for production gives:** `bootfb` has 2% until something draws, and its row says that a login needs 30. The key service's row says 4% for production, when it gets there. The boot tests give it 12%, since a login needs signatures.
 - **‡ Proposed to the project owner, and not decided.** The name service has 1% in production. Its share is to be measured again before production stores names.
-- **§ Chosen by measuring,** in the step that builds Display SVG as a program. That step isn't joined with this one yet, so today's manifest has no such row.
+- **§ Chosen by measuring** (`crates/display-svg/src/shares.rs`). Boot tests alone have this row so far. It comes to production with dm.
 
 **So a first login fits on four cores,** and core 2 has 2% left. A login doesn't need the network server, which carries calls to other nodes. Production has it all the same, on a node with two cores or more.
 
-**It doesn't fit on three.** There all of core 3 falls on core 0, which would have 120.5%, with the network server or without it.
+**It doesn't fit on three.** There all of core 3 falls on core 0, which would have 120.5%, with the network server or without it. So Display SVG's row asks for four cores, and a node with fewer leaves it out and keeps the kernel's console.
 
 **If core 2 needs more,** because a share turns out too small, one of these gives way. Neither is done:
 
