@@ -23,6 +23,15 @@
 //! 4. The request itself: `bad_request`, or `tree_too_stale` if its caller has
 //!    seen a newer tree.
 //!
+//! The groups `follow` and `place` decide nothing, so they don't wait for the
+//! policies, and only what reads the tree needs one that is new enough. All of
+//! them count in their caller's time.
+//!
+//! **The eventcount of `wait_points` advances in the step that brings another
+//! tree,** or that follows the word that a directory was moved. The policies of
+//! that tree may still have to be read then, so a manager that asks again at
+//! once can hear `overloaded` for a moment.
+//!
 //! **An answer is looked at once more before it goes out.** If the tree got too
 //! old while it was made, or something that it permits by ended, there is none.
 //!
@@ -45,6 +54,7 @@
 //! - [`Node`]: the date, from the time service.
 //! - [`Machine`] and a [`Life`] on it, which ends with a restore.
 //! - The table of [`Roles`]. What ships is [`aspis_policy::roles::SHIPPED`].
+//! - [`Points`]: an eventcount.
 //!
 //! It calls [`Pdp::run`], or [`Pdp::round`] again and again, until there is an
 //! [`Ended`]. **After [`Ended::Restored`] and [`Ended::Damaged`] its process has
@@ -70,15 +80,22 @@ use aspis_interfaces::aspis::{
     lifecycle::v1 as lifecycle,
     pdp::v1::{
         self as pdp,
-        errors::{Error, detail::BadRequest},
-        methods::{evaluate, evaluations, search_action, search_subject},
+        errors::{
+            Error,
+            detail::{BadRequest, NotPlaced as Unplaced},
+        },
+        methods::{
+            begin_again, done, evaluate, evaluations, fates, newest, place, realm, remove,
+            search_action, search_subject, wait_points,
+        },
         types,
     },
 };
+use aspis_object_id::ObjectId;
 use aspis_policy::{
     Records,
     grants::Moment,
-    parents::Table,
+    parents::{Directory, NotPlaced, Table, Told},
     request::Fault,
     roles::{Role, Roles},
 };
@@ -88,13 +105,14 @@ use aspis_policy_load::{
 };
 use aspis_rt::slots::CSlot;
 use aspis_session::{Kernel, Server, Stop, Turn, lifecycle::Idle};
-use aspis_tree::Hash;
-use aspis_tree_replica::{Next, Replica, Stale, Time, World};
+use aspis_tree::{Hash, Path};
+use aspis_tree_replica::{History, Next, Replica, Stale, Time, World};
 use idl_rt::{
+    cap::CapArg,
     channel::{Ctx, Fail, Request, Responder, fail},
     error::RpcError,
     rpc::v1::errors::detail,
-    view::{Str, Unknown},
+    view::{Array, Seq, Str, Unknown},
 };
 
 use crate::{
@@ -102,11 +120,14 @@ use crate::{
     call::{Method, deny},
     cost::{DATE, DATE_AGAIN, DATE_KEPT, DRIFT, QUESTION, READING},
     decide::{At, End},
+    follow::{Realm, Teller, fate},
     life::{Life, Machine, Restored},
     look::{Look, Piece},
     newer::Newer,
     rules::{Decisions, Rules},
 };
+
+pub use crate::follow::Points;
 
 /// What it serves, for [`aspis_session::Parts::served`].
 pub static SERVED: [Served; 2] = [
@@ -126,6 +147,10 @@ pub const LIFECYCLE: u8 = 1;
 
 /// The group of the two searches, in the interface.
 const SEARCH: &str = "search";
+/// The group in which managers follow what becomes of their permits.
+const FOLLOW: &str = "follow";
+/// The group in which managers say where their directories are.
+const PLACE: &str = "place";
 
 // ---- What a program brings ------------------------------------------------
 
@@ -137,6 +162,11 @@ pub struct Newest<'t> {
     /// The hash of its signed root. **It says which tree this is.** After a
     /// fork, two trees can have one epoch.
     pub root: Hash,
+    /// When it was last confirmed that no epoch is newer: the time from before
+    /// that was asked for.
+    pub confirmed: Time,
+    /// What changed until this tree.
+    pub history: &'t History,
 }
 
 /// The node's copy of the realm's tree.
@@ -158,6 +188,9 @@ impl<W: World> Trees for Replica<W> {
             records: tree,
             epoch: tree.root().body().epoch(),
             root: *tree.root().hash(),
+            // One that never was isn't given out.
+            confirmed: tree.confirmed().unwrap_or(Time(0)),
+            history: self.history(),
         })
     }
 
@@ -204,8 +237,9 @@ pub trait Node {
 // ---- Who may bind ---------------------------------------------------------
 
 /// Decides binds of `aspis.pdp/1` by the grant's role. A grant without one, or
-/// with one that the table doesn't have, opens nothing. One whose row has no searches opens no
-/// session with a search.
+/// with one that the table doesn't have, opens nothing. One whose row has no
+/// searches opens no session with a search, and one that may not say where
+/// directories are opens none that could.
 #[derive(Clone, Copy, Debug)]
 pub struct ByRole<'r>(pub Roles<'r>);
 
@@ -232,9 +266,11 @@ impl Authorizer for ByRole<'_> {
         let of = served
             .get(usize::from(decision.served))
             .ok_or_else(refused)?;
-        let searches = (of.meta.methods.iter().enumerate())
-            .any(|(n, m)| m.groups.contains(&SEARCH) && decision.granted.contains(n));
-        if searches && !role.may_search {
+        let has = |group| {
+            (of.meta.methods.iter().enumerate())
+                .any(|(n, m)| m.groups.contains(&group) && decision.granted.contains(n))
+        };
+        if (has(SEARCH) && !role.may_search) || (has(PLACE) && !role.may_place) {
             return Err(refused());
         }
         Ok(decision)
@@ -510,7 +546,8 @@ pub struct Pdp<'r, K, N, T, M> {
 
 impl<'r, K: Kernel, N: Node, T: Trees, M: Machine> Pdp<'r, K, N, T, M> {
     /// With nothing read yet. `timing` is that of the server's caller, and
-    /// `life` began when the process drew the key of its hash maps.
+    /// `life` began when the process drew the key of its hash maps. `points` is
+    /// a new eventcount of the server's own.
     pub fn new(
         kernel: K,
         timing: Timing,
@@ -518,13 +555,15 @@ impl<'r, K: Kernel, N: Node, T: Trees, M: Machine> Pdp<'r, K, N, T, M> {
         trees: T,
         life: Life<M>,
         roles: Roles<'r>,
+        points: Points,
     ) -> Self {
         let rest = Rest {
             watch: Watch { kernel, timing },
             node,
             trees,
             roles,
-            parents: Table::new(),
+            parents: Told::default(),
+            teller: Teller::new(points),
             policies: Policies::default(),
             date: Dated::default(),
             accounts: Accounts::default(),
@@ -618,11 +657,11 @@ impl<'r, K: Kernel, N: Node, T: Trees, M: Machine> Pdp<'r, K, N, T, M> {
         &self.rest.trees
     }
 
-    /// Which directory is in which, for whoever knows. **Nobody fills it before
-    /// C39's name service does,** so an object that has a parent is denied. A
-    /// test build has the folders of its realm in it.
+    /// Which directory is in which, to put some in that no manager told of. **No
+    /// role that ships may fill it so far,** so an object that has a parent is
+    /// denied. A test build has the folders of its realm in it.
     pub fn parents_mut(&mut self) -> &mut Table {
-        &mut self.rest.parents
+        self.rest.parents.table_mut()
     }
 
     /// How long one question alone may take. **It is [`QUESTION`],** but in the
@@ -640,8 +679,16 @@ impl<'r, K: Kernel, N: Node, T: Trees, M: Machine> Pdp<'r, K, N, T, M> {
         method: Method,
         request: &str,
     ) -> Result<String, Failed> {
-        let answer = (self.life).answer(|| self.rest.decide(payer, role, method, request));
-        match answer {
+        self.does(|rest| rest.decide(payer, role, method, request))
+    }
+
+    /// Does something for a caller.
+    fn does<R>(
+        &mut self,
+        does: impl FnOnce(&mut Rest<'r, K, N, T>) -> Result<R, Failed>,
+    ) -> Result<R, Failed> {
+        let answer = self.life.answer(|| does(&mut self.rest));
+        match &answer {
             Err(Restored) => self.ended = Some(Ended::Restored),
             Ok(Err(Failed::Damaged)) => self.ended = Some(Ended::Damaged),
             Ok(_) => {}
@@ -656,8 +703,9 @@ struct Rest<'r, K, N, T> {
     node: N,
     trees: T,
     roles: Roles<'r>,
-    /// [`Pdp::parents_mut`] says who fills it.
-    parents: Table,
+    /// What the managers of directories say.
+    parents: Told,
+    teller: Teller,
     policies: Policies,
     date: Dated,
     /// What callers used, each by the number of its grant's account.
@@ -713,6 +761,9 @@ impl<K: Kernel, N: Node, T: Trees> Rest<'_, K, N, T> {
         self.step()?;
         // Old policies are gone before the next call.
         self.follow()?;
+        let newest = self.trees.newest(self.watch.time());
+        let root = newest.ok().map(|tree| tree.root);
+        (self.teller).tell(&self.watch.kernel, root, self.parents.moves());
         let took = self.watch.now().saturating_sub(began);
         self.counts.longest_step = self.counts.longest_step.max(took);
         Ok(())
@@ -754,11 +805,14 @@ impl<K: Kernel, N: Node, T: Trees> Rest<'_, K, N, T> {
     // ---- A call ----------------------------------------------------------
 
     /// What is refused before the request is read.
-    fn refuses(&mut self, payer: u16) -> Result<(), Failed> {
+    fn refuses(&mut self, payer: u16, decides: bool) -> Result<(), Failed> {
         let now = self.watch.now();
         self.accounts
             .look(payer, now)
             .map_err(Failed::OverAccount)?;
+        if !decides {
+            return Ok(());
+        }
         if matches!(self.policies.made, Made::Schema(_) | Made::Some(_, _)) {
             return Err(Failed::Reading);
         }
@@ -791,7 +845,7 @@ impl<K: Kernel, N: Node, T: Trees> Rest<'_, K, N, T> {
         let at = At {
             records: tree.records,
             epoch: tree.epoch,
-            parents: &self.parents,
+            parents: self.parents.table(),
             date: self.date.now(self.watch.now()),
             role,
             look: &look,
@@ -838,6 +892,47 @@ impl<K: Kernel, N: Node, T: Trees> Rest<'_, K, N, T> {
         Ok(())
     }
 
+    // ---- What a manager follows --------------------------------------------
+
+    /// The tree that is decided from: its epoch, its root and its age.
+    fn now_newest(&self) -> Result<(NonZeroU64, Hash, u64), Failed> {
+        let now = self.watch.time();
+        let tree = self.trees.newest(now).map_err(Failed::Stale)?;
+        Ok((tree.epoch, tree.root, now.since(tree.confirmed)))
+    }
+
+    fn fates(&mut self, payer: u16, asked: &fates::Request<'_>) -> Result<Fates, Failed> {
+        let tree = self.trees.newest(self.watch.time());
+        let tree = tree.map_err(Failed::Stale)?;
+        let has = tree.epoch;
+        if let Some(least) = NonZeroU64::new(asked.since).filter(|least| *least > has) {
+            return Err(Failed::Stale(self.look_for_newer(payer, least, has)));
+        }
+        let mut each = Vec::with_capacity(asked.paths.len());
+        for octets in asked.paths.iter() {
+            let mut path = [0; Path::LEN];
+            path.iter_mut()
+                .zip(octets.iter())
+                .for_each(|(to, o)| *to = o);
+            let path = Path::from_octets(path).ok_or(Failed::Bad(Fault::Shape))?;
+            let fate = fate(tree.records, tree.history, &path, asked.since);
+            each.push(fate.map_err(|_| Failed::Damaged)?);
+        }
+        Ok(Fates {
+            epoch: has,
+            rules: tree.history.rules_changed(asked.since),
+            each,
+        })
+    }
+
+    fn realm(&self) -> Result<Realm, Failed> {
+        let tree = self.trees.newest(self.watch.time());
+        let tree = tree.map_err(Failed::Stale)?;
+        let realm = crate::follow::realm(tree.records, tree.epoch);
+        // The replica uses no tree without the realm's record.
+        (realm.ok().flatten()).ok_or(Failed::Damaged)
+    }
+
     /// A caller has seen a newer tree than this node has.
     fn look_for_newer(&mut self, payer: u16, least: NonZeroU64, has: NonZeroU64) -> Stale {
         let (looks, again) = self.newer.asks(payer, least, has, self.watch.now());
@@ -859,13 +954,20 @@ impl<K: Kernel, N: Node, T: Trees> Rest<'_, K, N, T> {
                 counts.bad += 1;
                 counts.over_limit += u64::from(*fault == Fault::Limit);
             }
-            Failed::NoRole | Failed::Restored | Failed::Damaged => {}
+            Failed::NotPlaced(_) | Failed::NoRole | Failed::Restored | Failed::Damaged => {}
         }
     }
 }
 
 fn nanos(time: Duration) -> u64 {
     u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)
+}
+
+/// What became of the paths that a caller asked about.
+struct Fates {
+    epoch: NonZeroU64,
+    rules: bool,
+    each: Vec<types::Fate>,
 }
 
 /// Why a call has no answer.
@@ -876,6 +978,7 @@ enum Failed {
     Reading,
     Stale(Stale),
     Bad(Fault),
+    NotPlaced(NotPlaced),
     /// Its session has no role of the table's.
     NoRole,
     /// The server is at its end.
@@ -908,6 +1011,15 @@ impl Failed {
                 };
                 Fail::app(Error::BadRequest(BadRequest { fault, unknown_ }))
             }
+            Self::NotPlaced(why) => {
+                let why = match why {
+                    NotPlaced::NotYours => types::Unplaced::NOT_YOURS,
+                    NotPlaced::Full => types::Unplaced::FULL,
+                    NotPlaced::Circle => types::Unplaced::CIRCLE,
+                    NotPlaced::TooDeep => types::Unplaced::TOO_DEEP,
+                };
+                Fail::app(Error::NotPlaced(Unplaced { why, unknown_ }))
+            }
             Self::NoRole | Self::Restored | Self::Damaged => {
                 Fail::rpc(RpcError::Internal(detail::Internal { unknown_ }))
             }
@@ -932,15 +1044,40 @@ impl<K: Kernel, N: Node, T: Trees, M: Machine> Call<'_, '_, K, N, T, M> {
                 self.text = text;
                 Ok(Str::Borrowed(&self.text))
             }
-            Err(failed) => {
-                self.pdp.rest.count(&failed);
-                Err(failed.said())
-            }
+            Err(failed) => Err(self.fails(failed)),
         }
+    }
+
+    fn fails<'f>(&mut self, failed: Failed) -> Fail<'f, Error<'f>> {
+        self.pdp.rest.count(&failed);
+        failed.said()
+    }
+
+    /// Does something else than deciding.
+    fn does<'f, R>(
+        &mut self,
+        does: impl FnOnce(&mut Rest<'_, K, N, T>, u16) -> Result<R, Failed>,
+    ) -> Result<R, Fail<'f, Error<'f>>> {
+        let payer = self.payer;
+        let done = self.pdp.does(|rest| does(rest, payer));
+        done.map_err(|failed| self.fails(failed))
+    }
+
+    /// Takes the caller's word about directories.
+    fn takes<'f>(
+        &mut self,
+        says: impl FnOnce(&mut Told, &Role<'_>) -> Result<(), NotPlaced>,
+    ) -> Result<(), Fail<'f, Error<'f>>> {
+        let role = self.role;
+        self.does(|rest, _| {
+            // No bind opened such a session.
+            let role = role.ok_or(Failed::NoRole)?;
+            says(&mut rest.parents, role).map_err(Failed::NotPlaced)
+        })
     }
 }
 
-/// The four methods of `aspis.pdp/1`, which differ in their types alone.
+/// The methods of `aspis.pdp/1`. The first four differ in their types alone.
 macro_rules! methods {
     ($($name:ident: $method:ident),*) => {
         impl<K: Kernel, N: Node, T: Trees, M: Machine> pdp::Server for Call<'_, '_, K, N, T, M> {
@@ -955,6 +1092,102 @@ macro_rules! methods {
                     Ok($name::Reply { answer, unknown_: Unknown::default() })
                 }
             )*
+
+            fn wait_points<'a>(
+                &'a mut self,
+                _: &Ctx<'a, CSlot>,
+                _: wait_points::Request<'a>,
+            ) -> Result<wait_points::Reply<'a, CapArg<'a, CSlot>>, Fail<'a, Error<'a>>> {
+                Ok(wait_points::Reply {
+                    changed: CapArg::Share(self.pdp.rest.teller.to_read()),
+                    unknown_: Unknown::default(),
+                })
+            }
+
+            fn newest<'a>(
+                &'a mut self,
+                _: &Ctx<'a, CSlot>,
+                _: newest::Request<'a>,
+            ) -> Result<newest::Reply<'a>, Fail<'a, Error<'a>>> {
+                let (epoch, root, age) = self.does(|rest, _| rest.now_newest())?;
+                Ok(newest::Reply {
+                    epoch: epoch.get(),
+                    root: Array(Seq::Owned(root.octets().to_vec())),
+                    age,
+                    moves: self.pdp.rest.parents.moves(),
+                    unknown_: Unknown::default(),
+                })
+            }
+
+            fn fates<'a>(
+                &'a mut self,
+                _: &Ctx<'a, CSlot>,
+                req: fates::Request<'a>,
+            ) -> Result<fates::Reply<'a>, Fail<'a, Error<'a>>> {
+                let fates = self.does(|rest, payer| rest.fates(payer, &req))?;
+                Ok(fates::Reply {
+                    epoch: fates.epoch.get(),
+                    rules: fates.rules,
+                    fates: Seq::Owned(fates.each),
+                    unknown_: Unknown::default(),
+                })
+            }
+
+            fn realm<'a>(
+                &'a mut self,
+                _: &Ctx<'a, CSlot>,
+                _: realm::Request<'a>,
+            ) -> Result<realm::Reply<'a>, Fail<'a, Error<'a>>> {
+                let realm = self.does(|rest, _| rest.realm())?;
+                Ok(realm::Reply {
+                    epoch: realm.epoch.get(),
+                    domain: Str::Owned(realm.domain),
+                    keys: Seq::Owned(realm.keys),
+                    unknown_: Unknown::default(),
+                })
+            }
+
+            fn begin_again<'a>(
+                &'a mut self,
+                _: &Ctx<'a, CSlot>,
+                _: begin_again::Request<'a>,
+            ) -> Result<begin_again::Reply<'a>, Fail<'a, Error<'a>>> {
+                self.takes(Told::begin)?;
+                Ok(begin_again::Reply { unknown_: Unknown::default() })
+            }
+
+            fn place<'a>(
+                &'a mut self,
+                _: &Ctx<'a, CSlot>,
+                req: place::Request<'a>,
+            ) -> Result<place::Reply<'a>, Fail<'a, Error<'a>>> {
+                let directory = Directory {
+                    kind: &req.kind,
+                    parent: req.parent.map(ObjectId::from_octets),
+                };
+                let id = ObjectId::from_octets(req.directory);
+                self.takes(|told, role| told.place(role, id, &directory))?;
+                Ok(place::Reply { unknown_: Unknown::default() })
+            }
+
+            fn remove<'a>(
+                &'a mut self,
+                _: &Ctx<'a, CSlot>,
+                req: remove::Request<'a>,
+            ) -> Result<remove::Reply<'a>, Fail<'a, Error<'a>>> {
+                let id = ObjectId::from_octets(req.directory);
+                self.takes(|told, role| told.remove(role, &id))?;
+                Ok(remove::Reply { unknown_: Unknown::default() })
+            }
+
+            fn done<'a>(
+                &'a mut self,
+                _: &Ctx<'a, CSlot>,
+                _: done::Request<'a>,
+            ) -> Result<done::Reply<'a>, Fail<'a, Error<'a>>> {
+                self.takes(Told::done)?;
+                Ok(done::Reply { unknown_: Unknown::default() })
+            }
         }
     };
 }
@@ -995,7 +1228,13 @@ impl<K: Kernel, N: Node, T: Trees, M: Machine> Service<CSlot> for Pdp<'_, K, N, 
         let session = host.session();
         let (payer, role) = (session.payer.number(), session.role);
         self.rest.counts.calls += 1;
-        let refused = self.rest.refuses(payer);
+        // One that the interface doesn't have is refused by its dispatcher.
+        let method = pdp::META.methods.iter().find(|m| m.number == req.method);
+        let decides = method.is_none_or(|m| {
+            let others = [FOLLOW, PLACE];
+            !m.groups.iter().any(|group| others.contains(group))
+        });
+        let refused = self.rest.refuses(payer, decides);
         match &refused {
             Ok(()) => {
                 let role = self.rest.roles.get(role);

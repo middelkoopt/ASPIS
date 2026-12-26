@@ -678,6 +678,7 @@ const OUT_OF_REACH: &[&str] = &[
     "aspis.pdp 1.0 search_subject reply",
     "aspis.pdp 1.0 search_action request",
     "aspis.pdp 1.0 search_action reply",
+    "aspis.pdp 1.0 fates request",
     "aspis.registry 1.0 t-stored-row",
     "aspis.registry 1.0 r-stored-row",
     "aspis.rpc.peers 1.0 first_chain reply",
@@ -770,6 +771,11 @@ fn the_longest_texts_of_the_pdp_are_judged() {
             continue;
         }
         let rule = s.top_rule(top);
+        // The other methods have no such text.
+        let texts = ["evaluate", "evaluations", "search-subject", "search-action"];
+        if !(texts.iter()).any(|name| rule.starts_with(&format!("m-{name}--"))) {
+            continue;
+        }
         for (what, octets, judges, want) in &cases {
             // The eight bodies have one shape, so the grammar, which is slow
             // on a text this long, judges one method's at the bound.
@@ -783,8 +789,10 @@ fn the_longest_texts_of_the_pdp_are_judged() {
 }
 
 /// The authorization service's longest requests and log entries, and the
-/// policy service's longest changes, past what `idl-decode` reads: the binding and the dynamic codec take every list and
-/// every run of octets at its bound, and refuse one more. The grammar judges
+/// policy service's longest changes, and the most paths in one question to the
+/// policy decision point, past what `idl-decode` reads: the binding and the
+/// dynamic codec take every list and every run of octets at its bound, and
+/// refuse one more. The grammar judges
 /// the certificate revocation list, the one that fits its limit.
 #[test]
 fn the_longest_sets_are_judged() {
@@ -892,6 +900,16 @@ fn the_longest_sets_are_judged() {
                 fixed(vec![1; 8 + 4 + 32 + 8]),
                 sets(),
                 runs(131_072),
+                fixed(none.clone()),
+            ],
+        ),
+        (
+            "aspis.pdp",
+            "fates",
+            0,
+            vec![
+                epoch(),
+                (list(512, &[2; 33]), Some(list(513, &[2; 33]))),
                 fixed(none),
             ],
         ),
@@ -956,7 +974,7 @@ fn the_longest_sets_are_judged() {
             }
         }
     }
-    assert_eq!(refused, 2 + 4 + 4 + 1 + 2 + 1 + 2 + 2 * (2 + 3 + 1));
+    assert_eq!(refused, 2 + 4 + 4 + 1 + 2 + 1 + 2 + 1 + 2 * (2 + 3 + 1));
 }
 
 /// The log's `read` answers with its longest list of its longest records, past

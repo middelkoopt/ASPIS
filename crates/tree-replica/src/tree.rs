@@ -76,6 +76,12 @@ impl Tree {
         self.root.body().epoch().get()
     }
 
+    /// When the request went out whose answer last confirmed that no epoch is
+    /// newer.
+    pub const fn confirmed(&self) -> Option<Time> {
+        self.confirmed
+    }
+
     /// Its signed root.
     pub const fn root(&self) -> &VerifiedRoot {
         &self.root

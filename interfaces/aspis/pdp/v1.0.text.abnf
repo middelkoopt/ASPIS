@@ -68,6 +68,160 @@ m-search-action--results---a1 = *1( "," m-search-action--results---unknowns )
     ; constraint: ascending m-search-action--results---unknown-tag
 m-search-action--reply = %s"ok" [ SP m-search-action--results ] / outcome-word SP error-ref
 
+; method 5 "wait_points": the request, strict
+m-wait-points--args = "{" "}"
+m-wait-points--call = %s"aspis.pdp/1/wait_points" SP object-id-text [ SP m-wait-points--args ]
+
+; method 5 "wait_points": the reply
+m-wait-points--results = "{" m-wait-points--results--changed m-wait-points--results---a1 "}"
+m-wait-points--results--changed = %x22 %s"changed" %x22 ":" json-cap
+m-wait-points--results---unknown = %x22 "@" m-wait-points--results---unknown-tag %x22 ":" json-bytes
+m-wait-points--results---unknown-tag = json-uint
+    ; constraint: in 2..65535
+m-wait-points--results---unknowns = m-wait-points--results---unknown *( "," m-wait-points--results---unknown )
+m-wait-points--results---a1 = *1( "," m-wait-points--results---unknowns )
+    ; constraint: ascending m-wait-points--results---unknown-tag
+m-wait-points--reply = %s"ok" [ SP m-wait-points--results ] / outcome-word SP error-ref
+
+; method 6 "newest": the request, strict
+m-newest--args = "{" "}"
+m-newest--call = %s"aspis.pdp/1/newest" SP object-id-text [ SP m-newest--args ]
+
+; method 6 "newest": the reply
+m-newest--results = "{" m-newest--results--epoch m-newest--results---a1 "}"
+m-newest--results--epoch = %x22 %s"epoch" %x22 ":" m-newest--results--epoch---value
+m-newest--results--epoch---value = %x22 m-newest--results--epoch---value---digits %x22
+m-newest--results--epoch---value---digits = json-uint
+    ; constraint: at most 18446744073709551615
+m-newest--results--root = %x22 %s"root" %x22 ":" t-hash
+m-newest--results--age = %x22 %s"age" %x22 ":" m-newest--results--age---value
+m-newest--results--age---value = %x22 m-newest--results--age---value---digits %x22
+m-newest--results--age---value---digits = json-uint
+    ; constraint: at most 18446744073709551615
+m-newest--results--moves = %x22 %s"moves" %x22 ":" m-newest--results--moves---value
+m-newest--results--moves---value = %x22 m-newest--results--moves---value---digits %x22
+m-newest--results--moves---value---digits = json-uint
+    ; constraint: at most 18446744073709551615
+m-newest--results---unknown = %x22 "@" m-newest--results---unknown-tag %x22 ":" json-bytes
+m-newest--results---unknown-tag = json-uint
+    ; constraint: in 5..65535
+m-newest--results---unknowns = m-newest--results---unknown *( "," m-newest--results---unknown )
+m-newest--results---a1 = "," m-newest--results--root m-newest--results---a2
+m-newest--results---a2 = "," m-newest--results--age m-newest--results---a3
+m-newest--results---a3 = "," m-newest--results--moves m-newest--results---a4
+m-newest--results---a4 = *1( "," m-newest--results---unknowns )
+    ; constraint: ascending m-newest--results---unknown-tag
+m-newest--reply = %s"ok" [ SP m-newest--results ] / outcome-word SP error-ref
+
+; method 7 "fates": the request, strict
+m-fates--args = "{" m-fates--args--since "," m-fates--args--paths "}"
+m-fates--args--since = %x22 %s"since" %x22 ":" m-fates--args--since---value
+m-fates--args--since---value = %x22 m-fates--args--since---value---digits %x22
+m-fates--args--since---value---digits = json-uint
+    ; constraint: at most 18446744073709551615
+m-fates--args--paths = %x22 %s"paths" %x22 ":" json-null
+m-fates--call = %s"aspis.pdp/1/fates" SP object-id-text [ SP m-fates--args ]
+
+; method 7 "fates": the reply
+m-fates--results = "{" m-fates--results--epoch m-fates--results---a1 "}"
+m-fates--results--epoch = %x22 %s"epoch" %x22 ":" m-fates--results--epoch---value
+m-fates--results--epoch---value = %x22 m-fates--results--epoch---value---digits %x22
+m-fates--results--epoch---value---digits = json-uint
+    ; constraint: at most 18446744073709551615
+m-fates--results--rules = %x22 %s"rules" %x22 ":" json-bool
+m-fates--results--fates = %x22 %s"fates" %x22 ":" m-fates--results--fates---value
+m-fates--results--fates---value = "[" [ t-fate *511( "," t-fate ) ] "]"
+m-fates--results---unknown = %x22 "@" m-fates--results---unknown-tag %x22 ":" json-bytes
+m-fates--results---unknown-tag = json-uint
+    ; constraint: in 4..65535
+m-fates--results---unknowns = m-fates--results---unknown *( "," m-fates--results---unknown )
+m-fates--results---a1 = "," m-fates--results--rules m-fates--results---a2
+m-fates--results---a2 = "," m-fates--results--fates m-fates--results---a3
+m-fates--results---a3 = *1( "," m-fates--results---unknowns )
+    ; constraint: ascending m-fates--results---unknown-tag
+m-fates--reply = %s"ok" [ SP m-fates--results ] / outcome-word SP error-ref
+
+; method 8 "realm": the request, strict
+m-realm--args = "{" "}"
+m-realm--call = %s"aspis.pdp/1/realm" SP object-id-text [ SP m-realm--args ]
+
+; method 8 "realm": the reply
+m-realm--results = "{" m-realm--results--epoch m-realm--results---a1 "}"
+m-realm--results--epoch = %x22 %s"epoch" %x22 ":" m-realm--results--epoch---value
+m-realm--results--epoch---value = %x22 m-realm--results--epoch---value---digits %x22
+m-realm--results--epoch---value---digits = json-uint
+    ; constraint: at most 18446744073709551615
+m-realm--results--domain = %x22 %s"domain" %x22 ":" json-string
+m-realm--results--keys = %x22 %s"keys" %x22 ":" m-realm--results--keys---value
+m-realm--results--keys---value = "[" [ u1--t-token-key *3( "," u1--t-token-key ) ] "]"
+m-realm--results---unknown = %x22 "@" m-realm--results---unknown-tag %x22 ":" json-bytes
+m-realm--results---unknown-tag = json-uint
+    ; constraint: in 4..65535
+m-realm--results---unknowns = m-realm--results---unknown *( "," m-realm--results---unknown )
+m-realm--results---a1 = "," m-realm--results--domain m-realm--results---a2
+m-realm--results---a2 = "," m-realm--results--keys m-realm--results---a3
+m-realm--results---a3 = *1( "," m-realm--results---unknowns )
+    ; constraint: ascending m-realm--results---unknown-tag
+m-realm--reply = %s"ok" [ SP m-realm--results ] / outcome-word SP error-ref
+
+; method 9 "begin_again": the request, strict
+m-begin-again--args = "{" "}"
+m-begin-again--call = %s"aspis.pdp/1/begin_again" SP object-id-text [ SP m-begin-again--args ]
+
+; method 9 "begin_again": the reply
+m-begin-again--results = "{" *1( m-begin-again--results---unknowns ) "}"
+    ; constraint: ascending m-begin-again--results---unknown-tag
+m-begin-again--results---unknown = %x22 "@" m-begin-again--results---unknown-tag %x22 ":" json-bytes
+m-begin-again--results---unknown-tag = json-uint
+    ; constraint: in 1..65535
+m-begin-again--results---unknowns = m-begin-again--results---unknown *( "," m-begin-again--results---unknown )
+m-begin-again--reply = %s"ok" [ SP m-begin-again--results ] / outcome-word SP error-ref
+
+; method 10 "place": the request, strict
+m-place--args = "{" m-place--args--directory m-place--args---a1 "}"
+m-place--args--directory = %x22 %s"directory" %x22 ":" json-id
+m-place--args--kind = %x22 %s"kind" %x22 ":" json-string
+m-place--args--parent = %x22 %s"parent" %x22 ":" json-id
+m-place--args---a1 = "," m-place--args--kind m-place--args---a2
+m-place--args---a2 = [ "," m-place--args--parent ]
+m-place--call = %s"aspis.pdp/1/place" SP object-id-text [ SP m-place--args ]
+
+; method 10 "place": the reply
+m-place--results = "{" *1( m-place--results---unknowns ) "}"
+    ; constraint: ascending m-place--results---unknown-tag
+m-place--results---unknown = %x22 "@" m-place--results---unknown-tag %x22 ":" json-bytes
+m-place--results---unknown-tag = json-uint
+    ; constraint: in 1..65535
+m-place--results---unknowns = m-place--results---unknown *( "," m-place--results---unknown )
+m-place--reply = %s"ok" [ SP m-place--results ] / outcome-word SP error-ref
+
+; method 11 "remove": the request, strict
+m-remove--args = "{" m-remove--args--directory "}"
+m-remove--args--directory = %x22 %s"directory" %x22 ":" json-id
+m-remove--call = %s"aspis.pdp/1/remove" SP object-id-text [ SP m-remove--args ]
+
+; method 11 "remove": the reply
+m-remove--results = "{" *1( m-remove--results---unknowns ) "}"
+    ; constraint: ascending m-remove--results---unknown-tag
+m-remove--results---unknown = %x22 "@" m-remove--results---unknown-tag %x22 ":" json-bytes
+m-remove--results---unknown-tag = json-uint
+    ; constraint: in 1..65535
+m-remove--results---unknowns = m-remove--results---unknown *( "," m-remove--results---unknown )
+m-remove--reply = %s"ok" [ SP m-remove--results ] / outcome-word SP error-ref
+
+; method 12 "done": the request, strict
+m-done--args = "{" "}"
+m-done--call = %s"aspis.pdp/1/done" SP object-id-text [ SP m-done--args ]
+
+; method 12 "done": the reply
+m-done--results = "{" *1( m-done--results---unknowns ) "}"
+    ; constraint: ascending m-done--results---unknown-tag
+m-done--results---unknown = %x22 "@" m-done--results---unknown-tag %x22 ":" json-bytes
+m-done--results---unknown-tag = json-uint
+    ; constraint: in 1..65535
+m-done--results---unknowns = m-done--results---unknown *( "," m-done--results---unknown )
+m-done--reply = %s"ok" [ SP m-done--results ] / outcome-word SP error-ref
+
 ; error "bad_request": its detail
 e-bad-request = "{" e-bad-request--fault e-bad-request---a1 "}"
 e-bad-request--fault = %x22 %s"fault" %x22 ":" t-fault
@@ -78,10 +232,55 @@ e-bad-request---unknowns = e-bad-request---unknown *( "," e-bad-request---unknow
 e-bad-request---a1 = *1( "," e-bad-request---unknowns )
     ; constraint: ascending e-bad-request---unknown-tag
 
+; error "not_placed": its detail
+e-not-placed = "{" e-not-placed--why e-not-placed---a1 "}"
+e-not-placed--why = %x22 %s"why" %x22 ":" t-unplaced
+e-not-placed---unknown = %x22 "@" e-not-placed---unknown-tag %x22 ":" json-bytes
+e-not-placed---unknown-tag = json-uint
+    ; constraint: in 2..65535
+e-not-placed---unknowns = e-not-placed---unknown *( "," e-not-placed---unknown )
+e-not-placed---a1 = *1( "," e-not-placed---unknowns )
+    ; constraint: ascending e-not-placed---unknown-tag
+
+; hash
+t-hash = "[" t-hash---elem 31( "," t-hash---elem ) "]"
+t-hash---elem = json-uint
+    ; constraint: at most 255
+
+; path
+t-path = "[" t-path---elem 32( "," t-path---elem ) "]"
+t-path---elem = json-uint
+    ; constraint: at most 255
+
 ; fault
 t-fault---number = json-uint
     ; constraint: not one of 1, 2, 3
     ; constraint: at most 65535
 t-fault = %x22 ( %s"syntax" / %s"shape" / %s"limit" ) %x22 / t-fault---number
 
+; fate
+t-fate---number = json-uint
+    ; constraint: not one of 1, 2, 3, 4, 5, 6
+    ; constraint: at most 255
+t-fate = %x22 ( %s"same" / %s"changed" / %s"gone" / %s"revoked" / %s"revoked_above" / %s"was_revoked" ) %x22 / t-fate---number
+
+; unplaced
+t-unplaced---number = json-uint
+    ; constraint: not one of 1, 2, 3, 4
+    ; constraint: at most 255
+t-unplaced = %x22 ( %s"not_yours" / %s"full" / %s"circle" / %s"too_deep" ) %x22 / t-unplaced---number
+
 ; types the use lines import, read at the minor each names
+u1--t-token-key = "{" u1--t-token-key--slot u1--t-token-key---a1 "}"
+u1--t-token-key--slot = %x22 %s"slot" %x22 ":" u1--t-token-key--slot---value
+u1--t-token-key--slot---value = json-uint
+    ; constraint: at most 255
+u1--t-token-key--key = %x22 %s"key" %x22 ":" u1--t-token-key--key---value
+u1--t-token-key--key---value = %x22 ( *782json-b64-4 [ json-b64-2 / json-b64-3 ] / 783json-b64-4 [ json-b64-2 ] ) %x22
+u1--t-token-key---unknown = %x22 "@" u1--t-token-key---unknown-tag %x22 ":" json-bytes
+u1--t-token-key---unknown-tag = json-uint
+    ; constraint: in 3..65535
+u1--t-token-key---unknowns = u1--t-token-key---unknown *( "," u1--t-token-key---unknown )
+u1--t-token-key---a1 = "," u1--t-token-key--key u1--t-token-key---a2
+u1--t-token-key---a2 = *1( "," u1--t-token-key---unknowns )
+    ; constraint: ascending u1--t-token-key---unknown-tag

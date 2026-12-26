@@ -33,7 +33,7 @@ use aspis_pdp::{
     Pdp,
     cost::DATE_KEPT,
     life::Life,
-    serve::{ByRole, Counts, Ended, LIFECYCLE, Newest, Node, SERVED, State, Trees},
+    serve::{ByRole, Counts, Ended, LIFECYCLE, Newest, Node, Points, SERVED, State, Trees},
 };
 use aspis_policy::{grants::Moment, roles::Roles};
 use aspis_policy_load::tree::BOUNDS;
@@ -53,7 +53,7 @@ use aspis_tree_replica::{
     source::{Both, Clock},
 };
 use idl_rt::{
-    cap::CapArg,
+    cap::{CapArg, Rights},
     kernel::Slot,
     meta::{InterfaceMeta, MethodMeta},
 };
@@ -472,6 +472,14 @@ pub fn run(life: Life<Here<'_>>, mut p: Process<'_, '_>, area: Area) -> u64 {
     let mut server: Box<Tables<'_>> = Box::new(server.expect("the server"));
     announce(&p, &mut server);
 
+    // What tells managers to ask again.
+    let points = Points {
+        own: make(&mut p, Kind::Eventcount),
+        to_read: caller.space.alloc().expect("a free slot"),
+    };
+    let copied = (caller.kernel).copy(points.own, points.to_read, Rights::READ);
+    copied.expect("a copy of the eventcount");
+
     // The node's copy of the tree.
     let bell = Bell::new(caller.kernel);
     let tell = |changed: CSlot| bell.tell(changed);
@@ -498,7 +506,15 @@ pub fn run(life: Life<Here<'_>>, mut p: Process<'_, '_>, area: Area) -> u64 {
         last: &last,
     };
 
-    let mut pdp = Pdp::new(caller.kernel, caller.timing, date, followed, life, roles);
+    let mut pdp = Pdp::new(
+        caller.kernel,
+        caller.timing,
+        date,
+        followed,
+        life,
+        roles,
+        points,
+    );
     #[cfg(feature = "fixed-key")]
     {
         *pdp.parents_mut() = crate::times::folders();

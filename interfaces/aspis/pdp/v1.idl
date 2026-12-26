@@ -3,11 +3,14 @@
 edition 2026;
 
 //! The policy decision point (PDP; ADR 0019; ADR 0085, rule 6): what an
-//! object's manager asks before it lets a principal act.
+//! object's manager asks before it lets a principal act, and how it hears
+//! that it has to ask again.
 //!
-//! C31 writes it, and C32 serves and publishes it. Until then it may change.
+//! C31 wrote it, C32 serves it, and C39a added what a manager needs to keep a
+//! session's permit true (the groups `follow` and `place`). It is published
+//! once the first managers have used it. Until then it may change.
 //!
-//! Every request and answer is the JSON of the AuthZEN Authorization API
+//! In the groups `decide` and `search` every request and answer is the JSON of the AuthZEN Authorization API
 //! 1.0, unchanged, as text. ASPIS's profile of it is ADR 0085, rules 6 to 10:
 //! what `context.aspis` holds in each direction, how an object's attributes
 //! are written, and that an answer the reader refuses means no. The same
@@ -17,8 +20,22 @@ edition 2026;
 //! attributes of an object, and an answer holds other people's access, so
 //! neither is ever logged.
 //!
-//! When the node's signed root is too old to decide from, every method
-//! fails with `aspis.rpc`'s `tree_too_stale` (ADR 0085, rule 10).
+//! When the node's signed root is too old to decide from, every method that
+//! reads the tree fails with `aspis.rpc`'s `tree_too_stale` (ADR 0085, rule
+//! 10).
+//!
+//! **What a manager does with `follow`** (ADR 0085, rule 8): a permit names
+//! the paths of the tree that it rests on, and the epoch. When the eventcount
+//! of `wait_points` advances, the manager asks `newest`. If the tree is
+//! another one, it asks `fates` what became of its paths since that epoch, and
+//! asks again about each session for which something changed. If only `moves`
+//! is another number, it asks again about every session on an object that is in
+//! something. **No answer in this group names a person:** the paths are the
+//! caller's own, and say more than their fates.
+//!
+//! **`place` is for the managers of directories.** A right on a directory can
+//! hold for what is in it, so the PDP has to know what is in what. It never
+//! asks, since whoever knows may be waiting for its answer.
 //!
 //! A remote caller presents its token once, when it binds. No call here
 //! carries one of its own (ADR 0085, rule 11).
@@ -28,13 +45,30 @@ edition 2026;
 //! Its object ID is `reserved(0x021e)`, its number in ADR 0070's
 //! well-known table (rule 5).
 
-[id(aspis.pdp), object_id(reserved(0x021e)), version(1.0), groups(decide, search)]
+use aspis.tree.record/1.0.{token_key};
+
+[id(aspis.pdp), object_id(reserved(0x021e)), version(1.0), groups(decide, search, follow, place)]
 interface pdp {
     /// The longest request, in octets. One that doesn't fit is an error of
     /// its writer's, and is never shortened.
     const max_request: u32 = 65536;
     /// The longest answer, in octets.
     const max_answer: u32 = 65536;
+
+    /// The most paths in one question of `fates`.
+    const max_paths: u32 = 512;
+    /// The most keys that sign a realm's tokens at one time.
+    const max_token_keys: u32 = 4;
+    /// The longest name of a realm's domain, in octets.
+    const max_domain: u32 = 253;
+    /// The longest name of an object type, in octets.
+    const max_type: u32 = 255;
+
+    /// A hash of the tree's: SHA3-256 (ADR 0084, rule 3).
+    alias hash = array<u8, 32>;
+    /// A path of the tree: its tree's number, then the key (ADR 0084, rule
+    /// 1).
+    alias path = array<u8, 33>;
 
     /// A node's PDP. Asking it is an action like any other, which policy
     /// allows or not.
@@ -55,10 +89,46 @@ interface pdp {
         limit = 3,
     }
 
+    /// What became of a path since an epoch. The caller treats one that it
+    /// doesn't know as `revoked_above`.
+    enum fate: u8 {
+        /// The same record is there.
+        same = 1,
+        /// A record is there. It may be another one, or the PDP can't say.
+        changed = 2,
+        /// No record is there, and no marker.
+        gone = 3,
+        /// Exactly this path was revoked since then.
+        revoked = 4,
+        /// A whole branch that this path is in was revoked since then.
+        revoked_above = 5,
+        /// It was revoked in that epoch already, alone or with a branch.
+        was_revoked = 6,
+    }
+
+    /// Why the PDP doesn't take what a manager says of a directory.
+    enum unplaced: u8 {
+        /// The caller may not say where directories are, or not of this type,
+        /// or this directory is another manager's.
+        not_yours = 1,
+        /// There is no room for another one. Everything in it would be
+        /// denied, so its manager refuses to make it.
+        full = 2,
+        /// It would be in itself.
+        circle = 3,
+        /// It, or one below it, would have too many above it (64 levels, ADR
+        /// 0085, rule 6).
+        too_deep = 4,
+    }
+
     /// The PDP couldn't read the request, or can't answer it whole. It
     /// decided nothing, and the caller treats that as no.
     [refused]
     error bad_request = 1 { fault: fault };
+
+    /// The directory isn't placed, and everything is as it was.
+    [refused]
+    error not_placed = 2 { why: unplaced };
 
     /// Asks for one decision: AuthZEN's Access Evaluation.
     [group(decide), readonly, idempotent]
@@ -86,4 +156,71 @@ interface pdp {
     @4 search_action([sensitive] request: string<max_request>)
         -> ([sensitive] answer: string<max_answer>)
         error(bad_request);
+
+    /// An eventcount that advances with each new tree, and when a directory
+    /// was moved or taken away. To miss no change, read its count first, then
+    /// ask, then wait for a higher count.
+    [group(follow), readonly, idempotent]
+    @5 wait_points() -> (changed: cap<aspis.kernel.eventcount/1, read>);
+
+    /// The tree that the PDP decides from.
+    ///
+    /// - `root` is the hash of its signed root. After a fork two trees can
+    ///   have one epoch, but never one root.
+    /// - `age` is how long ago it was confirmed that there is no newer one,
+    ///   in nanoseconds.
+    /// - `moves` is how often a directory was moved or taken away since the
+    ///   PDP started.
+    [group(follow), readonly, idempotent]
+    @6 newest() -> (epoch: u64, root: hash, age: u64, moves: u64);
+
+    /// What became of these paths since an epoch, in the order asked. `epoch`
+    /// in the answer is that of the tree they were looked up in, and the next
+    /// question names it.
+    ///
+    /// - **`rules` is true if a static policy or the schema may have changed
+    ///   since then,** or a new one may be there. Then every permit has to be
+    ///   asked about again, whatever it rests on.
+    /// - The PDP remembers changes for a while, and none from before its start.
+    ///   What it doesn't know it calls changed. If `since` is 0, that is all.
+    /// - A caller that has seen a newer epoch than the PDP gets
+    ///   `tree_too_stale`. After the realm was founded again from a backup the
+    ///   newest tree can have an earlier epoch for good, which `newest` says.
+    ///   The caller then begins with 0.
+    /// - A path that isn't one is `bad_request`, `shape`.
+    [group(follow), readonly, idempotent]
+    @7 fates(since: u64, [sensitive] paths: seq<path, max_paths>)
+        -> (epoch: u64, rules: bool, fates: seq<fate, max_paths>)
+        error(bad_request);
+
+    /// The realm's domain, and the keys that sign its tokens (ADR 0099, rule
+    /// 22): what a manager checks a token with. A token whose key isn't here any
+    /// more is worth nothing.
+    [group(follow), readonly, idempotent]
+    @8 realm() -> (
+        epoch: u64,
+        domain: string<max_domain>,
+        keys: seq<token_key, max_token_keys>,
+    );
+
+    /// The caller says anew where all of its directories are. **Nothing that it
+    /// had said before counts from now on,** and what is in one of them is
+    /// denied until it is said again. A caller does this whenever it has a new
+    /// session, since the PDP may have started again and know nothing.
+    [group(place), idempotent]
+    @9 begin_again() error(not_placed);
+
+    /// The caller's directory, of this type, is in that one, or at the top. It
+    /// is a new one or one that was moved. It counts at once.
+    [group(place), idempotent]
+    @10 place(directory: id, kind: string<max_type>, parent: id?) error(not_placed);
+
+    /// The caller's directory is gone, or was never there.
+    [group(place), idempotent]
+    @11 remove(directory: id) error(not_placed);
+
+    /// The caller has said where all of its directories are. If one isn't where
+    /// it was before `begin_again`, that counts as a move.
+    [group(place), idempotent]
+    @12 done() error(not_placed);
 }

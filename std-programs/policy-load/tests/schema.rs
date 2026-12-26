@@ -63,9 +63,13 @@ fn an_action_has_its_scopes_and_a_type_its_actions() {
         let of = SCHEMAS.object_type(name).unwrap();
         of.actions.iter().map(|a| a.to_string()).collect()
     };
-    let pdp = ["evaluate", "evaluations", "search_action", "search_subject"];
+    let decides = ["evaluate", "evaluations", "search_action", "search_subject"];
+    let follows = ["wait_points", "newest", "fates", "realm"];
+    let places = ["begin_again", "place", "remove", "done"];
+    let mut pdp = [decides, follows, places].concat();
+    pdp.sort_unstable();
     let mut want = vec!["aspis.catalog/1/discover".to_string()];
-    want.extend(pdp.map(|m| format!("aspis.pdp/1/{m}")));
+    want.extend(pdp.iter().map(|m| format!("aspis.pdp/1/{m}")));
     assert_eq!(actions("aspis.pdp"), want);
     assert_eq!(actions("org.example.box.item"), [LOOK, SHAKE]);
     assert!(actions("org.example.shelf").is_empty());

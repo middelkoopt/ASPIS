@@ -23,6 +23,8 @@ namespace aspis {
   entity group in [aspis::group];
   entity pdp;
   action "aspis.pdp/1/@decide";
+  action "aspis.pdp/1/@follow";
+  action "aspis.pdp/1/@place";
   action "aspis.pdp/1/@search";
   action "aspis.pdp/1/evaluate" in ["aspis.pdp/1/@decide"] appliesTo {
     principal: [aspis::principal],
@@ -40,6 +42,46 @@ namespace aspis {
     context: aspis::Context
   };
   action "aspis.pdp/1/search_action" in ["aspis.pdp/1/@search"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::pdp],
+    context: aspis::Context
+  };
+  action "aspis.pdp/1/wait_points" in ["aspis.pdp/1/@follow"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::pdp],
+    context: aspis::Context
+  };
+  action "aspis.pdp/1/newest" in ["aspis.pdp/1/@follow"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::pdp],
+    context: aspis::Context
+  };
+  action "aspis.pdp/1/fates" in ["aspis.pdp/1/@follow"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::pdp],
+    context: aspis::Context
+  };
+  action "aspis.pdp/1/realm" in ["aspis.pdp/1/@follow"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::pdp],
+    context: aspis::Context
+  };
+  action "aspis.pdp/1/begin_again" in ["aspis.pdp/1/@place"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::pdp],
+    context: aspis::Context
+  };
+  action "aspis.pdp/1/place" in ["aspis.pdp/1/@place"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::pdp],
+    context: aspis::Context
+  };
+  action "aspis.pdp/1/remove" in ["aspis.pdp/1/@place"] appliesTo {
+    principal: [aspis::principal],
+    resource: [aspis::pdp],
+    context: aspis::Context
+  };
+  action "aspis.pdp/1/done" in ["aspis.pdp/1/@place"] appliesTo {
     principal: [aspis::principal],
     resource: [aspis::pdp],
     context: aspis::Context

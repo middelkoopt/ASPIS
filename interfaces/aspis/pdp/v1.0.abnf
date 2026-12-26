@@ -88,6 +88,135 @@ m-search-action--rep---tail = tail-count *m-search-action--rep---opt
     ; constraint: exactly tail-count m-search-action--rep---opt elements
 m-search-action--rep---opt = m-search-action--rep---unknown
 
+; method 5 "wait_points": the request, strict
+m-wait-points--req = %x00.00.00.00
+
+; method 5 "wait_points": the reply
+m-wait-points--rep = cap-ref m-wait-points--rep---tail
+m-wait-points--rep---unknown = m-wait-points--rep---unknown-tag octets
+m-wait-points--rep---unknown-tag = %x00 %x02-FF / %x01-FF OCTET
+    ; constraint: at least 2
+m-wait-points--rep---tail = tail-count *m-wait-points--rep---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count m-wait-points--rep---opt elements
+m-wait-points--rep---opt = m-wait-points--rep---unknown
+
+; method 6 "newest": the request, strict
+m-newest--req = %x00.00.00.00
+
+; method 6 "newest": the reply
+m-newest--rep = u64 t-hash u64 u64 m-newest--rep---tail
+m-newest--rep---unknown = m-newest--rep---unknown-tag octets
+m-newest--rep---unknown-tag = %x00 %x05-FF / %x01-FF OCTET
+    ; constraint: at least 5
+m-newest--rep---tail = tail-count *m-newest--rep---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count m-newest--rep---opt elements
+m-newest--rep---opt = m-newest--rep---unknown
+
+; method 7 "fates": the request, strict
+m-fates--req = u64 m-fates--req--paths %x00.00.00.00
+m-fates--req--paths = m-fates--req--paths---count *512t-path
+    ; constraint: exactly m-fates--req--paths---count t-path elements
+m-fates--req--paths---count = count32
+    ; constraint: at most 512
+
+; method 7 "fates": the reply
+m-fates--rep = u64 bool m-fates--rep--fates m-fates--rep---tail
+m-fates--rep--fates = m-fates--rep--fates---count *512t-fate
+    ; constraint: exactly m-fates--rep--fates---count t-fate elements
+m-fates--rep--fates---count = count32
+    ; constraint: at most 512
+m-fates--rep---unknown = m-fates--rep---unknown-tag octets
+m-fates--rep---unknown-tag = %x00 %x04-FF / %x01-FF OCTET
+    ; constraint: at least 4
+m-fates--rep---tail = tail-count *m-fates--rep---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count m-fates--rep---opt elements
+m-fates--rep---opt = m-fates--rep---unknown
+
+; method 8 "realm": the request, strict
+m-realm--req = %x00.00.00.00
+
+; method 8 "realm": the reply
+m-realm--rep = u64 m-realm--rep--domain m-realm--rep--keys m-realm--rep---tail
+m-realm--rep--domain = m-realm--rep--domain---len *253text-char
+    ; constraint: exactly m-realm--rep--domain---len octets
+m-realm--rep--domain---len = len32
+    ; constraint: at most 253
+m-realm--rep--keys = m-realm--rep--keys---count *4u1--t-token-key
+    ; constraint: exactly m-realm--rep--keys---count u1--t-token-key elements
+m-realm--rep--keys---count = count32
+    ; constraint: at most 4
+m-realm--rep---unknown = m-realm--rep---unknown-tag octets
+m-realm--rep---unknown-tag = %x00 %x04-FF / %x01-FF OCTET
+    ; constraint: at least 4
+m-realm--rep---tail = tail-count *m-realm--rep---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count m-realm--rep---opt elements
+m-realm--rep---opt = m-realm--rep---unknown
+
+; method 9 "begin_again": the request, strict
+m-begin-again--req = %x00.00.00.00
+
+; method 9 "begin_again": the reply
+m-begin-again--rep = m-begin-again--rep---tail
+m-begin-again--rep---unknown = m-begin-again--rep---unknown-tag octets
+m-begin-again--rep---unknown-tag = %x00 %x01-FF / %x01-FF OCTET
+    ; constraint: at least 1
+m-begin-again--rep---tail = tail-count *m-begin-again--rep---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count m-begin-again--rep---opt elements
+m-begin-again--rep---opt = m-begin-again--rep---unknown
+
+; method 10 "place": the request, strict
+m-place--req = object-id m-place--req--kind m-place--req---tail
+m-place--req--kind = m-place--req--kind---len *255text-char
+    ; constraint: exactly m-place--req--kind---len octets
+m-place--req--kind---len = len32
+    ; constraint: at most 255
+m-place--req--parent = %x00.03 %x00.00.00.20 object-id
+m-place--req---tail = tail-count *1m-place--req---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count m-place--req---opt elements
+m-place--req---opt = m-place--req--parent
+
+; method 10 "place": the reply
+m-place--rep = m-place--rep---tail
+m-place--rep---unknown = m-place--rep---unknown-tag octets
+m-place--rep---unknown-tag = %x00 %x01-FF / %x01-FF OCTET
+    ; constraint: at least 1
+m-place--rep---tail = tail-count *m-place--rep---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count m-place--rep---opt elements
+m-place--rep---opt = m-place--rep---unknown
+
+; method 11 "remove": the request, strict
+m-remove--req = object-id %x00.00.00.00
+
+; method 11 "remove": the reply
+m-remove--rep = m-remove--rep---tail
+m-remove--rep---unknown = m-remove--rep---unknown-tag octets
+m-remove--rep---unknown-tag = %x00 %x01-FF / %x01-FF OCTET
+    ; constraint: at least 1
+m-remove--rep---tail = tail-count *m-remove--rep---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count m-remove--rep---opt elements
+m-remove--rep---opt = m-remove--rep---unknown
+
+; method 12 "done": the request, strict
+m-done--req = %x00.00.00.00
+
+; method 12 "done": the reply
+m-done--rep = m-done--rep---tail
+m-done--rep---unknown = m-done--rep---unknown-tag octets
+m-done--rep---unknown-tag = %x00 %x01-FF / %x01-FF OCTET
+    ; constraint: at least 1
+m-done--rep---tail = tail-count *m-done--rep---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count m-done--rep---opt elements
+m-done--rep---opt = m-done--rep---unknown
+
 ; error "bad_request": its detail
 e-bad-request = t-fault e-bad-request---tail
 e-bad-request---unknown = e-bad-request---unknown-tag octets
@@ -98,7 +227,41 @@ e-bad-request---tail = tail-count *e-bad-request---opt
     ; constraint: exactly tail-count e-bad-request---opt elements
 e-bad-request---opt = e-bad-request---unknown
 
+; error "not_placed": its detail
+e-not-placed = t-unplaced e-not-placed---tail
+e-not-placed---unknown = e-not-placed---unknown-tag octets
+e-not-placed---unknown-tag = %x00 %x02-FF / %x01-FF OCTET
+    ; constraint: at least 2
+e-not-placed---tail = tail-count *e-not-placed---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count e-not-placed---opt elements
+e-not-placed---opt = e-not-placed---unknown
+
+; hash
+t-hash = 32u8
+
+; path
+t-path = 33u8
+
 ; fault
 t-fault = u16
 
+; fate
+t-fate = u8
+
+; unplaced
+t-unplaced = u8
+
 ; types the use lines import, read at the minor each names
+u1--t-token-key = u8 u1--t-token-key--key u1--t-token-key---tail
+u1--t-token-key--key = u1--t-token-key--key---len *2350OCTET
+    ; constraint: exactly u1--t-token-key--key---len octets
+u1--t-token-key--key---len = len32
+    ; constraint: at most 2350
+u1--t-token-key---unknown = u1--t-token-key---unknown-tag octets
+u1--t-token-key---unknown-tag = %x00 %x03-FF / %x01-FF OCTET
+    ; constraint: at least 3
+u1--t-token-key---tail = tail-count *u1--t-token-key---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count u1--t-token-key---opt elements
+u1--t-token-key---opt = u1--t-token-key---unknown

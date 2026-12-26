@@ -8,6 +8,8 @@
 //! Its clients are processes of their own. Each has a grant with a role, which
 //! was minted as the root server mints them.
 
+#![allow(dead_code)] // Each test file uses its own part of it.
+
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
@@ -31,7 +33,7 @@ use aspis_interfaces::aspis::{
 use aspis_pdp::{
     Pdp, Piece,
     life::{KEY, Life, Machine},
-    serve::{ByRole, Ended, LIFECYCLE, Newest, Node as Program, SERVED, Task, Trees},
+    serve::{ByRole, Ended, LIFECYCLE, Newest, Node as Program, Points, SERVED, Task, Trees},
 };
 use aspis_policy::{
     grants::Moment,
@@ -44,7 +46,7 @@ use aspis_session::{
     testing::{Node, Op, Thread},
 };
 use aspis_tree::Hash;
-use aspis_tree_replica::{Next, Stale, Time};
+use aspis_tree_replica::{History, Next, Stale, Time};
 use idl_rt::{
     cap::Rights,
     channel::{CallOptions, Channel},
@@ -216,6 +218,9 @@ pub struct Copied {
 pub struct Tree {
     now: Option<(Flat, u64, Hash)>,
     roots: u8,
+    /// When the last one came.
+    confirmed: Time,
+    history: History,
     pub copied: Rc<RefCell<Copied>>,
 }
 
@@ -229,6 +234,8 @@ impl Trees for Tree {
             records: if copied.is_broken { &Broken } else { tree },
             epoch: NonZeroU64::new(*epoch).unwrap(),
             root: *root,
+            confirmed: self.confirmed,
+            history: &self.history,
         })
     }
 
@@ -254,6 +261,26 @@ impl Trees for Tree {
         copied.at = copied.at.max(now.after(30_000_000_000));
         if let Some((tree, epoch)) = copied.coming.take() {
             self.roots += 1;
+            self.confirmed = now;
+            match &self.now {
+                Some((old, last, _)) if *last < epoch => {
+                    let (old, new) = (&old.records, &tree.records);
+                    for path in old.keys().chain(new.keys()) {
+                        if old.get(path) != new.get(path) {
+                            self.history.wrote(epoch, *path);
+                        }
+                    }
+                    for (branch, at) in &tree.markers {
+                        if at > last {
+                            self.history.revoked(epoch, branch);
+                        }
+                    }
+                }
+                now => {
+                    let last = now.as_ref().map(|(_, last, _)| *last);
+                    self.history = History::whole(epoch, last);
+                }
+            }
             // Each has a root of its own, also if it has the same epoch.
             self.now = Some((tree, epoch, Hash::from_octets([self.roots; 32])));
         }
@@ -309,6 +336,8 @@ pub struct Site<R: Trees + 'static = Tree> {
 type Turn = Rc<RefCell<dyn FnMut()>>;
 
 const CHANGED: u64 = 3;
+/// The server's own eventcount, and the copy that callers get a copy of.
+const POINTS: [u64; 2] = [4, 5];
 /// Where the root server has the session that was offered to it.
 const OFFERED: u64 = 100;
 
@@ -326,6 +355,8 @@ pub fn site(tree: Flat, epoch: u64) -> (Site, Rc<RefCell<Copied>>) {
     let tree = Tree {
         now: None,
         roots: 0,
+        confirmed: Time(0),
+        history: History::default(),
         copied: copied.clone(),
     };
     (Site::new(|_| tree), copied)
@@ -348,6 +379,13 @@ impl<R: Trees + 'static> Site<R> {
         k.reply_object(reply);
         k.eventcount(k.slot(CHANGED));
         node.bind(&k, endpoint, k.slot(CHANGED));
+        let [points, to_read] = POINTS.map(|n| k.slot(n));
+        k.eventcount(points);
+        k.copy(points, to_read, Rights::READ).unwrap();
+        let points = Points {
+            own: points,
+            to_read,
+        };
 
         let buffers: Vec<_> = (0..u64::from(SHARES.total))
             .map(|n| own.buffer(10 + n))
@@ -406,6 +444,7 @@ impl<R: Trees + 'static> Site<R> {
             trees,
             life,
             roles,
+            points,
         )));
         let ended: Rc<Cell<Option<Ended>>> = Rc::default();
         let rounds: Rc<RefCell<Vec<u64>>> = Rc::default();
@@ -581,7 +620,7 @@ pub struct Manager {
     process: Process,
 }
 
-type Wide = Session<'static, Thread, LONG>;
+pub type Wide = Session<'static, Thread, LONG>;
 
 impl Manager {
     /// Asks for a session of the root server's.
@@ -718,6 +757,16 @@ fn ask_stop(channel: Session<'static, Thread>) -> Result<(), Heard> {
 }
 
 impl Client {
+    /// The interface itself, for what is no question.
+    pub fn pdp(&mut self) -> &mut pdp::Client<Wide> {
+        &mut self.pdp
+    }
+
+    /// The thread of its process.
+    pub fn thread(&self) -> &Thread {
+        &self.k
+    }
+
     pub fn ask(&mut self, how: Ask, text: &str) -> Result<String, Heard> {
         self.ask_until(how, text, Until::Never)
     }

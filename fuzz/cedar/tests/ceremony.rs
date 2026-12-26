@@ -194,7 +194,7 @@ fn the_policies_have_this_scope_and_no_other() {
 }
 
 /// Of all the actions in the tree's schema, the list covers discovery, the two
-/// groups, and their four methods of `aspis.pdp`.
+/// groups of questions, and their four methods of `aspis.pdp`.
 #[test]
 fn the_group_may_do_these_actions_alone() {
     let text = ask_text();
@@ -337,7 +337,9 @@ fn administrators_ask_and_change_nodes_certify_and_nobody_else_does_anything() {
     }
     // `pass_on` is for whoever holds a grant, and the CA for nodes. The
     // registry has bind grants, and a directory and the realm's people are
-    // for nobody yet. No other type of object is there to ask about.
+    // for nobody yet. What the policy decision point says to managers besides
+    // its decisions is for those with a bind grant, whom no policy names. No
+    // other type of object is there to ask about.
     let rest: Vec<_> = asked.difference(&want).cloned().collect();
     let registry = [
         "addresses",
@@ -349,10 +351,21 @@ fn administrators_ask_and_change_nodes_certify_and_nobody_else_does_anything() {
         "revoke",
         "withdraw",
     ];
+    let for_managers = [
+        "begin_again",
+        "done",
+        "fates",
+        "newest",
+        "place",
+        "realm",
+        "remove",
+        "wait_points",
+    ];
     let others = [
         on("aspis::ca", "aspis.ca/1", &["enroll", "renew"]),
         on("aspis::ca", "aspis.catalog/1", &["discover"]),
         on("aspis::directory", "aspis.catalog/1", &["discover"]),
+        on("aspis::pdp", "aspis.pdp/1", &for_managers),
         on("aspis::people", "aspis.catalog/1", &["discover"]),
         on(
             "aspis::people",

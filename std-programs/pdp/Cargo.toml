@@ -50,8 +50,8 @@ aspis-tree.workspace = true
 aspis-object-id.workspace = true
 # The bounds of an answer, and the walk over a request's members.
 aspis-authzen.workspace = true
-# The JSON writer.
-idl-rt.workspace = true
+# The JSON writer, and answers that hold what they say.
+idl-rt = { workspace = true, features = ["alloc"] }
 # The hash of a request in a page's token.
 aspis-crypto.workspace = true
 # The server: the call protocol over the kernel's IPC, `aspis.pdp/1`, and the
