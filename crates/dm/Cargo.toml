@@ -87,3 +87,7 @@ path = "tests/dm.rs"
 [[test]]
 name = "drawing"
 path = "tests/drawing.rs"
+
+[[test]]
+name = "random"
+path = "tests/random.rs"
