@@ -48,10 +48,11 @@
 //! environment: its volume has no authority until the key service stores one.
 //!
 //! **The key service's slot goes through this program** a piece at a time
-//! (`aspis_storage::genesis`), with private keys in it. After each message of
-//! that interface the program clears its buffer, the thread's IPC buffer and
-//! the stack that the turn used. The store keeps the slot in memory, in the
-//! open, as it is on the disk.
+//! (`aspis_storage::genesis`), with private keys in it, which the key service
+//! has sealed under a key that this program never gets (ADR 0086, rule 6).
+//! After each message of that interface the program clears its buffer, the
+//! thread's IPC buffer and the stack that the turn used all the same. The
+//! store keeps the slot in memory as it is on the disk.
 
 #![no_std]
 #![no_main]

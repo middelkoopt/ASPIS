@@ -827,7 +827,7 @@ impl<W: World, S: Scheme> manage::Server for On<'_, W, S> {
         _: &Ctx<'a, CSlot>,
         req: manage::methods::take_emergency::Request<'a>,
     ) -> Managed<'a, manage::methods::take_emergency::Reply<'a>> {
-        // The slot is written, with its private keys.
+        // The slot is written, so its private keys are sealed again.
         self.used = true;
         let done = self.keys.take_emergency(&req.realm, &req.key);
         done.map_err(manage_error)?;
