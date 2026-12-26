@@ -139,7 +139,7 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 ## Consequences
 
 - **dm isn't a terminal.** A program from elsewhere that moves a cursor needs the terminal pads that come with the POSIX layer.
-- **People who knew Apollo find the keys** where the pairs of F1, F4, F6, F7, F9 and F10 were together on its keyboard. Everybody else has the guide, `help`, and Shift-F9.
+- **People who knew Apollo have to look for the keys,** which stood in blocks beside the letters there. The pairs on F1, F4, F6, F7, F9 and F10 are the same as on its keyboard. Everybody has `help`, which is on Shift-F9, and the guide.
 - **A Mac laptop needs fn** for these keys, unless its setting is changed.
 - **A person who looks away can miss where the focus is,** since the frame doesn't show it.
 - **All pads take up to 16 MiB for their transcripts.** The Raspberry Pi 4 has to show whether that is too much.
