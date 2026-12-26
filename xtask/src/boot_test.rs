@@ -5016,6 +5016,12 @@ const RUNS: &[Run] = &[
         when: When::Nightly,
         ..ENFORCE
     },
+    Run {
+        name: "enforce-8-cores",
+        smp: 8,
+        when: When::Nightly,
+        ..ENFORCE
+    },
     KEY,
     FULL,
     Run {
