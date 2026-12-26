@@ -15,7 +15,7 @@ use aspis_display_svg::{
 use aspis_interfaces::aspis::surface::v1::types::{Modifiers, PointerAction};
 use aspis_raster::{Color, Format, PixelRect};
 use aspis_svg::{Attribute, TextAnchor, Tools};
-use stage::{DM, F12, Letters, Stage, line, moved, n, real, rect, set};
+use stage::{DM, F12, Letters, Random, Stage, line, moved, n, real, rect, set};
 
 type Real = Stage<Svg<Letters>>;
 
@@ -274,4 +274,78 @@ fn nobody_holds_it() {
     s.rest();
     let asked = s.desk.change(ENDS + 2 * GONE_AFTER, root, 2, &[]);
     assert_eq!(asked, Err(Refusal::NoSuchSurface));
+}
+
+/// Window managers come and go at any time, with a root document or without,
+/// while somebody types and points and the screen changes its size. Whenever all
+/// is done, a screen without a window manager is black before its 30 seconds,
+/// and has the sentence alone after them.
+#[test]
+fn it_stands_there_whenever_it_should_and_never_else() {
+    const SIZES: [Size; 2] = [
+        Size {
+            width: 640,
+            height: 40,
+        },
+        Size {
+            width: 560,
+            height: 64,
+        },
+    ];
+    let wanted = SIZES.map(wanted);
+    let (mut said, mut black) = (0, 0);
+    for seed in 0..100 {
+        let mut r = Random(seed);
+        let mut which = 0;
+        let mut s = stage(SIZES[which]);
+        let mut session = 1;
+        let mut now = 5 * SECOND;
+        let mut gone_since = None;
+        for step in 0..60 {
+            match r.below(10) {
+                0 => {
+                    session += 1;
+                    let by = again(session);
+                    s.desk.open(by).unwrap();
+                    gone_since = None;
+                    if r.one_in(2) {
+                        let made = s
+                            .desk
+                            .create(by.badge, MANAGER, Some(Kind::Root), SIZES[which]);
+                        let all = PixelRect::new(0, 0, 640, 64);
+                        let red = rect(1, all, Color::rgb(255, 0, 0));
+                        s.change(made.unwrap(), &red).unwrap();
+                    }
+                }
+                1 | 2 => {
+                    s.desk.settle(|_| false, |_| true);
+                    gone_since = gone_since.or(Some(now));
+                }
+                3 => {
+                    which = 1 - which;
+                    s.desk.set_screen(SIZES[which]);
+                }
+                4 => s.press(),
+                5 => s.desk.point(moved(r.within(0, 700), 20)),
+                _ => now += r.below(20) * SECOND,
+            }
+            let next = s.desk.alone(now);
+            let due = gone_since.map(|since| since + GONE_AFTER);
+            assert_eq!(next, due.filter(|due| *due > now), "{seed}, {step}");
+            if r.one_in(3) {
+                continue;
+            }
+            s.rest();
+            let Some(due) = due else { continue };
+            let is = picture(&s, SIZES[which]);
+            if due <= now {
+                assert!(is == wanted[which], "{seed}, {step}");
+                said += 1;
+            } else {
+                assert!(is.chunks(4).all(|p| p[..3] == [0; 3]), "{seed}, {step}");
+                black += 1;
+            }
+        }
+    }
+    assert!(said > 200 && black > 200, "{said}, {black}");
 }
