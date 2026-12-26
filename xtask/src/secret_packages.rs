@@ -41,6 +41,7 @@ pub const PACKAGES: &[&str] = &[
     "programs/entropy-service",
     "programs/key-service",
     "programs/network-server",
+    "programs/shell",
     "programs/storage-server",
     "programs/virtio-input",
 ];
@@ -56,6 +57,7 @@ pub const PROGRAMS: &[&str] = &[
     "entropy-service",
     "key-service",
     "network-server",
+    "shell",
     "storage-server",
     "virtio-input",
 ];

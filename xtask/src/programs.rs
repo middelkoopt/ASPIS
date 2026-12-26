@@ -178,6 +178,10 @@ const BOOTFB: Program = program("aspis-bootfb", "bootfb");
 /// console's letters in it, as [`TEST_PICTURE`] has.
 pub const DISPLAY_SVG: Program = program("aspis-display-svg-program", "display-svg");
 
+/// The shell that runs in a pad of dm's (C87), which only the boot test's table
+/// starts so far. The crate with its logic has the shorter name.
+pub const SHELL: Program = program("aspis-shell-program", "shell");
+
 /// The name service (C23).
 pub const NAME_SERVICE: Program = program("aspis-name-service", "name-service");
 
@@ -217,6 +221,8 @@ const HEAP_PROGRAMS: &[Program] = &[
     TEST_ENTRY_AUTHZ,
     TEST_SCREEN,
     TEST_ENTRY_CHAIN,
+    SHELL,
+    TEST_DM,
 ];
 
 /// The policy decision point (C26a).
@@ -753,6 +759,13 @@ pub const SCREEN_TEST: &[Program] = &[ROOT_SERVER, BOOTFB, DISPLAY_SVG, TEST_SCR
 pub const SCREEN_TEST_MEMORY: &[Program] =
     &[ROOT_SERVER, MEMORY_SERVER, BOOTFB, DISPLAY_SVG, TEST_SCREEN];
 
+/// The stand-ins for dm and for the node manager, for the runs of the shell
+/// (C87).
+const TEST_DM: Program = program("aspis-test-dm", "test-dm");
+
+/// The programs of those runs.
+pub const SHELL_TEST: &[Program] = &[ROOT_SERVER, NAME_SERVICE, SHELL, TEST_DM];
+
 /// The programs of the boot test's runs with the name service (C23).
 pub const NAMES_TEST: &[Program] = &[ROOT_SERVER, TEST_ENTRY, NAME_SERVICE];
 
@@ -860,6 +873,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(PICTURE_TEST)
         .chain(SCREEN_TEST)
         .chain(SCREEN_TEST_MEMORY)
+        .chain(SHELL_TEST)
         .chain(NAMES_TEST)
         .chain(NAMES_KEPT_TEST)
         .chain(SERVERS_TEST)

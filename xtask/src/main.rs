@@ -889,7 +889,8 @@ const TEST_IDENTITY_MARKER: &[u8] = b"ASPIS-TEST-IDENT";
 /// logs what is typed (C86; `programs/test-input`), at its start.
 const TEST_INPUT_MARKER: &[u8] = b"ASPIS-TEST-INPUT";
 /// The marker of a Display SVG that takes keys from a boot test's stand-in for
-/// the keyboard's driver (C45a; `programs/display-svg/src/input.rs`).
+/// the keyboard's driver (C45a; `programs/display-svg/src/input.rs`), and of a
+/// shell that has lines of the tests' own (C87; `programs/shell/src/seam.rs`).
 const TEST_SEAM_MARKER: &[u8] = b"ASPIS-TEST-SEAM!";
 
 /// The marker in ASPIS's build of Rust's `std` itself (C26a; ADR 0090, rule 3;
@@ -944,7 +945,7 @@ const STUB_MARKERS: [&[u8]; 1] = [WEAK_COST_MARKER];
 /// test realm's ([`TEST_REALM_MARKER`]), that of the program that serves it
 /// ([`TEST_TREE_MARKER`]), that of the server that logs what is typed
 /// ([`TEST_INPUT_MARKER`]) and that of a display server that takes keys from a
-/// test ([`TEST_SEAM_MARKER`]): production images hold none of them.
+/// test, and of a shell with a test's lines ([`TEST_SEAM_MARKER`]): production images hold none of them.
 const TEST_MARKERS: [&[u8]; 28] = [
     b"ASPIS-TEST-BUILD",
     b"ASPIS-TEST-TRAP!",
@@ -1389,6 +1390,8 @@ fn check_test_markers() {
     }
     let name = programs::DISPLAY_SVG.entry;
     check_marked(&boot_test::screen_image(), name, TEST_SEAM_MARKER).unwrap_or_else(|e| fail(e));
+    let name = programs::SHELL.entry;
+    check_marked(&boot_test::shell_image(), name, TEST_SEAM_MARKER).unwrap_or_else(|e| fail(e));
     let store = boot_test::store_image();
     check_storage(&store).unwrap_or_else(|e| fail(e));
     check_names(&boot_test::names_image()).unwrap_or_else(|e| fail(e));
@@ -1435,8 +1438,8 @@ fn check_test_markers() {
 /// 0073, rule 10) or no real time server ([`asks_the_real_servers`]).
 ///
 /// **The production builds of the key service (C25), of the authorization
-/// service (C30a) and of Display SVG (C45a) are checked too,** though no
-/// production image has them yet. Wherever the key service is, it must seal its
+/// service (C30a), of Display SVG (C45a) and of the shell (C87) are checked
+/// too,** though no production image has them yet. Wherever the key service is, it must seal its
 /// record ([`seals_its_slot`]).
 fn check_production() {
     let out = Flavor::Production.out();
@@ -1451,6 +1454,7 @@ fn check_production() {
         programs::KEY_SERVICE,
         programs::AUTHZ_SERVER,
         programs::DISPLAY_SVG,
+        programs::SHELL,
     ];
     for p in programs::build(Flavor::Production, &to_come) {
         let bytes = fs::read(&p.file).unwrap();
@@ -4521,11 +4525,16 @@ fn lint() {
         }
         // Those with a heap that no list above has (`programs::apart`).
         let heap: Vec<_> = match flavor {
-            Flavor::Production => vec![programs::KEY_SERVICE, programs::DISPLAY_SVG],
+            Flavor::Production => vec![
+                programs::KEY_SERVICE,
+                programs::DISPLAY_SVG,
+                programs::SHELL,
+            ],
             Flavor::Test => programs::KEYS_TEST
                 .iter()
                 .chain(programs::PICTURE_TEST)
                 .chain(programs::SCREEN_TEST)
+                .chain(programs::SHELL_TEST)
                 .copied()
                 .filter(programs::Program::has_heap)
                 .collect(),

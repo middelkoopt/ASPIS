@@ -241,6 +241,8 @@ enum Images {
     /// The authorization service and the policy decision point, which reads the
     /// tree from it, with a manager that checks tokens.
     Chain,
+    /// The shell with stand-ins for dm and for the node manager (C87).
+    Shell,
 }
 
 /// The jobs that CI gives the rows of a change, to run at the same time:
@@ -436,6 +438,7 @@ impl Images {
             Images::Screen => "screen",
             Images::ScreenMemory => "screen-memory",
             Images::Chain => "chain",
+            Images::Shell => "shell",
         }
     }
 
@@ -488,6 +491,7 @@ impl Images {
             Images::Screen => programs::SCREEN_TEST,
             Images::ScreenMemory => programs::SCREEN_TEST_MEMORY,
             Images::Chain => programs::CHAIN_TEST,
+            Images::Shell => programs::SHELL_TEST,
             _ => programs::BOOT_TEST,
         }
     }
@@ -5545,6 +5549,9 @@ const RUNS: &[Run] = &[
     SCREEN_FULL,
     SCREEN_TIMES,
     SCREEN_8_CORES,
+    SHELL,
+    SHELL_1_CORE,
+    SHELL_8_CORES,
     SCREEN_RESTARTS_8_CORES,
     // The IP server on QEMU's user network, on a node with no card, and on a
     // link with two routers and a neighbor.
@@ -7207,6 +7214,58 @@ const SCREEN_TIMES: Run = Run {
     off_within_s: 0,
     qemu: &[],
     ..SCREEN
+};
+
+/// The shell in a pad, without a screen (C87; `programs/shell`): a stand-in for
+/// dm types all of `crates/commands/tests/typed.txt` and compares what the pad
+/// shows, and one for the node manager answers what the tests on the host have
+/// answered (`programs/test-dm`). Then somebody else is refused each command of
+/// the node's, a STOP ends a line whose server is silent and one that loops, a
+/// shell dies in a change, and `lo` ends the login.
+///
+/// `jobs` says how many pages the shell has when it is ready and when all of the
+/// list has run. The two ends of a shell that are its own, and its death, are
+/// what [`NEVER`] has of other programs.
+const SHELL: Run = Run {
+    name: "shell",
+    images: Images::Shell,
+    require: &[
+        "ready shell run 1",
+        "a STOP at a silent server: the next line ran after ",
+        "Tab found a name that nobody can type",
+        "a STOP at a loop: the shell ended after ",
+        "dm says of the dead shell's change that nobody knows",
+        "lo ended the login, and the next one has a shell",
+        "ready shell run 4",
+    ],
+    reject: &["FAILED: ", " panicked: ", ": fault "],
+    script: &[
+        ("ready shell run 1", "jobs"),
+        (
+            "commands of the node's are refused to somebody else",
+            "jobs",
+        ),
+    ],
+    // The first waits for all of the list.
+    script_step: 300,
+    end: End::Line("all of the play is done"),
+    limit_s: 420,
+    ..EMPTY
+};
+
+const SHELL_1_CORE: Run = Run {
+    name: "shell-1-core",
+    smp: 1,
+    when: When::Nightly,
+    ..SHELL
+};
+
+const SHELL_8_CORES: Run = Run {
+    name: "shell-8-cores",
+    config: "max-v3",
+    smp: 8,
+    when: When::Nightly,
+    ..SHELL
 };
 
 /// The IP server and its clients on QEMU's user network (C75), whose router
@@ -9529,6 +9588,11 @@ pub fn screen_image() -> Vec<u8> {
     image(Images::Screen)
 }
 
+/// The image of the shell's runs, for the same.
+pub fn shell_image() -> Vec<u8> {
+    image(Images::Shell)
+}
+
 /// That of the image that shows which keys arrive.
 pub fn show_keys_image() -> Vec<u8> {
     image(Images::InputShow)
@@ -9662,7 +9726,8 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::AuthzMemory
         | Images::Screen
         | Images::ScreenMemory
-        | Images::Chain => tool_manifest(&dir, &["--table", images.name()], &built),
+        | Images::Chain
+        | Images::Shell => tool_manifest(&dir, &["--table", images.name()], &built),
     };
     let mut img = initfs(&dir, Flavor::Test, manifest, &built, None);
     let flipped = match images {
