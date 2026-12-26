@@ -1,0 +1,69 @@
+# SPDX-FileCopyrightText: 2026 Nicole Roy
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "aspis-shell"
+description = "What ASPIS's shell does in a pad, in two threads: the one that watches, and the one that runs lines (C87; ADR 0105)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+# Tests are declared below, not discovered: iCloud's conflict copies, such
+# as "tests/lines 2.rs", would otherwise be built as test targets. Declare
+# each new file in tests/ here. `tests/common` has modules of theirs, and no
+# test.
+autotests = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# What runs a checked line, and the commands.
+aspis-commands.workspace = true
+# The language of a line, its messages and its help.
+aspis-words.workspace = true
+# The values of the variables in links.
+aspis-names = { workspace = true, features = ["client"] }
+# dm's `aspis.pad`, and the node's names of servers and its date.
+aspis-interfaces.workspace = true
+aspis-session.workspace = true
+# What the two threads hand each other.
+aspis-rt.workspace = true
+idl-rt = { workspace = true, features = ["rpc"] }
+
+[dev-dependencies]
+# The fake kernel, dm's own pads and questions, the real name service, and the
+# stand-in for the node.
+aspis-session = { workspace = true, features = ["testing"] }
+aspis-names = { workspace = true, features = ["client", "server"] }
+aspis-dm.workspace = true
+aspis-pad.workspace = true
+aspis-call.workspace = true
+aspis-startup-block.workspace = true
+aspis-object-id.workspace = true
+
+[[test]]
+name = "typed"
+path = "tests/typed.rs"
+
+[[test]]
+name = "stops"
+path = "tests/stops.rs"
+
+[[test]]
+name = "questions"
+path = "tests/questions.rs"
+
+[[test]]
+name = "own"
+path = "tests/own.rs"
+
+[[test]]
+name = "tab"
+path = "tests/tab.rs"
+
+[[test]]
+name = "orders"
+path = "tests/orders.rs"

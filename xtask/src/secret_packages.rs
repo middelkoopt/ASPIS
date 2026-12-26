@@ -17,7 +17,7 @@
 /// by the display server's logic, a passphrase's too. `aspis-pad` has what a
 /// person typed into a window, where people type passphrases by mistake, and the
 /// line that a passphrase is typed into, and `aspis-dm` hands both on to programs.
-/// `aspis-commands` has the words of such a line.
+/// `aspis-commands` has the words of such a line, and `aspis-shell` the line.
 pub const PACKAGES: &[&str] = &[
     "crates/ceremony",
     "crates/commands",
@@ -34,6 +34,7 @@ pub const PACKAGES: &[&str] = &[
     "crates/random",
     "crates/rpc",
     "crates/seal",
+    "crates/shell",
     "crates/storage",
     "crates/unlock",
     "programs/display-svg",
