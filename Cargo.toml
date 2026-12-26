@@ -89,6 +89,7 @@ members = [
     "crates/session",
     "crates/manager",
     "crates/names",
+    "crates/node-manager",
     "crates/time",
     "crates/idl",
     "crates/interfaces",

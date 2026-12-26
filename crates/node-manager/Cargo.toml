@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: 2026 Nicole Roy
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "aspis-node-manager"
+description = "What the node manager does: it answers aspis.node, for each person that the policy decision point lets, from the servers whose sessions no person gets (ADR 0099, rule 27)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+# Tests are declared below, not discovered: iCloud's conflict copies, such
+# as "tests/node 2.rs", would otherwise be built as test targets. Declare
+# each new file in tests/ here.
+autotests = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The interface that it serves, and the ones that it calls.
+aspis-interfaces = { workspace = true, features = ["alloc"] }
+idl-rt = { workspace = true, features = ["alloc", "rpc"] }
+aspis-call.workspace = true
+aspis-session.workspace = true
+aspis-rt.workspace = true
+# Its object, and what the policy decision point hears of it.
+aspis-object-id.workspace = true
+aspis-authzen = { path = "../authzen" }
+aspis-enforce = { path = "../enforce" }
+# A date's range, and which entry a badge of the log's is.
+aspis-time.workspace = true
+aspis-boot.workspace = true
+# What a line of somebody else's looks like.
+aspis-log = { path = "../log" }
+
+[dev-dependencies]
+# The fake kernel.
+aspis-session = { workspace = true, features = ["testing"] }
+
+[[test]]
+name = "node"
+path = "tests/node.rs"
+
+[[test]]
+name = "logs"
+path = "tests/logs.rs"

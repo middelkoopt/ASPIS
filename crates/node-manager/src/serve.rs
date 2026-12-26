@@ -1,0 +1,506 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+
+//! What people call: `aspis.node/1`, over [`Others`] and the kernel's log ring.
+//!
+//! **Nothing here asks who may do what.** The call runtime lets a request
+//! through only if its session has the method's group, and the check of
+//! `aspis-enforce` gives a session only the groups that the policy decision
+//! point allowed the person.
+
+use alloc::{rc::Rc, string::String, vec::Vec};
+use core::{cell::Cell, fmt};
+
+use aspis_authzen::{Entity, Resource};
+use aspis_call::{
+    authorize::Objects,
+    limits::{Bound, Limits, Served, Table, Timing},
+    server::{Host, Service},
+    session::Object,
+    stream::{BatchWriter, EndReason},
+    streams::{Pulled, Source},
+};
+use aspis_enforce::Things;
+use aspis_interfaces::aspis::node::v1::{
+    self as node, consts::MAX_SERVERS, errors::Error, errors::detail as e, methods as m, types as t,
+};
+use aspis_object_id::ObjectId;
+use aspis_rt::slots::CSlot;
+use aspis_session::Kernel;
+use aspis_time::Date;
+use idl_rt::{
+    channel::{Ctx, Fail, Request, Responder},
+    error::RpcError,
+    rpc::v1::errors::detail::Malformed,
+    view::{Str, Unknown},
+};
+
+use crate::{
+    behind::{Dated, Entry, NoAnswer, NotSet, NotShut, Others, date, list},
+    logs::{Names, Page, Ring, Search, Unreadable},
+};
+
+/// What the node manager serves.
+pub static SERVED: [Served; 1] = [Served {
+    meta: &node::META,
+    highest_minor: node::MINOR,
+}];
+
+/// Its limits, for two grants: the shell's, and one to spare. Everybody at the
+/// node comes through the shell, with up to 16 sessions at once.
+pub const LIMITS: Limits = Limits {
+    slots: 80,
+    runtime_slots: 16,
+    grants: 2,
+    issued: 0,
+    badges: Bound { floor: 2, max: 16 },
+    held: Bound { floor: 1, max: 4 },
+    streams: Bound { floor: 0, max: 0 },
+    cells: Table {
+        total: 24,
+        floor: 2,
+        max: 12,
+    },
+    // No method is one-way.
+    marks: Table {
+        total: 0,
+        floor: 0,
+        max: 0,
+    },
+    badges_per_session: 5,
+    cells_per_badge: 6,
+    marks_per_badge: 0,
+    streams_per_session: 0,
+    spilled_per_account: 0,
+    spare_replies: 0,
+    expiry_per_message: 4,
+};
+
+/// The call runtime's server, with the tables that [`LIMITS`] needs.
+pub type Sessions<'s, U, K = aspis_session::Rt> =
+    aspis_session::Server<'s, K, U, 2, 3, 48, 0, 24, 0>;
+
+/// The buffers for long answers: how many there are, how many each client
+/// keeps, and the most that one may have.
+pub const SHARES: Table = Table {
+    total: 4,
+    floor: 1,
+    max: 3,
+};
+/// The octets of each buffer, and of the memory that an answer is written in
+/// first: 32 of the longest lines are the longest answer.
+pub const BUFFER: usize = 36_864;
+
+/// The octets of the longest answer, without its header.
+const fn longest() -> u64 {
+    let methods = node::META.methods;
+    let (mut most, mut i) = (0, 0);
+    while i < methods.len() {
+        if let Some(reply) = methods[i].reply
+            && reply.max > most
+        {
+            most = reply.max;
+        }
+        i += 1;
+    }
+    most
+}
+// With room for the header.
+const _: () = assert!(longest() + 256 <= BUFFER as u64);
+
+/// The object type that policies name.
+pub const NODE: &str = "aspis.node";
+
+/// Who made the request that is served now, as the check says it.
+pub type Who = Rc<Cell<Option<ObjectId>>>;
+
+/// This node, as the policy decision point hears of it: it is nobody's, and in
+/// nothing.
+struct Itself(ObjectId);
+
+impl Resource for Itself {
+    fn kind(&self) -> &str {
+        NODE
+    }
+
+    fn id(&self) -> ObjectId {
+        self.0
+    }
+
+    fn parents(&self) -> &[Entity<'_>] {
+        &[]
+    }
+}
+
+/// The one object that the node manager has, for the check. It never changes.
+pub struct Own {
+    pub node: ObjectId,
+    pub who: Who,
+}
+
+impl Things for Own {
+    fn show(&mut self, object: &ObjectId, see: &mut dyn FnMut(&dyn Resource)) -> bool {
+        let is_there = *object == self.node;
+        if is_there {
+            see(&Itself(self.node));
+        }
+        is_there
+    }
+
+    fn changed(&mut self) -> Option<ObjectId> {
+        None
+    }
+
+    fn uses(&mut self, subject: Option<&ObjectId>) {
+        self.who.set(subject.copied());
+    }
+}
+
+/// What a person did, for the node manager's log.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Did {
+    Shutdown(t::Kind, Result<(), NotShut>),
+    SetTime {
+        time: t::Date,
+        go_back: bool,
+        done: Result<u64, NotSet>,
+    },
+}
+
+/// A line of the log: what somebody did, and who. A person's name isn't in it,
+/// since a name may change and the log is shown to others: the object ID says
+/// for good who it was.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Told {
+    pub who: Option<ObjectId>,
+    pub did: Did,
+}
+
+impl fmt::Display for Told {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.who {
+            Some(who) => write!(f, "{who} asks ")?,
+            None => f.write_str("a program without a token asks ")?,
+        }
+        match &self.did {
+            Did::Shutdown(kind, done) => {
+                f.write_str(match kind {
+                    t::Kind::Off => "to turn the node off: ",
+                    t::Kind::Reset => "to start the node again: ",
+                })?;
+                f.write_str(match done {
+                    Ok(()) => "it begins",
+                    Err(NotShut::UnderWay(..)) => "a shutdown runs already",
+                    Err(NotShut::NoAnswer) => "no answer",
+                })
+            }
+            Did::SetTime {
+                time,
+                go_back,
+                done,
+            } => {
+                let back = if *go_back { ", back if need be" } else { "" };
+                write!(f, "to set the clock to {} s{back}: ", time.seconds)?;
+                match done {
+                    Ok(number) => write!(f, "it is set, number {number}"),
+                    Err(NotSet::BeforeBuild(d)) => {
+                        write!(f, "that is before this version was built, {} s", d.seconds)
+                    }
+                    Err(NotSet::BeforeFloor(d)) => {
+                        write!(f, "that is before the clock's floor, {} s", d.seconds)
+                    }
+                    Err(NotSet::BadMoment) => f.write_str("said at a bad moment"),
+                    Err(NotSet::Loading) => f.write_str("the time service still starts"),
+                    Err(NotSet::ClockMoved) => f.write_str("the clock moved meanwhile"),
+                    Err(NotSet::NoAnswer) => f.write_str("no answer"),
+                }
+            }
+        }
+    }
+}
+
+/// The program, outside of this library.
+pub trait Outside: Ring {
+    /// Writes a line into the node manager's log.
+    fn tell(&mut self, told: &Told);
+}
+
+/// Answers `aspis.node/1`.
+pub struct Desk<'a, K: Kernel, O> {
+    node: ObjectId,
+    others: Others<'a, K>,
+    outside: O,
+    /// The servers' names, once somebody read the log. They stay the same as
+    /// long as the node runs.
+    names: Vec<String>,
+    who: Who,
+}
+
+type Answer<'a, T> = Result<T, Fail<'a, Error<'a>>>;
+
+impl<'a, K: Kernel, O: Outside> Desk<'a, K, O> {
+    /// `own` is what the check has.
+    pub fn new(own: &Own, others: Others<'a, K>, outside: O) -> Self {
+        Desk {
+            node: own.node,
+            others,
+            outside,
+            names: Vec::new(),
+            who: own.who.clone(),
+        }
+    }
+
+    /// The program, for what only it does.
+    pub fn outside(&mut self) -> &mut O {
+        &mut self.outside
+    }
+
+    fn tell(&mut self, did: Did) {
+        let who = self.who.get();
+        self.outside.tell(&Told { who, did });
+    }
+
+    /// Every entry's name, by its place.
+    fn learn_names(&mut self) -> Result<(), NoAnswer> {
+        if !self.names.is_empty() {
+            return Ok(());
+        }
+        let (mut names, mut from) = (Vec::new(), Some(0));
+        while let Some(at) = from {
+            let (entries, next) = self.others.entries(at)?;
+            names.extend(entries.into_iter().map(|e| e.name));
+            // Each page goes on behind the last.
+            from = next.filter(|next| *next > at);
+        }
+        self.names = names;
+        Ok(())
+    }
+}
+
+fn u() -> Unknown<'static> {
+    Unknown::default()
+}
+
+/// The date at a count, as far as the node knows it.
+fn date_at(timing: &Timing, dated: Option<&Dated>, count: u64) -> Option<t::Date> {
+    let dated = dated?;
+    let now = dated.time.as_ref()?;
+    let now = Date::new(now.seconds, now.nanos).ok()?.as_nanos();
+    let ns = |counts| i128::from(timing.nanoseconds(counts));
+    let nanos = match count.checked_sub(dated.at) {
+        Some(later) => now.saturating_add(ns(later)),
+        None => now.saturating_sub(ns(dated.at.saturating_sub(count))),
+    };
+    let then = Date::from_nanos(nanos).ok()?;
+    Some(date(then.seconds(), then.nanos()))
+}
+
+fn no_answer<'a>() -> Fail<'a, Error<'a>> {
+    Fail::app(Error::NoAnswer(e::NoAnswer { unknown_: u() }))
+}
+
+impl From<NoAnswer> for Fail<'_, Error<'_>> {
+    fn from(_: NoAnswer) -> Self {
+        no_answer()
+    }
+}
+
+/// Why a time wasn't set, in `aspis.node`'s words.
+fn not_set<'a>(why: NotSet) -> Fail<'a, Error<'a>> {
+    let unknown_ = u();
+    Fail::app(match why {
+        NotSet::BeforeBuild(build) => Error::BeforeBuild(e::BeforeBuild { build, unknown_ }),
+        NotSet::BeforeFloor(floor) => Error::BeforeFloor(e::BeforeFloor { floor, unknown_ }),
+        NotSet::BadMoment => Error::BadMoment(e::BadMoment { unknown_ }),
+        NotSet::Loading => Error::Loading(e::Loading { unknown_ }),
+        NotSet::ClockMoved => Error::ClockMoved(e::ClockMoved { unknown_ }),
+        NotSet::NoAnswer => return no_answer(),
+    })
+}
+
+fn malformed<'a>() -> Fail<'a, Error<'a>> {
+    Fail::rpc(RpcError::Malformed(Malformed { unknown_: u() }))
+}
+
+impl<K: Kernel, O: Outside> node::Server for Desk<'_, K, O> {
+    type Cap = CSlot;
+
+    fn time<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: m::time::Request<'a>,
+    ) -> Answer<'a, m::time::Reply<'a>> {
+        let is = self.others.time().map_err(|NoAnswer| no_answer())?;
+        Ok(m::time::Reply {
+            state: is.state,
+            time: is.time,
+            uncertainty: is.uncertainty,
+            floor: is.floor,
+            unknown_: u(),
+        })
+    }
+
+    fn clock<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: m::clock::Request<'a>,
+    ) -> Answer<'a, m::clock::Reply<'a>> {
+        self.others.clock().map_err(|NoAnswer| no_answer())
+    }
+
+    fn set_time<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: m::set_time::Request<'a>,
+    ) -> Answer<'a, m::set_time::Reply<'a>> {
+        let (time, go_back) = (req.time, req.go_back);
+        let is = Date::new(time.seconds, time.nanos).map_err(|_| malformed())?;
+        let done = self.others.confirm(is, req.at, go_back);
+        self.tell(Did::SetTime {
+            time,
+            go_back,
+            done: done.clone(),
+        });
+        let number = done.map_err(not_set)?;
+        Ok(m::set_time::Reply {
+            number,
+            unknown_: u(),
+        })
+    }
+
+    fn network<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: m::network::Request<'a>,
+    ) -> Answer<'a, m::network::Reply<'a>> {
+        let is = self.others.network().map_err(|NoAnswer| no_answer())?;
+        Ok(m::network::Reply {
+            link_up: is.link_up,
+            addresses: list(is.addresses),
+            dns: list(is.dns),
+            unknown_: u(),
+        })
+    }
+
+    fn servers<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: m::servers::Request<'a>,
+    ) -> Answer<'a, m::servers::Reply<'a>> {
+        // Without the time service there is no date, and still an answer.
+        let dated = self.others.time().ok();
+        let timing = self.others.caller.timing;
+        let (mut servers, mut next) = (Vec::new(), Some(req.from));
+        let most = MAX_SERVERS as usize;
+        while let Some(from) = next {
+            let (entries, then) = self.others.entries(from).map_err(|NoAnswer| no_answer())?;
+            let more = then.filter(|then| *then > from);
+            // Whole pages of the root server's, so that its places are these.
+            if servers.len().saturating_add(entries.len()) > most {
+                break;
+            }
+            servers.extend(entries.into_iter().map(|e: Entry| t::Server {
+                name: Str::Owned(e.name),
+                kind: e.kind,
+                state: e.state,
+                since: e.since.and_then(|c| date_at(&timing, dated.as_ref(), c)),
+                note: e.note.map(Str::Owned),
+                run: e.run,
+                restarts: e.restarts,
+                ended: e.ended.map(Str::Owned),
+                unknown_: u(),
+            }));
+            next = more;
+        }
+        Ok(m::servers::Reply {
+            servers: list(servers),
+            next,
+            unknown_: u(),
+        })
+    }
+
+    fn logs<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: m::logs::Request<'a>,
+    ) -> Answer<'a, m::logs::Reply<'a>> {
+        self.learn_names().map_err(|NoAnswer| no_answer())?;
+        let dated = self.others.time().ok();
+        if req.since.is_some() && !dated.as_ref().is_some_and(|d| d.time.is_some()) {
+            let why = e::NoDate { unknown_: u() };
+            return Err(Fail::app(Error::NoDate(why)));
+        }
+        let timing = self.others.caller.timing;
+        let search = Search {
+            writer: req.writer.as_deref(),
+            level: req.level,
+            since: req.since,
+            names: Names(&self.names),
+            date: &|count| date_at(&timing, dated.as_ref(), count),
+        };
+        let found = match &req.from {
+            None => search.newest(&mut self.outside, req.last),
+            Some(place) => search.from(&mut self.outside, place),
+        };
+        let Page { lines, next, lost } = found.map_err(|Unreadable| no_answer())?;
+        Ok(m::logs::Reply {
+            lines: list(lines),
+            next,
+            lost,
+            unknown_: u(),
+        })
+    }
+
+    fn shutdown<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: m::shutdown::Request<'a>,
+    ) -> Answer<'a, m::shutdown::Reply<'a>> {
+        let done = self.others.shutdown(req.kind);
+        self.tell(Did::Shutdown(req.kind, done));
+        match done {
+            Ok(()) => Ok(m::shutdown::Reply { unknown_: u() }),
+            Err(NotShut::UnderWay(kind, reason)) => {
+                let why = e::UnderWay {
+                    kind,
+                    reason,
+                    unknown_: u(),
+                };
+                Err(Fail::app(Error::UnderWay(why)))
+            }
+            Err(NotShut::NoAnswer) => Err(no_answer()),
+        }
+    }
+}
+
+impl<K: Kernel, O> Objects for Desk<'_, K, O> {
+    fn resolve(&self, object: Option<&[u8; 32]>) -> Option<Object> {
+        let id = object.filter(|id| ObjectId::from_octets(**id) == self.node)?;
+        Some(Object::Id(*id))
+    }
+}
+
+/// No method opens a stream.
+impl<K: Kernel, O> Source for Desk<'_, K, O> {
+    fn pull(&mut self, _: u64, _: u64, _: &mut BatchWriter<'_>) -> Pulled {
+        Pulled::End(EndReason::CLOSED)
+    }
+
+    fn ended(&mut self, _: u64) {}
+}
+
+impl<K: Kernel, O: Outside> Service<CSlot> for Desk<'_, K, O> {
+    fn objects(&self) -> &dyn Objects {
+        self
+    }
+
+    fn dispatch(
+        &mut self,
+        _: &mut dyn Host<CSlot>,
+        _: u8,
+        req: Request<'_, CSlot>,
+        resp: &mut dyn Responder<Cap = CSlot>,
+    ) {
+        node::dispatch(self, req, resp);
+    }
+}

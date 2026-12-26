@@ -1,0 +1,421 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+
+//! The servers that the node manager asks: [`Others`] has a session of each,
+//! and turns every answer into what `aspis.node` says.
+//!
+//! **Every call ends.** It has [`WITHIN`], or less if the person's request
+//! ends sooner. A server that doesn't answer in time costs an answer of
+//! `no_answer`, and the next request tries again.
+//!
+//! **A session that is gone is bound anew once,** as after a restart of the
+//! time service. The two of the root server's came with the start, and nothing
+//! gives them again: the root server never ends while the node runs.
+//!
+//! **Nobody waits for a server that says to come again later,** such as the time
+//! service while it starts: the person hears it, and the others get their
+//! turn.
+//!
+//! **What changes something isn't asked for twice.** Only a server that says
+//! that the session was gone before the call did nothing for certain. The call
+//! runtime may send a shutdown again as the same request, and the root server
+//! does that once.
+
+use alloc::{string::String, vec::Vec};
+
+use aspis_interfaces::aspis::{
+    net::udp::v1 as udp,
+    node::v1::{self as node, types as t},
+    root::v1 as root,
+    status::v1 as status,
+    time::{control::v1 as control, v1 as time},
+};
+use aspis_rt::slots::CSlot;
+use aspis_session::{Binder, Caller, Kernel, Session, Until, Want};
+use aspis_time::{Date, SECOND};
+use idl_rt::{
+    channel::CallOptions,
+    error::{CallError, RpcError},
+    meta::InterfaceMeta,
+    rpc::v1::types::IndeterminateCause,
+    view::{Seq, Unknown},
+};
+
+/// How long another server may take for one call, with a new bind before it,
+/// in nanoseconds.
+pub const WITHIN: u64 = 3 * SECOND;
+
+/// The node manager's name in the other servers' logs.
+const LABEL: &str = "node";
+
+/// How a call ended, if not with an answer.
+enum Ended<X> {
+    /// With one of the interface's errors.
+    Said(X),
+    /// The session was gone, and nothing was done.
+    Gone,
+    /// Nobody knows, or it was refused.
+    Silent,
+}
+
+impl<X> Ended<X> {
+    /// `is_read` says that the method changes nothing, so that it does no harm
+    /// to ask twice.
+    fn of<E>(e: &CallError<'_, E>, is_read: bool, said: impl FnOnce(&E) -> Option<X>) -> Ended<X> {
+        if let Some(app) = e.app() {
+            return said(app).map_or(Ended::Silent, Ended::Said);
+        }
+        match e.rpc() {
+            Some(RpcError::SessionEnded(_)) => Ended::Gone,
+            Some(RpcError::Indeterminate(d))
+                if is_read && d.cause == IndeterminateCause::SERVER_EXITED =>
+            {
+                Ended::Gone
+            }
+            _ => Ended::Silent,
+        }
+    }
+}
+
+/// The server gave no answer that says how it went (`no_answer`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoAnswer;
+
+/// A session of another server, and the grant that gives the next one.
+struct Held<'a, K: Kernel> {
+    /// None for a session that came with the start.
+    grant: Option<CSlot>,
+    meta: &'static InterfaceMeta,
+    /// All that it is for.
+    group: &'static str,
+    session: Option<Session<'a, K>>,
+}
+
+impl<'a, K: Kernel> Held<'a, K> {
+    fn bound(grant: CSlot, meta: &'static InterfaceMeta, group: &'static str) -> Self {
+        Held {
+            grant: Some(grant),
+            meta,
+            group,
+            session: None,
+        }
+    }
+
+    fn given(session: Session<'a, K>, meta: &'static InterfaceMeta, group: &'static str) -> Self {
+        Held {
+            grant: None,
+            meta,
+            group,
+            session: Some(session),
+        }
+    }
+
+    fn bind(&self, caller: &Caller<'a, K>, by: u64) -> Option<Session<'a, K>> {
+        let groups = [self.group.into()];
+        let want = Want {
+            groups: Some(&groups),
+            ..Want::all(self.meta, LABEL)
+        };
+        let mut binder = Binder::new(caller, self.grant?);
+        let mut session = binder.bind(&want, Until::At(by)).ok()?;
+        // One that says to come again later is asked again by whoever asked
+        // here: nobody else waits for it meanwhile.
+        session.set_auto_retries(0);
+        Some(session)
+    }
+
+    /// One call, with a new bind if there is no session, or if it turns out to
+    /// be gone. `call` gives the session back.
+    fn call<T, X>(
+        &mut self,
+        caller: &Caller<'a, K>,
+        mut call: impl FnMut(Session<'a, K>, &CallOptions) -> (Session<'a, K>, Result<T, Ended<X>>),
+    ) -> Result<T, Option<X>> {
+        let now = caller.kernel.now();
+        let by = now.saturating_add(caller.timing.counts(WITHIN));
+        let options = CallOptions::new(Until::At(by).deadline());
+        for _ in 0..2 {
+            let (session, was_there) = match self.session.take() {
+                Some(session) => (session, true),
+                None => (self.bind(caller, by).ok_or(None)?, false),
+            };
+            let (session, got) = call(session, &options);
+            match got {
+                Err(Ended::Gone) if self.grant.is_some() => {
+                    drop(session);
+                    if !was_there {
+                        break;
+                    }
+                }
+                got => {
+                    self.session = Some(session);
+                    return got.map_err(|e| match e {
+                        Ended::Said(said) => Some(said),
+                        Ended::Gone | Ended::Silent => None,
+                    });
+                }
+            }
+        }
+        Err(None)
+    }
+}
+
+/// `$held.call` with this method, which is asked as `$request`. `$got` turns
+/// the reply into something that lasts, and `$said` an error of the interface's.
+macro_rules! ask {
+    ($self:ident.$held:ident, $of:ident.$method:ident($request:expr), is_read: $is_read:expr,
+     $got:expr, $said:expr) => {
+        $self.$held.call(&$self.caller, |channel, options| {
+            let mut client = $of::Client { channel };
+            let got = match client.$method(options, $request) {
+                Ok(reply) => Ok($got(reply)),
+                Err(e) => Err(Ended::of(&e, $is_read, $said)),
+            };
+            (client.channel, got)
+        })
+    };
+}
+
+/// For a method without errors of its own.
+fn none<E>(_: &E) -> Option<NoAnswer> {
+    None
+}
+
+fn silent<X>(_: Option<X>) -> NoAnswer {
+    NoAnswer
+}
+
+fn u() -> Unknown<'static> {
+    Unknown::default()
+}
+
+/// How sure the node is of the date.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dated {
+    pub state: t::State,
+    pub time: Option<t::Date>,
+    pub uncertainty: Option<u64>,
+    pub floor: t::Date,
+    /// The count when the answer came.
+    pub at: u64,
+}
+
+/// Why a time wasn't set.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NotSet {
+    BeforeBuild(t::Date),
+    BeforeFloor(t::Date),
+    BadMoment,
+    Loading,
+    ClockMoved,
+    NoAnswer,
+}
+
+/// Where the node is on the network.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Network {
+    pub link_up: bool,
+    pub addresses: Vec<t::OwnAddress<'static>>,
+    pub dns: Vec<t::Ip<'static>>,
+}
+
+/// One of the node's servers, as the root server says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub name: String,
+    pub kind: t::ServerKind,
+    pub state: t::ServerState,
+    /// A count.
+    pub since: Option<u64>,
+    pub note: Option<String>,
+    pub run: u16,
+    pub restarts: u16,
+    pub ended: Option<String>,
+}
+
+/// Why no shutdown began.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotShut {
+    /// Another runs already.
+    UnderWay(t::Kind, t::Reason),
+    NoAnswer,
+}
+
+/// What the node manager holds of the others: no person ever gets it.
+pub struct Given<'a, K: Kernel> {
+    /// Bind grants on the time service, for the groups `read` of `aspis.time`
+    /// and `confirm` of `aspis.time.control`, and on the IP server, for
+    /// `observe` of `aspis.net.udp`.
+    pub time: CSlot,
+    pub control: CSlot,
+    pub network: CSlot,
+    /// Sessions of the root server's: of `aspis.status`, and of `aspis.root`
+    /// with the group `shutdown`.
+    pub status: Session<'a, K>,
+    pub root: Session<'a, K>,
+}
+
+/// The other servers (module docs).
+pub struct Others<'a, K: Kernel> {
+    pub caller: Caller<'a, K>,
+    time: Held<'a, K>,
+    control: Held<'a, K>,
+    network: Held<'a, K>,
+    status: Held<'a, K>,
+    root: Held<'a, K>,
+}
+
+impl<'a, K: Kernel> Others<'a, K> {
+    /// Nobody is called yet.
+    pub fn new(caller: &Caller<'a, K>, given: Given<'a, K>) -> Self {
+        Others {
+            caller: caller.clone(),
+            time: Held::bound(given.time, &time::META, "read"),
+            control: Held::bound(given.control, &control::META, "confirm"),
+            network: Held::bound(given.network, &udp::META, "observe"),
+            status: Held::given(given.status, &status::META, "read"),
+            root: Held::given(given.root, &root::META, "shutdown"),
+        }
+    }
+
+    pub fn time(&mut self) -> Result<Dated, NoAnswer> {
+        let request = time::methods::status::Request { unknown_: u() };
+        let got = |r: time::methods::status::Reply<'_>| Dated {
+            state: t::State(r.state.0),
+            time: r.time.map(|d| date(d.seconds, d.nanos)),
+            uncertainty: r.uncertainty,
+            floor: date(r.floor.seconds, r.floor.nanos),
+            at: 0,
+        };
+        let dated = ask!(self.time, time.status(request.clone()), is_read: true, got, none);
+        let dated = dated.map_err(silent)?;
+        let at = self.caller.kernel.now();
+        Ok(Dated { at, ..dated })
+    }
+
+    /// The reply as `aspis.node` has it.
+    pub fn clock(&mut self) -> Result<node::methods::clock::Reply<'static>, NoAnswer> {
+        let request = control::methods::clock::Request { unknown_: u() };
+        let got = |r: control::methods::clock::Reply<'_>| node::methods::clock::Reply {
+            time: r.time.map(|d| date(d.seconds, d.nanos)),
+            at: r.at,
+            trusted: r.trusted,
+            problem: r.problem.map(|p| t::Problem(p.0)),
+            store: t::StoreState(r.store.0),
+            confirmed: r.confirmed,
+            durable: r.durable,
+            unknown_: u(),
+        };
+        ask!(self.control, control.clock(request.clone()), is_read: true, got, none).map_err(silent)
+    }
+
+    /// Vouches for a time. The answer is its number.
+    pub fn confirm(&mut self, time: Date, at: u64, go_back: bool) -> Result<u64, NotSet> {
+        use control::errors::Error;
+
+        let request = control::methods::confirm::Request {
+            time: time.into(),
+            at,
+            go_back,
+            unknown_: u(),
+        };
+        let said = |e: &Error<'_>| match e {
+            Error::BeforeBuild(d) => {
+                let d = &d.build;
+                Some(NotSet::BeforeBuild(date(d.seconds, d.nanos)))
+            }
+            Error::BeforeFloor(d) => {
+                let d = &d.floor;
+                Some(NotSet::BeforeFloor(date(d.seconds, d.nanos)))
+            }
+            Error::BadMoment(_) => Some(NotSet::BadMoment),
+            Error::Loading(_) => Some(NotSet::Loading),
+            Error::ClockMoved(_) => Some(NotSet::ClockMoved),
+            _ => None,
+        };
+        let got = |r: control::methods::confirm::Reply<'_>| r.number;
+        ask!(self.control, control.confirm(request.clone()), is_read: false, got, said)
+            .map_err(|e| e.unwrap_or(NotSet::NoAnswer))
+    }
+
+    pub fn network(&mut self) -> Result<Network, NoAnswer> {
+        let request = udp::methods::state::Request { unknown_: u() };
+        let got = |r: udp::methods::state::Reply<'_>| Network {
+            link_up: r.link_up,
+            addresses: (r.addresses.iter())
+                .map(|a| t::OwnAddress {
+                    address: ip(&a.address),
+                    state: t::u2::AddressState(a.state.0),
+                })
+                .collect(),
+            dns: r.dns.iter().map(|a| ip(&a)).collect(),
+        };
+        ask!(self.network, udp.state(request.clone()), is_read: true, got, none).map_err(silent)
+    }
+
+    /// The servers from this place on, as many as one answer has, and the place
+    /// to go on from.
+    pub fn entries(&mut self, from: u16) -> Result<(Vec<Entry>, Option<u16>), NoAnswer> {
+        let request = status::methods::entries::Request {
+            from,
+            unknown_: u(),
+        };
+        let got = |r: status::methods::entries::Reply<'_>| {
+            let own = |s: idl_rt::view::Str<'_>| String::from(&*s);
+            let entry = |e: status::types::Entry<'_>| Entry {
+                name: own(e.name),
+                kind: t::ServerKind(e.kind.0),
+                state: t::ServerState(e.state.0),
+                since: e.since,
+                note: e.note.map(own),
+                run: e.run,
+                restarts: e.restarts,
+                ended: e.ended.map(own),
+            };
+            (r.entries.iter().map(entry).collect(), r.next)
+        };
+        ask!(self.status, status.entries(request.clone()), is_read: true, got, none).map_err(silent)
+    }
+
+    /// Shuts the node down, because a person asked.
+    pub fn shutdown(&mut self, kind: t::Kind) -> Result<(), NotShut> {
+        use root::errors::Error;
+
+        let request = root::methods::shutdown::Request {
+            kind: match kind {
+                t::Kind::Off => root::types::Kind::Off,
+                t::Kind::Reset => root::types::Kind::Reset,
+            },
+            reason: root::types::Reason::OPERATOR,
+            within_ms: None,
+            unknown_: u(),
+        };
+        let said = |e: &Error<'_>| match e {
+            Error::UnderWay(d) => {
+                let kind = match d.kind {
+                    root::types::Kind::Off => t::Kind::Off,
+                    root::types::Kind::Reset => t::Kind::Reset,
+                };
+                Some(NotShut::UnderWay(kind, t::Reason(d.reason.0)))
+            }
+            _ => None,
+        };
+        let got = |_: root::methods::shutdown::Reply<'_>| ();
+        ask!(self.root, root.shutdown(request.clone()), is_read: false, got, said)
+            .map_err(|e| e.unwrap_or(NotShut::NoAnswer))
+    }
+}
+
+/// `aspis.node`'s copy of the type.
+pub(crate) fn date(seconds: i64, nanos: u32) -> t::Date {
+    t::Date { seconds, nanos }
+}
+
+fn ip(a: &idl_rt::view::Array<'_, u8, 16>) -> t::Ip<'static> {
+    idl_rt::view::IntoOwned::into_owned(a.clone())
+}
+
+/// A list of an answer's.
+pub(crate) fn list<T>(all: Vec<T>) -> Seq<'static, T> {
+    Seq::Owned(all)
+}
