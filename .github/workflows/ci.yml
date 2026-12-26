@@ -230,23 +230,22 @@ jobs:
   # end by the power key too.
   #
   # Four jobs share them (`Images::shard` in `xtask/src/boot_test.rs`), and a
-  # test proves that every row of the boot test is in one: shard 1 has all
-  # else, the shorter boots, and the authorization service's with the policy
-  # decision point, 16 to 17 min of rows on the Mac. Shard 2 has those with
+  # test proves that every row of the boot test is in one: shard 1 has all else
+  # and the shorter boots, 12 min of rows on the Mac. Shard 2 has those with
   # the drivers and the storage server, the keyboards, the entropy bus and the
   # clock, and the attack on the memory server, 16 min. Shard 3 has those of the
   # IP server, the time servers and the call between two nodes, the entropy
   # service's, and the memory server's two, which take 3.3 times as long here,
   # 13 min. Shard 4 has those of the key service, the authorization service, the
-  # policy decision point, with the manager that checks tokens, and the display
-  # server, 15 min.
+  # policy decision point, with the manager that checks tokens and with the real
+  # authorization service, and the display server, 19 to 20 min.
   #
-  # Estimated at 32, 34, 29 and 29 min by the rows' own times in the runs of
-  # 2026-12-24 to 26: 19, 28, 22 and 20 min of the boot test's rows, and 13,
-  # 6, 7 and 9 of all else, as pull request 68's took, with fuzz/nts-peer in
-  # shard 3 and Rust's `std` and Cedar in shard 4. By the older factors, the
-  # rows at 1.6 times the Mac's time, 13 to 18 of builds, and 3 of setup, it
-  # is 47, 41, 36 and 41. In three jobs, as until the display server's boots
+  # Estimated at 26, 34, 29 and 36 min by the rows' own times in the runs of
+  # 2026-12-24 to 26: 13, 28, 22 and 26 min of the boot test's rows, and 13, 6,
+  # 7 and 10 of all else, as pull request 68's took, with fuzz/nts-peer in
+  # shard 3 and Rust's `std` and Cedar in shard 4 alone. By the older factors,
+  # the rows at 1.6 times the Mac's time, 13 to 18 of builds, and 3 of setup,
+  # it is 40, 41, 36 and 52. In three jobs, as until the display server's boots
   # came, the first would have come to 55. No run has had these four yet.
   qemu-tests:
     name: Tests in QEMU (shard ${{ matrix.shard }}/4)

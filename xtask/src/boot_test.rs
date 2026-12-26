@@ -256,15 +256,15 @@ impl Images {
     /// with those of keyboards and the clock's for the balance. Its third has
     /// what needs the network or time servers, the memory server's and, for the
     /// balance, the entropy service's, and its fourth those of the key service,
-    /// the authorization service, the policy engine and the display server. The
-    /// night's fourth has what is the longest there. Its third has the IP
-    /// server's rows, the calls between two nodes, the authorization service's
-    /// and the rows of production's own table, and the fourth those of the
-    /// time from public servers, the policy decision point's, with the real
-    /// authorization service too, the root key's and the full tree. The name
-    /// service's rows with images of their own for one core, a full store and
-    /// a late authority and the key service's client with every purpose are in
-    /// shard 1, for the balance.
+    /// the authorization service, the policy engine, which no other builds, and
+    /// the display server. The night's fourth has what is the longest there.
+    /// Its third has the IP server's rows, the calls between two nodes, the
+    /// authorization service's and the rows of production's own table, and the
+    /// fourth those of the time from public servers, the policy decision
+    /// point's, with the real authorization service too, the root key's and the
+    /// full tree. The name service's rows with images of their own for one
+    /// core, a full store and a late authority and the key service's client
+    /// with every purpose are in shard 1, for the balance.
     /// `ci.yml` and `nightly.yml` say what each job takes.
     fn shard(self, when: When) -> usize {
         match self {
@@ -287,6 +287,7 @@ impl Images {
             | Images::PdpEnds
             | Images::PdpRestore
             | Images::Enforce
+            | Images::Chain
             | Images::Screen
             | Images::ScreenMemory
                 if when == When::Change =>
