@@ -46,7 +46,7 @@ pub enum Does {
     },
     Hide,
     /// Shows the window whose title begins so, or the one that was hidden last.
-    Show(Option<String>),
+    Show(Option<Wiped>),
     /// `wi`: hides the window, or shows the last one if there is none to hide.
     HideOrShow,
     /// `wge` and `wme`.
@@ -69,8 +69,8 @@ pub enum Does {
     },
     /// `kd` alone and `help keys`.
     ShowKeys,
-    ShowKey(String),
-    ChangeKey(String, Wiped),
+    ShowKey(Wiped),
+    ChangeKey(Wiped, Wiped),
     LogOut,
     /// These lines are to be read, under this title.
     Read(String, Vec<Line>),
@@ -420,9 +420,9 @@ pub fn read(line: &str) -> Result<Does, String> {
 }
 
 /// The argument at this place, if it is a text.
-fn text(asked: &Asked, nth: usize) -> Option<String> {
+fn text(asked: &Asked, nth: usize) -> Option<Wiped> {
     match asked.arguments.get(nth)? {
-        Value::Octets(octets) => Some(String::from_utf8_lossy(octets).into_owned()),
+        Value::Octets(octets) => Some(String::from_utf8_lossy(octets).into_owned().into()),
         _ => None,
     }
 }
@@ -490,13 +490,14 @@ fn does(asked: &Asked) -> Result<Does, String> {
         "kd" => match (text(asked, 0), text(asked, 1)) {
             (None, _) => Does::ShowKeys,
             (Some(key), None) => Does::ShowKey(key),
-            (Some(key), Some(command)) => Does::ChangeKey(key, command.into()),
+            (Some(key), Some(command)) => Does::ChangeKey(key, command),
         },
         "lo" => Does::LogOut,
         "help" => match text(asked, 0) {
             None => return page("Help".to_owned(), help::list(&TABLE)),
-            Some(topic) if topic == "keys" => Does::ShowKeys,
+            Some(topic) if &*topic == "keys" => Does::ShowKeys,
             Some(topic) => {
+                let topic = topic.as_str();
                 let mut commands = TABLE.commands.iter();
                 match commands.find(|command| command.name == topic) {
                     Some(command) => return page(format!("Help: {topic}"), help::help(command)),

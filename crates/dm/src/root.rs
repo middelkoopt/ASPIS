@@ -49,7 +49,7 @@ fn wide(text: &str) -> i32 {
 }
 
 /// What the bar says beside the version.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Default)]
 pub struct Bar<'a> {
     /// The realm and the node.
     pub place: &'a str,
@@ -92,7 +92,7 @@ pub fn inside(area: &Area) -> Area {
 }
 
 /// What a window's frame says.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct Frame<'a> {
     pub title: &'a str,
     /// Whether it takes typing, `I`, or is only read, `R`.
