@@ -19,7 +19,7 @@ use aspis_svg::Op;
 use idl_rt::channel::{Errors, call};
 use idl_rt::error::{CallError, RpcError};
 use idl_rt::kernel::Slot;
-use idl_rt::view::{Bytes, Unknown};
+use idl_rt::view::{Bytes, Str, Unknown};
 use idl_rt::wire::{DecodeCx, Mode, decode_all};
 
 const PAGE: usize = 4096;
@@ -29,6 +29,10 @@ pub const AGAIN_MS: u64 = 10;
 /// How long it goes on asking. The whole boot test may be on a host that is
 /// four times slower than a laptop.
 const PATIENCE_MS: u64 = 120_000;
+
+/// The size of the console's letters, in 1/4096 of a pixel, and their weight.
+const FONT_SIZE: i32 = 16 << 12;
+const FONT_WEIGHT: u16 = 400;
 
 /// The server's run is over, and every session with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,15 +123,18 @@ impl Ends {
 pub struct Surface<'p, const BUF: usize> {
     pub number: u64,
     client: surface::Client<Session<'p, Rt, BUF>>,
-    /// Its last change.
+    /// Its last change, and the last text that it measured.
     change: u64,
+    measure: u64,
 }
 
 /// What became of a change that was sent once.
 enum Sent {
     Taken,
-    /// It is checked now, or is to come later.
-    Waits,
+    /// It waits to be checked.
+    Checked,
+    /// It is to come again later.
+    Later,
     Refused(&'static str),
 }
 
@@ -156,16 +163,14 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
             number,
             client: surface::Client { channel },
             change: 0,
+            measure: 0,
         }
     }
 
     /// Sends these operations and waits until the document has them. Its
     /// number.
     pub fn draws(&mut self, ops: &[Op<'_>]) -> Got<u64> {
-        match batch::write(ops) {
-            Some(octets) => self.changes(&octets),
-            None => panic!("the interface has no form for a batch"),
-        }
+        self.changes(&written(ops))
     }
 
     pub fn changes(&mut self, octets: &[u8]) -> Got<u64> {
@@ -173,6 +178,11 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
             Ok(number) => Ok(number),
             Err(why) => panic!("a change is refused: {why}"),
         }
+    }
+
+    /// The same for operations that may be refused.
+    pub fn tries_ops(&mut self, ops: &[Op<'_>], again_ms: u64) -> Got<Result<u64, &'static str>> {
+        self.tries(&written(ops), again_ms)
     }
 
     /// The same for a batch that may be refused, with the error's name. It asks
@@ -184,12 +194,29 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
             match self.sends(number, octets)? {
                 Sent::Taken => break Ok(number),
                 Sent::Refused(why) => break Err(why),
-                Sent::Waits => patience.wait_for("a change", again_ms),
+                Sent::Checked | Sent::Later => patience.wait_for("a change", again_ms),
             }
         };
         // One that is refused has its number too.
         self.change = number;
         Ok(answer)
+    }
+
+    /// Sends the next change and doesn't wait until it is checked. Whoever
+    /// hears that it is on the screen knows that it was taken.
+    pub fn sends_once(&mut self, ops: &[Op<'_>]) -> Got<u64> {
+        let number = self.change + 1;
+        let octets = written(ops);
+        let patience = Patience::new();
+        loop {
+            match self.sends(number, &octets)? {
+                Sent::Taken | Sent::Checked => break,
+                Sent::Later => patience.wait("a change"),
+                Sent::Refused(why) => panic!("a change is refused: {why}"),
+            }
+        }
+        self.change = number;
+        Ok(number)
     }
 
     fn sends(&mut self, number: u64, octets: &[u8]) -> Got<Sent> {
@@ -202,10 +229,42 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
             Ok(_) => Ok(Sent::Taken),
             Err(e) if is_over(e.rpc()) => Err(Lost),
             Err(e) => match e.app() {
-                Some(Error::Checking(_) | Error::Later(_)) => Ok(Sent::Waits),
+                Some(Error::Checking(_)) => Ok(Sent::Checked),
+                Some(Error::Later(_)) => Ok(Sent::Later),
                 _ => Ok(Sent::Refused(name(&e))),
             },
         }
+    }
+
+    /// Asks how wide a text is, without a pause, until the answer is there.
+    pub fn measures(&mut self, text: &str) -> Got<()> {
+        let number = self.measure + 1;
+        let font = types::Font {
+            family: types::FontFamily::Mono,
+            size: FONT_SIZE,
+            weight: FONT_WEIGHT,
+        };
+        let patience = Patience::new();
+        loop {
+            let req = methods::measure::Request {
+                number,
+                font: font.clone(),
+                text: Str::Borrowed(text),
+                at: None,
+                unknown_: Unknown::default(),
+            };
+            match self.client.measure(&opts(), req) {
+                Ok(_) => break,
+                Err(e) if is_over(e.rpc()) => return Err(Lost),
+                Err(e) => match e.app() {
+                    Some(Error::Checking(_) | Error::Later(_)) => {}
+                    _ => panic!("a text isn't measured: {}", name(&e)),
+                },
+            }
+            patience.wait_for("a text", 0);
+        }
+        self.measure = number;
+        Ok(())
     }
 
     /// Sends a batch without looking at its length first, as the generated
@@ -289,7 +348,7 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
                 // The time is over.
                 Err(_) => {}
             }
-            patience.wait(what);
+            patience.wait_for(what, 0);
         }
     }
 }
@@ -299,6 +358,13 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
 pub struct Listening {
     id: u32,
     start: u64,
+}
+
+fn written(ops: &[Op<'_>]) -> Vec<u8> {
+    match batch::write(ops) {
+        Some(octets) => octets,
+        None => panic!("the interface has no form for a batch"),
+    }
 }
 
 fn told(octets: &[u8]) -> Told {

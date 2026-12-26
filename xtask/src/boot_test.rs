@@ -228,6 +228,8 @@ enum Images {
     AuthzMemory,
     /// Display SVG with a stand-in for the window manager and its clients (C45a).
     Screen,
+    /// The same with the memory server.
+    ScreenMemory,
 }
 
 /// The jobs that CI gives the rows of a change, to run at the same time:
@@ -402,6 +404,7 @@ impl Images {
             Images::Authz => "authz",
             Images::AuthzMemory => "authz-memory",
             Images::Screen => "screen",
+            Images::ScreenMemory => "screen-memory",
         }
     }
 
@@ -450,6 +453,7 @@ impl Images {
             Images::Authz => programs::AUTHZ_TEST,
             Images::AuthzMemory => programs::AUTHZ_TEST_MEMORY,
             Images::Screen => programs::SCREEN_TEST,
+            Images::ScreenMemory => programs::SCREEN_TEST_MEMORY,
             _ => programs::BOOT_TEST,
         }
     }
@@ -5222,6 +5226,7 @@ const RUNS: &[Run] = &[
     SCREEN_ONE_CORE,
     SCREEN_RESTARTS,
     SCREEN_PANIC,
+    SCREEN_FLOOD,
     // The IP server on QEMU's user network, on a node with no card, and on a
     // link with two routers and a neighbor.
     Run {
@@ -6663,6 +6668,29 @@ const SCREEN_PANIC: Run = Run {
     look: None,
     picture: Some(|p| whole_screen_report(p).and_then(|()| screens::is_gone(p))),
     end: End::PanicHalted,
+    off_within_s: 0,
+    qemu: &[],
+    ..SCREEN
+};
+
+/// Three clients draw, have batches checked and measure texts, each as much as
+/// it can. The attention key is pressed 20 times meanwhile, and each time the
+/// pad comes within the bound that `programs/test-screen/src/flood.rs` has, with
+/// nothing of a client's beside it.
+const SCREEN_FLOOD: Run = Run {
+    name: "screen-flood",
+    images: Images::ScreenMemory,
+    args: "root.test-screen.does=flood",
+    require: &[
+        "test-screen: the floods have begun",
+        "test-screen: the floods drew ",
+    ],
+    script: &[(
+        "test-screen: the pad is up for a picture of it",
+        dump!("pad"),
+    )],
+    look: Some(|_| screens::the_pad_in_a_flood(&out().join("run-screen-flood"))),
+    end: End::Line("test-screen: the attention key was heard each time"),
     off_within_s: 0,
     qemu: &[],
     ..SCREEN
@@ -8900,7 +8928,8 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::InputShow
         | Images::Authz
         | Images::AuthzMemory
-        | Images::Screen => tool_manifest(&dir, &["--table", images.name()], &built),
+        | Images::Screen
+        | Images::ScreenMemory => tool_manifest(&dir, &["--table", images.name()], &built),
     };
     let mut img = initfs(&dir, Flavor::Test, manifest, &built, None);
     let flipped = match images {

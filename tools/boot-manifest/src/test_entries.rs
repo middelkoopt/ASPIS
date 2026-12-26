@@ -82,7 +82,8 @@
 //!   server in Display SVG's place (`crate::test_input`; C86).
 //!   [`Table::InputShow`] shows a person which keys arrive.
 //! - [`Table::Screen`]: Display SVG with a stand-in for the window manager and
-//!   its clients (`crate::test_screen`; C45a).
+//!   its clients (`crate::test_screen`; C45a), and [`Table::ScreenMemory`], the
+//!   same with the memory server.
 //! - [`Table::Net`]: the IP server and its clients (`crate::test_net`).
 //! - [`Table::Nts`]: a node whose date comes from time servers alone, and
 //!   [`Table::NtsKept`], one with a hardware clock and a disk too
@@ -208,6 +209,7 @@ pub enum Table {
     Authz,
     AuthzMemory,
     Screen,
+    ScreenMemory,
 }
 
 /// The phases of a shutdown of 14 s: 3 s for the servers, 2 s for the
@@ -217,7 +219,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 64] = [
+    pub const ALL: [Table; 65] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -282,6 +284,7 @@ impl Table {
         Table::Authz,
         Table::AuthzMemory,
         Table::Screen,
+        Table::ScreenMemory,
     ];
 
     pub fn name(self) -> &'static str {
@@ -350,6 +353,7 @@ impl Table {
             Table::Authz => "authz",
             Table::AuthzMemory => "authz-memory",
             Table::Screen => "screen",
+            Table::ScreenMemory => "screen-memory",
         }
     }
 
@@ -417,7 +421,7 @@ impl Table {
             Table::Input => test_input::server(),
             Table::InputShow => test_input::shows(),
             Table::Authz | Table::AuthzMemory => test_authz::clients(),
-            Table::Screen => test_screen::stand_in(),
+            Table::Screen | Table::ScreenMemory => test_screen::stand_in(),
         }
     }
 
@@ -546,6 +550,7 @@ impl Table {
             Table::Authz => test_authz::table(self.whole()),
             Table::AuthzMemory => test_authz::with_memory(self.whole()),
             Table::Screen => test_screen::table(),
+            Table::ScreenMemory => test_screen::with_memory(),
             _ => self.whole().into_iter().map(|(_, e)| e).collect(),
         }
     }
@@ -613,7 +618,8 @@ impl Table {
             | Table::InputShow
             | Table::Authz
             | Table::AuthzMemory
-            | Table::Screen => PHASES_MS,
+            | Table::Screen
+            | Table::ScreenMemory => PHASES_MS,
             Table::Power => servers(4_500),
             Table::Hang => servers(LONG_FAULTY_MS + 3_000),
             Table::Press | Table::KeyTwice => servers(DEAF_MS),

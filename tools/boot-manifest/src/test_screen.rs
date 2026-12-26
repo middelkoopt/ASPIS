@@ -11,8 +11,8 @@ use aspis_display_svg::shares::{ENDPOINT, FEWEST_CORES};
 use aspis_interfaces::aspis::input::source::v1 as source;
 use aspis_interfaces::aspis::screen::v1 as screen;
 
-use crate::entries::bootfb::bootfb_with;
 use crate::entries::display_svg::{DISPLAY_SVG, display_svg};
+use crate::entries::{self, bootfb::bootfb_with};
 use crate::table::{Entry, Resource, StopPhase, Thread, allows};
 use crate::test_display::QUICK;
 
@@ -28,6 +28,8 @@ pub fn stand_in() -> Vec<(&'static str, Entry)> {
     let e = Entry::server(PROGRAM, PROGRAM)
         .fewest_cores(FEWEST_CORES as u8)
         .thread(Thread::on(2).budget_us(3_000, 10_000))
+        // With three more threads of 15% (`programs/test-screen/src/threads.rs`).
+        .share(2, 7_500, 10_000)
         .grant(
             "screen",
             DISPLAY_SVG,
@@ -44,11 +46,20 @@ pub fn stand_in() -> Vec<(&'static str, Entry)> {
         )
         .route("log", Resource::LogWrite)
         .env("does", "draw")
-        .pages(1_024, 1_600)
+        .pages(1_024, 3_072)
         .ready_within_ms(60_000)
         .may_be_late()
         .stops(StopPhase::Workload);
     vec![(PROGRAM, e)]
+}
+
+/// The same with the memory server first, as in a production image. Without it
+/// the root server lends from its own store, which has too little for more than
+/// a few windows of Display SVG's.
+pub fn with_memory() -> Vec<Entry> {
+    let mut all = entries::memory::entries();
+    all.extend(table());
+    all
 }
 
 /// The whole table.

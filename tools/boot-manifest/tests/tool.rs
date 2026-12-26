@@ -140,7 +140,7 @@ fn who_holds_secrets_is_never_debugged() {
         }
         if *program == entries::display_svg::DISPLAY_SVG {
             // The boot test's alone, until there is a window manager.
-            assert_eq!(count, 1);
+            assert_eq!(count, 2);
             continue;
         }
         assert!(count > 1, "{program} is in no table");
@@ -502,7 +502,9 @@ fn each_entry_has_a_behavior() {
         assert_eq!(does, Some(want.as_bytes()));
         assert!(input.contains(&format!("Some(\"{want}\")")), "{want}");
     }
-    let is_other = |t: &Table| *t == Table::Screen || inputs.iter().any(|(i, _)| i == t);
+    let is_other = |t: &Table| {
+        matches!(t, Table::Screen | Table::ScreenMemory) || inputs.iter().any(|(i, _)| i == t)
+    };
     let tables = Table::ALL
         .into_iter()
         .filter(|t| !is_other(t) && others.iter().all(|(o, _)| o != t));
@@ -1324,6 +1326,7 @@ fn a_display_client_needs_a_driver_with_a_share_for_it() {
         Table::DisplayTree,
         Table::DisplaySpeed,
         Table::Screen,
+        Table::ScreenMemory,
     ] {
         assert!(!draws_too_slowly(&manifest(t.entries())), "{}", t.name());
     }

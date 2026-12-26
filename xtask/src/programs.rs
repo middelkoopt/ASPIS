@@ -668,6 +668,9 @@ const TEST_SCREEN: Program = program("aspis-test-screen", "test-screen");
 
 /// The programs of those runs.
 pub const SCREEN_TEST: &[Program] = &[ROOT_SERVER, BOOTFB, DISPLAY_SVG, TEST_SCREEN];
+/// The same with the memory server.
+pub const SCREEN_TEST_MEMORY: &[Program] =
+    &[ROOT_SERVER, MEMORY_SERVER, BOOTFB, DISPLAY_SVG, TEST_SCREEN];
 
 /// The programs of the boot test's runs with the name service (C23).
 pub const NAMES_TEST: &[Program] = &[ROOT_SERVER, TEST_ENTRY, NAME_SERVICE];
@@ -775,6 +778,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(DISPLAY_TEST)
         .chain(PICTURE_TEST)
         .chain(SCREEN_TEST)
+        .chain(SCREEN_TEST_MEMORY)
         .chain(NAMES_TEST)
         .chain(NAMES_KEPT_TEST)
         .chain(SERVERS_TEST)

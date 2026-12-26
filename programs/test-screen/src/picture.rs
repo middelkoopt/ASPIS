@@ -7,6 +7,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use aspis_driver::{Process, say, sleep_ms};
+use aspis_rt::time;
 use aspis_svg::Op;
 
 use crate::ROOM;
@@ -31,6 +32,14 @@ pub fn window(at: usize) -> Vec<Op<'static>> {
     rect(&mut ops, 1, [0, 0, width, height], look::WINDOW_COLORS[at]);
     text(&mut ops, 2, (16, 40), look::WINDOW_TEXTS[at]);
     ops
+}
+
+/// The time since the machine started, in microseconds.
+pub fn now_us() -> u64 {
+    match time::now().and_then(time::to_nanos) {
+        Ok(ns) => ns / 1_000,
+        Err(e) => panic!("no clock: {e:?}"),
+    }
 }
 
 /// `BUF` is the room for the first window's requests.
@@ -109,6 +118,27 @@ impl<'p, const BUF: usize> Picture<'p, BUF> {
         self.screen.focus(self.pad.number)?;
         self.pad
             .hears("the pad's focus", |t| t == Told::Focus(true))?;
+        self.leaves()
+    }
+
+    /// Presses the attention key and shows the pad, as a login does. How long
+    /// it took, in microseconds, until the pad was on the screen and had the
+    /// keys: the server says that once both are so.
+    pub fn attention(&mut self) -> Got<u64> {
+        let heard = self.pad.listens()?;
+        let mut ops = vec![];
+        shows(&mut ops, SHOWS_PAD, self.pad.number, look::PAD);
+        let from = now_us();
+        self.keyboard.attention()?;
+        self.root.sends_once(&ops)?;
+        self.screen.focus(self.pad.number)?;
+        self.pad
+            .hears_on(heard, "the pad's focus", |t| t == Told::Focus(true))?;
+        Ok(now_us() - from)
+    }
+
+    /// Goes from the pad to the first window, and takes the pad away.
+    pub fn leaves(&mut self) -> Got<()> {
         self.screen.focus(self.a.number)?;
         self.a
             .hears("the window's focus", |t| t == Told::Focus(true))?;

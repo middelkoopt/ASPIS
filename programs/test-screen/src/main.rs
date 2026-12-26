@@ -17,6 +17,7 @@
 //! | `draw` | The picture, which then stays |
 //! | `wait` | Opens the screen and makes a window, but no root document |
 //! | `busy` | The picture, then the whole screen in one color after the other without a pause, and then the kernel panics |
+//! | `flood` | The attention key 20 times, while three clients ask for as much as they can ([`flood`]) |
 //! | `hold` | The picture, which it goes on changing, and draws again after its server's restart ([`hold`]) |
 //! | `large` | The same picture, with a batch of exactly 64 KiB for the first window, and then one that is 64 octets longer |
 //!
@@ -35,12 +36,14 @@ compile_error!("test-screen is a test program: `cargo xtask boot-test` builds it
 
 extern crate alloc;
 
+mod flood;
 mod hold;
 mod look;
 mod ops;
 mod picture;
 mod screen;
 mod surface;
+mod threads;
 
 use alloc::vec;
 
@@ -48,7 +51,8 @@ use aspis_call::MAX_INLINE;
 use aspis_display_svg::batch;
 use aspis_display_svg::limits::BATCH;
 use aspis_driver::{Process, now_ms, say, sleep_ms, stay};
-use aspis_rt::heap::{Arenas, Clearing, ThreadPointer};
+use aspis_rt::heap::crossing::{Crossing, Sizes, total};
+use aspis_rt::heap::{Clearing, ThreadPointer};
 use aspis_rt::start::Start;
 use aspis_svg::{Kind as Element, Op};
 
@@ -57,10 +61,24 @@ use picture::{FREE, Picture, window};
 use screen::{Kind, Screen};
 use surface::{Got, Surface, fill};
 
-const HEAP_OCTETS: usize = 1 << 20;
+/// The arenas of the heap: the main thread's, and those of the threads that
+/// `flood` starts.
+pub const MAIN_ARENA: usize = 0;
+pub const PICTURES_ARENA: usize = 1;
+pub const BATCHES_ARENA: usize = 2;
+pub const TEXTS_ARENA: usize = 3;
+const ARENAS: usize = 4;
+
+struct Rooms;
+
+impl Sizes<ARENAS> for Rooms {
+    const OCTETS: [usize; ARENAS] = [1 << 20, 64 << 10, 1 << 20, 64 << 10];
+    const TOUCHED: [bool; ARENAS] = [false; ARENAS];
+}
 
 #[global_allocator]
-static HEAP: Clearing<Arenas<ThreadPointer, HEAP_OCTETS, 0>> = Clearing::new(Arenas::new());
+static HEAP: Clearing<Crossing<ThreadPointer, Rooms, ARENAS, { total::<Rooms, ARENAS>() }>> =
+    Clearing::new(Crossing::new());
 
 /// Room for the batches of the picture.
 const ROOM: usize = 8 << 10;
@@ -83,10 +101,11 @@ fn main(start: &mut Start<'_>) -> u64 {
 aspis_rt::entry!(main);
 
 fn run(p: &mut Process<'_, '_>) -> u64 {
-    assert!(HEAP.inner().claim().is_some(), "no heap");
+    assert!(HEAP.inner().claim(MAIN_ARENA), "no heap");
     match p.text("does") {
         "draw" => draw::<ROOM>(p, |_, w| w.draws(&window(0)).map(|_| ())),
         "busy" => busy(p),
+        "flood" => flood::flood(p),
         "hold" => hold::hold(p),
         "large" => draw::<WIDE>(p, large),
         "wait" => wait(p),

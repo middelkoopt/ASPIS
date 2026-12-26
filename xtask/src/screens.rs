@@ -159,6 +159,40 @@ pub fn large(p: &Ppm) -> Judged {
     stand_ins(p, true)
 }
 
+/// The picture while the pad is up: the root document with nothing of any
+/// client's, nor the console.
+pub fn the_pad(p: &Ppm) -> Judged {
+    let mut want = vec![(look::BAR, None), (look::PAD, Some(look::PAD_COLOR))];
+    for [x, y, w, h] in look::WINDOWS {
+        let edge = look::EDGE;
+        let frame = [x - edge, y - edge, w + 2 * edge, h + 2 * edge];
+        want.push((frame, Some(look::FRAME)));
+    }
+    if (p.width, p.height) != (1024, 768) {
+        return Err(format!("a screen of {}x{}", p.width, p.height));
+    }
+    has_text(
+        p,
+        "the bar's text",
+        [0, 0, 400, look::BAR[3]],
+        look::BAR_COLOR,
+    )?;
+    let inside = |x: usize, y: usize, [left, top, w, h]: Rect| {
+        let (x, y) = (x as u32, y as u32);
+        (left..left + w).contains(&x) && (top..top + h).contains(&y)
+    };
+    for y in 0..p.height {
+        for (x, is) in p.row(y).iter().enumerate() {
+            let part = want.iter().find(|(at, _)| inside(x, y, *at));
+            let color = part.map_or(Some(look::GROUND), |(_, color)| *color);
+            if color.is_some_and(|c| c != *is) {
+                return Err(format!("{is:02x?} beside the pad, at {x},{y}"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The strip of `hold`: the cells that this lap has painted, and then those of
 /// the lap before. A cell between others of the other color is a change that
 /// never came to the screen.
@@ -175,6 +209,11 @@ fn strip(p: &Ppm) -> Judged {
         0 | 1 => Ok(()),
         _ => Err(format!("a change of the strip is missing: {laps:?}")),
     }
+}
+
+/// That of `screen-flood`.
+pub fn the_pad_in_a_flood(run: &Path) -> Judged {
+    the_pad(&read(run, "pad.ppm")?)
 }
 
 /// The pictures of the run `screen-restarts`: at first, after each restart, and
@@ -277,6 +316,32 @@ mod tests {
             assert!(stand_ins(&p.picture(), false).is_err(), "{x} {y}");
         }
         assert!(stand_ins(&Paint(vec![look::GROUND; WIDTH]).picture(), false).is_err());
+    }
+
+    #[test]
+    fn nothing_of_a_clients_is_beside_the_pad() {
+        let locked = || {
+            let mut p = Paint(vec![look::GROUND; WIDTH * 768]);
+            p.rect(look::BAR, look::BAR_COLOR);
+            p.rect([8, 10, 20, 8], look::TEXT);
+            for [x, y, w, h] in look::WINDOWS {
+                p.rect([x - 4, y - 4, w + 8, h + 8], look::FRAME);
+            }
+            p
+        };
+        assert!(the_pad(&locked().picture()).is_err());
+        let up = || {
+            let mut p = locked();
+            p.rect(look::PAD, look::PAD_COLOR);
+            p
+        };
+        assert_eq!(the_pad(&up().picture()), Ok(()));
+        for (x, y) in [(0, 767), (700, 200), (400, 350), (500, 50)] {
+            let mut p = up();
+            p.rect([x, y, 1, 1], [9, 9, 200]);
+            assert!(the_pad(&p.picture()).is_err(), "{x} {y}");
+        }
+        assert!(the_pad(&right().picture()).is_err());
     }
 
     #[test]
