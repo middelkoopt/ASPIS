@@ -336,8 +336,8 @@ fn administrators_ask_and_change_nodes_certify_and_nobody_else_does_anything() {
         }
     }
     // `pass_on` is for whoever holds a grant, and the CA for nodes. The
-    // registry has bind grants, and a directory and the realm's people are
-    // for nobody yet. What the policy decision point says to managers besides
+    // registry has bind grants, and a directory, the realm's people and its
+    // nodes are for nobody yet. What the policy decision point says to managers besides
     // its decisions is for those with a bind grant, whom no policy names. No
     // other type of object is there to ask about.
     let rest: Vec<_> = asked.difference(&want).cloned().collect();
@@ -361,10 +361,15 @@ fn administrators_ask_and_change_nodes_certify_and_nobody_else_does_anything() {
         "remove",
         "wait_points",
     ];
+    let of_a_node = [
+        "clock", "logs", "network", "servers", "set_time", "shutdown", "time",
+    ];
     let others = [
         on("aspis::ca", "aspis.ca/1", &["enroll", "renew"]),
         on("aspis::ca", "aspis.catalog/1", &["discover"]),
         on("aspis::directory", "aspis.catalog/1", &["discover"]),
+        on("aspis::node", "aspis.catalog/1", &["discover"]),
+        on("aspis::node", "aspis.node/1", &of_a_node),
         on("aspis::pdp", "aspis.pdp/1", &for_managers),
         on("aspis::people", "aspis.catalog/1", &["discover"]),
         on(

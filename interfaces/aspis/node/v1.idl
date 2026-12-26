@@ -1,0 +1,249 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+edition 2026;
+
+//! What a person may ask of a node, and do with it: the date and the clock, the
+//! network, its servers, its log and its end.
+//!
+//! **The node manager serves it, and asks others for each answer.** No person
+//! gets a session with the root server, the time service, the IP server or the
+//! kernel's log. The node manager has those sessions. It checks each person
+//! with their token at the policy decision point (ADR 0099, rules 24 to 28).
+//!
+//! It has one object, this node. The groups follow the shell's commands, since
+//! a person is allowed or refused by group:
+//!
+//! | Group | For | Asks |
+//! |---|---|---|
+//! | `time` | `date` | [aspis.time/1.status] |
+//! | `set_time` | `calendar` | [aspis.time.control/1.clock] and its `confirm` |
+//! | `network` | `netstat` | [aspis.net.udp/1.state] |
+//! | `servers` | `pst` | [aspis.status/1.entries] |
+//! | `logs` | `logs` | the kernel's log ring |
+//! | `shutdown` | `shut` | [aspis.root/1.shutdown] |
+//!
+//! **`set_time` doesn't include `time`,** and none of them another. Who may do
+//! two things needs both groups.
+//!
+//! C39a writes and serves it. It stays unpublished until the shell's commands
+//! have used it.
+//!
+//! It is [local], since `at` in `clock` and `set_time` is a value of the
+//! node's virtual count (ADR 0051, rule 5). So nobody reaches it from another
+//! node yet.
+//!
+//! Its object ID is `reserved(0x0238)`, its number in ADR 0070's well-known
+//! table (rule 5).
+
+use aspis.log/1.0.{level};
+use aspis.net.udp/1.0.{own_address, ip};
+use aspis.root/1.0.{kind, reason};
+use aspis.status/1.0.{server_kind, server_state};
+use aspis.time/1.0.{state};
+use aspis.time.control/1.0.{problem, store_state};
+use aspis.time.date/1.0.{date};
+
+[
+    id(aspis.node),
+    object_id(reserved(0x0238)),
+    version(1.0),
+    local,
+    groups(time, set_time, network, servers, logs, shutdown)
+]
+interface node {
+    /// Most servers in one answer.
+    const max_servers: u32 = 16;
+    /// The longest name of a server, in octets: a boot manifest's longest.
+    const max_name: u32 = 32;
+    /// The longest `note` and `ended`, in octets.
+    const max_note: u32 = 96;
+    /// Most of the node's own addresses.
+    const max_addresses: u32 = 9;
+    /// Most name servers.
+    const max_dns: u32 = 3;
+    /// Most lines of the log in one answer. It has fewer if they are long.
+    const max_lines: u32 = 32;
+    /// The longest line of the log, in octets: the kernel's longest.
+    const max_text: u32 = 1024;
+    /// Most lines that one search gives, over all its answers.
+    const max_last: u32 = 10000;
+
+    /// A node. A realm's policies name the type, and may name a single node by
+    /// its object ID, which is `0xf000` under its authority.
+    [type(aspis.node), implements(aspis.node/1)]
+    object node {
+    }
+
+    /// The time is before this ASPIS was built.
+    [refused]
+    error before_build = 1 { build: date };
+
+    /// The time is before the clock's floor, which somebody vouched for
+    /// already. `set_time` goes back if `go_back` says so.
+    [refused]
+    error before_floor = 2 { floor: date };
+
+    /// `at` is in the future, or over an hour ago.
+    [refused]
+    error bad_moment = 3;
+
+    /// The time service still reads what it stored. That takes 120 s at most.
+    [refused, retry(later)]
+    error loading = 4;
+
+    /// The node's clock moved since `at`, as when the machine sleeps.
+    [refused]
+    error clock_moved = 5;
+
+    /// Another shutdown runs already, and goes on. It is this one.
+    [refused]
+    error under_way = 6 { kind: kind, reason: reason };
+
+    /// The node has no date, so it can't tell which lines are newer than
+    /// `since`.
+    [refused, retry(later)]
+    error no_date = 7;
+
+    /// The server of the node's that knows it, or does it, gave no answer that
+    /// says how it went. What was asked of it may have been done.
+    error no_answer = 8;
+
+    /// How sure the node is of the date, and the date if it has one. As
+    /// [aspis.time/1.status] says it.
+    [group(time), readonly, idempotent]
+    @1 time() -> (
+        state: state,
+        time: date?,
+        uncertainty: u64?,
+        floor: date,
+    ) error(no_answer);
+
+    /// What to show somebody who sets the clock, and what became of it. As
+    /// [aspis.time.control/1.clock] says it.
+    ///
+    /// - `time` is what the hardware clock said last, and `at` the count then.
+    ///   Without a reading, `time` is absent and `at` is the count now.
+    /// - `trusted` says whether somebody vouched for that clock.
+    /// - `problem` says why its last reading wasn't taken, if it wasn't.
+    /// - `durable` reaches the number that `set_time` gave once its time is on
+    ///   the disk. `store` says why it isn't.
+    [group(set_time), readonly, idempotent]
+    @2 clock() -> (
+        time: date?,
+        at: u64,
+        trusted: bool,
+        problem: problem?,
+        store: store_state,
+        confirmed: u64,
+        durable: u64,
+    ) error(no_answer);
+
+    /// Vouches that it was `time` at the count `at`.
+    ///
+    /// **A time before the floor is refused with `before_floor`, unless
+    /// `go_back` is true.** Whoever asks a person sends it only after a second
+    /// question, which names that floor: the clock then goes back, and dates
+    /// that were given since lie in the future.
+    ///
+    /// The answer is the number that `clock` shows as `confirmed`, and later as
+    /// `durable`.
+    [group(set_time)]
+    @3 set_time(time: date, at: u64, go_back: bool) -> (number: u64)
+        error(before_build, before_floor, bad_moment, loading, clock_moved, no_answer);
+
+    /// The link, the node's own addresses, and its name servers. As
+    /// [aspis.net.udp/1.state] says it. An address has 16 octets, and that is
+    /// room for one of IPv4 in its mapped form (RFC 4291, section 2.5.5.2).
+    [group(network), readonly, idempotent]
+    @4 network() -> (
+        link_up: bool,
+        addresses: seq<own_address, max_addresses>,
+        dns: seq<ip, max_dns>,
+    ) error(no_answer);
+
+    /// One of the node's servers.
+    struct server {
+        /// The server's name.
+        name: string<max_name>,
+        /// Whether it is a server or a program.
+        kind: server_kind,
+        /// How it is doing.
+        state: server_state,
+        /// Since when it is in this state.
+        ///
+        /// Absent if the node has no date.
+        since: date?,
+        /// What it waits for, or why it ended.
+        note: string<max_note>?,
+        /// Which run of it this is, counted from 1.
+        ///
+        /// 0 if it had none.
+        run: u16,
+        /// How often it was started again.
+        restarts: u16,
+        /// How its last run ended.
+        ended: string<max_note>?,
+    }
+
+    /// The servers from the place `from` on, in the order in which they start,
+    /// which is the same as long as the node runs. The first place is 0.
+    /// `next` is the place to go on from, and absent at the end.
+    [group(servers), readonly, idempotent]
+    @5 servers(from: u16) -> (servers: seq<server, max_servers>, next: u16?)
+        error(no_answer);
+
+    /// A line of the log.
+    struct line {
+        /// When it was written, if the node had a date.
+        time: date?,
+        /// How bad it is.
+        level: level,
+        /// Who wrote it: a server, or the kernel.
+        writer: string<max_name>,
+        /// What it says.
+        text: string<max_text>,
+    }
+
+    /// Where a search goes on. It is what `logs` gave, and means nothing to the
+    /// caller. Any other value is no error, but may skip lines, or give some
+    /// twice.
+    [closed]
+    struct place {
+        /// The position in the ring after which to go on.
+        after: u64,
+        /// The position at which the search ends.
+        until: u64,
+    }
+
+    /// The newest `last` lines of the kernel's log ring that fit, oldest first.
+    ///
+    /// - `writer` is a server's name or `kernel`, and `level` the least bad
+    ///   level. `since` leaves out what was written earlier. Without one of
+    ///   them, every line fits.
+    /// - `next` is where to go on. Send it as `from`, with the same writer,
+    ///   level and date. It is absent at the end. Lines that were written after
+    ///   the first question aren't shown.
+    /// - `last` counts for the first question alone. 0 gives nothing, and more
+    ///   than `max_last` counts as that.
+    /// - `lost` is how many lines were overwritten while the search ran, and so
+    ///   aren't shown. Any of them might have fitted.
+    ///
+    /// The ring holds the newest lines since the node started, and nothing from
+    /// before.
+    [group(logs), readonly]
+    @6 logs(
+        last: u16,
+        writer: string<max_name>?,
+        level: level?,
+        since: date?,
+        from: place?,
+    ) -> (lines: seq<line, max_lines>, next: place?, lost: u64)
+        error(no_date, no_answer);
+
+    /// Shuts the node down in order: `off` turns its power off, and `reset`
+    /// starts it again. An answer means that it has begun, and nothing takes it
+    /// back. The root server hears that a person asked, and the node manager's
+    /// log says who.
+    [group(shutdown)]
+    @7 shutdown(kind: kind) error(under_way, no_answer);
+}

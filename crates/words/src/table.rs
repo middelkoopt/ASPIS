@@ -277,8 +277,6 @@ pub struct Call {
     /// Such as `aspis.directory/1`.
     pub interface: &'static str,
     pub methods: &'static [&'static str],
-    /// The interface that passes it on, if the shell can't ask itself.
-    pub through: Option<&'static str>,
     /// Whether the interface is in the tree. If it isn't, the build doesn't
     /// look for it.
     pub is_there: bool,

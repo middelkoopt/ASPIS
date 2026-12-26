@@ -5,8 +5,8 @@
 
 use aspis_object_id::{Class, ObjectId, Random, Uuid, well_known};
 use aspis_policy::roles::{
-    CERTIFICATE_AUTHORITY, LAST, Managed, POLICY_SERVICE, PROVIDER, REGISTRY, Role, Roles, SHIPPED,
-    TYPES,
+    CERTIFICATE_AUTHORITY, LAST, Managed, NODE_MANAGER, POLICY_SERVICE, PROVIDER, REGISTRY, Role,
+    Roles, SHIPPED, TYPES,
 };
 use idl_rt::names::is_name;
 
@@ -28,7 +28,7 @@ fn id(n: u64, class: Class) -> Option<ObjectId> {
     Some(ObjectId::from_parts(Uuid::MAX, n, 0, class, random))
 }
 
-/// **Four rows ship, and no test's.** Whoever adds one changes this test.
+/// **Five rows ship, and no test's.** Whoever adds one changes this test.
 #[test]
 fn what_ships() {
     let one = |name, id| [Managed { name, id: Some(id) }];
@@ -36,14 +36,16 @@ fn what_ships() {
     let ca = one("aspis.ca", well_known::ca_type());
     let registry = one("aspis.registry", well_known::registry_type());
     let people = one("aspis.people", well_known::people_type());
+    let node = one("aspis.node", well_known::node_type());
     let rows = [
         row(POLICY_SERVICE, &policy),
         row(CERTIFICATE_AUTHORITY, &ca),
         row(REGISTRY, &registry),
         row(PROVIDER, &people),
+        row(NODE_MANAGER, &node),
     ];
     assert_eq!(SHIPPED.rows(), rows);
-    assert_eq!(rows.map(|row| row.number), [1, 2, 3, 4]);
+    assert_eq!(rows.map(|row| row.number), [1, 2, 3, 4, 6]);
     // It is a table that `new` takes, and each type is a name.
     assert_eq!(Roles::new(SHIPPED.rows()), Some(SHIPPED));
     let mut types = SHIPPED.rows().iter().flat_map(|row| row.types);

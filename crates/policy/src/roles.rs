@@ -47,6 +47,10 @@ pub const REGISTRY: u32 = 3;
 /// accounts.
 pub const PROVIDER: u32 = 4;
 
+/// The node manager (C39a), which asks before it tells a person something of
+/// the node, or does it. 5 is kept for the name service.
+pub const NODE_MANAGER: u32 = 6;
+
 /// An object type whose objects a role's holder manages.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Managed<'a> {
@@ -120,6 +124,15 @@ pub const SHIPPED: Roles<'static> = Roles(&[
         types: &[Managed {
             name: "aspis.people",
             id: Some(well_known::people_type()),
+        }],
+        may_search: false,
+        may_place: false,
+    },
+    Role {
+        number: NODE_MANAGER,
+        types: &[Managed {
+            name: "aspis.node",
+            id: Some(well_known::node_type()),
         }],
         may_search: false,
         may_place: false,

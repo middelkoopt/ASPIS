@@ -183,13 +183,14 @@ Claude drafted this record from the options set out for the project owner, who a
    | 0x0235 | reserved | interface | interface | `aspis.pad` | A pad of dm's, for the program that runs in it: its lines, what a person types there, and for a shell the person's sessions ([0011](0011-dm-window-system.md)). C46a writes it |
    | 0x0236 | reserved | interface | interface | `aspis.login` | Logging in with a name and a passphrase, and what a session is asked ([0099](0099-the-token-profile-and-login.md), rules 15 to 21, proposed). C38 writes it |
    | 0x0237 | reserved | interface | interface | `aspis.people` | The realm's people, their accounts and their logins ([0099](0099-the-token-profile-and-login.md), proposed). C38 writes it |
-   | 0x0238–0x0fff | reserved | interface | spare | — | System interfaces |
+   | 0x0238 | reserved | interface | interface | `aspis.node` | What a person may ask of a node, and do with it. C39a writes it |
+   | 0x0239–0x0fff | reserved | interface | spare | — | System interfaces |
    | 0x1000 | reserved | type | type | — | Built-in types, such as `aspis.file` and `aspis.principal` |
    | 0x1001 | reserved | type | type | — | The type `aspis.directory` ([0078](0078-the-realm-namespace-and-path-resolution.md)). It has the name of the interface `0x0210`, so the Name column leaves it out: a name there belongs to one number |
    | 0x1002 | reserved | type | type | — | The type `aspis.policy`, of the policy service and what it keeps ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 3, proposed). It has the name of the interface `0x021f`, so the Name column leaves it out too |
    | 0x1003 | reserved | type | type | — | The type `aspis.ca`, of the realm's certificate authority for calls between nodes ([0095](0095-admission-enrollment-and-the-rpc-ca.md), proposed). It has the name of the interface `0x0220`, so the Name column leaves it out too |
    | 0x1004 | reserved | type | type | — | The type `aspis.registry`, of the realm's registry ([0095](0095-admission-enrollment-and-the-rpc-ca.md), proposed). It has the name of the interface `0x0221`, so the Name column leaves it out too |
-   | 0x1005 | reserved | type | type | — | Built-in types |
+   | 0x1005 | reserved | type | type | — | The type `aspis.node`, of the realm's nodes. It has the name of the interface `0x0238`, so the Name column leaves it out too |
    | 0x1006 | reserved | type | type | — | The type `aspis.people`, of the realm's people and their accounts ([0099](0099-the-token-profile-and-login.md), proposed). It has the name of the interface `0x0237`, so the Name column leaves it out too |
    | 0x1007–0x1fff | reserved | type | type | — | Built-in types |
    | 0x2000–0x7fff | — | — | unassigned | — | |

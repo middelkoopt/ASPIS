@@ -48,7 +48,7 @@ const STALENESS_S: u32 = 600;
 /// The schema's fragments: those that the policies that ship are about, the
 /// one of the clients' things, and those of the types that the first one
 /// names, without which the schema doesn't join.
-pub const FRAGMENTS: [&str; 7] = [
+pub const FRAGMENTS: [&str; 8] = [
     include_str!("../../../interfaces/aspis/pdp/v1.cedarschema"),
     include_str!("../../../interfaces/aspis/directory/v1.cedarschema"),
     include_str!("../../../interfaces/aspis/policy/v1.cedarschema"),
@@ -56,6 +56,7 @@ pub const FRAGMENTS: [&str; 7] = [
     include_str!("../../../interfaces/aspis/ca/v1.cedarschema"),
     include_str!("../../../interfaces/aspis/registry/v1.cedarschema"),
     include_str!("../../../interfaces/aspis/people/v1.cedarschema"),
+    include_str!("../../../interfaces/aspis/node/v1.cedarschema"),
 ];
 
 /// A tree's records. It has no revoked branch.

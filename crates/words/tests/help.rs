@@ -124,8 +124,9 @@ fn errors() {
     let dlt = of("dlt");
     assert!(dlt.contains(&"not_empty") && !dlt.contains(&"entry_exists"));
     assert!(of("crd").contains(&"entry_exists"));
-    assert_eq!(of("pst"), system);
-    assert_eq!(of("shut"), [&["under_way"], &system[..]].concat());
+    assert_eq!(of("pst"), [&["no_answer"], &system[..]].concat());
+    let shut = ["under_way", "no_answer"];
+    assert_eq!(of("shut"), [&shut, &system[..]].concat());
     for name in ["srf", "help", "stcode"] {
         assert!(of(name).is_empty());
     }

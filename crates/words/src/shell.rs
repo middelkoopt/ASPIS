@@ -13,8 +13,9 @@
 use crate::{limits, table::*, taste};
 
 /// The interface of the node manager, which has the sessions with the node's
-/// own servers and asks the policy about each person.
-const NODE: Option<&str> = Some("aspis.node/1");
+/// own servers and asks the policy about each person. No person gets one of
+/// those.
+const NODE: &str = "aspis.node/1";
 
 /// The levels of a log's lines, from the least to the worst.
 pub const LEVELS: &[&str] = &["debug", "info", "notice", "warning", "error", "panic"];
@@ -25,7 +26,6 @@ const fn call(interface: &'static str, methods: &'static [&'static str]) -> Call
     Call {
         interface,
         methods,
-        through: None,
         is_there: true,
     }
 }
@@ -360,10 +360,7 @@ const COMMANDS: &[Command] = &[
                 ..OPTION
             },
         ],
-        calls: &[Call {
-            through: NODE,
-            ..call("aspis.time/1", &["status"])
-        }],
+        calls: &[call(NODE, &["time"])],
         examples: &["date", "date -a"],
         ..COMMAND
     },
@@ -382,10 +379,7 @@ const COMMANDS: &[Command] = &[
             more: false,
         },
         changes: true,
-        calls: &[Call {
-            through: NODE,
-            ..call("aspis.time.control/1", &["clock", "confirm"])
-        }],
+        calls: &[call(NODE, &["clock", "set_time"])],
         look: Look::With("date -a"),
         examples: &[
             "calendar 2026-12-24 14:05:00",
@@ -421,10 +415,7 @@ const COMMANDS: &[Command] = &[
                 },
             ],
         }],
-        calls: &[Call {
-            through: NODE,
-            ..call("aspis.net.udp/1", &["state"])
-        }],
+        calls: &[call(NODE, &["network"])],
         examples: &["netstat", "netstat -col value,state | fpat -x preferred"],
         ..COMMAND
     },
@@ -452,62 +443,59 @@ const COMMANDS: &[Command] = &[
                 Column {
                     name: "name",
                     holds: Holds::Name,
-                    means: Means::Item("aspis.status/1.entry.name"),
+                    means: Means::Item("aspis.node/1.server.name"),
                     ..COLUMN
                 },
                 Column {
                     name: "state",
                     holds: Holds::Word,
-                    means: Means::Item("aspis.status/1.entry.state"),
+                    means: Means::Item("aspis.node/1.server.state"),
                     ..COLUMN
                 },
                 Column {
                     name: "since",
                     may_lack: true,
                     holds: Holds::Time,
-                    means: Means::Item("aspis.status/1.entry.since"),
+                    means: Means::Item("aspis.node/1.server.since"),
                     ..COLUMN
                 },
                 Column {
                     name: "note",
                     may_lack: true,
-                    means: Means::Item("aspis.status/1.entry.note"),
+                    means: Means::Item("aspis.node/1.server.note"),
                     ..COLUMN
                 },
                 Column {
                     name: "kind",
                     shown: Shown::WithAll,
                     holds: Holds::Word,
-                    means: Means::Item("aspis.status/1.entry.kind"),
+                    means: Means::Item("aspis.node/1.server.kind"),
                     ..COLUMN
                 },
                 Column {
                     name: "run",
                     shown: Shown::WithAll,
                     holds: Holds::Number,
-                    means: Means::Item("aspis.status/1.entry.run"),
+                    means: Means::Item("aspis.node/1.server.run"),
                     ..COLUMN
                 },
                 Column {
                     name: "restarts",
                     shown: Shown::WithAll,
                     holds: Holds::Number,
-                    means: Means::Item("aspis.status/1.entry.restarts"),
+                    means: Means::Item("aspis.node/1.server.restarts"),
                     ..COLUMN
                 },
                 Column {
                     name: "ended",
                     shown: Shown::WithAll,
                     may_lack: true,
-                    means: Means::Item("aspis.status/1.entry.ended"),
+                    means: Means::Item("aspis.node/1.server.ended"),
                     ..COLUMN
                 },
             ],
         }],
-        calls: &[Call {
-            through: NODE,
-            ..call("aspis.status/1", &["entries"])
-        }],
+        calls: &[call(NODE, &["servers"])],
         examples: &["pst -s", "pst -s -col name,state | fpat -x running"],
         ..COMMAND
     },
@@ -586,12 +574,7 @@ const COMMANDS: &[Command] = &[
                 },
             ],
         }],
-        // The node manager reads the kernel's log ring. The errors of that call
-        // are its own matter, and no person sees them.
-        calls: &[Call {
-            through: NODE,
-            ..call("aspis.kernel.log_ring/1", &[])
-        }],
+        calls: &[call(NODE, &["logs"])],
         examples: &[
             "logs storage -last 50",
             "logs -level warning -since 14:00 | fpat -i network",
@@ -675,10 +658,7 @@ const COMMANDS: &[Command] = &[
             },
         ],
         changes: true,
-        calls: &[Call {
-            through: NODE,
-            ..call("aspis.root/1", &["shutdown"])
-        }],
+        calls: &[call(NODE, &["shutdown"])],
         examples: &["shut", "shut -r"],
         ..COMMAND
     },
@@ -904,24 +884,32 @@ const SAYS: &[(&str, &str)] = &[
         "The server isn't ready yet. It may work later.",
     ),
     (
-        "aspis.time.control/1.before_build",
+        "aspis.node/1.before_build",
         "The time is before this ASPIS was built.",
     ),
     (
-        "aspis.time.control/1.before_floor",
+        "aspis.node/1.before_floor",
         "The time is before one that somebody vouched for already.",
     ),
     (
-        "aspis.time.control/1.bad_moment",
+        "aspis.node/1.bad_moment",
         "The answer came too long after the question. Ask again.",
     ),
     (
-        "aspis.time.control/1.loading",
+        "aspis.node/1.loading",
         "The node still reads what it knows of the time. That takes 2 minutes at most.",
     ),
     (
-        "aspis.time.control/1.clock_moved",
+        "aspis.node/1.clock_moved",
         "The node's clock moved meanwhile, as when the machine sleeps. Ask again.",
+    ),
+    (
+        "aspis.node/1.no_date",
+        "The node has no date, so it can't tell which lines are that new.",
+    ),
+    (
+        "aspis.node/1.no_answer",
+        "A server that this needs gave no answer.",
     ),
     (
         "aspis.people/1.not_now",
@@ -932,7 +920,7 @@ const SAYS: &[(&str, &str)] = &[
         "Only a person who is logged in can ask this.",
     ),
     (
-        "aspis.root/1.under_way",
+        "aspis.node/1.under_way",
         "Another shutdown runs already, and goes on.",
     ),
     // The system errors, which every call can end with.

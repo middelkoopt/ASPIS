@@ -193,6 +193,13 @@ fn rows_are_consistent() {
             0x0221,
         ),
         (
+            well_known::NODE_TYPE,
+            0x1005,
+            well_known::node_type(),
+            "aspis.node",
+            0x0238,
+        ),
+        (
             well_known::PEOPLE_TYPE,
             0x1006,
             well_known::people_type(),
@@ -229,6 +236,7 @@ fn rows_are_consistent() {
     assert_eq!(well_known::name_of(0x0235), Some("aspis.pad"));
     assert_eq!(well_known::name_of(0x0236), Some("aspis.login"));
     assert_eq!(well_known::name_of(0x0237), Some("aspis.people"));
+    assert_eq!(well_known::name_of(0x0238), Some("aspis.node"));
     assert_eq!(well_known::name_of(0x0004), Some("aspis.rpc.node"));
     assert_eq!(well_known::name_of(0x022c), Some("aspis.rpc.peers"));
     assert_eq!(well_known::name_of(0x022d), Some("aspis.keys.root"));
@@ -250,7 +258,7 @@ fn rows_are_consistent() {
     assert_eq!(well_known::name_of(0x0224), Some("aspis.tree.record"));
     assert_eq!(well_known::name_of(0x0228), Some("aspis.time.control"));
     assert_eq!(well_known::name_of(0x0229), Some("aspis.time.date"));
-    for (first, last) in [(0x0230, 0x0230), (0x0238, 0x0fff)] {
+    for (first, last) in [(0x0230, 0x0230), (0x0239, 0x0fff)] {
         assert_eq!(well_known::lookup(first).usage, Use::Spare, "{first:#06x}");
         assert_eq!(well_known::lookup(first).last, last);
     }

@@ -223,14 +223,13 @@ fn the_columns_are_those_of_the_lock() {
     assert_eq!(LOCK, now, "columns.lock would be:\n{now}");
 }
 
-/// What stands in the rows only until somebody builds the interface: C74's third
-/// step has the servers' states, L2 the people, L8 the node manager, and dm 4
-/// the pads. Whoever builds one finds its rows by this test.
+/// What stands in the rows only until somebody builds the interface: dm 4 the
+/// pads. Whoever builds one finds its rows by this test.
 #[test]
 fn what_waits_for_others() {
     let mut texts = BTreeSet::new();
     let mut calls = BTreeSet::new();
-    let mut through = BTreeSet::new();
+    let mut of_the_node = BTreeSet::new();
     for command in SHELL.commands {
         for column in command.prints.iter().flat_map(|rows| rows.columns) {
             if let Means::Until(interface, _) = column.means {
@@ -241,25 +240,35 @@ fn what_waits_for_others() {
             if !call.is_there {
                 calls.insert((command.name, call.interface));
             }
-            through.extend(call.through.map(|node| (command.name, node)));
+            if call.interface == "aspis.node/1" {
+                of_the_node.insert(command.name);
+            }
         }
     }
     let texts: Vec<_> = texts.into_iter().collect();
     assert_eq!(texts, []);
     let calls: Vec<_> = calls.into_iter().collect();
     assert_eq!(calls, []);
-    let through: Vec<&str> = through.iter().map(|(command, _)| *command).collect();
-    assert_eq!(
-        through,
-        ["calendar", "date", "logs", "netstat", "pst", "shut"]
-    );
-    assert!(
-        SHELL
-            .commands
-            .iter()
-            .flat_map(|c| c.calls)
-            .all(|c| c.through.is_none_or(|n| n == "aspis.node/1"))
-    );
+    let of_the_node: Vec<_> = of_the_node.into_iter().collect();
+    let all = ["calendar", "date", "logs", "netstat", "pst", "shut"];
+    assert_eq!(of_the_node, all);
+}
+
+/// The shell asks the managers that check a person, and none of the servers
+/// behind the node manager.
+#[test]
+fn whom_the_commands_ask() {
+    let calls = SHELL.commands.iter().flat_map(|c| c.calls);
+    let asked: BTreeSet<_> = calls.map(|call| call.interface).collect();
+    let managers = [
+        "aspis.base/1",
+        "aspis.collection/1",
+        "aspis.directory/1",
+        "aspis.node/1",
+        "aspis.pad/1",
+        "aspis.people/1",
+    ];
+    assert_eq!(asked.into_iter().collect::<Vec<_>>(), managers);
 }
 
 /// `-level` counts by the levels of a log, in the order of their numbers there.

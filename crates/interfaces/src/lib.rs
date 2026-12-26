@@ -67,7 +67,9 @@
 //! of keyboards and pointers push what happened; C46a's `aspis.pad`,
 //! `[local]`, through which a program writes into its window of dm's and
 //! gets what is typed there (ADR 0011); C39a's `aspis.status`, `[local]`,
-//! through which the root server says how each server is doing; the `[local]`
+//! through which the root server says how each server is doing, and
+//! `aspis.node`, `[local]`, through which a person asks a node for its date,
+//! network, servers and log, sets its clock and shuts it down; the `[local]`
 //! interfaces of messages the kernel sends (`aspis.kernel.fault`,
 //! `aspis.kernel.pager` and `aspis.kernel.memory_request`); and C17a's
 //! `[kernel]` interfaces, one

@@ -352,6 +352,8 @@ pub const INTERFACES: &[RepoInterface] = &[
     repo_interface!("aspis.net.link", "interfaces/aspis/net/link", 1, [0]),
     // A node's UDP, `[local]` (C75).
     repo_interface!("aspis.net.udp", "interfaces/aspis/net/udp", 1, [0]),
+    // What a person asks of a node, `[local]` (C39a).
+    repo_interface!("aspis.node", "interfaces/aspis/node", 1, [0]),
     // A pad of dm's, for its program, `[local]` (C46a).
     repo_interface!("aspis.pad", "interfaces/aspis/pad", 1, [0]),
     // Why a pager can't supply a page, which every pager-backed object's

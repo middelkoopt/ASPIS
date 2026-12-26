@@ -67,7 +67,6 @@ fn with_call(
     let call = Call {
         interface,
         methods,
-        through: None,
         is_there: true,
     };
     let command = Command {
@@ -145,7 +144,7 @@ fn the_same_files_give_the_same_texts() {
     let all = |interfaces: &mut texts::Interfaces| texts::texts(&SHELL, interfaces).unwrap();
     let (mut one, mut two) = (interfaces(), interfaces());
     // Another order of reading.
-    two.get("aspis.root/1").unwrap();
+    two.get("aspis.people/1").unwrap();
     let (first, second) = (all(&mut one), all(&mut two));
     let code = texts::rust(&first);
     assert_eq!(code, texts::rust(&second));

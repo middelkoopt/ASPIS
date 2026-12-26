@@ -209,6 +209,9 @@ pub const CA_TYPE: u16 = 0x1003;
 /// The built-in type `aspis.registry`, whose one object is the realm's
 /// registry (ADR 0095, proposed).
 pub const REGISTRY_TYPE: u16 = 0x1004;
+/// The built-in type `aspis.node`, whose objects are a realm's nodes, each
+/// under its own [`NODE`].
+pub const NODE_TYPE: u16 = 0x1005;
 /// The built-in type `aspis.people`, whose one object stands for the people,
 /// groups and accounts of a realm (ADR 0099, proposed).
 pub const PEOPLE_TYPE: u16 = 0x1006;
@@ -268,6 +271,10 @@ pub const LOGIN: u16 = 0x0236;
 /// `aspis.people`, a realm's people and their accounts (ADR 0099, proposed).
 /// C38 names it. The type of the same name is [`PEOPLE_TYPE`].
 pub const PEOPLE: u16 = 0x0237;
+/// `aspis.node`, what a person may ask of a node and do with it. C39a names
+/// it. The type of the same name is [`NODE_TYPE`], and [`NODE`] is an object
+/// of that type.
+pub const NODE_INTERFACE: u16 = 0x0238;
 /// The catalog object, a node service (ADR 0028, rule 3).
 pub const CATALOG: u16 = 0x8000;
 /// The entropy service, a node service.
@@ -512,13 +519,14 @@ pub const TABLE: &[Assignment] = &[
     bound(PAD, "aspis.pad"),
     bound(LOGIN, "aspis.login"),
     bound(PEOPLE, "aspis.people"),
-    spare(0x0238, 0x0fff),
+    bound(NODE_INTERFACE, "aspis.node"),
+    spare(0x0239, 0x0fff),
     built_in(0x1000, 0x1000),
     built_in(DIRECTORY_TYPE, DIRECTORY_TYPE),
     built_in(POLICY_TYPE, POLICY_TYPE),
     built_in(CA_TYPE, CA_TYPE),
     built_in(REGISTRY_TYPE, REGISTRY_TYPE),
-    built_in(0x1005, 0x1005),
+    built_in(NODE_TYPE, NODE_TYPE),
     built_in(PEOPLE_TYPE, PEOPLE_TYPE),
     built_in(0x1007, 0x1fff),
     row(0x2000, 0x7fff, None, None, Use::Unassigned, None),
@@ -647,6 +655,12 @@ pub const fn ca_type() -> ObjectId {
 /// `reserved(0x0221)`.
 pub const fn registry_type() -> ObjectId {
     well_known(RESERVED_AUTHORITY, REGISTRY_TYPE, Class::TYPE)
+}
+
+/// The ID of the built-in type `aspis.node`. The interface's is
+/// `reserved(0x0238)`.
+pub const fn node_type() -> ObjectId {
+    well_known(RESERVED_AUTHORITY, NODE_TYPE, Class::TYPE)
 }
 
 /// The ID of the built-in type `aspis.people`. The interface's is

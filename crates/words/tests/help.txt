@@ -315,6 +315,7 @@ Options
   Every command has -help, -usage and -version.
 
 What it says when it can't
+  A server that this needs gave no answer.
   It isn't there, or you may not see it.
   You may not do this.
   No answer came in time.
@@ -342,6 +343,7 @@ What it says when it can't
   The answer came too long after the question. Ask again.
   The node still reads what it knows of the time. That takes 2 minutes at most.
   The node's clock moved meanwhile, as when the machine sleeps. Ask again.
+  A server that this needs gave no answer.
   It isn't there, or you may not see it.
   You may not do this.
   No answer came in time.
@@ -368,6 +370,7 @@ Columns
   state   What the server knows about one of the node's addresses.
 
 What it says when it can't
+  A server that this needs gave no answer.
   It isn't there, or you may not see it.
   You may not do this.
   No answer came in time.
@@ -401,6 +404,7 @@ Columns
   ended      How its last run ended. With -a or -col.
 
 What it says when it can't
+  A server that this needs gave no answer.
   It isn't there, or you may not see it.
   You may not do this.
   No answer came in time.
@@ -434,6 +438,8 @@ Columns
   text     What it says.
 
 What it says when it can't
+  The node has no date, so it can't tell which lines are that new.
+  A server that this needs gave no answer.
   It isn't there, or you may not see it.
   You may not do this.
   No answer came in time.
@@ -489,6 +495,7 @@ Options
 
 What it says when it can't
   Another shutdown runs already, and goes on.
+  A server that this needs gave no answer.
   It isn't there, or you may not see it.
   You may not do this.
   No answer came in time.
