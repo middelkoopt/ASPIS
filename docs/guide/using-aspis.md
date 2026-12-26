@@ -307,7 +307,7 @@ On the login pad and the lock screen, F1 to F11 do nothing.
 
 ### Moving, sizing and hiding windows (first)
 
-- **Focus.** One window has the focus, which means that it gets what you type. The red block is in it, and its frame looks like all others. It changes with F2 or Shift-F2, which go through the windows in the order in which they were opened, or with a click. It never changes because the mouse merely passes over a window.
+- **Focus.** One window has the focus, which means that it gets what you type. The red block is in it, and its frame looks like all others. It changes with F2 or Shift-F2, which go through the windows in the order in which they were opened, or with a click. It never changes because the mouse merely passes over a window. If you hold a key meanwhile, Shift too, let go of it and press it again: in the new window it counts only then.
 - **To the front:** F3. If nothing covers the window, F3 puts it behind the others. If nothing of it can be seen there, the window at the front gets the focus, so that what you type never goes to a window that is wholly behind others. The same holds when you move a window under another one. When a window gets the focus by a click or F2, it comes to the front only if its input line is covered, wholly or in part, or if nothing of it could be seen. So you always see the line that you begin to type in.
 - **Placing.** A new window goes where there is room: into a large place at the left or a small one at the right, and further down if others are there. You can move it, and windows may overlap.
 - **Size:** press F4 and use the arrows. They move the lower right corner by one character, and with Shift by one pixel. Enter keeps the new size, and Escape goes back. Meanwhile a hollow frame shows it.
@@ -423,6 +423,8 @@ A program that hangs doesn't stop dm. You can always go to another window.
 | The shell ends | A line says so. A few seconds later a new one takes the same pad by itself. Lines that you had typed ahead aren't run, and the pad says so. If a change was under way, it says that nobody knows whether it happened |
 | The login service ends | The screen locks. Press F12, and your passphrase opens it again |
 | dm itself hangs or crashes | It is started again, and the login pad comes back. Your pads and what was in them are gone |
+
+**If the screen turns black and says "The window system has stopped. This node needs a restart.",** dm has ended and hasn't come back. The black screen comes at once, and the words after 30 seconds. No key does anything then. Start the node again. In QEMU, close its window for that.
 
 ## 3. Commands
 

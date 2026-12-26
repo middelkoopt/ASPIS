@@ -99,18 +99,26 @@ Some keys are expected not to arrive:
 
 ### What the display server draws
 
-Display SVG, the server that has the screen, is in test images only so far ([0103](docs/decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md), proposed). To look at it:
+Display SVG, the server that has the screen, is in test images only so far ([0103](docs/decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md), proposed). To look at it, and to type and point at it:
 
 ```text
 cargo xtask run --window --show-screen
 ```
 
-1. The kernel's console comes first, as at every start.
-2. After some seconds one picture takes its place. At the top is a teal bar with the words "ASPIS boot test: the window manager's bar", and under it a purple strip where the kernel's title and logo were. Below, the kernel's text stands where it was, on its dark ground, and a green and a red window in orange frames lie over it at the right. A program of the tests draws all but the kernel's text.
-3. **It takes no keys and no clicks yet.** Nothing happens when you type.
-4. Close the window to end it.
+**This is a test image: type no real passphrase, in the pad neither.** It asks for none at the start. A program of the tests draws all but the kernel's text, and stands in for the window manager.
 
-If the console stays, or a part of the picture is black, please report it, with the terminal's lines. `cargo xtask boot-test screen` draws the same without a window, and checks the picture.
+1. The kernel's console comes first, as at every start. After some seconds one picture takes its place. At the top is a teal bar that says "Press F12 to begin." Under it a purple strip is where the kernel's title and logo were. Below, the kernel's text goes on on its dark ground, and a green and a red window in orange frames lie over it at the right.
+2. **Click into QEMU's window, so that it catches the mouse.** ASPIS gets every key only while it has it. On a Mac the terminal program also needs the Accessibility permission for this ([which keys reach ASPIS](#which-keys-reach-aspis-on-a-mac)). **Control-Option-G lets the mouse go.**
+3. **Press F12.** On a laptop, hold fn for this and for every function key, unless the Mac's settings say otherwise. Both windows and the kernel's text vanish, and a pad comes. Wait until it says "Ready: type, then press Enter." Letters before that are dropped. After it each letter is a dot. **Enter** leads back to the windows, whatever was typed, and the bar says how many letters there were.
+4. Move the mouse. The pointer is a red arrow with a white outline. It goes after a second without a movement, or when you type.
+5. Click the green or the red window, and type. Only the window that you clicked last shows the red block, which is the text cursor, and gets the letters. Backspace and Enter work. A small yellow mark is beside what you clicked.
+6. Press F1 to F11, alone and with Shift. The bar names each, and no window gets it.
+7. Press F12 in the middle of a line. The pad comes again, and after Enter the line is as you left it.
+8. Close QEMU's window to end it.
+
+Please report a letter in the wrong window, a missing dot, an arrow that stays, a key that does nothing, and a picture that doesn't come or has a black part. Send the terminal's lines with it. They have counts and function keys, and nothing that you typed.
+
+`cargo xtask boot-test screen-typing` runs the same image without a window, types and clicks through QEMU's monitor, and checks what comes of it. So it shows that ASPIS does the right thing with the keys, and says nothing about the Mac.
 
 ### Debugging
 
