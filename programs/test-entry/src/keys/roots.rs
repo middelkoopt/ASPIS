@@ -22,7 +22,8 @@
 //! - the heap clears what it frees (`aspis_rt::heap`);
 //! - the calls, the encoders and each move of a key leave copies on the stack.
 //!   So all of the work is done in one frame, and the stack below that is
-//!   overwritten after it.
+//!   overwritten after it. Copies are left there on purpose, so that the
+//!   test fails without this ([`leave_copies`]).
 //!
 //! What stays is each key's complement, by which the harness knows what to look
 //! for ([`keep`]).
@@ -187,6 +188,16 @@ fn session(p: &mut Process<'_, '_>, room: &mut Room) {
 
     restored(p, &mut with, &saved);
     assert_eq!(with.status().node, node, "the node has another identity");
+    leave_copies(&saved.recovery);
+}
+
+/// Leaves the key all over 32 KiB of the stack, as a move of it or a library may
+/// leave it somewhere. The calls above happen to leave none that later calls
+/// don't overwrite, so without this `keys-root-memory` wouldn't miss the
+/// clearing of the stack. Closing the sessions overwrites the upper part.
+#[inline(never)]
+fn leave_copies(key: &Recovery) {
+    black_box(&mut [**key; 1_024]);
 }
 
 /// Keeps the complement of both seals' recovery keys behind the marker, for as

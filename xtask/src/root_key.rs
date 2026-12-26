@@ -59,6 +59,9 @@ const PIECE: usize = 16;
 /// How many public octets beside a find show that it is the stock's.
 const BESIDE: usize = 32;
 
+/// How many places of one file are named at the most.
+const MOST: usize = 12;
+
 /// What was found, and where.
 type Finds = Vec<(&'static str, u64)>;
 
@@ -264,6 +267,11 @@ fn wrong(found: &[(&str, u64)], open: bool) -> Vec<String> {
     let allowed = |what: &str| open && [SAVED, FIRST_RECOVERY, RECOVERY].contains(&what);
     let bad = found.iter().filter(|(what, _)| !allowed(what));
     let mut bad: Vec<String> = bad.map(|(w, at)| format!("{w} at {at:#x}")).collect();
+    let more = bad.len().saturating_sub(MOST);
+    if more > 0 {
+        bad.truncate(MOST);
+        bad.push(format!("and {more} more"));
+    }
     for must in [SAVED, RECOVERY] {
         if open && !found.iter().any(|(what, _)| *what == must) {
             bad.push(format!("not {must}, so the search is no good"));
@@ -443,6 +451,14 @@ mod tests {
             run.put(ENDED, &[&run.kept(), run.private(who)].concat());
             let why = run.judge().unwrap_err();
             assert_eq!(why.matches("ended.mem: ").count(), 9, "{why}");
+            // Of many places the first ones are named.
+            run.put(
+                ENDED,
+                &[&run.kept(), &run.private(who).repeat(2)[..]].concat(),
+            );
+            let why = run.judge().unwrap_err();
+            assert_eq!(why.matches("ended.mem: ").count(), 13, "{why}");
+            assert!(why.ends_with("ended.mem: and 6 more"), "{why}");
             // Another key's public octets behind it are no entry of the stock.
             let other = &run.stock[9].public;
             run.put(ENDED, &[&run.kept(), run.private(who), other].concat());
