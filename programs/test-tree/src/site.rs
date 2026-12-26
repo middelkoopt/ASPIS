@@ -20,7 +20,7 @@ use idl_rt::{
 };
 
 use crate::{
-    checked,
+    checked, founded,
     papers::{Failed, Keys, Papers, ROOT},
     realm::{Epoch, build, epochs, same},
     worlds::World,
@@ -75,6 +75,13 @@ impl Site {
     pub fn checked(now: i64, run: u64) -> Result<Self, Failed> {
         let keys = Keys::committed().ok_or(Failed("the keys"))?;
         let has = Has::Epochs(checked::epochs(&keys)?);
+        Self::with(&keys, has, now, run)
+    }
+
+    /// The same, with the realm that the ceremony founds.
+    pub fn founded(now: i64, run: u64) -> Result<Self, Failed> {
+        let keys = Keys::committed().ok_or(Failed("the keys"))?;
+        let has = Has::Epochs(founded::epochs(&keys)?);
         Self::with(&keys, has, now, run)
     }
 

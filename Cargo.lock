@@ -1457,6 +1457,7 @@ name = "aspis-test-tree"
 version = "1.0.0-beta.1"
 dependencies = [
  "aspis-call",
+ "aspis-ceremony",
  "aspis-crypto",
  "aspis-driver",
  "aspis-interfaces",

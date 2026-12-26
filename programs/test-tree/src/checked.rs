@@ -17,20 +17,14 @@ use alloc::{string::String, vec, vec::Vec};
 
 use aspis_object_id::ObjectId;
 use aspis_policy::shipped::TOKEN_CEILING;
-use aspis_tree::{
-    Key,
-    key::TokenSlot,
-    record::{Entry, TokenKey},
-};
-use idl_rt::view::{Bytes, Unknown};
 
 use crate::{
-    papers::{DOMAIN, Failed, Keys},
+    papers::{Failed, Keys},
     realm::{
         Change, Epoch, FRAGMENTS, follow, fragment, grant, grant_path, group, head, policy,
-        principal, realm, record, template,
+        principal, realm, template,
     },
-    tokens::{Signer, discoverable},
+    tokens::{discoverable, token_key},
     who::{ANN, BOB, CASE_TYPE, READ, READERS, STAFF, object, person},
 };
 
@@ -62,18 +56,6 @@ pub fn below() -> String {
 }
 /// The action by which somebody is told of an object.
 pub const DISCOVER: &str = "aspis.catalog/1/discover";
-
-fn token_key() -> Result<Change, Failed> {
-    let signer = Signer::committed(DOMAIN).ok_or(Failed("the keys"))?;
-    let key = signer.provider_key();
-    let slot = TokenSlot::new(1).ok_or(Failed("a key's slot"))?;
-    let entry = Entry::TokenKey(TokenKey {
-        slot: 1,
-        key: Bytes::from(&key[..]),
-        unknown_: Unknown::default(),
-    });
-    record(Key::TokenKey(slot).path(), &entry)
-}
 
 fn changes(epoch: u64) -> Result<Vec<Change>, Failed> {
     Ok(match epoch {

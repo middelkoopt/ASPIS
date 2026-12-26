@@ -46,7 +46,9 @@ bench = false
 [dependencies]
 # The tree, its records and its signed roots.
 aspis-tree = { path = "../../crates/tree" }
-aspis-object-id.workspace = true
+aspis-object-id = { workspace = true, features = ["authority"] }
+# The first tree of a realm that is founded.
+aspis-ceremony = { path = "../../crates/ceremony" }
 # The static policies that ship.
 aspis-policy = { path = "../../crates/policy" }
 # What a reader asks for, and what it is told.

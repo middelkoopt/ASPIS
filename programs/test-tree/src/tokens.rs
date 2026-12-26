@@ -19,9 +19,18 @@ use aspis_token::{
     AccessSpec, Login, ProofSpec, Request, Scopes, Thumbprint, Token, TokenHash, TokenId, Unsigned,
     WorkloadSpec,
 };
+use aspis_tree::{
+    Key,
+    key::TokenSlot,
+    record::{Entry, TokenKey},
+};
 use aspis_x509::{Identity, RealmDomain};
+use idl_rt::view::{Bytes, Unknown};
 
-use crate::papers::{Failed, key, need};
+use crate::{
+    papers::{DOMAIN, Failed, key, need},
+    realm::{Change, record},
+};
 
 /// How long the realm's tokens hold, in seconds.
 const LIFE: u64 = 3_600;
@@ -45,6 +54,19 @@ pub fn discoverable(fragment: &str) -> String {
     fragment.replace(all, more)
 }
 
+/// The realm's record of the provider's key.
+pub(crate) fn token_key() -> Result<Change, Failed> {
+    let signer = Signer::committed(DOMAIN).ok_or(Failed("the keys"))?;
+    let key = signer.provider_key();
+    let slot = TokenSlot::new(1).ok_or(Failed("a key's slot"))?;
+    let entry = Entry::TokenKey(TokenKey {
+        slot: 1,
+        key: Bytes::from(&key[..]),
+        unknown_: Unknown::default(),
+    });
+    record(Key::TokenKey(slot).path(), &entry)
+}
+
 /// The keys of one program and of the realm's provider.
 #[derive(Debug)]
 pub struct Signer {
@@ -53,6 +75,8 @@ pub struct Signer {
     realm: RealmDomain,
     /// How many tokens it has made, so that each has a name of its own.
     made: u64,
+    /// What a person's token lets the program do.
+    scopes: &'static [&'static str],
 }
 
 impl Signer {
@@ -64,7 +88,15 @@ impl Signer {
             program: key("workload")?,
             realm: RealmDomain::parse(domain).ok()?,
             made: 0,
+            scopes: &SCOPES,
         })
+    }
+
+    /// The same, whose tokens for people have these scopes and not [`SCOPES`].
+    #[must_use]
+    pub const fn with_scopes(mut self, scopes: &'static [&'static str]) -> Self {
+        self.scopes = scopes;
+        self
     }
 
     /// The octets of the key that the realm's tree has for tokens.
@@ -118,7 +150,7 @@ impl Signer {
             person,
             program,
             key: Thumbprint::of(self.program.verifying_key()),
-            scopes: &need("scopes", Scopes::new(SCOPES))?,
+            scopes: &need("scopes", Scopes::new(self.scopes.iter().copied()))?,
             login: Login::Passphrase,
             authenticated: now,
             issued: now,

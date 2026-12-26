@@ -7,6 +7,7 @@
 //! realm.
 
 use aspis_test_tree::{
+    founded,
     papers::{EARLIEST, Keys, Papers},
     site::Site,
     who::{ANN, BOB, BOOK, ENDED, MANY, REALM, TAKEN, WHOLE, one_of_many, person},
@@ -103,6 +104,37 @@ fn a_replica_reads_each_epoch_and_follows() {
     }
     let (realm, domain) = reader.roots().realm().unwrap();
     assert_eq!((realm, domain.as_str()), (&REALM, "realm.test"));
+}
+
+/// A replica reads a realm that the ceremony founded, with the ceremony's
+/// records and no others, and follows what changes.
+#[test]
+fn a_replica_reads_the_realm_that_was_founded() {
+    let mut now = Time(S);
+    let site = Site::founded(EARLIEST, 1).unwrap();
+    assert_eq!(site.last(), founded::DISMISSED);
+    let mut reader = reader(site, EARLIEST);
+    let has = |reader: &Reader, now, id| {
+        let tree = reader.decide_on(now).unwrap();
+        matches!(
+            tree.get(&Key::Principal(id).path()).unwrap(),
+            Held::Record(_)
+        )
+    };
+    for number in founded::BEGUN..=founded::DISMISSED {
+        serve(&mut reader, number);
+        settle(&mut reader, &mut now);
+        assert_eq!(
+            (epoch(&reader, now), reader.problem()),
+            (Some(number), None)
+        );
+        assert!(has(&reader, now, founded::ADMINISTRATOR));
+        let is_there = has(&reader, now, founded::GUEST);
+        assert_eq!(is_there, number >= founded::PEOPLED);
+    }
+    let epochs = founded::epochs(&Keys::committed().unwrap()).unwrap();
+    let of_the_ceremony = 20 + aspis_ceremony::genesis::FRAGMENTS.len();
+    assert_eq!(epochs[0].records.len(), of_the_ceremony);
 }
 
 /// A reader of a world has all but one page of the second epoch for as long as
