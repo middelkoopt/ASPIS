@@ -4,7 +4,7 @@
 # 0036. QEMU configuration, the test framework and test builds
 
 - **Status:** Accepted
-- **Date:** 2026-11-25, updated 2026-12-25
+- **Date:** 2026-11-25, updated 2026-12-26
 
 ## Context
 
@@ -92,6 +92,9 @@ The project owner decided on 2026-11-25: two configurations on every change and 
      - `pdp-restore`, on the same machines. The machine is restored five times within a minute, four times of them in the middle of a decision. Each time there must be no answer, the process must end with the status for it, and the next run must answer with another key. The runner compares a word that each run makes with its key, never a key. An entry that only claims a restore must be given up. Then the entropy service is stopped, and the program must end, since nobody can say any more whether a restore came.
      - `pdp-sizes`, nightly, on 1, 4 and 8 cores, has the largest tree, read a second time to its last page while the largest question is asked. The program holds its heap, its stack and its longest turn to bounds. Each of these questions has to be decided to its end, or the most of the heap isn't in use. So one may take 20 seconds in this boot, and not the 4 that it has on a node.
      - `pdp-production`, nightly, has the production build of the program, which takes no tree of a test's. It must be ready, answer that it has no tree, and answer the root server's liveness check.
+   - **The boot test covers a manager that checks tokens** (C39a; [0099](0099-the-token-profile-and-login.md), rules 24 to 28, proposed), beside the policy decision point. The manager and its client are `programs/test-entry`. The client signs the tokens itself, with a test's key that the realm of `programs/test-tree` knows.
+     - `enforce`, on each change on the second configuration with 4 cores: binds that are refused and one that isn't, a renewal, and trees that change nothing for a session, change its person, take the person's right, and change a policy for all. In the end the decision point is stopped: nobody new gets in, and an open session goes on. The log says how long each check took, and how much memory the manager used, for people to read.
+     - `enforce-1-core`, nightly, is the same on 1 core.
    - **Three more boots have the decision point's program alone:**
      - `pdp-ends`, on each change, has eight entries: an allow, a deny and a policy that is too deep, two threads that hand a lock of `std`'s to one another, and each way in which such a program ends (rule 7 of 0090).
      - `pdp-limits`, nightly, gives it the worst inputs that are known, and holds its heap, stack and time to bounds.
