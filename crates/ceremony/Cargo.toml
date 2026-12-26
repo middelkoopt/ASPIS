@@ -111,3 +111,7 @@ path = "tests/commit.rs"
 [[test]]
 name = "hand_over"
 path = "tests/hand_over.rs"
+
+[[test]]
+name = "first_login"
+path = "tests/first_login.rs"
