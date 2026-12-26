@@ -113,7 +113,8 @@
 # documents (C44a), crates/display-svg's surfaces, focus and attention key
 # (C45a), crates/input's keyboards and pointers (C86), crates/pad's windows,
 # crates/words's lines and filters (C46), and crates/enforce's sessions of a
-# manager (C39a).
+# manager (C39a), and at 5 times crates/dm's pads, programs and windows
+# (C46a).
 
 name: Nightly
 
@@ -500,8 +501,9 @@ jobs:
   # with many more runs than a change has, in a matrix of four shards. Each
   # step says what it has and where its number comes from. They ran before
   # TLC, in its job, until M4's made that job too long. The steps' limits
-  # come to 51, 51, 49 and 33 of the job's 55 minutes. Shard 4 has the
-  # screen's and the managers' check, for which the others have no room.
+  # come to 51, 51, 49 and 41 of the job's 55 minutes. Shard 4 has the
+  # screen's, the managers' check and the display manager's logic, for which
+  # the others have no room.
   seeded:
     name: Seeded host tests (shard ${{ matrix.shard }}/4)
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'seeded' }}
@@ -853,6 +855,19 @@ jobs:
         run: cargo test --locked --release -p aspis-enforce --test model
         env:
           KSCHED_RUNS_SCALE: "10"
+      # What dm, the display manager, decides (C46a): hostile programs in its
+      # pads, managers that refuse, hang and answer late, its windows, and a
+      # person before all of it, partly with real pictures. 5 times took 74
+      # seconds on a developer's machine, nearly all on one thread, and up to
+      # 2 GB, since the fake kernel of `tests/serve.rs` keeps every message:
+      # at 20 times that takes over 7. So 3 to 5 minutes on a core that is 2.5
+      # to 4 times slower, and 1 to 2 for the build. Unmeasured on CI.
+      - name: Seeded runs of the display manager's logic, 5 times the per-change count
+        if: matrix.shard == 4
+        timeout-minutes: 8
+        run: cargo test --locked --release -p aspis-dm
+        env:
+          KSCHED_RUNS_SCALE: "5"
 
   # TLC with the nightly constants, in a matrix of three shards, each on
   # its own runner: `cargo xtask tlc --nightly --shard i/3` runs
