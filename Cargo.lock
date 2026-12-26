@@ -709,6 +709,7 @@ dependencies = [
  "aspis-crypto",
  "aspis-interfaces",
  "aspis-keys",
+ "aspis-provider",
  "aspis-seal",
  "aspis-storage",
  "idl-rt",

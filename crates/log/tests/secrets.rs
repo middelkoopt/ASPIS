@@ -14,10 +14,10 @@ mod common;
 use std::fmt::Debug;
 
 use aspis_crypto::{
-    SharedSecret, aead::ChaCha20Poly1305Key, drbg::HmacDrbg, ml_kem::MlKem768DecapsulationKey,
-    xwing::XWingSecretKey,
+    SharedSecret, Zeroizing, aead::ChaCha20Poly1305Key, drbg::HmacDrbg,
+    ml_kem::MlKem768DecapsulationKey, xwing::XWingSecretKey,
 };
-use aspis_interfaces::aspis::{crash, entropy, keys};
+use aspis_interfaces::aspis::{crash, entropy, keys, login, people};
 use aspis_log::{Level, info};
 use aspis_seal::{
     Phrase,
@@ -167,7 +167,38 @@ fn no_line_has_a_secret() {
                     .text(),
             ),
         ),
+        // The provider's.
+        (
+            "a token",
+            Box::new(aspis_provider::issue::Token {
+                text: Zeroizing::new(String::from_utf8(SECRET.to_vec()).unwrap()),
+                ends: 7,
+            }),
+        ),
+        (
+            "a stored row with a hash",
+            Box::new(aspis_provider::outside::Write {
+                slot: 1,
+                octets: Zeroizing::new(SECRET.to_vec()),
+            }),
+        ),
         // `[sensitive]` fields of the interfaces.
+        (
+            "a typed passphrase",
+            Box::new(login::v1::types::TypedPassphrase {
+                text: std::str::from_utf8(&SECRET).unwrap().into(),
+            }),
+        ),
+        (
+            "a stored hash",
+            Box::new(people::v1::types::StoredPassphrase {
+                salt: Array(Seq::Slice(&SECRET[..16])),
+                hash: octets(),
+                memory_kib: 1,
+                passes: 1,
+                unknown_: Default::default(),
+            }),
+        ),
         (
             "a stored row's key",
             Box::new(keys::record::v1::types::WrappingKey {

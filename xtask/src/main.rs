@@ -2135,6 +2135,8 @@ fn services_tests() {
                 "-p",
                 "aspis-provider",
                 "-p",
+                "aspis-provider-sessions",
+                "-p",
                 "aspis-node-identity",
                 "-p",
                 "aspis-authz",
@@ -3382,10 +3384,14 @@ fn seals_in_test_builds(path: &str, manifest: &str) -> bool {
 }
 
 /// The manifests that may turn it on for their own tests alone. In the
-/// provider's a login's hash has the disk's weak cost (C38), so that there is
-/// one weak cost and not two. In the ceremony's the first administrator logs
-/// in at that provider (C35).
-const SEAL_IN_OWN_TESTS: &[&str] = &["crates/ceremony/Cargo.toml", "crates/provider/Cargo.toml"];
+/// provider's libraries a login's hash has the disk's weak cost (C38), so that
+/// there is one weak cost and not two. In the ceremony's the first
+/// administrator logs in at that provider (C35).
+const SEAL_IN_OWN_TESTS: &[&str] = &[
+    "crates/ceremony/Cargo.toml",
+    "crates/provider-sessions/Cargo.toml",
+    "crates/provider/Cargo.toml",
+];
 
 /// Whether this manifest turns on aspis-seal's `testing` feature only where
 /// [`SEAL_IN_OWN_TESTS`] may.
@@ -3408,8 +3414,8 @@ fn check_seal_testing_users() {
         if !may && !names_seal_harmlessly(&path, &text) {
             fail(format!(
                 "{path} may turn on aspis-seal's `testing` feature; only crates/seal, fuzz/ and \
-                 xtask may, boot/stub for a test build alone, and crates/ceremony and \
-                 crates/provider for their own tests"
+                 xtask may, boot/stub for a test build alone, and crates/ceremony, \
+                 crates/provider and crates/provider-sessions for their own tests"
             ));
         }
     }
@@ -3566,13 +3572,14 @@ fn may_test_token(path: &str) -> bool {
 }
 
 /// Manifests that name aspis-token and have the feature `testing` of other
-/// crates: aspis-provider's tests take aspis-seal's (C38), and
-/// aspis-enforce's and aspis-pdp-check's take aspis-session's (C39a), as
-/// aspis-rt's do for the shell (C87). Each must leave aspis-token without
-/// features ([`without_features`]).
+/// crates: aspis-provider's and aspis-provider-sessions' tests take
+/// aspis-seal's (C38), and aspis-enforce's and aspis-pdp-check's take
+/// aspis-session's (C39a), as aspis-rt's do for the shell (C87). Each must
+/// leave aspis-token without features ([`without_features`]).
 const TOKEN_BESIDE_TESTING: &[&str] = &[
     "crates/ceremony/Cargo.toml",
     "crates/enforce/Cargo.toml",
+    "crates/provider-sessions/Cargo.toml",
     "crates/provider/Cargo.toml",
     "crates/rt/Cargo.toml",
     "std-programs/pdp-check/Cargo.toml",
@@ -3605,10 +3612,11 @@ fn check_token_testing_users() {
 /// peer of the boot test runs on aspis-session's (C29); aspis-key-sessions'
 /// (C25), aspis-authz-sessions' (C30a), aspis-pdp-check's and
 /// aspis-tree-replica's (C32) take aspis-session's, aspis-token has one of its
-/// own (C37a), aspis-provider's tests and aspis-ceremony's take aspis-seal's
-/// (C38, C35), aspis-enforce's take aspis-call's (C39a), aspis-rt's
-/// aspis-session's, for the shell (C87), and xtask has aspis-seal's and
-/// aspis-net's, and aspis-x509 for its own tests (C35). Each must leave
+/// own (C37a), aspis-provider's and aspis-provider-sessions' tests and
+/// aspis-ceremony's take aspis-seal's (C38, C35), aspis-enforce's take
+/// aspis-call's (C39a), aspis-rt's aspis-session's, for the shell (C87), and
+/// xtask has aspis-seal's and aspis-net's, and aspis-x509 for its own tests
+/// (C35). Each must leave
 /// aspis-x509 without features ([`without_features`]), but for the number for
 /// examples, which has a list of its own ([`X509_EXAMPLE_USERS`]).
 const X509_BESIDE_TESTING: &[&str] = &[
@@ -3616,6 +3624,7 @@ const X509_BESIDE_TESTING: &[&str] = &[
     "crates/ceremony/Cargo.toml",
     "crates/enforce/Cargo.toml",
     "crates/key-sessions/Cargo.toml",
+    "crates/provider-sessions/Cargo.toml",
     "crates/provider/Cargo.toml",
     "crates/rpc/Cargo.toml",
     "crates/rt/Cargo.toml",
@@ -3682,6 +3691,7 @@ const X509_EXAMPLE_USERS: &[&str] = &[
     "crates/policy/Cargo.toml",
     "crates/registry/Cargo.toml",
     "crates/node-identity/Cargo.toml",
+    "crates/provider-sessions/Cargo.toml",
     "crates/rpc/Cargo.toml",
     "programs/ceremony/Cargo.toml",
     "programs/authz-server/Cargo.toml",
@@ -3706,6 +3716,7 @@ const X509_EXAMPLE_TESTS: &[&str] = &[
     "crates/policy/Cargo.toml",
     "crates/registry/Cargo.toml",
     "crates/node-identity/Cargo.toml",
+    "crates/provider-sessions/Cargo.toml",
     "crates/rpc/Cargo.toml",
     "std-programs/pdp-check/Cargo.toml",
     "std-programs/policy-service/Cargo.toml",
@@ -4067,6 +4078,8 @@ fn lint() {
         "-p",
         "aspis-provider",
         "-p",
+        "aspis-provider-sessions",
+        "-p",
         "aspis-node-identity",
         "-p",
         "aspis-authz",
@@ -4362,7 +4375,8 @@ fn lint() {
     // records and logic, and aspis-key-sessions, what it asks of its two
     // servers (C25), aspis-ceremony, how a node founds a realm (C35),
     // aspis-registry, what a node proves to get its certificate (C36),
-    // aspis-provider, the logic of accounts and logins (C38),
+    // aspis-provider, the logic of accounts and logins (C38), and
+    // aspis-provider-sessions, what it serves and what it asks of its servers,
     // aspis-node-identity, a node's own side of that (C36), aspis-authz, the
     // authorization service's logic, aspis-authz-sessions, what it serves and
     // what it asks of its servers, and aspis-tree-replica, a node's copy of
@@ -4411,7 +4425,7 @@ fn lint() {
             .args(["-p", "aspis-token", "-p", "aspis-enforce"])
             .args(["-p", "aspis-node-manager", "-p", "aspis-checked-names"])
             .args(["-p", "aspis-ceremony", "-p", "aspis-registry"])
-            .args(["-p", "aspis-provider"])
+            .args(["-p", "aspis-provider", "-p", "aspis-provider-sessions"])
             .args(["-p", "aspis-node-identity"])
             .args(["-p", "aspis-tree-replica", "-p", "aspis-policy"])
             .args(["-p", "aspis-time"])
@@ -5696,10 +5710,10 @@ mod tests {
         }
     }
 
-    /// The tests of the provider and of the ceremony have the weak cost, and
-    /// neither library does.
+    /// The tests of the provider's libraries and of the ceremony have the weak
+    /// cost, and none of the libraries does.
     #[test]
-    fn two_libraries_have_the_weak_cost_in_their_own_tests_alone() {
+    fn three_libraries_have_the_weak_cost_in_their_own_tests_alone() {
         for path in SEAL_IN_OWN_TESTS {
             has_the_weak_cost_in_its_own_tests_alone(path);
         }
@@ -5995,6 +6009,7 @@ mod tests {
         let expected = [
             "crates/ceremony/Cargo.toml",
             "crates/enforce/Cargo.toml",
+            "crates/provider-sessions/Cargo.toml",
             "crates/provider/Cargo.toml",
             "crates/rt/Cargo.toml",
             "crates/token/Cargo.toml",

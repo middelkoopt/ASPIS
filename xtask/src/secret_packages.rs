@@ -20,6 +20,8 @@
 /// `aspis-commands` has the words of such a line, and `aspis-shell` the line.
 /// The ceremony has a new realm's recovery key and the first administrator's
 /// code.
+/// `aspis-provider` checks people's passphrases and codes, and
+/// `aspis-provider-sessions` has them in its messages.
 pub const PACKAGES: &[&str] = &[
     "crates/ceremony",
     "crates/commands",
@@ -32,6 +34,8 @@ pub const PACKAGES: &[&str] = &[
     "crates/keys",
     "crates/network-server",
     "crates/pad",
+    "crates/provider",
+    "crates/provider-sessions",
     "crates/quic",
     "crates/random",
     "crates/rpc",

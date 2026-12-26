@@ -27,6 +27,7 @@ idl-rt.workspace = true
 aspis-ceremony = { path = "../ceremony" }
 aspis-crypto = { workspace = true, features = ["sealed", "aead", "sha2"] }
 aspis-keys = { path = "../keys" }
+aspis-provider = { path = "../provider" }
 aspis-seal = { workspace = true, features = ["passphrase"] }
 aspis-storage.workspace = true
 
