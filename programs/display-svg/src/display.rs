@@ -289,6 +289,14 @@ impl Screen<'_> {
         }
     }
 
+    /// Whether the output is still this session's. Only a call says that the
+    /// driver's run is over, or that another driver has the screen. A claim that
+    /// there is already changes nothing (`aspis.display`).
+    pub fn is_ours(&mut self) -> Result<(), Why> {
+        let output = self.output;
+        self.display.claim(&output).map(|_| ())
+    }
+
     /// The session is of no use any more.
     pub fn end(self) {
         let calls = self.display.calls;

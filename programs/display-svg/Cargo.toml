@@ -28,6 +28,8 @@ bench = false
 [dependencies]
 # All that can be tested on the host.
 aspis-display-svg = { path = "../../crates/display-svg" }
+# When the display's driver paints the screen dark.
+aspis-display.workspace = true
 # The tools and the letters that it draws with, and a pixel's format.
 aspis-svg.workspace = true
 aspis-raster.workspace = true

@@ -12,8 +12,14 @@
 //!
 //! **Without the driver it goes on** with all else, so that every client gets
 //! its answers, and looks for the driver again ([`FIRST_PAUSE_NS`]). The
-//! documents stay, so the next session begins with a whole frame.
+//! documents stay, so the next session begins with a whole frame. While nothing
+//! on the screen changes it asks the driver now and then whether that is still
+//! there ([`ASKS_NS`]).
+//!
+//! **What was drawn before the attention key isn't put after it**
+//! ([`Studio::may_put`]), whatever the glass lacks.
 
+use aspis_display::DARK_AFTER_MS;
 use aspis_display_svg::{Glass, Pictures, Size, Studio, Svg, ToStudio, Turn};
 use aspis_driver::Calls;
 use aspis_driver::process::Log;
@@ -47,6 +53,13 @@ pub const SLOTS: u64 = 32;
 /// each time, up to the second.
 const FIRST_PAUSE_NS: u64 = 50_000_000;
 const LONGEST_PAUSE_NS: u64 = 1_000_000_000;
+
+/// How long after the driver's last answer it is asked whether it still has the
+/// output. A new run of `bootfb` paints the screen dark once nobody has claimed
+/// it for [`DARK_AFTER_MS`], and a picture that stays as it is needs no call that
+/// would say that the run before is over.
+const ASKS_NS: u64 = 5_000_000_000;
+const _: () = assert!(4 * (ASKS_NS + LONGEST_PAUSE_NS) <= DARK_AFTER_MS * 1_000_000);
 
 pub struct Given {
     pub log: Log,
@@ -100,6 +113,8 @@ struct Way<'c> {
     /// waits after that.
     next: u64,
     pause: u64,
+    /// When the driver is asked whether it is still there.
+    asks: u64,
     /// What the thread that takes keys is to hear.
     news: Option<FromDrawing>,
 }
@@ -158,6 +173,7 @@ impl<'c> Way<'c> {
             other => other?,
         };
         self.screen = Some(screen);
+        self.heard();
         self.pause = FIRST_PAUSE_NS;
         pictures.again();
         let with = u32::from(console.is_some());
@@ -173,6 +189,30 @@ impl<'c> Way<'c> {
             self.news = Some(FromDrawing::Claimed(console));
         }
         Ok(())
+    }
+
+    /// Asks the driver whether it is still there, if it hasn't said anything for
+    /// long. If it is gone, the next one gets the whole picture.
+    fn ask(&mut self, pictures: &mut Pictures<Letters>) {
+        let Some(screen) = self.screen.as_mut().filter(|_| now() >= self.asks) else {
+            return;
+        };
+        waits();
+        let answer = screen.is_ours();
+        works();
+        match answer {
+            // Only a frame can lose the buffer.
+            Ok(()) | Err(Why::BufferLost) => self.heard(),
+            Err(Why::Gone(code)) => {
+                self.lost(code);
+                pictures.again();
+            }
+        }
+    }
+
+    /// The driver has answered.
+    fn heard(&mut self) {
+        self.asks = now().saturating_add(ASKS_NS);
     }
 
     /// Whether there is something to do for [`Way::show`] now.
@@ -214,7 +254,10 @@ impl<'c> Way<'c> {
         }
         works();
         match shown {
-            Ok(()) => return true,
+            Ok(()) => {
+                self.heard();
+                return true;
+            }
             // It has the buffer again, and the next pass writes all of it.
             Err(Why::BufferLost) => {
                 fixed!(self.log, WARNING, "the display's driver lost the buffer");
@@ -253,6 +296,7 @@ fn run(calls: &Calls<'_>, g: Given) {
             had: false,
             next: 0,
             pause: FIRST_PAUSE_NS,
+            asks: 0,
             news: None,
         });
 
@@ -277,10 +321,18 @@ fn run(calls: &Calls<'_>, g: Given) {
         #[cfg(aspis_test_build)]
         meter::seen(studio.work());
 
+        if !studio.may_put() {
+            // The frame is from before the last word of who may be seen.
+            studio.drop_frame();
+            frame = false;
+        }
+
         if let Some(way) = &mut way {
+            way.ask(&mut pictures);
             let arrow = studio.arrow();
+            let wants = studio.may_put() && pictures.wants_put(arrow);
             // Before the first root, whole frames are nobody's to see.
-            if way.is_due(frame, pictures.wants_put(arrow))
+            if way.is_due(frame, wants)
                 && (!way.mine || way.show(&mut pictures, arrow))
                 && core::mem::take(&mut frame)
             {
@@ -332,9 +384,12 @@ fn run(calls: &Calls<'_>, g: Given) {
             until = earliest(until, Some(now().saturating_add(AGAIN_NS)));
         }
         if let Some(way) = &way {
-            let wants = pictures.wants_put(arrow);
+            let wants = studio.may_put() && pictures.wants_put(arrow);
             if way.is_due(frame, wants) {
                 continue;
+            }
+            if way.screen.is_some() {
+                until = earliest(until, Some(way.asks));
             }
             if frame || (way.mine && wants) {
                 until = earliest(until, Some(way.next));
