@@ -641,6 +641,10 @@ fn decode_frames_pick_what_c07_picks() {
 ///
 /// A pad's (C46a) are the requests with 32 lines and the answers with what a
 /// person typed. [`the_longest_texts_of_a_pad_are_judged`] judges them.
+///
+/// A node's `logs` (C39a) answers with up to 32 lines of the kernel's log, and
+/// [`the_longest_page_of_a_nodes_log_is_judged`] judges both sides of every
+/// bound.
 const OUT_OF_REACH: &[&str] = &[
     "aspis.audit 1.0 t-change-set",
     "aspis.audit 1.0 r-change-set",
@@ -680,6 +684,7 @@ const OUT_OF_REACH: &[&str] = &[
     "aspis.identity 1.0 t-stored-certificate",
     "aspis.identity 1.0 t-stored",
     "aspis.identity 1.0 r-stored",
+    "aspis.node 1.0 logs reply",
     "aspis.pdp 1.0 evaluate request",
     "aspis.pdp 1.0 evaluate reply",
     "aspis.pdp 1.0 evaluations request",
@@ -1444,6 +1449,53 @@ fn the_longest_operations_are_judged() {
         let cut = &good[..good.len() - 1];
         assert_eq!(judge(cut), Judged::Refused, "{what}, cut");
     }
+}
+
+/// The longest page of a node's log, past what `idl-decode` reads: the binding,
+/// the dynamic codec and the wire grammar take it, and refuse a line more, a
+/// longer name, a longer text and one cut short.
+#[test]
+fn the_longest_page_of_a_nodes_log_is_judged() {
+    let i = idl_repo::LOADED
+        .iter()
+        .find(|i| i.repo.name == "aspis.node")
+        .unwrap();
+    let mut modules = idl_repo::MODULES.iter();
+    let m = *modules.find(|m| m.name == "aspis.node").unwrap();
+    let s = Schema::new(&i.checked, 0);
+    let opts = LoadOptions {
+        limits: ORACLE_LIMITS,
+        kind: Kind::Strict,
+    };
+    let grammar = Grammar::load("v1.0", i.repo.wire[0].abnf, &mut repo::resolve, &opts).unwrap();
+    let run = |n: usize| [&(n as u32).to_be_bytes()[..], &vec![b'z'; n]].concat();
+    // A level, a writer, a text and an empty tail.
+    let line = |writer, text| [&[1][..], &run(writer), &run(text), &[0; 4]].concat();
+    // The lines, how many are lost, and an empty tail.
+    let page = |lines: &[Vec<u8>]| {
+        let count = (lines.len() as u32).to_be_bytes();
+        [&count[..], &lines.concat(), &[0; 8], &[0; 4]].concat()
+    };
+    let longest = vec![line(32, 1_024); 32];
+    let with_last = |last| {
+        let mut lines = longest.clone();
+        lines[31] = last;
+        page(&lines)
+    };
+    let mut tops = s.tops().into_iter();
+    let reply = tops
+        .find(|t| matches!(t, Top::Reply(_)) && s.top_rule(*t).starts_with("m-logs--"))
+        .unwrap();
+    let rule = s.top_rule(reply);
+    let judge =
+        |octets: &[u8]| idl_targets::differential_of(m, &s, Some(&grammar), &rule, 0, octets);
+    let good = page(&longest);
+    assert!(good.len() > idl_rt::fuzz::MAX_MESSAGE);
+    assert_eq!(judge(&good), Judged::Accepted);
+    assert_eq!(judge(&good[..good.len() - 1]), Judged::Refused);
+    assert_eq!(judge(&page(&vec![line(32, 1_024); 33])), Judged::Refused);
+    assert_eq!(judge(&with_last(line(33, 1_024))), Judged::Refused);
+    assert_eq!(judge(&with_last(line(32, 1_025))), Judged::Refused);
 }
 
 /// The octets that a node's first call takes through its network server, past
