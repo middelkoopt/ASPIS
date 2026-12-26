@@ -868,6 +868,11 @@ const REAL_ROOTS: [&[u8]; 3] = [
 /// The marker of the key service's stock of test keys, whose private halves
 /// everybody has (C25; `programs/key-service/src/test_keys.rs`).
 const TEST_KEYS_MARKER: &[u8] = b"ASPIS-TEST-KEYS!";
+/// What the key service's seal of the genesis slot hashes first (ADR 0086, rule
+/// 6; `aspis_seal::shared::label`): for `iv`, which only sealing needs, and for
+/// the body's key. **A production key service must have both** where it loads
+/// them ([`seals_its_slot`]).
+const SLOT_LABELS: [&[u8]; 2] = [b"aspis-seal/1 slot iv\0", b"aspis-seal/1 slot body key\0"];
 /// The marker of a network server that is a node of the test realm, with a key
 /// that everybody knows (C29; `programs/network-server/src/test_identity.rs`),
 /// at its start.
@@ -1413,6 +1418,7 @@ fn check_test_markers() {
 ///
 /// **The production builds of the key service (C25) and of the authorization
 /// service (C30a) are checked too,** though no production image has them yet.
+/// Wherever the key service is, it must seal its record ([`seals_its_slot`]).
 fn check_production() {
     let out = Flavor::Production.out();
     for name in ["aspis.efi", "kernel.elf", "initfs.img"] {
@@ -1474,12 +1480,36 @@ fn production_image(name: &str, bytes: &[u8]) -> Result<(), String> {
         let image = initfs::Image::parse(bytes).map_err(|e| format!("{name}: {e}"))?;
         check_root_server(&image)?;
         only_listed_programs_have_std(&image)?;
-    } else if has_marker(bytes, STD_MARKER) {
+        let key_service = image.entry(programs::KEY_SERVICE.entry);
+        key_service.map_or(Ok(()), |e| seals_its_slot(e.name, e.data))?;
+    } else if name == programs::KEY_SERVICE.entry {
+        seals_its_slot(name, bytes)?;
+    }
+    if name != "initfs.img" && has_marker(bytes, STD_MARKER) {
         return Err(format!(
             "{name} has Rust's std, which only Cedar's two programs may"
         ));
     }
     Ok(())
+}
+
+/// Whether a key service has what seals the genesis slot (C25). The linker
+/// leaves out what nothing calls, so one that wrote its record in the open
+/// would have no label for `iv`, and one that never opened a sealed slot none
+/// for the body's key. It shows that the program seals, and not that it seals
+/// each time: that `Slot::encode` of `aspis-keys` is the only way to the
+/// octets of a slot is for that crate, and what is on a disk for the boot test
+/// (`slot`).
+fn seals_its_slot(name: &str, program: &[u8]) -> Result<(), String> {
+    let loaded = program_loaded(program);
+    let lacks = |label: &&[u8]| !loaded.iter().any(|l| has_marker(l, label));
+    match SLOT_LABELS.into_iter().find(lacks) {
+        Some(label) => Err(format!(
+            "{name} would write the node's keys in the open: it lacks \"{}\"",
+            String::from_utf8_lossy(&label[..label.len() - 1])
+        )),
+        None => Ok(()),
+    }
 }
 
 /// Whether each of [`programs::STD_PROGRAMS`] in an image has ASPIS's build of
@@ -5202,6 +5232,54 @@ mod tests {
         for name in ["kernel.elf", "aspis.efi"] {
             let e = production_image(name, STD_MARKER).unwrap_err();
             assert!(e.starts_with(&format!("{name} has Rust's std")), "{e}");
+        }
+    }
+
+    /// A production key service without the seal is refused, by itself and in an
+    /// image. The labels are those of the seal.
+    #[test]
+    fn a_production_key_service_seals_its_slot() {
+        let name = programs::KEY_SERVICE.entry;
+        let [iv, body_key] = SLOT_LABELS;
+        let (loaded, unloaded) = (layout::RELRO + 0x40, layout::DATA + 0x900);
+        let program = |labels: &[(u64, &[u8])]| {
+            let mut w = Writer::program();
+            for (at, label) in labels {
+                w.patch(*at, label);
+            }
+            w.build()
+        };
+        let both = |program: Vec<u8>| {
+            let alone = production_image(name, &program);
+            let mut b = initfs::Builder::new(initfs::MIN_ALIGNMENT);
+            b.manifest(b"manifest".to_vec());
+            for (name, data) in [
+                (initfs::ROOT_SERVER_NAME, Writer::program().build()),
+                (name, program),
+            ] {
+                b.add(name, initfs::Kind::Executable, data).unwrap();
+            }
+            assert_eq!(production_image("initfs.img", &b.build().unwrap()), alone);
+            alone
+        };
+        let good = [(loaded, iv), (loaded + 0x40, body_key)];
+        assert_eq!(both(program(&good)), Ok(()));
+        for (labels, lacks) in [
+            (&[][..], "slot iv"),
+            (&good[..1], "slot body key"),
+            (&good[1..], "slot iv"),
+            (&[good[0], (unloaded, body_key)], "slot body key"),
+        ] {
+            let e = both(program(labels)).unwrap_err();
+            assert!(e.contains(&format!("\"aspis-seal/1 {lacks}\"")), "{e}");
+        }
+        // Another program needs none.
+        assert_eq!(production_image("storage-server", &program(&[])), Ok(()));
+
+        let seal = include_str!("../../crates/seal/src/shared.rs");
+        for label in SLOT_LABELS {
+            let text = String::from_utf8_lossy(&label[..label.len() - 1]);
+            assert!(seal.contains(&format!("b\"{text}\\0\";")), "{text}");
         }
     }
 
