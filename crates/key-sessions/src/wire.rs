@@ -15,9 +15,9 @@
 //! **The realm's root key belongs to a grant's account,** and lasts no longer
 //! than that account's sessions of `aspis.keys.root/1`. Nothing tells a
 //! service that a session has ended, so the program calls [`Serve::end_turn`]
-//! after each turn, which looks. It also clears where a message with a
-//! recovery key was: such a key comes with `open` and `check`, and goes with
-//! `recovery`.
+//! after each turn, which looks. It also clears where a message was, since it
+//! may have had a recovery key: such a key comes with `open` and `check`, and
+//! goes with `recovery`.
 //!
 //! **No answer is kept for a repeat.** Those with a signature, a key or a
 //! certificate are of methods that may run twice (ADR 0071, rule 2). So none

@@ -26,8 +26,9 @@
 //! `aspis.keys.manage/1.wait_points`.
 //!
 //! **Secrets.** The heap clears every block that is freed. Each thread clears
-//! its stack after work with a key, and S its message buffer too. The log
-//! gets fixed words and integers alone, which `cargo xtask lint` checks.
+//! its stack after work with a key, and S after each message too, with its
+//! message buffer. The log gets fixed words and integers alone, which `cargo
+//! xtask lint` checks.
 //! **The genesis slot isn't sealed yet:** whoever has the disk has the genesis
 //! key, without the passphrase (ADR 0086, rule 6). The other keys are in the
 //! volume, which is encrypted.
