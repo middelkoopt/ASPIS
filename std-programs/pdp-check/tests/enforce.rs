@@ -697,8 +697,9 @@ fn a_box_moves() {
 }
 
 /// The policy decision point starts again, and knows no box until the name
-/// service has said where they are. Until then nobody gets in, and a session
-/// that was open can't be used and doesn't end.
+/// service has said where they are. Until then nobody gets in. A session that
+/// was open goes on if nobody was asked about it before that. Asked sooner, it
+/// ends (`the_policy_decision_point_starts_again` in `crates/enforce`).
 #[test]
 fn a_new_run_knows_no_box() {
     let (tree, _) = with_a_right_on(FAR);
