@@ -1045,7 +1045,7 @@ Chunks C26b, C37a, C38a, C39a, C41, C42a, C43, C44a, C44b, C45a, C46a, C46b, C47
 - **Options:** re-evaluate the sessions a new `forbid` could affect when the root touches the relevant branches.
 - **Blocks:** C39a. **Depends on:** D74.
 - **Narrowed by proposed [0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md),** rule 8: a change to any realm-wide policy, a new one included, makes a manager ask again about every session. What that may cost stays open.
-- **Measured for one node, 2026-12-26** (C39a; [0099](../decisions/0099-the-token-profile-and-login.md), rules 26 to 28 and Consequences, proposed): about 25 to 30 ms for a session in a boot test on QEMU, with 7 % of a core, so an estimated 8 seconds for the 256 sessions that a manager holds at most. The session does nothing new meanwhile, and ends without an answer after 60 seconds. Not measured: many sessions beside the largest tree.
+- **Measured for one node, 2026-12-26** (C39a; [0099](../decisions/0099-the-token-profile-and-login.md), rules 26 to 28 and Consequences, proposed): about 25 to 40 ms for a session in a boot test on QEMU, with 7 % of a core, so an estimated 10 seconds for the 256 sessions that a manager holds at most. The session does nothing new meanwhile, and ends without an answer after 60 seconds. Not measured: many sessions beside the largest tree.
 
 D168 was added on 2026-12-20, with C18, and is numbered out of order.
 
