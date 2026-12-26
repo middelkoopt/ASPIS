@@ -4339,8 +4339,8 @@ fn lint() {
     // with no program: its entry point, exit trap and start are target
     // code, and its test trap module exists only in test builds
     // (`cfg(aspis_test_build)`). The time service reads the build's date.
-    // `network-time`, the network server and the stand-in for the authorization
-    // service each on its own, as they are built (`programs::apart`).
+    // `network-time`, the network server, the stand-in for the authorization
+    // service and the manager that checks tokens each on its own, as they are built (`programs::apart`).
     for (flavor, list) in [Flavor::Production, Flavor::Test]
         .into_iter()
         .flat_map(|flavor| {
@@ -4348,6 +4348,7 @@ fn lint() {
             if flavor == Flavor::Test {
                 groups.push(vec![programs::NETWORK_TIME]);
                 groups.push(vec![programs::TEST_TREE]);
+                groups.push(vec![programs::TEST_ENTRY_ENFORCE]);
                 groups.push(vec![programs::NETWORK_SERVER]);
                 groups.push(vec![programs::NETWORK_SERVER_NODE]);
             }

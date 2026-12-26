@@ -329,7 +329,7 @@ const KEYS_CLIENTS: &str = "aspis-test-entry/keys";
 ///
 /// **It is built by a cargo of its own** ([`apart`]), like [`TEST_TREE`], whose
 /// library it has.
-const TEST_ENTRY_ENFORCE: Program = Program {
+pub const TEST_ENTRY_ENFORCE: Program = Program {
     name: "test-entry-enforce",
     ..TEST_ENTRY
 };
