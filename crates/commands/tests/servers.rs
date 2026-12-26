@@ -528,6 +528,24 @@ fn nothing_is_sent_that_nobody_was_told_of() {
     }
 }
 
+/// Somebody stops the line while the news of a change is taken. The command looks
+/// once more before it sends anything.
+#[test]
+fn a_stop_beside_the_news_of_a_change() {
+    for line in LINES.iter().filter(|line| row_of(line).changes) {
+        let mut town = town();
+        town.hands.stop_at_news = true;
+        let went = go(&mut town, line);
+        let ending = went.ended.each[0].ending;
+        let want = (Severity::Warning, Changed::No);
+        assert_eq!((ending.severity, ending.changed), want, "{line}");
+        let calls = went.events.iter();
+        let mut changes =
+            calls.filter(|e| matches!(e, Event::Call(of, method) if is_change(of, method)));
+        assert_eq!(changes.next(), None, "{line}");
+    }
+}
+
 /// The pad is closed at each point. The change that is open then is closed if
 /// anybody knows how it ended, and is left for others to tell of if not.
 #[test]

@@ -116,6 +116,8 @@ pub struct Hands {
     pub shows_left: Option<usize>,
     /// Nobody takes the news that a change comes.
     pub deaf: bool,
+    /// Somebody stops the line as the news of a change is taken.
+    pub stop_at_news: bool,
     /// The person has no right to any directory.
     pub may_no_names: bool,
     pub transcript: Vec<String>,
@@ -239,6 +241,7 @@ impl Town {
             answers: VecDeque::new(),
             shows_left: None,
             deaf: false,
+            stop_at_news: false,
             may_no_names: false,
             transcript: Vec::new(),
             events: Vec::new(),
@@ -553,6 +556,7 @@ impl World<'static, Thread> for Hands {
             return None;
         }
         self.numbers += 1;
+        self.stopped.set(self.stopped.get() || self.stop_at_news);
         self.note(Event::Changing(self.numbers, text.into()));
         Some(self.numbers)
     }

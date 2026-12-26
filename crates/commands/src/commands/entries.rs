@@ -156,7 +156,7 @@ fn one<'r, 'a, K: Kernel, W: World<'a, K>>(
         let mut newest = None;
         for row in page.rows.iter() {
             let before = newest.as_deref().unwrap_or(&last[..]);
-            if !is_entry_name(&row.key) || &row.key[..] <= before {
+            if !comes_after(before, &row.key) {
                 return Err(said(NO_SENSE));
             }
             let found = Found {
@@ -188,6 +188,12 @@ fn one<'r, 'a, K: Kernel, W: World<'a, K>>(
             _ => return Ok(()),
         }
     }
+}
+
+/// Whether a server may give this name after that one. An answer with any other
+/// is none: a path made of it would lead elsewhere, or the pages never end.
+fn comes_after(before: &[u8], name: &[u8]) -> bool {
+    is_entry_name(name) && name > before
 }
 
 fn is_link(kind: u8) -> bool {
@@ -443,4 +449,25 @@ fn is_nobody(key: &idl_rt::error::ErrorKey) -> bool {
         RpcError::NoSuchInterface(detail::NoSuchInterface { unknown_: u() }),
     ];
     all.iter().any(|e| e.key() == *key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::comes_after;
+
+    #[test]
+    fn a_page_has_names_in_their_order_and_nothing_else() {
+        for (before, name) in [
+            (&b""[..], &b"a"[..]),
+            (b"a", b"b"),
+            (b"a", b"a\n"),
+            (b"\x7f", b"\xff"),
+        ] {
+            assert!(comes_after(before, name), "{name:?}");
+        }
+        for name in [&b""[..], b".", b"..", b"a/b", b"/", b"a\0", &[b'a'; 256]] {
+            assert!(!comes_after(b"", name), "{name:?}");
+        }
+        assert!(!comes_after(b"a", b"a") && !comes_after(b"b", b"a"));
+    }
 }
