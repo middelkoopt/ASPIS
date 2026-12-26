@@ -1138,6 +1138,8 @@ fn seeded(seed: u64) {
 }
 
 #[test]
+#[expect(clippy::disallowed_methods, reason = "it isn't Cedar's")]
+#[expect(clippy::print_stderr, reason = "the seed of a failure")]
 fn a_right_on_the_root_holds_whatever_happens() {
     let number = |name: &str| std::env::var(name).ok()?.parse::<u64>().ok();
     let first = number("NAMES_SEED").unwrap_or(1);

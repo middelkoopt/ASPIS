@@ -111,7 +111,7 @@ required-features = ["server"]
 [[test]]
 name = "somebody"
 path = "tests/somebody.rs"
-required-features = ["server"]
+required-features = ["client", "server"]
 
 [[test]]
 name = "services"
