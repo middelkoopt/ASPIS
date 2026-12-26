@@ -312,9 +312,15 @@ fn wrong(found: &[(&str, u64)], open: bool) -> Vec<String> {
 }
 
 /// Whether the run that showed `seen`, and left its files in `dir`, left
-/// nothing of a root key or of a recovery key. The memories are removed.
-pub fn nowhere(seen: &str, dir: &Path) -> Result<(), String> {
+/// nothing of a root key or of a recovery key. `also` looks through the same
+/// two memories, by their names, for something else. Then they are removed.
+pub fn nowhere(
+    seen: &str,
+    dir: &Path,
+    also: impl FnOnce([&str; 2]) -> Result<(), String>,
+) -> Result<(), String> {
     let judged = judge(seen, dir);
+    let judged = judged.and(also([OPEN, ENDED]));
     for memory in [OPEN, ENDED] {
         let _ = fs::remove_file(dir.join(memory));
     }
@@ -447,7 +453,11 @@ mod tests {
             run.put(ENDED, &[one, &[0x5a; 50], other, &run.kept()[..]].concat());
             assert_eq!(run.judge(), Ok(()), "{at}");
         }
-        assert_eq!(nowhere(&run.seen, &run.dir), Ok(()));
+        let there = |memories: [&str; 2]| {
+            assert!(memories.iter().all(|m| run.dir.join(m).exists()));
+            Ok(())
+        };
+        assert_eq!(nowhere(&run.seen, &run.dir, there), Ok(()));
         assert!(!run.dir.join(OPEN).exists() && !run.dir.join(ENDED).exists());
         assert!(run.dir.join(DISKS[0]).exists());
     }

@@ -3814,6 +3814,9 @@ const KEYS_ROOT: Run = Run {
 /// - **After that** there is nothing of either key, whether its session ended,
 ///   its client was stopped or the service was started again, and nothing of
 ///   the recovery keys, whose copies `roots` clears itself.
+/// - **Both times** the genesis slot's key is in the boot stub's page, which
+///   nobody has mapped, and once in the key service's heap
+///   ([`after_root_keys`]).
 ///
 /// Whose pages the finds are in while the key is open isn't shown: the
 /// machine's memory doesn't say it. No method of the service gives a root
@@ -3834,9 +3837,27 @@ const KEYS_ROOT_MEMORY: Run = Run {
         (HAS_DONE, "qemu:cont"),
         (HAS_DONE, "poweroff"),
     ],
-    look: Some(|seen| root_key::nowhere(seen, &out().join("run-keys-root-memory"))),
+    look: Some(after_root_keys),
     ..KEYS_ROOT
 };
+
+/// [`KEYS_ROOT_MEMORY`]'s look, and in both memories [`KEYS_MEMORY`]'s, of a
+/// node that is up: a root key's session leaves no copy of the genesis slot's
+/// key, neither right after a message nor after the service was started again.
+fn after_root_keys(seen: &str) -> Result<(), String> {
+    let dir = out().join("run-keys-root-memory");
+    let disk = Disk {
+        run: &KEYS_ROOT_MEMORY,
+        image: dir.join("store.img"),
+        dir,
+    };
+    root_key::nowhere(seen, &disk.dir, |memories| {
+        let left = disk.look(1, seen)?;
+        let mut each = memories.iter().map(|m| disk.dir.join(m));
+        each.try_for_each(|m| memory(&m, &left, true, true))
+    })
+}
+
 /// [`HELD`], which may come before [`IS_REFUSED`] or after it: each is another
 /// program's.
 const HAS_A_KEY: &str = "ever:leaves: has a root key, and keeps it";
