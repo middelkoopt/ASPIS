@@ -2037,6 +2037,107 @@ fn the_chain_runs_on_three_cores_and_more() {
     }
 }
 
+/// What a first login on one node takes of its cores: today's rows, and named
+/// guesses for the programs that have none yet.
+mod first_login {
+    use super::*;
+    use entries::{authz, bootfb, devices, keys, names, pdp};
+
+    /// In thousandths of a core, on this core: the window system, one shell of
+    /// two, the provider and the node manager. **They are guesses**, until each
+    /// has a row. Whoever adds one takes its constant away.
+    const WINDOWS: (u16, u32) = (1, 100);
+    const SHELL: (u16, u32) = (1, 50);
+    const PROVIDER: (u16, u32) = (1, 100);
+    const NODE_MANAGER: (u16, u32) = (1, 50);
+    /// Display SVG, as its own step measured it, which isn't joined yet.
+    const DISPLAY_SVG: (u16, u32) = (3, 495);
+    /// **A proposal,** in microseconds of a period: production's name service has
+    /// 1% of its core until a login is measured.
+    const NAMES: (u32, u32) = (10_000, 100_000);
+    /// What the boot tests give the key service for its sessions, 12%.
+    /// `keys::server` says 4% for production.
+    const SIGNS_US: u32 = 6_000;
+    /// What the row of `bootfb` says that a login needs.
+    const DRAWS: bootfb::Parts = bootfb::Parts {
+        main: 1_000,
+        copier: 2_000,
+        period: 10_000,
+    };
+
+    /// Those that production lacks, or has with a smaller share.
+    pub fn more() -> Manifest<'static> {
+        let guess = |(name, (core, share)): (&str, (u16, u32))| {
+            let thread = Thread::on(core).priority(100);
+            Entry::server(name, "server").thread(thread.budget_us(share * 100, 100_000))
+        };
+        let guesses = [
+            ("dm", WINDOWS),
+            ("shell-0", SHELL),
+            ("shell-1", SHELL),
+            ("provider", PROVIDER),
+            ("node-manager", NODE_MANAGER),
+            ("display-svg", DISPLAY_SVG),
+        ];
+        let input = |name| devices::virtio_input(name, 0, "display-svg", "input");
+        let rows = [
+            bootfb::bootfb_with(DRAWS),
+            names::stored(NAMES.0, NAMES.1),
+            keys::server_with(SIGNS_US),
+            authz::server(),
+            pdp::pdp(authz::AUTHZ, authz::ENDPOINT),
+        ];
+        let inputs = ["virtio-input-0", "virtio-input-1"].map(input);
+        let all = rows.into_iter().chain(inputs);
+        manifest(all.chain(guesses.map(guess)).collect())
+    }
+}
+
+/// Each core's sum in thousandths, by the shares that the entries' jobs get
+/// and the root server's in production.
+fn sums(entries: &[types::Entry<'_>], cores: usize) -> Vec<u64> {
+    use aspis_boot::check::{DEVICES_SHARE, ROOT_SHARES, SHUTDOWN_SHARE, share_on};
+    let root = ROOT_SHARES
+        .into_iter()
+        .chain(DEVICES_SHARE)
+        .chain(SHUTDOWN_SHARE);
+    let root: Vec<_> = root.map(|(b, p)| (u64::from(b), u64::from(p))).collect();
+    let on = |core| {
+        let entries = entries.iter();
+        let entries = entries.filter_map(|e| share_on(&e.jobs.shares, core, cores));
+        let root = root.iter().copied().filter(|_| core == 0);
+        // In millionths, so that no rounding adds up.
+        let all: u64 = entries.chain(root).map(|(b, p)| b * 1_000_000 / p).sum();
+        all.div_ceil(1_000)
+    };
+    (0..cores).map(on).collect()
+}
+
+/// **A first login fits on four cores, and not on three.** Core 2 has nothing
+/// left with the network server. The test prints the sums, which are told and
+/// not held to, so that a row's share may change.
+#[test]
+fn a_first_login_fits_on_four_cores() {
+    let production = manifest(entries::production());
+    let more = first_login::more();
+    let is_there = |e: &types::Entry<'_>| more.entries.iter().any(|m| *m.name == *e.name);
+    let mut all: Vec<_> = production.entries.iter().filter(|e| !is_there(e)).collect();
+    assert_eq!(all.len() + 2, production.entries.len(), "bootfb and names");
+    all.extend(more.entries.iter());
+    for what in ["with", "without"] {
+        // A node logs somebody in without the calls to other nodes.
+        if what == "without" {
+            all.retain(|e| *e.executable != *entries::net::NETWORK_SERVER);
+        }
+        let of_4 = sums(&all, 4);
+        println!("Four cores {what} the network server, in thousandths: {of_4:?}");
+        assert!(of_4.iter().all(|&sum| sum <= 1_000), "{of_4:?}");
+        let of_3 = sums(&all, 3);
+        println!("Three cores: {of_3:?}");
+        assert!(of_3[0] > 1_000, "{of_3:?}");
+    }
+}
+
 #[test]
 fn a_manifest_with_no_entries_passes() {
     let m = manifest(Vec::new());
