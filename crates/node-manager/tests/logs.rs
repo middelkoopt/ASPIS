@@ -213,12 +213,18 @@ fn random_wanted(r: &mut Seeded) -> Wanted {
     }
 }
 
+/// The nightly's `KSCHED_RUNS_SCALE` multiplies them.
+fn runs() -> u64 {
+    let scale = std::env::var("KSCHED_RUNS_SCALE").map_or(1, |s| s.parse().expect("a number"));
+    2_000 * scale
+}
+
 /// On a ring that nobody writes to, the pages together have what the plain way
 /// finds, each is full but the last, and nothing is lost.
 #[test]
 fn the_pages_are_the_newest_lines_that_fit() {
     let mut r = Seeded(1);
-    for run in 0..2_000 {
+    for run in 0..runs() {
         let lines = r.below(200);
         let paper = random_ring(&mut r, lines);
         let wanted = random_wanted(&mut r);
@@ -241,7 +247,7 @@ fn the_pages_are_the_newest_lines_that_fit() {
 fn what_is_overwritten_is_counted() {
     let mut r = Seeded(2);
     let (mut seen, mut whole) = (0, 0);
-    for run in 0..2_000 {
+    for run in 0..runs() {
         let before = random_ring(&mut r, 150);
         let wanted = random_wanted(&mut r);
         let last = [5, 40, 1_000][r.below(3) as usize];
