@@ -450,7 +450,7 @@ impl<'a, K: Kernel + 'a> World<'a, K> for Hands<'a, K> {
         self.write(&lines)
     }
 
-    fn say(&mut self, text: &'static str) {
+    fn tell(&mut self, text: &'static str) {
         let _ = self.write_flat(&[Flat::plain(text)]);
     }
 

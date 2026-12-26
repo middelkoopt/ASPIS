@@ -33,5 +33,5 @@ pub mod limits;
 pub mod path;
 pub mod run;
 pub mod sentences;
-mod text;
+pub mod text;
 pub mod world;

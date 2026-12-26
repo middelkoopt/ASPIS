@@ -5,12 +5,12 @@
 //! `lo`. They stay here once the others are programs.
 
 use alloc::{collections::VecDeque, string::String, vec::Vec};
-use core::fmt::{self, Write as _};
 
 use aspis_commands::{
     path,
     run::{Halt, Run, Told, said},
     sentences::MISTAKE,
+    text::To,
     world::World,
 };
 use aspis_session::Kernel;
@@ -128,10 +128,10 @@ impl Memory {
 fn named(asked: &Asked, directory: &[u8]) -> Result<Text, NoMemory> {
     let mut text = String::new();
     let mut is_whole = true;
-    add(&mut text, format_args!("{}", asked.command.name))?;
+    write!(To(&mut text), "{}", asked.command.name)?;
     for given in &asked.options {
         if given.value.is_none() {
-            add(&mut text, format_args!(" -{}", given.option.name))?;
+            write!(To(&mut text), " -{}", given.option.name)?;
         } else {
             is_whole = false;
         }
@@ -152,30 +152,15 @@ fn named(asked: &Asked, directory: &[u8]) -> Result<Text, NoMemory> {
         if missing > 0 || text.len() + 1 + name.len() > KEPT {
             missing += 1;
         } else {
-            add(&mut text, format_args!(" {name}"))?;
+            write!(To(&mut text), " {name}")?;
         }
     }
     if missing > 0 {
         is_whole = false;
         let names = if missing == 1 { "name" } else { "names" };
-        add(
-            &mut text,
-            format_args!(" (and {missing} {names} too long to keep)"),
-        )?;
+        write!(To(&mut text), " (and {missing} {names} too long to keep)")?;
     }
     Ok(Text { text, is_whole })
-}
-
-fn add(to: &mut String, text: fmt::Arguments<'_>) -> Result<(), NoMemory> {
-    struct To<'t>(&'t mut String);
-    impl fmt::Write for To<'_> {
-        fn write_str(&mut self, text: &str) -> fmt::Result {
-            self.0.try_reserve(text.len()).map_err(|_| fmt::Error)?;
-            self.0.push_str(text);
-            Ok(())
-        }
-    }
-    To(to).write_fmt(text).map_err(|_| NoMemory)
 }
 
 /// Runs a command of the shell's own. None if it has none of this name. `keys`
@@ -255,8 +240,8 @@ impl When {
             .and_then(|now| Moment::from_seconds(now.seconds().saturating_sub(since)));
         let mut text = String::new();
         match then {
-            Some(then) => add(&mut text, format_args!("{} {} UTC", then.date, then.time))?,
-            None => add(&mut text, format_args!("{seconds} s ago"))?,
+            Some(then) => write!(To(&mut text), "{} {} UTC", then.date, then.time)?,
+            None => write!(To(&mut text), "{seconds} s ago")?,
         }
         Ok(text)
     }
@@ -311,10 +296,7 @@ fn last(memory: &Memory, when: &When) -> Result<Vec<Line>, NoMemory> {
         Some(Reason::Error(key)) => match help::error(&key) {
             Some(error) => {
                 let mut name = String::new();
-                add(
-                    &mut name,
-                    format_args!("{}.{}", error.interface, error.name),
-                )?;
+                write!(To(&mut name), "{}.{}", error.interface, error.name)?;
                 field(&mut lines, "error", &name, Kind::Plain)?;
                 field(
                     &mut lines,
@@ -326,9 +308,9 @@ fn last(memory: &Memory, when: &When) -> Result<Vec<Line>, NoMemory> {
             None => {
                 let mut name = String::from("0x");
                 for octet in key.interface {
-                    add(&mut name, format_args!("{octet:02x}"))?;
+                    write!(To(&mut name), "{octet:02x}")?;
                 }
-                add(&mut name, format_args!("/{}, code {}", key.major, key.code))?;
+                write!(To(&mut name), "/{}, code {}", key.major, key.code)?;
                 field(&mut lines, "error", &name, Kind::Plain)?;
             }
         },
@@ -341,7 +323,7 @@ fn last(memory: &Memory, when: &When) -> Result<Vec<Line>, NoMemory> {
     if let Some(id) = request {
         let mut text = String::new();
         for octet in id {
-            add(&mut text, format_args!("{octet:02x}"))?;
+            write!(To(&mut text), "{octet:02x}")?;
         }
         field(&mut lines, "request", &text, Kind::Plain)?;
     }
@@ -357,16 +339,13 @@ fn unknown(memory: &Memory, when: &When) -> Result<Vec<Line>, NoMemory> {
     lines.try_reserve_exact(memory.unknown.len() + 1)?;
     if memory.older > 0 {
         let mut text = String::new();
-        add(
-            &mut text,
-            format_args!("{} older ones are gone", memory.older),
-        )?;
+        write!(To(&mut text), "{} older ones are gone", memory.older)?;
         lines.push(one(text, Kind::Dim)?);
     }
     for error in &memory.unknown {
         if let Error::Command { text, at, .. } = error {
             let mut time = when.of(*at)?;
-            add(&mut time, format_args!("   "))?;
+            write!(To(&mut time), "   ")?;
             let mut line = one(time, Kind::Plain)?;
             line.try_reserve(1)?;
             line.push(command(text)?);
@@ -391,7 +370,7 @@ const NAME: usize = 10;
 /// A field's name. There is room for one part more.
 fn name(name: &str) -> Result<Line, NoMemory> {
     let mut padded = String::new();
-    add(&mut padded, format_args!("{name:NAME$}"))?;
+    write!(To(&mut padded), "{name:NAME$}")?;
     one(padded, Kind::Dim)
 }
 

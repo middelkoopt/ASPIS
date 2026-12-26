@@ -82,7 +82,7 @@ pub trait World<'a, K: Kernel + 'a> {
     fn show(&mut self, lines: Vec<Line>) -> Result<(), Gone>;
 
     /// Shows a sentence of this crate's, when there is no memory for a line.
-    fn say(&mut self, text: &'static str);
+    fn tell(&mut self, text: &'static str);
 
     /// Waits until this count, or until somebody stops the line.
     fn pause(&mut self, until: u64);

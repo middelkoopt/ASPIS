@@ -65,9 +65,9 @@ pub fn date<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
     if let Some(now) = now {
         let (days, hours) = (run.asked().has("d"), run.asked().has("t"));
         let line = match (days, hours) {
-            (true, false) => text(format_args!("{}", now.date))?,
-            (false, true) => text(format_args!("{} UTC", now.time))?,
-            _ => text(format_args!("{} {} UTC", now.date, now.time))?,
+            (true, false) => text!("{}", now.date)?,
+            (false, true) => text!("{} UTC", now.time)?,
+            _ => text!("{} {} UTC", now.date, now.time)?,
         };
         run.line(&line)?;
     }
@@ -76,9 +76,7 @@ pub fn date<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
             // Rounded up, since less would promise too much.
             let wrong = wrong.div_ceil(1_000_000);
             let (whole, rest) = (wrong / 1_000, wrong % 1_000);
-            run.line(&text(format_args!(
-                "It may be wrong by {whole}.{rest:03} s."
-            ))?)?;
+            run.line(&text!("It may be wrong by {whole}.{rest:03} s.")?)?;
         }
         run.line(match clock.state {
             State::UNSET => UNSET,
@@ -88,10 +86,7 @@ pub fn date<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
             _ => OTHER_STATE,
         })?;
         if let Some(floor) = moment(&clock.floor) {
-            let line = text(format_args!(
-                "It isn't before {} {} UTC.",
-                floor.date, floor.time
-            ))?;
+            let line = text!("It isn't before {} {} UTC.", floor.date, floor.time)?;
             run.line(&line)?;
         }
     }
@@ -122,7 +117,7 @@ pub fn calendar<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
     };
     let at = run.setting().entered.ok_or_else(|| said(NO_MOMENT))?;
     let mut client = client(run, "set_time")?;
-    let typed_text = text(format_args!("{typed}"))?;
+    let typed_text = text!("{typed}")?;
     let set = |go_back| methods::set_time::Request {
         time: types::Date {
             seconds: typed.seconds(),
@@ -147,10 +142,7 @@ pub fn calendar<'r, 'a, K: Kernel + 'a, W: World<'a, K>>(
     let floor = floor.ok_or_else(|| said(NO_SENSE))?;
     run.refused();
     let [before, after] = BACK;
-    run.ask(&text(format_args!(
-        "{before}{} {}{after}",
-        floor.date, floor.time
-    ))?)?;
+    run.ask(&text!("{before}{} {}{after}", floor.date, floor.time)?)?;
     let opts = run.sends(&[typed_text.as_bytes()])?;
     let set = client.set_time(&opts, set(true));
     set.map_err(|e| run.failed(&e))?;
@@ -203,10 +195,7 @@ fn address(ip: &types::Ip<'_>) -> Result<String, Halt> {
     for octet in &mut octets {
         *octet = from.next().ok_or_else(|| said(NO_SENSE))?;
     }
-    Ok(text(format_args!(
-        "{}",
-        Ipv6Addr::from(octets).to_canonical()
-    ))?)
+    Ok(text!("{}", Ipv6Addr::from(octets).to_canonical())?)
 }
 
 /// Shows what runs.

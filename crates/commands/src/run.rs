@@ -45,7 +45,7 @@ use crate::{
     commands,
     limits::{DEADLINE, GROUPS},
     sentences::{MISTAKE, UNTOLD},
-    text::add,
+    text::To,
     world::{Ask, Setting, World},
 };
 
@@ -238,7 +238,7 @@ fn tell<'a, K: Kernel + 'a, W: World<'a, K>>(
         Ok(lines) if lines.is_empty() => {}
         Ok(_) if ended.gone => {}
         Ok(lines) => ended.gone = world.show(lines).is_err(),
-        Err(NoMemory) => world.say(ending.in_short()),
+        Err(NoMemory) => world.tell(ending.in_short()),
     }
     ended.whole = Whole {
         severity: ended.whole.severity.max(ending.severity),
@@ -395,9 +395,9 @@ impl<'r, 'a, K: Kernel + 'a, W: World<'a, K>> Run<'r, 'a, K, W> {
     /// or an end with [`failed`](Run::failed).
     pub fn sends(&mut self, words: &[&[u8]]) -> Result<CallOptions, Halt> {
         let mut text = String::new();
-        add(&mut text, format_args!("{}", self.asked.command.name))?;
+        write!(To(&mut text), "{}", self.asked.command.name)?;
         for octets in words {
-            add(&mut text, format_args!(" {}", word(octets)?))?;
+            write!(To(&mut text), " {}", word(octets)?)?;
         }
         self.step()?;
         let Some(number) = self.world.changing(&text) else {

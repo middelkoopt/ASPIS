@@ -36,7 +36,7 @@ use crate::{
     path::{Found, Names, at_a_directory, comes_after, copy, failed, joined, split, whole},
     run::{Halt, Run, said, warned},
     sentences::{MISTAKE, NO_LINK, NO_SENSE, NOT_DESCRIBED},
-    text::add,
+    text::To,
     world::World,
 };
 
@@ -423,7 +423,7 @@ fn describe<'a, K: Kernel + 'a, W: World<'a, K>>(
     let mut text = String::new();
     for (n, of) in info.interfaces.iter().enumerate() {
         if n > 0 {
-            add(&mut text, format_args!(" "))?;
+            write!(To(&mut text), " ")?;
         }
         terms::interface(&mut text, of.interface, of.major, of.highest_minor)?;
     }

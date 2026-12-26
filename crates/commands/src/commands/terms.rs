@@ -11,7 +11,7 @@ use aspis_object_id::{Class, ObjectId, well_known};
 use aspis_words::{NoMemory, pipe::Field};
 use idl_rt::wire::Id;
 
-use crate::text::add;
+use crate::text::To;
 
 /// The words of an enumeration, each with its value.
 pub type Terms = &'static [(u8, &'static str)];
@@ -100,7 +100,7 @@ pub fn interface(to: &mut String, id: Id, major: u16, minor: u16) -> Result<(), 
         && id.class() == Class::INTERFACE;
     let number = u16::try_from(id.sequence()).ok().filter(|_| is_known);
     match number.and_then(well_known::name_of) {
-        Some(name) => add(to, format_args!("{name}/{major}.{minor}")),
-        None => add(to, format_args!("{id}/{major}.{minor}")),
+        Some(name) => write!(To(to), "{name}/{major}.{minor}"),
+        None => write!(To(to), "{id}/{major}.{minor}"),
     }
 }

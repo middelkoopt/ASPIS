@@ -591,7 +591,7 @@ impl World<'static, Thread> for Hands {
         Ok(())
     }
 
-    fn say(&mut self, text: &'static str) {
+    fn tell(&mut self, text: &'static str) {
         self.transcript.push(text.into());
     }
 

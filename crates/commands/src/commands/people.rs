@@ -19,7 +19,7 @@ use super::terms::{self, ACCOUNT_STATE};
 use crate::{
     run::{Halt, Run, said},
     sentences::NO_SENSE,
-    text::{add, text},
+    text::{To, text},
     world::World,
 };
 
@@ -148,7 +148,7 @@ fn accounts<'a, K: Kernel + 'a, W: World<'a, K>>(
 
 /// One without a name is shown by the ID. That is said to be a person's too.
 fn person(id: Id) -> Result<String, NoMemory> {
-    text(format_args!("{}", ObjectId::from_octets(id)))
+    text!("{}", ObjectId::from_octets(id))
 }
 
 fn row<'a, K: Kernel + 'a, W: World<'a, K>>(
@@ -177,9 +177,9 @@ fn uuid(octets: &[u8; 16]) -> Result<String, NoMemory> {
     let mut to = String::new();
     for (n, octet) in octets.iter().enumerate() {
         if matches!(n, 4 | 6 | 8 | 10) {
-            add(&mut to, format_args!("-"))?;
+            write!(To(&mut to), "-")?;
         }
-        add(&mut to, format_args!("{octet:02x}"))?;
+        write!(To(&mut to), "{octet:02x}")?;
     }
     Ok(to)
 }
