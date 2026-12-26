@@ -176,7 +176,9 @@ Options weighed:
 13. **The program, and where it runs.**
     - `programs/authz-server` runs at priority 130 on core 2, with 5 ms in 50. It has 576 pages: a heap and a stack of 512 KiB each, and its buffers. It takes six grants, and has 14 buffers of 12 KiB for long answers.
     - **It is ready before it knows whether there is a realm,** and says in `status` what it is doing. So no boot waits for a realm, a date or a key.
-    - It isn't critical. It starts again when it ends, and with the storage server, whose objects it maps. A page that doesn't come within 25 s ends it.
+    - It isn't critical. It starts again when it ends, and with the storage server, whose objects it maps. A page that doesn't come within 25 s ends it, and so does one that the disk can't read.
+    - **At each start it first has the storage server drop** what an earlier run changed and never committed. A write-back that the storage server doesn't finish is tried again, at most 8 times and as long as the turn has time.
+    - Its random octets come from a generator of its own, which the entropy service seeds.
     - **It holds no secret key.** The key service signs, with a grant for the tree's key alone.
     - **No production image has it,** for two reasons. The key service has no entry there until its slot on the disk is sealed. And ASPIS has no enterprise number (rule 5).
     - **Its tests** are the host tests of its crates, with a loss of power at every write, the fuzz target `authz-state`, and the boot test's rows `authz`, `authz-again`, `authz-locked`, `authz-power` and `authz-full` ([0036](0036-qemu-configuration-and-test-builds.md), rule 5).
@@ -198,6 +200,7 @@ Options weighed:
 - **After a start** the first root of a full tree is there within 1.2 to 3.1 s.
 - **A revocation holds at the service when it is answered,** and at a replica on the same node a moment later. A cut-off node learns of it after the bound at the latest, by refusing.
 - **The service is one process on one node.** If it stops, no access is given or revoked, and after the bound every copy of the tree is stale. Copies of the service, and shards of the tree, aren't decided ([backlog, D69](../design/design-backlog.md)).
+- **A writer that is hostile, and not only broken, can fill the tree's usual part for good,** by revoking places where nothing is. Each such marker counts as a new record, and stays. About 230 sets of 64 do it. What is kept for deletions, for revocations of what is there and for `replace_key` stays free. The writers are the realm's own services.
 - **Reading isn't limited by rate.** A client that reads all the time slows the writers.
 - **`status` may be a minute late with the date,** since the service looks for one every 60 s. A set asks for it itself.
 - **A thief of the disk has the whole tree and the log,** if the disk's encryption doesn't hold. A thief of the service's process can have anything signed while it runs. A new key generation ends that.
