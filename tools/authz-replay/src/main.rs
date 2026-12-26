@@ -88,7 +88,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     // The machine has other work too.
     let threads = thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2));
     let began = Instant::now();
-    let found = replay(&log, &was, &volume, &told, seed, threads)?;
+    let found = replay(&log, &was, &volume, &told, seed, threads, None)?;
     println!(
         "authz-replay: all is right: {} losses of power at {} writes, {} writes torn, {} times \
          the epoch under way was there, epoch {} at the last flush, seed {seed}, judged in {:.1} s \

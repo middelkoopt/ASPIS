@@ -77,7 +77,7 @@ impl Run {
 
     fn judged(&self) -> Result<Found, String> {
         let before = vec![0; BLOCKS as usize * BLOCK_SIZE];
-        replay(&self.log(), &before, &volume(), &self.told, 1, 4)
+        replay(&self.log(), &before, &volume(), &self.told, 1, 4, None)
     }
 }
 

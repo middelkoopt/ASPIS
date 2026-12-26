@@ -142,6 +142,7 @@ members = [
     "programs/fuzz-worker",
     "tools/atlas",
     "tools/authz-replay",
+    "tools/first-login",
     "tools/boot-manifest",
     "tools/crash-copies",
     "tools/idlc",

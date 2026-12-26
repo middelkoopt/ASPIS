@@ -112,8 +112,12 @@ fn segments(log: &Log) -> Vec<Segment> {
     all
 }
 
+/// What else is judged of a disk, whose stage is known by then.
+pub type Also<'a> = &'a (dyn Fn(Vec<u8>, &Stage) -> Result<(), String> + Sync);
+
 /// Cuts the power at every write of `log`, whose disk had `before` in the
 /// store's partition, and judges what is left each time, on so many threads.
+/// `also` gets each disk that has a realm.
 pub fn replay(
     log: &Log,
     before: &[u8],
@@ -121,6 +125,7 @@ pub fn replay(
     told: &Told,
     seed: u64,
     threads: usize,
+    also: Option<Also<'_>>,
 ) -> Result<Found, String> {
     let segments = segments(log);
     let next = AtomicUsize::new(0);
@@ -141,7 +146,7 @@ pub fn replay(
                     }
                     (played..segment.from).for_each(|n| _ = log.play(&mut disk, n, || true));
                     played = segment.from;
-                    let is = one(log, &disk, segment, of, told, seed);
+                    let is = one(log, &disk, segment, of, told, seed, also);
                     failed.fetch_or(is.is_err(), Ordering::Relaxed);
                     if let Some(place) = done.lock().unwrap_or_else(|e| e.into_inner()).get_mut(n) {
                         *place = Some(is);
@@ -190,11 +195,16 @@ fn one(
     of: &Volume,
     told: &Told,
     seed: u64,
+    also: Option<Also<'_>>,
 ) -> Result<(Stage, Found), String> {
     let mut found = Found::default();
     let mut judge = |left: Vec<u8>, at: usize, goes_on: bool| {
         found.disks += 1;
+        let kept = also.map(|also| (also, left.clone()));
         let is = look(left, of, goes_on)?;
+        if let Some((also, left)) = kept.filter(|_| is.epoch > 0) {
+            also(left, &is)?;
+        }
         if is.epoch > 0 && told.bodies.get(&is.epoch) != Some(&is.body) {
             return Err(format!("epoch {} has a body of no answer", is.epoch));
         }

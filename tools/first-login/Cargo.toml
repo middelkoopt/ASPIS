@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: 2026 Nicole Roy
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "first-login"
+description = "Tries the first administrator's code on the disk of a node that has founded a realm, with the provider's own library, and after a loss of power at every write of the founding (ADR 0029; C36)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+# Tests are declared below, not discovered: iCloud's conflict copies, such
+# as "tests/login 2.rs", would otherwise be built as test targets. Declare
+# each new file in tests/ here.
+autotests = false
+
+[dependencies]
+# The provider itself, but for its program, and what its tests' world takes.
+# With the real cost of a passphrase: this has nobody's weak one.
+aspis-provider = { path = "../../crates/provider" }
+aspis-ceremony = { path = "../../crates/ceremony" }
+aspis-seal = { workspace = true, features = ["passphrase"] }
+aspis-policy = { path = "../../crates/policy" }
+aspis-tree = { path = "../../crates/tree" }
+aspis-tree-replica = { path = "../../crates/tree-replica" }
+aspis-x509 = { path = "../../crates/x509" }
+aspis-crypto = { workspace = true, features = ["argon2", "composite", "sha3"] }
+aspis-interfaces.workspace = true
+idl-rt = { workspace = true, features = ["alloc"] }
+aspis-object-id = { workspace = true, features = ["authority"] }
+# The realm that the volume has, judged with the authorization service's
+# library, and each loss of power.
+authz-replay = { path = "../authz-replay" }
+aspis-power-loss.workspace = true
+aspis-store.workspace = true
+aspis-gpt.workspace = true
+
+[lints]
+workspace = true
+
+[[test]]
+name = "login"
+path = "tests/login.rs"
