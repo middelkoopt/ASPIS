@@ -339,6 +339,126 @@ pub fn the_trick(run: &Path) -> Judged {
     alone(&read(run, "typed.ppm")?, None)
 }
 
+/// The arrow, as `crates/display-svg/src/look.rs` draws it: `R` is all red, `W`
+/// all white, `+` something between them and the ground, and a space nothing.
+const ARROW: [&[u8; 10]; 18] = [
+    b"       ++W",
+    b"      +++W",
+    b"     +++RW",
+    b"    +++RRW",
+    b"   +++RRRW",
+    b"  +++RRRRW",
+    b" +++RRRRRW",
+    b"+++RRRRRRW",
+    b"++RRRRRRRW",
+    b"WWWW+RRRRW",
+    b"  +++R++RW",
+    b"  ++R++++W",
+    b" +++R++++W",
+    b" ++R+++   ",
+    b"+++R++    ",
+    b"++R+++    ",
+    b"++R++     ",
+    b"WWW++     ",
+];
+/// Where in it the tip is.
+const TIP: (usize, usize) = (8, 1);
+
+const RED: Rgb = [0xff, 0, 0];
+const WHITE: Rgb = [0xff; 3];
+
+/// Where the arrow points in each picture of `screen-pointer`: into the window
+/// with the focus, and then at each corner and the middle of each edge.
+pub const POINTS: [(&str, (usize, usize)); 9] = [
+    ("window", (800, 300)),
+    ("top-left", (0, 0)),
+    ("top", (512, 0)),
+    ("top-right", (1023, 0)),
+    ("left", (0, 384)),
+    ("right", (1023, 384)),
+    ("bottom-left", (0, 767)),
+    ("bottom", (512, 767)),
+    ("bottom-right", (1023, 767)),
+];
+
+/// Whether the arrow points at this pixel, cut off at the screen's edges, and
+/// nothing else on the screen is red: no text cursor is there beside the arrow.
+fn arrow_at(p: &Ppm, (x, y): (usize, usize)) -> Judged {
+    right_size(p)?;
+    for down in 0..p.height {
+        for (right, is) in p.row(down).iter().enumerate() {
+            let column = (right + TIP.0).checked_sub(x).filter(|c| *c < 10);
+            let line = (down + TIP.1).checked_sub(y);
+            let line = line.and_then(|line| ARROW.get(line));
+            let part = line.zip(column).map_or(b' ', |(line, column)| line[column]);
+            // Its edge goes through the middle of the pixel that it points at.
+            let is_tip = (right, down) == (x, y);
+            let fits = match part {
+                b'R' => *is == RED,
+                b'W' => *is == WHITE,
+                b' ' => *is != RED,
+                _ if is_tip => is[0] == 0xff && is[1] < 0xa0 && is[2] < 0xa0,
+                _ => true,
+            };
+            if !fits {
+                return Err(format!(
+                    "{is:02x?} at {right},{down}, for an arrow at {x},{y}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether the text cursor is there, behind so many letters of the first
+/// window's first line. Nothing else may be red.
+fn cursor_behind(p: &Ppm, letters: usize) -> Result<bool, String> {
+    right_size(p)?;
+    let (width, height) = look::CURSOR;
+    let at = |corner: u32, line: u32| (corner + line) as usize;
+    let x = at(look::WINDOWS[0][0], look::LINES_AT.0) + letters * width as usize;
+    let y = at(look::WINDOWS[0][1], look::LINES_AT.1 - look::ABOVE);
+    let inside = |right: usize, down: usize| {
+        (x..x + width as usize).contains(&right) && (y..y + height as usize).contains(&down)
+    };
+    let mut reds = 0;
+    for down in 0..p.height {
+        for (right, _) in p.row(down).iter().enumerate().filter(|(_, c)| **c == RED) {
+            if !inside(right, down) {
+                return Err(format!("red at {right},{down}, which is no text cursor"));
+            }
+            reds += 1;
+        }
+    }
+    match reds {
+        0 => Ok(false),
+        n if n == width * height => Ok(true),
+        n => Err(format!("a text cursor of {n} pixels")),
+    }
+}
+
+/// How many letters `screen-pointer` types, each before a picture.
+pub const LETTERS: [&str; 3] = ["one", "two", "three"];
+
+/// The pictures of `screen-pointer`: the arrow at each of [`POINTS`], none more
+/// than a second after it moved, and none once a key goes down. The text cursor
+/// is back then. It blinks, so one of the pictures has to have it.
+pub fn the_arrow(run: &Path) -> Judged {
+    let read = |name: &str| read(run, &format!("{name}.ppm"));
+    for (name, at) in POINTS {
+        arrow_at(&read(name)?, at).map_err(|e| format!("{name}: {e}"))?;
+    }
+    cursor_behind(&read("gone")?, 0).map_err(|e| format!("gone: {e}"))?;
+    let mut any = false;
+    for (n, name) in LETTERS.into_iter().enumerate() {
+        any |= cursor_behind(&read(name)?, n + 1).map_err(|e| format!("{name}: {e}"))?;
+    }
+    match any {
+        true => Ok(()),
+        false => Err("no text cursor after a key".into()),
+    }
+}
+
 /// The strip of `hold`: the cells that this lap has painted, and then those of
 /// the lap before. A cell between others of the other color is a change that
 /// never came to the screen.
@@ -488,6 +608,60 @@ mod tests {
             assert!(the_pad(&p.picture()).is_err(), "{x} {y}");
         }
         assert!(the_pad(&right().picture()).is_err());
+    }
+
+    /// Paints the arrow, with a color of its own where it is neither red nor
+    /// white.
+    fn point(p: &mut Paint, (x, y): (usize, usize)) {
+        for (line, row) in ARROW.iter().enumerate() {
+            for (column, part) in row.iter().enumerate() {
+                let color = match part {
+                    b'R' => RED,
+                    b'W' => WHITE,
+                    b'+' => [0xff, 0x80, 0x80],
+                    _ => continue,
+                };
+                let at = (x + column).checked_sub(TIP.0);
+                let at = at.zip((y + line).checked_sub(TIP.1));
+                if let Some((x, y)) = at.filter(|(x, y)| *x < WIDTH && *y < 768) {
+                    p.rect([x as u32, y as u32, 1, 1], color);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_arrow_that_is_off_by_one_is_seen() {
+        for (name, at) in POINTS {
+            let mut p = right();
+            point(&mut p, at);
+            assert_eq!(arrow_at(&p.picture(), at), Ok(()), "{name}");
+            let (x, y) = at;
+            let near = [(x.max(1) - 1, y), (x, y.max(1) - 1), (x + 1, y), (x, y + 1)];
+            for other in near
+                .into_iter()
+                .filter(|n| *n != at && n.0 < WIDTH && n.1 < 768)
+            {
+                assert!(arrow_at(&p.picture(), other).is_err(), "{name} {other:?}");
+            }
+            // A text cursor beside it.
+            p.rect([656, 227, 7, 16], RED);
+            assert!(arrow_at(&p.picture(), at).is_err(), "{name}");
+        }
+        assert!(arrow_at(&right().picture(), (300, 300)).is_err());
+    }
+
+    #[test]
+    fn the_text_cursor_is_in_one_place() {
+        let mut p = right();
+        assert_eq!(cursor_behind(&p.picture(), 2), Ok(false));
+        p.rect([656 + 14, 227, 7, 16], RED);
+        assert_eq!(cursor_behind(&p.picture(), 2), Ok(true));
+        assert!(cursor_behind(&p.picture(), 1).is_err());
+        p.rect([656 + 14, 227, 3, 16], look::WINDOW_COLORS[0]);
+        assert!(cursor_behind(&p.picture(), 2).is_err());
+        point(&mut p, (300, 300));
+        assert!(cursor_behind(&p.picture(), 2).is_err());
     }
 
     #[test]

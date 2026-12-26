@@ -21,12 +21,14 @@ enum Act {
     Button { name: String, down: bool },
     /// Where the pointer goes, each axis from 0 to 32767.
     Place { x: u16, y: u16 },
+    /// Nothing, so that there is a pause after the last event too.
+    Rest,
 }
 
 /// The largest place on an axis: `INPUT_EVENT_ABS_MAX` of QEMU's.
 const PLACE_MAX: u16 = 0x7fff;
 
-/// What is typed, and the pause after each event.
+/// What is typed, and the pause between two events.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Typed {
     acts: Vec<Act>,
@@ -61,7 +63,7 @@ impl Typed {
     /// `a` presses a key and lifts it, `+a` presses it, `-a` lifts it, and
     /// `a*3` does the first three times. `button:left` is the same for a
     /// button, `+button:left` and `-button:left` too. `place:100,200` moves the
-    /// pointer.
+    /// pointer. `rest` at the end has the next step wait for one more pause.
     pub fn parse(text: &str) -> Result<Typed, String> {
         let mut words = text.split_whitespace();
         let pause = words.next().and_then(|p| p.parse().ok());
@@ -126,6 +128,9 @@ impl Typed {
 
 /// One word's events.
 fn one(word: &str) -> Result<Vec<Act>, String> {
+    if word == "rest" {
+        return Ok(vec![Act::Rest]);
+    }
     if let Some(place) = word.strip_prefix("place:") {
         let axis = |s: &str| s.parse().ok().filter(|v| *v <= PLACE_MAX);
         let place = place
@@ -176,6 +181,8 @@ impl Act {
                 event("btn", format!(r#""down": {down}, "button": "{name}""#))
             }
             Act::Place { x, y } => [axis("x", *x), axis("y", *y)].join(", "),
+            // A question, which changes nothing.
+            Act::Rest => return "query-status".into(),
         };
         format!(r#"input-send-event {{"events": [{events}]}}"#)
     }
@@ -205,6 +212,8 @@ mod tests {
             key("shift", false),
         ];
         assert_eq!(typed("5 +shift a -shift"), expect);
+        let rest = Typed::parse("300 a rest").unwrap();
+        assert_eq!(rest.commands().last().unwrap(), "query-status");
         assert_eq!(typed("0 f12*2")[2..], [key("f12", true), key("f12", false)]);
         let left = |down| Act::Button {
             name: "left".into(),

@@ -5549,6 +5549,7 @@ const RUNS: &[Run] = &[
     SCREEN_LARGE,
     SCREEN_TYPING,
     SCREEN_TRICK,
+    SCREEN_POINTER,
     SCREEN_ONE_CORE,
     SCREEN_RESTARTS,
     SCREEN_PANIC,
@@ -7266,6 +7267,63 @@ const FUNCTION_KEYS: &str = "keys:10 f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 \
     +shift f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 -shift \
     +ctrl f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 -ctrl \
     +alt f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 -alt";
+
+/// The arrow points at each corner of the screen and at the middle of each edge.
+/// More than a second after it moved it is gone, and at once when a key goes
+/// down. The text cursor is in the window with the focus alone, and never beside
+/// the arrow.
+///
+/// Each picture comes 300 ms after the last movement. The exact second is a host
+/// test's matter (`crates/display-svg/tests/arrow.rs`).
+const SCREEN_POINTER: Run = Run {
+    name: "screen-pointer",
+    images: Images::ScreenInput,
+    keyboards: true,
+    args: "",
+    require: &["ready test-screen run 1"],
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:test-screen: it waits for F12", "keys:20 f12"),
+        ("test-screen: the pad is ready", "keys:20 ret"),
+        // Each comes from somewhere else, so that it moves.
+        (FIRST_HAS_IT, "keys:300 place:25616,12821 rest"),
+        (IS_UP, dump!("window")),
+        (IS_UP, "keys:300 place:0,0 rest"),
+        (IS_UP, dump!("top-left")),
+        (IS_UP, "keys:300 place:16400,0 rest"),
+        (IS_UP, dump!("top")),
+        (IS_UP, "keys:300 place:32767,0 rest"),
+        (IS_UP, dump!("top-right")),
+        (IS_UP, "keys:300 place:0,16405 rest"),
+        (IS_UP, dump!("left")),
+        (IS_UP, "keys:300 place:32767,16405 rest"),
+        (IS_UP, dump!("right")),
+        (IS_UP, "keys:300 place:0,32767 rest"),
+        (IS_UP, dump!("bottom-left")),
+        (IS_UP, "keys:300 place:16400,32767 rest"),
+        (IS_UP, dump!("bottom")),
+        (IS_UP, "keys:300 place:32767,32767 rest"),
+        (IS_UP, dump!("bottom-right")),
+        (IS_UP, "keys:2000 place:16400,16405 rest"),
+        (IS_UP, dump!("gone")),
+        // The text cursor's block is on for half a second after a key goes down.
+        (IS_UP, "keys:250 place:8000,8000 +a rest"),
+        (IS_UP, dump!("one")),
+        (IS_UP, "keys:250 -a place:9000,8000 +b rest"),
+        (IS_UP, dump!("two")),
+        (IS_UP, "keys:250 -b place:8000,9000 +c rest"),
+        (IS_UP, dump!("three")),
+        (IS_UP, "keys:0 -c"),
+        (
+            "test-screen: the first window: 3 down, 3 up, 0 lost, ",
+            "poweroff",
+        ),
+    ],
+    look: Some(|_| screens::the_arrow(&out().join("run-screen-pointer"))),
+    qemu: &[],
+    ..SCREEN
+};
 
 /// A program's window asks for a passphrase, and its window manager does nothing
 /// at all after F12. The picture has neither window all the same, and what is
