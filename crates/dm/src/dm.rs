@@ -603,7 +603,7 @@ impl Dm {
     /// of them won't do.
     fn work<D: Display, S: Sessions>(&mut self, cx: &mut Cx<'_, D, S>) {
         let mut stays = false;
-        while let Some(line) = self.line.as_mut().and_then(Line::next) {
+        while let Some(line) = self.line.as_mut().and_then(Line::take) {
             match read(&line) {
                 Ok(does) => {
                     stays = matches!(does, Does::ToLine);
@@ -611,7 +611,7 @@ impl Dm {
                 }
                 Err(why) => {
                     self.say_so(&why);
-                    while self.line.as_mut().and_then(Line::next).is_some() {}
+                    while self.line.as_mut().and_then(Line::take).is_some() {}
                 }
             }
         }

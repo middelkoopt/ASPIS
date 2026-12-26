@@ -56,7 +56,7 @@ pub enum Leads {
     On,
     /// The person leaves it without a command.
     Away,
-    /// [`Line::next`] has something to do.
+    /// [`Line::take`] has something to do.
     ToWork,
 }
 
@@ -162,7 +162,7 @@ impl Line {
     }
 
     /// The next line that was entered.
-    pub fn next(&mut self) -> Option<Wiped> {
+    pub fn take(&mut self) -> Option<Wiped> {
         self.pad.read()
     }
 

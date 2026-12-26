@@ -390,8 +390,8 @@ fn a_line_is_entered_brought_back_and_left() {
     let mut line = Line::new(40).unwrap();
     typed(&mut line, "wp -b");
     assert_eq!(press(&mut line, ENTER, 0, ""), Leads::ToWork);
-    assert_eq!(line.next().as_deref(), Some("wp -b"));
-    assert!(line.next().is_none());
+    assert_eq!(line.take().as_deref(), Some("wp -b"));
+    assert!(line.take().is_none());
     assert_eq!(press(&mut line, UP, 0, ""), Leads::On);
     assert_eq!(text(&line), "wp -b");
     assert_eq!(press(&mut line, ESCAPE, 0, ""), Leads::Away);

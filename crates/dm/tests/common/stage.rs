@@ -226,7 +226,7 @@ impl Small {
 
 pub enum Half {
     Real(Box<(Real, Pictures<Console<'static>>)>),
-    Small(Small),
+    Small(Box<Small>),
 }
 
 /// Somebody who reads events, up to a position.
@@ -288,7 +288,7 @@ impl Stage {
     }
 
     pub fn small(wide: i32, high: i32) -> Self {
-        Self::new(Half::Small(Small::new()), wide, high)
+        Self::new(Half::Small(Box::new(Small::new())), wide, high)
     }
 
     pub fn real(wide: i32, high: i32) -> Self {
@@ -489,7 +489,7 @@ fn on_surface(surface: u64, octets: &[u8]) -> Option<Heard> {
                 KeyAction::REPEAT => typed::Action::Repeat,
                 _ => typed::Action::Up,
             };
-            let key = typed::Key::new(k.usage, action, k.modifiers.0, &k.text.to_string());
+            let key = typed::Key::new(k.usage, action, k.modifiers.0, &k.text);
             Heard::Key(surface, key.unwrap())
         }
         H::Pointer(p) => {

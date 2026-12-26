@@ -31,11 +31,13 @@ const WIDE_LINE: &str = "drwxr-xr-x  2 ada  staff   4096  2026-12-22 10:14  note
 #[test]
 fn dm_knows_display_svgs_limits() {
     assert_eq!(PIXELS, i64::from(limits::PIXELS));
-    // What dm counts is no less than what an operation takes.
-    assert!(BATCH < limits::BATCH);
-    // The root document, a pad for passphrases and the console's.
-    assert!(WINDOWS + 3 <= limits::SURFACES);
-    assert!(DRAWS < limits::CHANGES.per_second);
+    const {
+        // What dm counts is no less than what an operation takes.
+        assert!(BATCH < limits::BATCH);
+        // The root document, a pad for passphrases and the console's.
+        assert!(WINDOWS + 3 <= limits::SURFACES);
+        assert!(DRAWS < limits::CHANGES.per_second);
+    }
 }
 
 fn full(stage: Stage) -> (World, By) {
