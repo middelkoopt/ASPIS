@@ -94,7 +94,7 @@ The project owner decided on 2026-11-25: two configurations on every change and 
      - `pdp-production`, nightly, has the production build of the program, which takes no tree of a test's. It must be ready, answer that it has no tree, and answer the root server's liveness check.
    - **The boot test covers a manager that checks tokens** (C39a; [0099](0099-the-token-profile-and-login.md), rules 24 to 28, proposed), beside the policy decision point. The manager and its client are `programs/test-entry`. The client signs the tokens itself, with a test's key that the realm of `programs/test-tree` knows.
      - `enforce`, on each change on the second configuration with 4 cores: binds that are refused and one that isn't, a renewal, and trees that change nothing for a session, change its person, take the person's right, and change a policy for all. In the end the decision point is stopped: nobody new gets in, and an open session goes on. The log says how long a bind took the client, how long it took to ask again, and how much memory the manager used, for people to read.
-     - `enforce-1-core`, nightly, is the same on 1 core.
+     - `enforce-1-core` and `enforce-8-cores`, nightly, are the same on 1 and on 8 cores.
    - **Three more boots have the decision point's program alone:**
      - `pdp-ends`, on each change, has eight entries: an allow, a deny and a policy that is too deep, two threads that hand a lock of `std`'s to one another, and each way in which such a program ends (rule 7 of 0090).
      - `pdp-limits`, nightly, gives it the worst inputs that are known, and holds its heap, stack and time to bounds.
