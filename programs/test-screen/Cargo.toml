@@ -31,6 +31,8 @@ bench = false
 aspis-driver.workspace = true
 # How a batch is written, and the attention key.
 aspis-display-svg = { path = "../../crates/display-svg" }
+# The order of keys that come on several streams.
+aspis-dm = { path = "../../crates/dm" }
 # What overwrites the stack that had a key.
 aspis-crypto.workspace = true
 aspis-svg.workspace = true

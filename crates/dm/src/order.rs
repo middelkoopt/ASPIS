@@ -25,8 +25,9 @@
 //! A click has no order against keys, and none is made up here. What the screen's
 //! stream says beside dm's keys comes after all that was pulled before it.
 //!
-//! What waits here may be a letter of a passphrase. It is dropped as soon as it is
-//! handed on, and whoever makes an event wipes it when it is dropped.
+//! What waits here may be a letter of a passphrase. **So the memory that events
+//! waited in is given back at the end of each pass,** and a heap that clears what
+//! it gets back leaves nothing of them.
 
 use alloc::{collections::VecDeque, vec::Vec};
 
@@ -155,7 +156,11 @@ impl<E> Order<E> {
             for s in &mut self.surfaces {
                 s.up_to = u64::MAX;
                 waits |= !s.waits.is_empty();
+                if s.waits.is_empty() {
+                    s.waits = VecDeque::new();
+                }
             }
+            self.screen = VecDeque::new();
             return if waits { Next::Again } else { Next::Nothing };
         };
         let first = match *before {

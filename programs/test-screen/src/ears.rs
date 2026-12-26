@@ -15,6 +15,7 @@
 use alloc::vec::Vec;
 
 use aspis_crypto::stack;
+use aspis_dm::order::{Before, Next, Order};
 use aspis_driver::{Process, now_ms, say};
 use aspis_interfaces::aspis::screen::v1::types::Happening as OfScreen;
 use aspis_interfaces::aspis::surface::v1::types::{Happening, KeyAction, PointerAction};
@@ -33,30 +34,18 @@ const QUIET_MS: u64 = 500;
 /// way, and letters that no run types. The run that searches the memory must find
 /// them, or its search is no good (`xtask/src/typed.rs`).
 #[rustfmt::skip]
-static PLANTED: Planted = Planted(
-    [0x01, 0x00, 0xbf, 0x00, 0x01, 0x00, 0x00, 0x00],
-    [0x00, 0x07, 0x00, 0x70, 0x00, 0x00, 0x00, 0x01],
-    [0x01, 0x00, 0x00, 0x00, 0x07, 0x00, 0x70, 0x00],
-    [0x07, 0x00, 0x70, 0x00, 0x01, 0x00, 0x00, 0x00],
-    [0x07, 0x00, 0x70, 0x00, 0x00, 0x20],
-    [0x70, 0x00, 0x07, 0x00, 0x20, 0x01, 0x00],
-    [0x70, 0x00, 0x07, 0x00, 0x01, 0x20],
-    [0x00, 0x07, 0x00, 0x70, 0x01, 0x20, 0x00, 0x00, 0x00, 0x01],
-    *b"7@planted",
-    ['7', '@', 'p', 'l', 'a', 'n', 't', 'e', 'd'],
-);
-struct Planted(
-    [u8; 8],
-    [u8; 8],
-    [u8; 8],
-    [u8; 8],
-    [u8; 6],
-    [u8; 7],
-    [u8; 6],
-    [u8; 10],
-    [u8; 9],
-    [char; 9],
-);
+static PLANTED: [&[u8]; 9] = [
+    &[0x01, 0x00, 0xbf, 0x00, 0x01, 0x00, 0x00, 0x00],
+    &[0x00, 0x07, 0x00, 0x70, 0x00, 0x00, 0x00, 0x01],
+    &[0x01, 0x00, 0x00, 0x00, 0x07, 0x00, 0x70, 0x00],
+    &[0x07, 0x00, 0x70, 0x00, 0x01, 0x00, 0x00, 0x00],
+    &[0x07, 0x00, 0x70, 0x00, 0x00, 0x20],
+    &[0x70, 0x00, 0x07, 0x00, 0x20, 0x01, 0x00],
+    &[0x70, 0x00, 0x07, 0x00, 0x01, 0x20],
+    &[0x00, 0x07, 0x00, 0x70, 0x01, 0x20, 0x00, 0x00, 0x00, 0x01],
+    b"7@planted",
+];
+static PLANTED_CHARS: [char; 9] = ['7', '@', 'p', 'l', 'a', 'n', 't', 'e', 'd'];
 
 /// How much of the stack is overwritten after a pass.
 const WIPED: usize = 64 << 10;
@@ -108,6 +97,9 @@ struct Counts {
 
 pub struct Ears {
     of: [Listening; 4],
+    /// The surfaces' numbers.
+    numbers: [u64; 4],
+    order: Order<(usize, Heard)>,
     screen: Listening,
     counts: [Counts; 4],
     said: [Counts; 4],
@@ -123,14 +115,22 @@ type Ours<'p> = Picture<'p, ROOM>;
 impl Ears {
     pub fn new(p: &mut Ours<'_>) -> Got<Self> {
         // It reads them, so that they stay in the program.
-        core::hint::black_box(&PLANTED);
+        core::hint::black_box((&PLANTED, &PLANTED_CHARS));
+        let of = [
+            p.a.listens()?,
+            p.b.listens()?,
+            p.pad.listens()?,
+            p.root.listens()?,
+        ];
+        let numbers = [p.a.number, p.b.number, p.pad.number, p.root.number];
+        let mut order = Order::new();
+        for (number, of) in numbers.iter().zip(&of) {
+            order.listens(*number, of.after());
+        }
         Ok(Ears {
-            of: [
-                p.a.listens()?,
-                p.b.listens()?,
-                p.pad.listens()?,
-                p.root.listens()?,
-            ],
+            of,
+            numbers,
+            order,
             screen: p.screen.listens()?,
             counts: [Counts::default(); 4],
             said: [Counts::default(); 4],
@@ -162,24 +162,37 @@ impl Ears {
         any
     }
 
-    /// In the order in which it is to be done.
+    /// All that has come, in the order in which it was typed.
     fn hears(&mut self, picture: &mut Ours<'_>, all: &mut Vec<(usize, Heard)>) -> Got<bool> {
-        let Picture {
-            screen,
-            root,
-            pad,
-            a,
-            b,
-            ..
-        } = picture;
-        let [of_a, of_b, of_pad, of_root] = &mut self.of;
-        let [in_a, in_b, in_pad, in_root] = &mut self.counts;
-        let mut any = a.reads(of_a, |e| in_a.takes(e, FIRST, all))?;
-        any |= b.reads(of_b, |e| in_b.takes(e, SECOND, all))?;
-        any |= pad.reads(of_pad, |e| in_pad.takes(e, PAD, all))?;
-        any |= root.reads(of_root, |e| in_root.takes(e, ROOT, all))?;
-        let own = &mut self.own;
-        any |= screen.reads(&mut self.screen, |e| {
+        let mut any = self.pulls_all(picture)?;
+        loop {
+            match self.order.step() {
+                Next::Event(e) => all.push(e),
+                Next::Pull(number) => {
+                    let at = self.numbers.iter().position(|n| *n == number);
+                    any |= self.pulls(picture, at.unwrap_or(ROOT))?;
+                }
+                Next::Again => any |= self.pulls_all(picture)?,
+                Next::Nothing => break,
+            }
+        }
+        let is_new = self.counts != self.said || self.own != self.own_said;
+        if is_new && (any || self.at.is_none()) {
+            self.at = Some(now_ms() + QUIET_MS);
+        }
+        Ok(any)
+    }
+
+    /// The surfaces first, and then the screen, or the two have no order.
+    fn pulls_all(&mut self, picture: &mut Ours<'_>) -> Got<bool> {
+        let mut any = false;
+        for at in 0..NAMES.len() {
+            any |= self.pulls(picture, at)?;
+        }
+        let (order, own) = (&mut self.order, &mut self.own);
+        let in_pad = &mut self.counts[PAD];
+        any |= picture.screen.reads(&mut self.screen, |_, e| {
+            let mut before = None;
             let heard = match e {
                 screen::Event::Is(OfScreen::Attention(_)) => {
                     // A new entry. Of the last one the server wiped what was
@@ -189,6 +202,10 @@ impl Ears {
                 }
                 screen::Event::Is(OfScreen::ReservedKey(r)) if r.down => {
                     own.0 += 1;
+                    before = Some(Before {
+                        surface: r.surface,
+                        after: r.after,
+                    });
                     Heard::Own {
                         usage: r.key.usage,
                         modifiers: r.key.modifiers.0,
@@ -202,13 +219,25 @@ impl Ears {
                 screen::Event::Is(_) => return,
                 screen::Event::Lost => Heard::Lost,
             };
-            all.push((ROOT, heard));
+            order.screen((ROOT, heard), before);
         })?;
-        let is_new = self.counts != self.said || self.own != self.own_said;
-        if is_new && (any || self.at.is_none()) {
-            self.at = Some(now_ms() + QUIET_MS);
-        }
         Ok(any)
+    }
+
+    fn pulls(&mut self, picture: &mut Ours<'_>, at: usize) -> Got<bool> {
+        let surface = match at {
+            FIRST => &mut picture.a,
+            SECOND => &mut picture.b,
+            PAD => &mut picture.pad,
+            _ => &mut picture.root,
+        };
+        let (order, counts) = (&mut self.order, &mut self.counts[at]);
+        let number = self.numbers[at];
+        surface.reads(&mut self.of[at], |position, e| {
+            let heard = counts.takes(e).map(|heard| (at, heard));
+            let lets_go = matches!(heard, Some((_, Heard::Focus(false))));
+            order.surface(number, position, heard, lets_go);
+        })
     }
 
     /// Says the counts once it is time.
@@ -236,16 +265,16 @@ impl Ears {
 }
 
 impl Counts {
-    /// Counts what a surface is told, and keeps what somebody acts on.
-    fn takes(&mut self, e: Event<'_>, at: usize, all: &mut Vec<(usize, Heard)>) {
-        let heard = match e {
+    /// Counts what a surface is told, and gives what somebody acts on.
+    fn takes(&mut self, e: Event<'_>) -> Option<Heard> {
+        Some(match e {
             Event::Is(Happening::Key(k)) => {
                 match k.action {
                     KeyAction::DOWN => self.down += 1,
                     KeyAction::REPEAT => self.repeated += 1,
                     _ => {
                         self.up += 1;
-                        return;
+                        return None;
                     }
                 }
                 Heard::Key {
@@ -259,12 +288,11 @@ impl Counts {
             {
                 Heard::Press(p.element)
             }
-            Event::Is(_) => return,
+            Event::Is(_) => return None,
             Event::Lost(n) => {
                 self.lost += n;
                 Heard::Lost
             }
-        };
-        all.push((at, heard));
+        })
     }
 }

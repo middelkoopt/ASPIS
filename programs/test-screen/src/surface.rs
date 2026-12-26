@@ -338,11 +338,12 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
         }
     }
 
-    /// Reads what has come, without waiting. Whether there was anything.
-    pub fn reads(&mut self, l: &mut Listening, mut hears: impl FnMut(Event<'_>)) -> Got<bool> {
+    /// Reads what has come, each with its position, without waiting. Whether there
+    /// was anything.
+    pub fn reads(&mut self, l: &mut Listening, mut hears: impl FnMut(u64, Event<'_>)) -> Got<bool> {
         l.pull(&mut self.client.channel, |entry| match entry {
-            StreamEntry::Item { item, .. } => hears(Event::Is(happening(item))),
-            StreamEntry::Lost { count, .. } => hears(Event::Lost(count)),
+            StreamEntry::Item { position, item } => hears(position, Event::Is(happening(item))),
+            StreamEntry::Lost { position, count } => hears(position, Event::Lost(count)),
             StreamEntry::Progress { .. } => {}
         })
     }
@@ -423,6 +424,11 @@ const AT_ONCE: u32 = 16;
 impl Listening {
     pub fn new(id: u32, start: u64) -> Self {
         Listening { id, start }
+    }
+
+    /// The position behind which it reads on.
+    pub const fn after(&self) -> u64 {
+        self.start
     }
 
     /// Asks once what has come, and hands on each entry. Whether there was one.

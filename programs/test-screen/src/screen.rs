@@ -172,17 +172,18 @@ impl<'p> Screen<'p> {
         }
     }
 
-    /// Reads what has come, without waiting. Whether there was anything.
-    pub fn reads(&mut self, l: &mut Listening, mut hears: impl FnMut(Event<'_>)) -> Got<bool> {
+    /// Reads what has come, each with its position, without waiting. Whether there
+    /// was anything.
+    pub fn reads(&mut self, l: &mut Listening, mut hears: impl FnMut(u64, Event<'_>)) -> Got<bool> {
         l.pull(&mut self.client.channel, |entry| match entry {
-            StreamEntry::Item { item, .. } => {
+            StreamEntry::Item { position, item } => {
                 let mut cx = DecodeCx::new(screen::MINOR, Mode::Tolerant, 0);
                 match decode_all(item, &mut cx, types::Event::decode) {
-                    Ok(e) => hears(Event::Is(e.what)),
+                    Ok(e) => hears(position, Event::Is(e.what)),
                     Err(_) => panic!("an event that can't be read"),
                 }
             }
-            StreamEntry::Lost { .. } => hears(Event::Lost),
+            StreamEntry::Lost { position, .. } => hears(position, Event::Lost),
             StreamEntry::Progress { .. } => {}
         })
     }

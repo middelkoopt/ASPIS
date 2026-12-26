@@ -1555,6 +1555,7 @@ dependencies = [
  "aspis-call",
  "aspis-crypto",
  "aspis-display-svg",
+ "aspis-dm",
  "aspis-driver",
  "aspis-interfaces",
  "aspis-raster",
