@@ -27,204 +27,17 @@
 //! that no flush covered is modeled here, by sectors. A disk that lies about
 //! its flushes isn't.
 //!
-//! The log is QEMU's, in the format of Linux's `dm-log-writes`. It is read as
-//! anything else is that this program didn't write: each length is checked,
-//! and each loop ends.
+//! The log, the disk and what becomes of a write are `aspis-power-loss`'s, which
+//! `tools/authz-replay` uses too.
 
-use std::fs;
 use std::ops::Range;
-use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-use aspis_gpt::{Partition, SECTOR_SIZE};
 use aspis_kfuzz::rng::Rng;
 use aspis_object_id::{Class, ObjectId, Random, Uuid};
-use aspis_store::cache::Tag;
+pub use aspis_power_loss::Log;
+use aspis_power_loss::{Disk, Fate, OnePrefix, Room, lose};
 use aspis_store::mount::{Probe, format, mount, probe};
-use aspis_store::numbers::{Answer, PREFIX_LEN};
-use aspis_store::{
-    BLOCK_SIZE, Block, BlockDevice, IoError, KEY_LEN, LOCK_LEN, Memory, Numbers, Source, Store,
-    WITNESS_LEN, Work,
-};
-
-/// The most entries and octets of a log. A run of `store-power` has a tenth
-/// of either.
-const MOST_ENTRIES: u64 = 20_000;
-const MOST_OCTETS: u64 = 64 << 20;
-
-/// The log's first sector: this number, the version, the count of entries and
-/// the size of a sector, all little-endian.
-const MAGIC: u64 = 0x006a_7366_7773_6872;
-const VERSION: u64 = 1;
-/// The flag of an entry that is a flush. A write has none, and nothing else
-/// that has one comes from the storage server's driver.
-const FLUSH: u64 = 1;
-
-/// One request of the guest, in the order in which they came to the disk. The
-/// driver sends one after the other has ended.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Entry {
-    /// Octets from `data` in the log go to `at` in the partition.
-    Write {
-        at: usize,
-        data: Range<usize>,
-    },
-    Flush,
-}
-
-/// Why there is no entry at a place.
-enum Bad {
-    NotWhole,
-    Other(String),
-}
-
-impl Entry {
-    /// The entry at `at` in a log, and where it ends.
-    fn read(file: &[u8], at: usize, partition: &Partition) -> Result<(Entry, usize), Bad> {
-        let field = |i: usize| {
-            let octets = file.get(at + 8 * i..).and_then(|f| f.first_chunk());
-            octets.map(|o| u64::from_le_bytes(*o)).ok_or(Bad::NotWhole)
-        };
-        let (sector, sectors, flags, octets) = (field(0)?, field(1)?, field(2)?, field(3)?);
-        // The rest of its sector is there too.
-        let data = at + SECTOR_SIZE;
-        if data > file.len() {
-            return Err(Bad::NotWhole);
-        }
-        // QEMU leaves the last field at 0, with data or without.
-        if octets != 0 || (flags == FLUSH) != (sectors == 0) || flags > FLUSH {
-            return Err(Bad::Other(format!(
-                "is neither a write nor a flush: {sectors} sectors, flags {flags:#x}, {octets} \
-                 octets"
-            )));
-        }
-        if flags == FLUSH {
-            return Ok((Entry::Flush, data));
-        }
-        let octets = sectors.checked_mul(SECTOR_SIZE as u64);
-        let octets = octets.and_then(|o| usize::try_from(o).ok());
-        let end = octets.and_then(|o| data.checked_add(o));
-        let end = end.filter(|end| *end <= file.len()).ok_or(Bad::NotWhole)?;
-        let last = sector.checked_add(sectors - 1);
-        if sector < partition.first || last.is_none_or(|last| last > partition.last) {
-            return Err(Bad::Other(format!(
-                "writes {sectors} sectors at {sector}, which the store's partition ({} to {}) \
-                 doesn't have",
-                partition.first, partition.last
-            )));
-        }
-        let at = (sector - partition.first) as usize * SECTOR_SIZE;
-        Ok((
-            Entry::Write {
-                at,
-                data: data..end,
-            },
-            end,
-        ))
-    }
-}
-
-/// The writes to the store's partition, and the flushes.
-#[derive(Debug, Default)]
-pub struct Log {
-    file: Vec<u8>,
-    entries: Vec<Entry>,
-    /// What came after the last flush: QEMU has logged it too, and hasn't
-    /// counted it.
-    later: Vec<Entry>,
-}
-
-impl Log {
-    /// Reads the log of a disk whose store partition is `partition`.
-    pub fn read(file: &Path, partition: &Partition) -> Result<Log, String> {
-        let of = |e: std::io::Error| format!("{}: {e}", file.display());
-        let octets = fs::metadata(file).map_err(of)?.len();
-        if octets > MOST_OCTETS {
-            return Err(format!("the write log has {octets} octets"));
-        }
-        Self::parse(fs::read(file).map_err(of)?, partition)
-    }
-
-    /// Everything of the log up to the count of its entries, which QEMU
-    /// brings up to date with each flush. So a log whose start is still zeros
-    /// is one with no flush, and nothing of it counts. What comes after those
-    /// is kept apart, for [`at_the_end`]. **Nothing but the
-    /// store's partition may be written to.**
-    fn parse(file: Vec<u8>, partition: &Partition) -> Result<Log, String> {
-        if file
-            .get(..SECTOR_SIZE)
-            .is_some_and(|s| s.iter().all(|o| *o == 0))
-        {
-            let (entries, later) = (Vec::new(), Vec::new());
-            return Ok(Log {
-                file,
-                entries,
-                later,
-            });
-        }
-        let word = |at: usize| {
-            let octets = file.get(at..)?.first_chunk()?;
-            Some(u64::from_le_bytes(*octets))
-        };
-        let head = [word(0), word(8), word(16)].map(|w| w.ok_or("the write log has no start"));
-        let [magic, version, count] = head;
-        let (magic, version, count) = (magic?, version?, count?);
-        let size = file.get(24..28).and_then(|o| o.first_chunk());
-        let size = u32::from_le_bytes(*size.ok_or("the write log has no start")?);
-        if (magic, version, size as usize) != (MAGIC, VERSION, SECTOR_SIZE) {
-            return Err(format!(
-                "no write log: {magic:#x}, version {version}, sectors of {size} octets"
-            ));
-        }
-        if count > MOST_ENTRIES {
-            return Err(format!("the write log says that it has {count} entries"));
-        }
-        let mut entries = Vec::new();
-        let mut at = SECTOR_SIZE;
-        for n in 0..count {
-            let (entry, end) = Entry::read(&file, at, partition).map_err(|e| match e {
-                Bad::NotWhole => format!("entry {n} of {count} isn't whole"),
-                Bad::Other(why) => format!("entry {n} {why}"),
-            })?;
-            entries.push(entry);
-            at = end;
-        }
-        // The last of these may be cut anywhere, with QEMU.
-        let mut later = Vec::new();
-        while let Ok((entry, end)) = Entry::read(&file, at, partition) {
-            later.push(entry);
-            at = end;
-        }
-        Ok(Log {
-            file,
-            entries,
-            later,
-        })
-    }
-
-    /// Does the entry `n` to `disk`, but for the sectors that `lands` says no
-    /// to. False if there is no room for it.
-    fn play(&self, disk: &mut [u8], n: usize, mut lands: impl FnMut() -> bool) -> bool {
-        let Some(Entry::Write { at, data }) = self.entries.get(n) else {
-            return true;
-        };
-        let from = self.file.get(data.clone());
-        let to = disk.get_mut(*at..*at + data.len());
-        let (Some(from), Some(to)) = (from, to) else {
-            return false;
-        };
-        for (to, from) in to.chunks_mut(SECTOR_SIZE).zip(from.chunks(SECTOR_SIZE)) {
-            if lands() {
-                to.copy_from_slice(from);
-            }
-        }
-        true
-    }
-
-    fn is_flush(&self, n: usize) -> bool {
-        self.entries.get(n) == Some(&Entry::Flush)
-    }
-}
+use aspis_store::{BLOCK_SIZE, Block, BlockDevice, KEY_LEN, LOCK_LEN, Numbers, Source, Store};
 
 /// What the client commits: two small objects and an attribute each time, and
 /// for some commits a large object too, all in one set
@@ -298,92 +111,6 @@ impl std::fmt::Display for Stage {
             0 => f.write_str("nothing"),
             1 => f.write_str("a volume and no commit"),
             n => write!(f, "commit {}", n - 1),
-        }
-    }
-}
-
-/// The partition, which only the replay writes to.
-struct Disk(Vec<u8>);
-
-impl Disk {
-    fn block(&mut self, block: u64) -> Result<&mut [u8], IoError> {
-        let at = usize::try_from(block)
-            .ok()
-            .and_then(|b| b.checked_mul(BLOCK_SIZE));
-        let range = at.and_then(|at| Some(at..at.checked_add(BLOCK_SIZE)?));
-        range
-            .and_then(|r| self.0.get_mut(r))
-            .ok_or(IoError::OutOfRange)
-    }
-}
-
-impl BlockDevice for Disk {
-    fn blocks(&self) -> u64 {
-        (self.0.len() / BLOCK_SIZE) as u64
-    }
-
-    fn read(&mut self, block: u64, into: &mut Block) -> Result<(), IoError> {
-        into.0.copy_from_slice(self.block(block)?);
-        Ok(())
-    }
-
-    fn write(&mut self, block: u64, from: &Block) -> Result<(), IoError> {
-        self.block(block)?.copy_from_slice(&from.0);
-        Ok(())
-    }
-
-    fn flush(&mut self) -> Result<(), IoError> {
-        Ok(())
-    }
-}
-
-/// The numbers that one mount here seals with, under a prefix that no other
-/// has. What it writes goes nowhere, since a disk that boots again is the one
-/// from before it. But no number may be given twice, and in a test build the
-/// store watches for that.
-struct OnePrefix;
-
-impl Source for OnePrefix {
-    fn ask(&mut self, sealed: Option<u32>) -> Answer {
-        static MOUNTS: AtomicU64 = AtomicU64::new(0);
-        if sealed.is_some() {
-            return Answer::Keep;
-        }
-        let mut prefix = [0xa5; PREFIX_LEN];
-        let mount = MOUNTS.fetch_add(1, Ordering::Relaxed);
-        prefix[PREFIX_LEN - 8..].copy_from_slice(&mount.to_be_bytes());
-        Answer::New(prefix)
-    }
-}
-
-/// Everything that a mount takes.
-struct Room {
-    frames: Vec<Block>,
-    tags: Vec<Tag>,
-    bitmaps: Vec<u64>,
-    work: Box<Work>,
-    witness: [u8; WITNESS_LEN],
-}
-
-impl Room {
-    fn new(blocks: u64) -> Room {
-        const FRAMES: usize = 192;
-        Room {
-            frames: (0..FRAMES).map(|_| Block::ZERO).collect(),
-            tags: vec![Tag::FREE; FRAMES],
-            bitmaps: vec![0; Memory::bitmap_words(blocks)],
-            work: Box::new(Work::NEW),
-            witness: [0; WITNESS_LEN],
-        }
-    }
-
-    fn memory(&mut self) -> Memory<'_> {
-        Memory {
-            frames: &mut self.frames,
-            tags: &mut self.tags,
-            bitmaps: &mut self.bitmaps,
-            work: &mut self.work,
-            witness: &mut self.witness,
         }
     }
 }
@@ -471,31 +198,6 @@ fn shown<S: Source>(store: &mut Store<'_, Disk, S>, set: &Set) -> Result<Stage, 
         0 => Stage::VOLUME,
         n => Stage::commit(n),
     })
-}
-
-/// What becomes of the writes that no flush covered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Fate {
-    /// All of them are there.
-    Whole,
-    /// All but one, of which some sectors are there.
-    OneTorn,
-    /// All but one, of which nothing is there.
-    OneGone,
-    /// A third of them is whole, a third torn and a third gone.
-    Thirds,
-    /// None is there.
-    Gone,
-}
-
-impl Fate {
-    const ALL: [Fate; 5] = [
-        Fate::Whole,
-        Fate::OneTorn,
-        Fate::OneGone,
-        Fate::Thirds,
-        Fate::Gone,
-    ];
 }
 
 /// A loss of power: only what comes before entry `at` ever came to the disk.
@@ -609,7 +311,7 @@ pub fn replay(
     let last = flushes.last().map_or((0, Stage::NOTHING), |f| *f);
     let shape = format!(
         "{} writes and {} flushes",
-        log.entries.len() - flushes.len(),
+        log.len() - flushes.len(),
         flushes.len()
     );
     if last.1 < Stage::commit(told) {
@@ -619,7 +321,7 @@ pub fn replay(
             last.1
         ));
     }
-    let cuts = cuts(log.entries.len(), &flushes, set, seed)?;
+    let cuts = cuts(log.len(), &flushes, set, seed)?;
     let inside = inside(&flushes, set)?;
     let mut disk = before;
     let mut images = Vec::new();
@@ -632,7 +334,7 @@ pub fn replay(
             (flushed, stage, played) = (flushed + 1, *then, at + 1);
         }
         let mut left = disk.clone();
-        torn += lose(log, &mut left, played..c.at, c);
+        torn += lose(log, &mut left, played..c.at, c.fate, c.seed);
         let is = look(left.clone(), key, set)
             .map_err(|e| format!("after a loss of power before entry {}, {c:?}: {e}", c.at))?;
         if is != stage && is != stage.next() {
@@ -680,9 +382,8 @@ pub struct Lost {
 /// What is left of a disk that had `before` in the store's partition, if the
 /// power goes at the end of `log`.
 pub fn at_the_end(mut log: Log, before: Vec<u8>, seed: u64) -> Result<Lost, String> {
-    let later = std::mem::take(&mut log.later);
-    log.entries.extend(later);
-    let (log, all) = (&log, log.entries.len());
+    log.take_later();
+    let (log, all) = (&log, log.len());
     let flush_in = |of: Range<usize>| of.into_iter().rfind(|n| log.is_flush(*n));
     let last = flush_in(0..all).ok_or("the write log has no flush")?;
     // The last write, and the flush before it.
@@ -699,13 +400,7 @@ pub fn at_the_end(mut log: Log, before: Vec<u8>, seed: u64) -> Result<Lost, Stri
     let mut flushed = before;
     play(&mut flushed, 0..from)?;
     let mut torn = flushed.clone();
-    let cut = Cut {
-        at: write + 1,
-        fate: Fate::Thirds,
-        seed,
-        boots: true,
-    };
-    let count = lose(log, &mut torn, from..write + 1, &cut);
+    let count = lose(log, &mut torn, from..write + 1, Fate::Thirds, seed);
     let is_earlier = write < last;
     if is_earlier {
         play(&mut flushed, from..write + 1)?;
@@ -737,7 +432,7 @@ fn at_each_flush(
     if stage != Stage::NOTHING {
         return Err(format!("the disk showed {stage} before the run"));
     }
-    for n in 0..log.entries.len() {
+    for n in 0..log.len() {
         if !log.play(&mut disk, n, || true) {
             return Err(format!("entry {n} doesn't fit on the disk"));
         }
@@ -756,212 +451,14 @@ fn at_each_flush(
     Ok(flushes)
 }
 
-/// Does to `disk` what the cut `c` leaves of the writes `of`. Returns how many
-/// are torn.
-fn lose(log: &Log, disk: &mut [u8], of: Range<usize>, c: &Cut) -> usize {
-    let mut rng = Rng::new(c.seed);
-    let the_one = of.start as u64 + rng.below(of.len() as u64);
-    let mut torn = 0;
-    for n in of {
-        let is_it = n as u64 == the_one;
-        // 0: whole, 1: torn, 2: gone.
-        let how = match c.fate {
-            Fate::Whole => 0,
-            Fate::OneTorn if is_it => 1,
-            Fate::OneGone if is_it => 2,
-            Fate::OneTorn | Fate::OneGone => 0,
-            Fate::Thirds => rng.below(3),
-            Fate::Gone => 2,
-        };
-        match how {
-            0 => _ = log.play(disk, n, || true),
-            1 => {
-                torn += 1;
-                // The first sectors, or any. One is there at least, and of
-                // the eight of a block one isn't.
-                let some = rng.range(1, 254);
-                let first = rng.range(1, 7);
-                let in_order = rng.chance(1, 2);
-                let mut sector = 0;
-                log.play(disk, n, || {
-                    let lands = match in_order {
-                        true => sector < first,
-                        false => some >> (sector % 8) & 1 == 1,
-                    };
-                    sector += 1;
-                    lands
-                });
-            }
-            _ => {}
-        }
-    }
-    torn
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aspis_gpt::Guid;
+    use aspis_gpt::SECTOR_SIZE;
+    use aspis_power_loss::recorder::{self, Recorder, flush, log, write};
 
     const KEY: [u8; KEY_LEN] = [7; KEY_LEN];
 
-    fn partition(first: u64, sectors: u64) -> Partition {
-        Partition {
-            unique: Guid::new(1),
-            first,
-            last: first + sectors - 1,
-            attributes: 0,
-        }
-    }
-
-    /// The first sector of a log, or of an entry: these numbers, and zeros.
-    fn sector(words: &[u64]) -> Vec<u8> {
-        let mut s: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-        s.resize(SECTOR_SIZE, 0);
-        s
-    }
-
-    /// A log that says it has `count` entries.
-    fn log(count: u64, entries: &[Vec<u8>]) -> Vec<u8> {
-        let mut file = sector(&[MAGIC, VERSION, count, SECTOR_SIZE as u64]);
-        entries.iter().for_each(|e| file.extend(e));
-        file
-    }
-
-    fn write(at: u64, octets: &[u8]) -> Vec<u8> {
-        let sectors = (octets.len() / SECTOR_SIZE) as u64;
-        let mut e = sector(&[at, sectors, 0, 0]);
-        e.extend(octets);
-        e
-    }
-
-    fn flush() -> Vec<u8> {
-        sector(&[0, 0, FLUSH, 0])
-    }
-
-    #[test]
-    fn a_log_is_read() {
-        let part = partition(100, 32);
-        let two: Vec<u8> = [[1; SECTOR_SIZE], [2; SECTOR_SIZE]].concat();
-        let file = log(2, &[write(130, &two), flush(), flush()]);
-        let read = Log::parse(file, &part).unwrap();
-        // The third came after the count.
-        assert_eq!(read.entries.len(), 2);
-        assert!(!read.is_flush(0) && read.is_flush(1) && !read.is_flush(2));
-        let mut disk = vec![0; 32 * SECTOR_SIZE];
-        let mut first = true;
-        assert!(read.play(&mut disk, 0, || std::mem::take(&mut first)));
-        assert!(
-            disk[30 * SECTOR_SIZE..31 * SECTOR_SIZE]
-                .iter()
-                .all(|o| *o == 1)
-        );
-        assert!(disk[31 * SECTOR_SIZE..].iter().all(|o| *o == 0));
-        assert!(read.play(&mut disk, 0, || true) && read.play(&mut disk, 1, || true));
-        assert_eq!(disk[30 * SECTOR_SIZE..], two);
-        // A disk that is too small takes nothing.
-        assert!(!read.play(&mut disk[SECTOR_SIZE..], 0, || true));
-    }
-
-    /// Whatever is wrong with a log is said, and nothing of it is used.
-    #[test]
-    fn a_log_that_is_wrong_is_refused() {
-        let part = partition(100, 32);
-        let one = [1; SECTOR_SIZE];
-        let whole = log(2, &[flush(), write(100, &one)]);
-        assert!(Log::parse(whole.clone(), &part).is_ok());
-        let cases = [
-            (Vec::new(), "has no start"),
-            (whole[..27].to_vec(), "has no start"),
-            (vec![1; SECTOR_SIZE], "no write log"),
-            // Its last octet, all of its data, and half of its head are gone.
-            (
-                whole[..whole.len() - 1].to_vec(),
-                "entry 1 of 2 isn't whole",
-            ),
-            (
-                whole[..3 * SECTOR_SIZE].to_vec(),
-                "entry 1 of 2 isn't whole",
-            ),
-            (
-                whole[..2 * SECTOR_SIZE + 16].to_vec(),
-                "entry 1 of 2 isn't whole",
-            ),
-            (
-                log(3, &[flush(), write(100, &one)]),
-                "entry 2 of 3 isn't whole",
-            ),
-            (
-                log(MOST_ENTRIES + 1, &[flush()]),
-                "says that it has 20001 entries",
-            ),
-            (log(u64::MAX, &[flush()]), "entries"),
-            (log(1, &[write(99, &one)]), "doesn't have"),
-            (log(1, &[write(132, &one)]), "doesn't have"),
-            (log(1, &[write(131, &[1; 2 * SECTOR_SIZE])]), "doesn't have"),
-            (
-                log(1, &[write(u64::MAX, &[1; 2 * SECTOR_SIZE])]),
-                "doesn't have",
-            ),
-            // More data than the file has, and than an address has.
-            (log(1, &[sector(&[100, 1 << 40, 0, 0])]), "isn't whole"),
-            (log(1, &[sector(&[100, 1 << 55, 0, 0])]), "isn't whole"),
-            (log(1, &[sector(&[100, u64::MAX, 0, 0])]), "isn't whole"),
-            (
-                log(1, &[sector(&[100, (1 << 55) - 1, 0, 0])]),
-                "isn't whole",
-            ),
-            // A length that QEMU doesn't write, and a write of nothing.
-            (
-                log(1, &[sector(&[100, 1, 0, 512]), one.to_vec()]),
-                "is neither",
-            ),
-            (log(1, &[sector(&[100, 0, 0, 0])]), "is neither"),
-            // A flush with data, a write that is durable at once, and a discard.
-            (
-                log(1, &[sector(&[100, 1, FLUSH, 0]), one.to_vec()]),
-                "is neither",
-            ),
-            (
-                log(1, &[sector(&[100, 1, 2, 0]), one.to_vec()]),
-                "is neither",
-            ),
-            (log(1, &[sector(&[100, 1, 4, 0])]), "is neither"),
-        ];
-        for (n, (file, why)) in cases.into_iter().enumerate() {
-            let e = Log::parse(file, &part).unwrap_err();
-            assert!(e.contains(why), "case {n}: {e}");
-        }
-    }
-
-    /// A disk that makes a log of its writes, as QEMU does.
-    struct Logged {
-        disk: Disk,
-        entries: Vec<Vec<u8>>,
-        /// Whether a flush is one, and says it is anyway.
-        flushes: bool,
-    }
-
-    impl BlockDevice for &mut Logged {
-        fn blocks(&self) -> u64 {
-            self.disk.blocks()
-        }
-        fn read(&mut self, block: u64, into: &mut Block) -> Result<(), IoError> {
-            self.disk.read(block, into)
-        }
-        fn write(&mut self, block: u64, from: &Block) -> Result<(), IoError> {
-            self.entries.push(write(FIRST + block * 8, &from.0));
-            self.disk.write(block, from)
-        }
-        fn flush(&mut self) -> Result<(), IoError> {
-            if self.flushes {
-                self.entries.push(flush());
-            }
-            Ok(())
-        }
-    }
-
-    const FIRST: u64 = 100;
     const BLOCKS: u64 = 2048;
     /// A run that takes a moment.
     const SHORT: Set = Set {
@@ -973,11 +470,8 @@ mod tests {
     /// What `power` does, over the store itself: so many commits of
     /// [`SHORT`].
     fn run(commits: u32, flushes: bool) -> Vec<Vec<u8>> {
-        let mut disk = Logged {
-            disk: Disk(vec![0; BLOCKS as usize * BLOCK_SIZE]),
-            entries: Vec::new(),
-            flushes,
-        };
+        let mut disk = Recorder::new(BLOCKS);
+        disk.flushes = flushes;
         let mut room = Room::new(BLOCKS);
         let mut numbers = Numbers::new(OnePrefix).unwrap();
         let lock = [1; LOCK_LEN];
@@ -1040,9 +534,7 @@ mod tests {
     }
 
     fn judged(entries: &[Vec<u8>], told: u32) -> Result<Found, String> {
-        let file = log(entries.len() as u64, entries);
-        let part = partition(FIRST, BLOCKS * 8);
-        let read = Log::parse(file, &part).unwrap();
+        let read = log(entries.len() as u64, entries, BLOCKS).unwrap();
         let before = vec![0; BLOCKS as usize * BLOCK_SIZE];
         replay(&read, before, &KEY, &SHORT, told, 1)
     }
@@ -1093,10 +585,9 @@ mod tests {
     /// QEMU writes the start of its log with the first flush.
     #[test]
     fn a_log_without_a_flush_has_nothing_that_counts() {
-        let mut file = vec![0; SECTOR_SIZE];
-        file.extend(write(FIRST, &[1; SECTOR_SIZE]));
-        let read = Log::parse(file, &partition(FIRST, BLOCKS * 8)).unwrap();
-        assert_eq!(read.entries, []);
+        let file = [vec![0; SECTOR_SIZE], write(0, &[1; SECTOR_SIZE])].concat();
+        let read = Log::parse(file, &recorder::partition(BLOCKS)).unwrap();
+        assert!(read.is_empty());
         let before = vec![0; BLOCKS as usize * BLOCK_SIZE];
         let e = replay(&read, before, &KEY, &SHORT, 7, 1).unwrap_err();
         assert!(
@@ -1111,7 +602,7 @@ mod tests {
     fn what_is_wrong_in_the_middle_is_found() {
         let entries = run(7, true);
         let count = entries.len() as u64;
-        let read = Log::parse(log(count, &entries), &partition(FIRST, BLOCKS * 8)).unwrap();
+        let read = log(count, &entries, BLOCKS).unwrap();
         let before = vec![0; BLOCKS as usize * BLOCK_SIZE];
         let mut flushes = at_each_flush(&read, before, &KEY, &SHORT).unwrap();
         flushes.push((entries.len(), Stage::commit(8)));
@@ -1132,13 +623,13 @@ mod tests {
 
     /// Block `n` of the partition, each of whose octets is `n` + 1.
     fn block(n: u8) -> Vec<u8> {
-        write(FIRST + u64::from(n) * 8, &[n + 1; BLOCK_SIZE])
+        write(n.into(), &[n + 1; BLOCK_SIZE])
     }
 
     /// What a loss of power at the end of this log leaves of an empty disk of
     /// 16 blocks.
     fn end(count: u64, entries: &[Vec<u8>], seed: u64) -> Result<Lost, String> {
-        let read = Log::parse(log(count, entries), &partition(FIRST, 16 * 8)).unwrap();
+        let read = log(count, entries, 16).unwrap();
         at_the_end(read, vec![0; 16 * BLOCK_SIZE], seed)
     }
 
@@ -1204,7 +695,7 @@ mod tests {
             let e = end(entries.len() as u64, entries, 1).unwrap_err();
             assert!(e.contains(why), "{e}");
         }
-        let read = Log::parse(log(6, &entries), &partition(FIRST, 16 * 8)).unwrap();
+        let read = log(6, &entries, 16).unwrap();
         let e = at_the_end(read, vec![0; BLOCK_SIZE], 1).unwrap_err();
         assert!(e.contains("entry 2 doesn't fit"), "{e}");
     }
@@ -1215,11 +706,10 @@ mod tests {
     #[test]
     fn the_store_comes_back_from_the_end_of_any_log() {
         let entries = run(4, true);
-        let part = partition(FIRST, BLOCKS * 8);
         let read = |to: usize| {
             let of = &entries[..to];
             let flushes = of.iter().rposition(|e| *e == flush()).map_or(0, |n| n + 1);
-            Log::parse(log(flushes as u64, of), &part).unwrap()
+            log(flushes as u64, of, BLOCKS).unwrap()
         };
         let before = vec![0; BLOCKS as usize * BLOCK_SIZE];
         let all = read(entries.len());

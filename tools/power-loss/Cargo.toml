@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: 2026 Nicole Roy
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "aspis-power-loss"
+description = "What a loss of power leaves of a disk, from QEMU's log of its writes, for the boot test (ADR 0077, rule 3)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+# Tests are declared here, not discovered: iCloud's conflict copies would
+# otherwise be built as test targets.
+autotests = false
+
+[dependencies]
+# The partition that the log is of.
+aspis-gpt.workspace = true
+# Its seeded random numbers, as everywhere in the boot test.
+aspis-kfuzz.workspace = true
+# The block device and the memory of a mount.
+aspis-store.workspace = true
+
+[lints]
+workspace = true

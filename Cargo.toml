@@ -134,6 +134,7 @@ members = [
     "tools/crash-copies",
     "tools/idlc",
     "tools/logo",
+    "tools/power-loss",
     "tools/rpc-peer",
     "tools/time-servers",
     "xtask",
@@ -268,6 +269,7 @@ aspis-store = { path = "crates/store" }
 aspis-storage = { path = "crates/storage" }
 # The disk's partition table (ADR 0077, rule 9).
 aspis-gpt = { path = "crates/gpt" }
+aspis-power-loss = { path = "tools/power-loss" }
 # X.509's types and their decoding, for aspis-x509 (ADR 0083, rule 2) and
 # aspis-public-cert (C34c) alone. Both are pinned exactly: the libraries'
 # checks fill what these two versions accept beyond DER and RFC 5280, so an

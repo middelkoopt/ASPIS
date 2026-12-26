@@ -37,6 +37,8 @@ aspis-gpt.workspace = true
 # The boot test looks into the volume that the storage server leaves (C22),
 # without the store's `testing` feature.
 aspis-store.workspace = true
+# What a loss of power leaves of a disk.
+aspis-power-loss.workspace = true
 # It opens the disk's lock with the test's passphrase, as the boot stub does,
 # at the weak cost of tests too, which no program accepts (C22; lint's
 # `check_seal_testing_users`).

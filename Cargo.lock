@@ -893,6 +893,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-power-loss"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-gpt",
+ "aspis-kfuzz",
+ "aspis-store",
+]
+
+[[package]]
 name = "aspis-provider"
 version = "1.0.0-beta.1"
 dependencies = [
@@ -3058,6 +3067,7 @@ dependencies = [
  "aspis-ksyms",
  "aspis-net",
  "aspis-object-id",
+ "aspis-power-loss",
  "aspis-seal",
  "aspis-store",
  "aspis-unlock",
