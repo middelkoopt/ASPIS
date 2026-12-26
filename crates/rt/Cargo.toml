@@ -88,6 +88,15 @@ aspis-ceremony = { path = "../ceremony" }
 aspis-policy = { path = "../policy" }
 aspis-tree = { path = "../tree" }
 aspis-tree-replica = { path = "../tree-replica" }
+# The window manager, whose freed memory `dm_secrets` searches, and what its
+# tests' model of the screen takes.
+aspis-dm = { path = "../dm" }
+aspis-display-svg = { path = "../display-svg" }
+aspis-call.workspace = true
+aspis-pad.workspace = true
+aspis-raster.workspace = true
+aspis-svg.workspace = true
+glyph-atlas.workspace = true
 
 [lints]
 workspace = true
@@ -234,3 +243,7 @@ path = "tests/login_secrets.rs"
 [[test]]
 name = "token_heap"
 path = "tests/token_heap.rs"
+
+[[test]]
+name = "dm_secrets"
+path = "tests/dm_secrets.rs"
