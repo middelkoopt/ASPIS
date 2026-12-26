@@ -51,7 +51,10 @@ const MANAGER: u32 = well_known::AUTHZ as u32;
 
 /// The memory of a run: the heap and the stack are 512 KiB each, the buffers
 /// for long answers 168 KiB, and the room for a genesis 172 KiB. In QEMU a run
-/// had 345 pages.
+/// had 370 pages at the most, after the largest sets that a full tree takes
+/// (the boot test's `authz-full`), with what a test build measures. With every
+/// octet of the program and of its stack touched it would have some 535, and its
+/// job has 576: these and the 64 that the root server adds for the spawn.
 const PAGES: u32 = 512;
 /// How long it may take to be ready. It asks nobody for anything before. A
 /// `mint` for a client may wait for the turn under way, and has as long.

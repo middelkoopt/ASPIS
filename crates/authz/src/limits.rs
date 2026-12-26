@@ -285,6 +285,14 @@ pub const RECORD_PAGES: u32 = 40;
 pub const LOG_PAGES: u32 = 36;
 /// The most that one commit may have, within the 1,024 pages that the storage
 /// server keeps in memory (C22).
+///
+/// **It has to be written back in 20 s** (`aspis_storage::pager`), or the set is
+/// refused with `not_now`, and nothing of it is kept. With the entry's 10% of a
+/// core, and the storage server's, QEMU took 10.1 s for 424 pages, or 24 ms for
+/// each, so 610 would take 14.6 s. The most that a real set was made to change
+/// is 448 pages, with deletions as deep as they get in a tree of 30,000 nodes.
+/// Those are written in time on a machine that is 1.6 times slower too, and 610
+/// wouldn't be.
 pub const SET_PAGES: u32 = 610;
 
 const _: () =
@@ -317,7 +325,12 @@ const LONGEST_TURN: u64 = LONGEST_TURN_MS * 1_000_000;
 
 /// How long the part of a turn may take that reads, checks and writes. Before
 /// each page, each change and each call the service looks at the clock, and
-/// it begins no commit after this.
+/// it begins no commit after this. In QEMU a usual set took 0.2 s of it on a
+/// full tree, 64 records of 2 KB took 7.8, and 10.3 beside much other work, and
+/// the 50 deepest deletions 8.7 to 9.1. **So a machine that is 1.6 times slower
+/// has just enough, if nothing else keeps it busy.** Else such a set is refused
+/// with `not_now`, and its client has to send it in parts. More isn't left: a
+/// commit, a signature and its check come after.
 pub const FIRST_PART: u64 = 15 * SECOND;
 /// How long a page may take to come. After it the program ends.
 pub const PAGE_LIMIT: u64 = 25 * SECOND;

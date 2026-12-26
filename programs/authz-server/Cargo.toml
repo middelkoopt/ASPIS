@@ -36,6 +36,10 @@ example-number = ["aspis-x509/example-number"]
 aspis-authz = { path = "../../crates/authz" }
 # Its clients, and the servers that it calls.
 aspis-authz-sessions = { path = "../../crates/authz-sessions" }
+# What a test build measures passes these on (`src/measure.rs`).
+aspis-crypto = { workspace = true, features = ["composite"] }
+aspis-object-id.workspace = true
+aspis-tree = { path = "../../crates/tree" }
 aspis-random.workspace = true
 aspis-time.workspace = true
 # The enterprise number's type.

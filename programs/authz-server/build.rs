@@ -14,7 +14,8 @@ fn main() {
 
 /// Asks for a main stack of 512 KiB, twice the default. The tables of the
 /// sessions come by value on their way to the heap, and take 364 KiB of it at
-/// the start (`serve::start`). All else takes less than 150.
+/// the start (`serve::start`). In QEMU the start took 395 KiB in all, and the
+/// largest sets that a full tree takes 126.
 fn stack() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none") {
         println!("cargo:rustc-link-arg-bins=-zstack-size=0x80000");

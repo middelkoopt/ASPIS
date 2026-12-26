@@ -54,7 +54,12 @@ static REQUESTS: InPlace<[u8; REQUEST]> = InPlace::new([0; REQUEST]);
 static FROM_KEYS: InPlace<[u8; ROOM]> = InPlace::new([0; ROOM]);
 
 type Files<'p> = Outside<'p, Rt, Mapped, aspis_random::Mapped, Rw, fn(Note)>;
-type Handlers<'p> = Serve<'p, Files<'p>, Composite>;
+/// What the service sees of the node. A test build measures there.
+#[cfg(not(aspis_test_build))]
+type World<'p> = Files<'p>;
+#[cfg(aspis_test_build)]
+type World<'p> = crate::measure::Measured<Files<'p>>;
+type Handlers<'p> = Serve<'p, World<'p>, Composite>;
 
 /// The number under which the realm's certificates have their own fields, if
 /// this build has one (module docs of the program).
@@ -123,7 +128,10 @@ fn outside<'p>(p: &mut Process<'p, '_>, changed: CSlot) -> Files<'p> {
 pub fn serve(p: &mut Process<'_, '_>) -> ! {
     let changed = p.make(Object::Eventcount);
     let clients: &Clients = Box::leak(Box::default());
-    let authz = Authz::new(outside(p, changed), number());
+    let world = outside(p, changed);
+    #[cfg(aspis_test_build)]
+    let world = crate::measure::Measured::new(world);
+    let authz = Authz::new(world, number());
     let mut service = Box::new(Serve::new(authz, clients, changed));
 
     let mut buffers = buffers(p);
@@ -186,7 +194,14 @@ fn run<'b>(
     let mut told = Told::default();
     let mut buf = [0; ANSWER];
     loop {
+        #[cfg(aspis_test_build)]
+        crate::measure::rests();
         let next = service.work();
+        #[cfg(aspis_test_build)]
+        {
+            crate::measure::rests();
+            told.slots(p.caller.space.available());
+        }
         told.tell(&service.authz().status());
         let until = match next {
             // A message that waits comes first.
@@ -207,6 +222,9 @@ struct Told {
     /// The most KiB of the heap.
     #[cfg(aspis_test_build)]
     heap: usize,
+    /// The fewest handle slots that were left.
+    #[cfg(aspis_test_build)]
+    slots: Option<u64>,
 }
 
 impl Told {
@@ -245,6 +263,16 @@ impl Told {
                 "the disk may have had a realm, and has no state of it: a person has to say"
             ),
             Phase::Damaged => fixed!(LOG, ERROR, "the tree is damaged, and nothing is written"),
+        }
+    }
+
+    /// Says each time that fewer handle slots are left than ever, if it is four
+    /// fewer at least.
+    #[cfg(aspis_test_build)]
+    fn slots(&mut self, left: u64) {
+        if self.slots.is_none_or(|least| left + 4 <= least) {
+            self.slots = Some(left);
+            fixed!(LOG, INFO, "measured handle slots: {} are left", left);
         }
     }
 

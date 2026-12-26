@@ -36,6 +36,8 @@
 
 extern crate alloc;
 
+#[cfg(aspis_test_build)]
+mod measure;
 mod record;
 mod serve;
 
@@ -44,8 +46,9 @@ use aspis_driver::with;
 use aspis_rt::heap::Arenas;
 use aspis_rt::start::Start;
 
-/// The heap. In QEMU it had less than 331 KiB at the most, with a new realm of
-/// 63 records (`serve::Told`).
+/// The heap. In QEMU it had 358 KiB at the most: after a set of 128 KiB of
+/// records and one of 424 dirty pages, on a tree with 30,000 of its 32,768 nodes
+/// (the boot test's `authz-full`). With a new realm of 63 records it had 339.
 pub const HEAP_OCTETS: usize = 512 << 10;
 
 type Arena = Arenas<aspis_rt::heap::ThreadPointer, HEAP_OCTETS, 0>;
