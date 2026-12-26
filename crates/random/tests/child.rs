@@ -68,10 +68,11 @@ fn a_service_that_starts_again_gives_the_next_seed() {
     let mut out = [0; 64];
     for _ in 0..3 {
         assert_eq!(r.fill(&mut out, Some(w.node.now() + 5_000)), Ok(()));
+        let before = out;
         w.starts_again();
         w.c.asked.take();
         assert_eq!(r.fill(&mut out, Some(w.node.now() + 5_000)), Ok(()));
-        assert_ne!(out, [0; 64]);
+        assert_ne!(out, before);
         assert_eq!(w.c.count(Asked::Child), 1);
     }
     drop(r);

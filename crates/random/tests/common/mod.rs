@@ -573,7 +573,8 @@ impl World {
     }
 
     /// The service starts again: its sessions and its eventcounts are gone,
-    /// and it has counted no draw. Its grant is as good as before.
+    /// and it has noticed no restore. Its grant is as good as before. No seed
+    /// comes twice, so the draws are counted on.
     pub fn starts_again(&self) {
         self.ends_sessions();
         let k = &self.service.k;
@@ -582,7 +583,6 @@ impl World {
             k.eventcount(*p);
         }
         self.c.noticed.set(0);
-        self.c.drawn.set(0);
     }
 
     /// Every session is over, as when the client's grant is minted anew.
