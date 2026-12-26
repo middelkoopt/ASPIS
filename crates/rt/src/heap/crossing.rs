@@ -22,6 +22,8 @@
 //! - **An owner that never allocates or frees again keeps what others gave
 //!   back,** and its arena stays that much smaller. [`Crossing::collect`]
 //!   takes it without either.
+//! - **An arena may be larger than [`PIECE`],** and one that is seldom full
+//!   needn't be there whole from the start ([`Sizes::TOUCHED`]).
 //! - [`Clearing`](super::Clearing) is over it as over
 //!   [`Arenas`](super::Arenas), so the thread that frees a block clears it,
 //!   before the block goes on the list.
@@ -49,8 +51,13 @@ use super::{Lists, Threads, misuse, takes};
 /// [`Crossing`]'s, so that a static of zeros takes no room in the program's
 /// file.
 pub trait Sizes<const N: usize> {
-    /// Each a multiple of [`PAGE`], and at most [`LARGEST`].
+    /// Each a multiple of [`PAGE`]. One over [`PIECE`] is in several pieces.
     const OCTETS: [usize; N];
+    /// Whether [`Crossing::claim`] writes to every page of the arena, so that
+    /// none is missing later. Without that the process holds only the pages
+    /// that were ever used, and the first write to another one is a fault, for
+    /// which a page is borrowed.
+    const TOUCHED: [bool; N] = [true; N];
 }
 
 /// What all arenas take together: [`Crossing`]'s last parameter.
@@ -71,8 +78,10 @@ const fn before<S: Sizes<N>, const N: usize>(arena: usize) -> usize {
 
 /// No page holds two arenas, so that each is its thread's alone.
 pub const PAGE: usize = 4096;
-/// An arena past this would be cut into pieces that never join.
-pub const LARGEST: usize = 32 << 20;
+/// An arena past this is cut into pieces of this size, which never join, as
+/// one of [`Arenas`](super::Arenas) is. A block lies in one of them. So the end
+/// of each is lost to a block that is larger than what is left there.
+pub const PIECE: usize = 32 << 20;
 
 /// What a freed block holds while it waits for its arena's thread.
 struct Back {
@@ -87,8 +96,8 @@ struct Back {
 // that is no more than the smallest block of `rlsf` has behind its header.
 const _: () = assert!(size_of::<Back>() == rlsf::GRANULARITY / 2);
 const _: () = assert!(align_of::<Back>() <= rlsf::GRANULARITY / 2);
-// `takes` and `align` fit in 32 bits.
-const _: () = assert!(LARGEST <= u32::MAX as usize);
+// `takes` and `align` fit in 32 bits: a block lies in one piece.
+const _: () = assert!(PIECE <= u32::MAX as usize);
 
 /// The layout that a block is really asked for with: one with room for a
 /// [`Back`]. It takes as much of the arena as `layout` does.
@@ -155,7 +164,7 @@ impl<T: Threads, S: Sizes<N>, const N: usize, const TOTAL: usize> Crossing<T, S,
         let mut i = 0;
         while i < N {
             let n = S::OCTETS[i];
-            assert!(n > 0 && n.is_multiple_of(PAGE) && n <= LARGEST);
+            assert!(n > 0 && n.is_multiple_of(PAGE));
             i += 1;
         }
         assert!(TOTAL == total::<S, N>());
@@ -174,7 +183,8 @@ impl<T: Threads, S: Sizes<N>, const N: usize, const TOTAL: usize> Crossing<T, S,
     }
 
     /// Takes the arena `arena` for the calling thread, which has it from
-    /// then on, and writes every page of it, so that none is missing later.
+    /// then on, and writes every page of it, so that none is missing later,
+    /// unless [`Sizes::TOUCHED`] says otherwise.
     /// True if the thread has it now, or had it already. False if another
     /// thread has it, if this one has another arena, or if there is none of
     /// that number.
@@ -197,6 +207,7 @@ impl<T: Threads, S: Sizes<N>, const N: usize, const TOTAL: usize> Crossing<T, S,
         let at = self.memory.0.get().cast::<u8>();
         part.home.store(at.addr(), Ordering::Relaxed);
         let start = before::<S, N>(arena);
+        let touched = S::TOUCHED.get(arena).is_none_or(|t| *t);
         // SAFETY: `FITS` has the arenas side by side within the memory, so
         // these octets are this arena's alone. It is the calling thread's
         // from here on, and nobody had it before, so nothing else refers to
@@ -205,8 +216,10 @@ impl<T: Threads, S: Sizes<N>, const N: usize, const TOTAL: usize> Crossing<T, S,
         // again if it moves (`home`).
         unsafe {
             let first = at.add(start);
-            for page in (0..len).step_by(PAGE) {
-                first.add(page).write_volatile(0);
+            if touched {
+                for page in (0..len).step_by(PAGE) {
+                    first.add(page).write_volatile(0);
+                }
             }
             let memory = core::ptr::slice_from_raw_parts_mut(first, len);
             (*part.lists.get()).insert_free_block_ptr(NonNull::new_unchecked(memory));
@@ -359,7 +372,7 @@ unsafe impl<T: Threads, S: Sizes<N>, const N: usize, const TOTAL: usize> GlobalA
         let (Some(part), Some(layout)) = (part, roomy(layout)) else {
             misuse()
         };
-        // Both are at most `LARGEST`, since the block was in an arena.
+        // Both are at most `PIECE`, since the block was in one.
         let (takes, align) = (takes(layout) as u32, layout.align() as u32);
         // SAFETY: the caller gives a live block, which came from this arena
         // with the same layout, and which nobody uses any more. `at` is the

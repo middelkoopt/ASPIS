@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Barrier, Mutex};
 use std::thread;
 
-use aspis_rt::heap::crossing::{Crossing, Sizes, total};
+use aspis_rt::heap::crossing::{Crossing, PAGE, PIECE, Sizes, total};
 use aspis_rt::heap::{Clearing, ThreadPointer, takes};
 
 const ARENAS: usize = 4;
@@ -289,6 +289,100 @@ fn seeded_threads_that_send_each_other_blocks() {
         });
         assert!(crossed.into_inner() > 1_000, "seed {seed}: hardly any did");
     }
+}
+
+/// An arena that is touched and one that isn't, both larger than a piece.
+struct Halls;
+impl Sizes<2> for Halls {
+    const OCTETS: [usize; 2] = [40 << 20, 84 << 20];
+    const TOUCHED: [bool; 2] = [true, false];
+}
+type Large = Crossing<ThreadPointer, Halls, 2, { total::<Halls, 2>() }>;
+
+/// One at an address of its own, which stays there.
+fn large() -> &'static Large {
+    let layout = Layout::new::<Large>();
+    // SAFETY: as in [`Placed::new`]. Its memory is all zeros already, and is
+    // too large to be put together on a stack.
+    unsafe {
+        let at = std::alloc::alloc_zeroed(layout).cast::<Large>();
+        assert!(!at.is_null());
+        &*at
+    }
+}
+
+/// Every page is written when its thread takes the arena, or none but those
+/// where a piece begins and ends.
+#[test]
+fn a_claim_touches_the_pages_or_leaves_them() {
+    const MARK: u8 = 0xa5;
+    for arena in 0..2 {
+        // Another heap for each: a new thread may have an old one's number.
+        let h = large();
+        let addresses = h.addresses()[arena].clone();
+        let octet = |at| std::ptr::with_exposed_provenance_mut::<u8>(at);
+        let pages = || addresses.clone().step_by(PAGE);
+        for page in pages() {
+            // SAFETY: nobody has the arena yet, and it has these octets.
+            unsafe { octet(page).write(MARK) };
+        }
+        let written = on(|| {
+            assert!(h.claim(arena));
+            // SAFETY: the arena is this thread's, and nothing in it is given
+            // out.
+            pages()
+                .filter(|p| unsafe { octet(*p).read() } != MARK)
+                .count()
+        });
+        let all = Halls::OCTETS[arena] / PAGE;
+        match arena {
+            0 => assert_eq!(written, all),
+            _ => assert!(written <= 2 * all.div_ceil(PIECE / PAGE), "{written}"),
+        }
+    }
+}
+
+/// All of a large arena can be had, but no block of more than a piece. What
+/// another thread frees joins again, as far as the piece goes.
+#[test]
+fn a_large_arena_is_used_whole_in_its_pieces() {
+    const ARENA: usize = 1;
+    let h = large();
+    assert!(h.claim(ARENA));
+    let at = |addresses: &[usize]| {
+        let start = h.addresses()[ARENA].start;
+        let mut pieces: Vec<_> = addresses.iter().map(|a| (a - start) / PIECE).collect();
+        pieces.sort_unstable();
+        pieces
+    };
+    // As the lists round up, one of 32 MiB finds none.
+    let ask = |mib: usize| {
+        let l = layout(mib << 20, 4096);
+        // SAFETY: the size isn't 0.
+        let p = unsafe { h.alloc(l) };
+        (!p.is_null()).then(|| (p.expose_provenance(), l))
+    };
+    assert!(ask(33).is_none() && ask(32).is_none());
+    for _ in 0..3 {
+        // Three pieces, of 32, 32 and 20 MiB, less their two headers.
+        let three: Vec<_> = [30, 30, 18].map(|n| ask(n).unwrap()).into();
+        let of = three.iter().map(|b| b.0).collect::<Vec<_>>();
+        assert_eq!(at(&of), [0, 1, 2]);
+        assert!(ask(18).is_none());
+        let small: Vec<_> = std::iter::from_fn(|| ask(1)).collect();
+        assert!((3..=6).contains(&small.len()), "{}", small.len());
+        let used = h.used(ARENA);
+        assert!(used >= (78 + small.len()) << 20 && used <= Halls::OCTETS[ARENA]);
+        on(|| {
+            for (at, l) in three.into_iter().chain(small) {
+                let p = std::ptr::with_exposed_provenance_mut(at);
+                // SAFETY: a live block, which nobody uses.
+                unsafe { h.dealloc(p, l) };
+            }
+        });
+    }
+    h.collect();
+    assert_eq!(h.used(ARENA), 0);
 }
 
 /// Another program's block, or one of an arena that nobody has, ends the
