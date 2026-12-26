@@ -23,7 +23,7 @@
 | L2 | The provider's logic, on the host. *Built* |
 | L3 | The managers' check at a bind, and of each open session. *Built, with a test server alone* |
 | L4 | Two new purposes of keys in the key service. *Built, in test images* |
-| L6 | The realm ceremony as a program |
+| L6 | The realm ceremony as a program. *Built, in test images* ([0094](0094-the-realm-ceremony-on-one-node.md), proposed) |
 | L7 | The provider as a program |
 | L8 | The node manager, and the name service's check of rights |
 | L9 | The login pad, in the display manager (dm) |
@@ -197,8 +197,8 @@ What was read, on 2026-12-24:
     - The passphrase goes from dm to the provider in one call, in a field marked `[sensitive]`, which is never logged. Both clear their buffers. The library keeps no copy: a test looks for what was typed in all memory that it gave back.
     - *Open, for the project owner:* whether a crashed server is copied ([0098](0098-encrypted-copies-of-crashed-servers.md), proposed) while it holds a passphrase that is being typed or checked. It is asked before the first copy is made (C85).
 
-17. **The first administrator, and everybody after, starts with a code.** *Codes are built, on the host. Not built: drawing and handing over the first one (L6), the pad (L9), and a method by which an administrator makes one (L10).*
-    - The realm ceremony makes the first administrator's account, and no credential. So it also draws a code of 128 random bits, and hands it over with the recovery key. The provider's library makes the first contents of the provider's object from it, and the ceremony's program stores them.
+17. **The first administrator, and everybody after, starts with a code.** *Codes are built, on the host, and the first one is drawn, stored and handed over by the ceremony, in test images. Not built: the pad (L9), and a method by which an administrator makes one (L10).*
+    - The realm ceremony makes the first administrator's account, and no credential. So it also draws a code of 128 random bits, and hands it over with the recovery key. The provider's library makes the first contents of the provider's object from it, and the ceremony's program stores them before the realm exists ([0094](0094-the-realm-ceremony-on-one-node.md), rule 4, proposed). `tools/first-login` has tried such a code on the host, on what a founding left on a disk. It was good once.
     - **A code is written as 32 hexadecimal digits in groups of 4.** It is read in either case, with or without spaces and hyphens.
     - The provider stores a hash of the code with the person's object ID, SHA3-256 over a label and the two. 128 random bits need no slow hash. At the first login the person types name and code, and then a passphrase twice. **The code is used up in the commit that stores the passphrase.**
     - **What is wrong with a code is said only to whoever gives the right one:** that it was used before, or that it has ended. So the hash of a used code is kept until the next one is made. Any other code gets the answer of a wrong passphrase, and counts as one.
@@ -248,16 +248,16 @@ What was read, on 2026-12-24:
     - dm needs a WIT and a key of its own (rule 8). **Until the process manager attests programs (C49), the root server does so by the grant that it gives:** it started the program from an image that the boot checked. The provider has a list of the grants' roles with a principal for each, and gives a WIT for the caller's principal and no other. [0022](0022-spiffe-and-wimse-workload-identity.md), rule 7 needs a sentence for that, which L7 proposes.
     - A bind to the provider's own login interface rests on a grant from the boot manifest, since nobody has a token before the login. L7 proposes that sentence for [0015](0015-jwt-tokens-and-oidc-identity.md), rule 1.
 
-22. **Where the provider's key is.** *Its place in the tree is built, and who may write there, and its purpose in the key service, in test images (L4). Not built: the making of the two keys in a real realm, with the first record (L6), and a change of the key (L7).*
-    - **It is in the node's key service** ([0086](0086-key-records-and-the-key-service.md), proposed), under a purpose of its own, `token`, and never leaves it. dm's key has one too, `session`. The ceremony is to make both, with the realm's other keys. Until it does, no real realm has them.
+22. **Where the provider's key is.** *Its place in the tree is built, and who may write there, and its purpose in the key service, in test images (L4). The ceremony makes both keys and the first record, in test images (L6). Not built: a change of the key (L7).*
+    - **It is in the node's key service** ([0086](0086-key-records-and-the-key-service.md), proposed), under a purpose of its own, `token`, and never leaves it. dm's key has one too, `session`. The ceremony makes both, with the realm's other keys.
     - The key service signs the digest that `aspis-token` gives it (rule 1), with an empty context.
     - **Its `kid` is its thumbprint** (rule 3). Its public half is a record in the authorization tree. So a manager trusts it because the tree's root is signed, and no key is fetched over the network.
     - A realm has 1 to 4 such keys at one time. **Each has a slot in tree 0** ([0084](0084-the-authorization-trees-format.md), rules 4 and 9, proposed), so a reader finds all of them at four paths. A key that no token needs is deleted and not revoked, so that its slot can be used again.
     - A new one is in the tree before the first token that it signs. **The provider's library signs with no key that isn't there.** The old one stays until its last token has ended: 3,600 seconds and the leeway.
-    - **Only the provider and the ceremony may write these records.** The provider has a role of its own at the authorization service (rule 23), and the ceremony is to write the first key.
+    - **Only the provider and the ceremony may write these records.** The provider has a role of its own at the authorization service (rule 23), and the ceremony writes the first key.
     - The keys for tokens to the outside, and more than one provider, stay open in D89 and D88.
 
-23. **People and groups.** *Built, on the host. Not built: methods for changes (L10), the policies that answer for all of it (L6), and the program (L7).*
+23. **People and groups.** *Built, on the host. Two policies for `aspis.people/1` ship ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 11). Not built: methods for changes and the policy for them (L10), and the program (L7).*
     - **The tree has who exists:** a person's name, their state and their groups. The provider's object has what they log in with (rule 16), and only the person's ID is in both. A new person is active in the tree at once, and waits because the provider has no passphrase for them.
     - **The provider's role at the authorization service** is `provider` of `aspis.authz/1`. It writes the records of people and groups, the token keys, and nothing else. It ends people one at a time. Its changes have a share of the audit log's room of their own, so neither it nor the registry can use up the other's.
     - **Each change is one record in one set,** and the set names the epoch in which it was checked. If another set comes first, everything is checked again. An account's row is stored first with a mark, the tree is changed second, and then the mark goes. After a crash the provider settles a marked row by looking at the tree.

@@ -170,7 +170,7 @@ Every integer here is unsigned and big-endian unless a rule says otherwise. ‖ 
    | Schema fragment | The interface's ID and version, and the Cedar text |
    | Issuer head | The issuer's full ID |
    | Certificate | The issuer; the serial number; the principal; the hashes of the public key and of the signed part; the dates it is valid from and to; its profile, by the number that [0083](0083-the-certificate-profile-and-its-library.md), rule 4 gives |
-   | Key for tokens | Its slot, and the public key ([0099](0099-the-token-profile-and-login.md), rules 3 and 22, proposed). No ceremony writes one yet |
+   | Key for tokens | Its slot, and the public key ([0099](0099-the-token-profile-and-login.md), rules 3 and 22, proposed). The ceremony writes the first one ([0094](0094-the-realm-ceremony-on-one-node.md), rule 6, proposed) |
 
    - **A group is a class of its own,** `group`, `0x000d` ([0070](0070-the-object-id-format.md), rule 3), in tree 2 beside the principals. A group never logs in, so no token's subject can be one, and the ID alone shows it. A principal's record lists at most 256 direct groups.
    - **Who writes which record.** The registry writes tree 2. The realm's provider writes only people and groups there, one at a time, and the keys for tokens in tree 0 ([0099](0099-the-token-profile-and-login.md), rules 22 and 23, proposed). Of a principal the path doesn't show the kind. So the authorization service compares the kind of the new record, and of the one that is there.
@@ -263,7 +263,7 @@ These values are fixed. A record's octets are in quotation marks, in ASCII:
 - **Still open, each with its owner:**
   - how roots, the tree certificate and the root's CRL reach other nodes (C30b). For the founding node, [0091](0091-the-authorization-service-and-signed-roots.md) (proposed) says so, and how the audit log is kept and erased, and how old records are collected. The log's hashes are rule 3's. How the root certifies and revokes the key is [0083](0083-the-certificate-profile-and-its-library.md), rule 7's;
   - whom a certificate's record names as the principal when the certificate is an HTTPS server's (C36, C52), since it holds no object ID. The tree-signing key's names the realm ([0091](0091-the-authorization-service-and-signed-roots.md), rule 5, proposed);
-  - how a node gets its root's object ID with its trust anchor (C35, C36), and how a realm learns the object ID of a CA that it cross-certifies, which the CA's request doesn't hold (C62);
+  - how a node gets its root's object ID with its trust anchor (C36). On the founding node the ceremony gives the root the realm's own ID. And how a realm learns the object ID of a CA that it cross-certifies, which the CA's request doesn't hold (C62);
   - the catalog's keys (C51);
   - how a decision picks grants, and the rules for passing one on (C32, C33).
 
