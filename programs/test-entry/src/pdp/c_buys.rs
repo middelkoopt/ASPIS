@@ -10,7 +10,9 @@
 //!    then they get in. **The time from the change to the answer goes to the
 //!    log for people,** as does that from the boot's start to the first answer.
 //! 3. Ann's right is taken away while her session is open. It ends as revoked,
-//!    and Bob's goes on.
+//!    and Bob's goes on. **Once the decision point says that it has the new tree,
+//!    she can't use the session once more.** That needs no clock, and the bound
+//!    of ADR 0099 is the host's to show.
 //! 4. The decision point, the authorization service, the key service and the
 //!    storage server each start again, by the runner's hand. After each, the
 //!    tree is changed once more, which takes all four, and then the decision
@@ -28,7 +30,7 @@
 
 use aspis_interfaces::aspis::pdp::v1::methods as m;
 use aspis_test_tree::{MARKER, tokens::Program};
-use idl_rt::{channel::CallOptions, rpc::v1::types::SessionEnd};
+use idl_rt::{channel::CallOptions, error::RpcError, rpc::v1::types::SessionEnd};
 
 use super::{
     Asker, By, WAIT_MS, now,
@@ -61,23 +63,28 @@ struct Chain<'p> {
 }
 
 impl<'p> Chain<'p> {
+    /// The epoch of the decision point's tree, if it says one now.
+    fn epoch(&mut self, p: &Process<'p, '_>) -> Option<u64> {
+        self.names.bind(p).ok()?;
+        let session = self.names.session.as_mut()?;
+        let is_gone = match session.newest(&options(), m::newest::Request { unknown_: u() }) {
+            Ok(newest) => return Some(newest.epoch),
+            Err(e) => e.rpc().is_some_and(is_over),
+        };
+        if is_gone {
+            // The next look makes a new one.
+            self.names.forget();
+        }
+        None
+    }
+
     /// Waits until the decision point has a tree as new as this, and says
     /// again which box is in which: a new run of it knows of none.
     fn has(&mut self, p: &Process<'p, '_>, epoch: u64) {
         let by = By::ms(WAIT_MS);
         while !by.is_over() {
-            if self.names.bind(p).is_ok()
-                && let Some(session) = &mut self.names.session
-            {
-                match session.newest(&options(), m::newest::Request { unknown_: u() }) {
-                    Ok(newest) if newest.epoch >= epoch => {
-                        return places(&mut self.names, self.cast.near, self.cast.far);
-                    }
-                    Ok(_) => {}
-                    // The next look makes a new one, if this one is over.
-                    Err(e) if e.rpc().is_some_and(is_over) => self.names.forget(),
-                    Err(_) => {}
-                }
+            if self.epoch(p).is_some_and(|newest| newest >= epoch) {
+                return places(&mut self.names, self.cast.near, self.cast.far);
             }
             sleep_ms(100);
         }
@@ -114,36 +121,36 @@ impl<'p> Chain<'p> {
         self.only_bob();
     }
 
-    /// Waits for the end of the decision point's run.
-    fn sees_the_decision_points_end(&mut self, p: &Process<'p, '_>) {
-        let call_ms = core::mem::replace(&mut self.names.call_ms, ENDED_MS);
+    /// Waits until another run of the decision point answers than the one that
+    /// this client has a session with. **No answer in time says nothing:** the
+    /// run may be slow, or there may be none now.
+    fn sees_a_new_decision_point(&mut self) {
+        let Some(session) = &mut self.names.session else {
+            panic!("no session with the decision point");
+        };
         let by = By::ms(WAIT_MS);
-        while self.names.bind(p).is_ok() {
-            assert!(!by.is_over(), "the decision point doesn't end");
+        loop {
+            assert!(!by.is_over(), "no other run of the decision point answers");
             let options = CallOptions::new(until_ms(ENDED_MS).deadline());
             let newest = m::newest::Request { unknown_: u() };
-            let session = self.names.session.as_mut();
-            let is_gone = |e: &idl_rt::error::RpcError<'_>| is_over(e);
-            if session.is_some_and(|s| {
-                s.newest(&options, newest)
-                    .is_err_and(|e| e.rpc().is_some_and(is_gone))
-            }) {
+            let answer = session.newest(&options, newest);
+            if answer.is_err_and(|e| e.rpc().is_some_and(is_another_run)) {
                 break;
             }
             sleep_ms(200);
         }
         self.names.forget();
-        self.names.call_ms = call_ms;
     }
 }
 
-/// Whether an error says that the session's server has ended.
-fn is_over(e: &idl_rt::error::RpcError<'_>) -> bool {
-    use idl_rt::error::RpcError as E;
-    matches!(
-        e,
-        E::SessionEnded(_) | E::Indeterminate(_) | E::DeadlinePassed(_) | E::NoSuchObject(_)
-    )
+/// Whether an error is the word of a run that doesn't know the session.
+fn is_another_run(e: &RpcError<'_>) -> bool {
+    matches!(e, RpcError::SessionEnded(_) | RpcError::NoSuchObject(_))
+}
+
+/// Whether the session's server may have ended, so that it is worth a new one.
+fn is_over(e: &RpcError<'_>) -> bool {
+    is_another_run(e) || matches!(e, RpcError::Indeterminate(_) | RpcError::DeadlinePassed(_))
 }
 
 /// The node's count in milliseconds, which began with the boot.
@@ -238,10 +245,14 @@ fn first<'p>(p: &Process<'p, '_>, all: &mut Chain<'p>) {
     let made = since(began);
     let by = By::ms(WAIT_MS);
     let why = loop {
+        // The decision point's clients hear of a tree by the time that it says
+        // so, and the manager looks at each use. So no clock is needed here.
+        let is_there = all.epoch(p).is_some_and(|newest| newest >= epoch);
         match ann.looks() {
-            Ok(_) => assert!(!by.is_over(), "ann's session doesn't end"),
+            Ok(_) => assert!(!is_there, "ann goes on after the tree without her right"),
             Err(why) => break why,
         }
+        assert!(!by.is_over(), "the new tree never comes");
         sleep_ms(50);
     };
     let ms = since(began);
@@ -262,7 +273,7 @@ fn each_starts_again<'p>(p: &Process<'p, '_>, all: &mut Chain<'p>) {
     // The manager has to ask about this one again, since the decision point ends.
     let mut old = all.only_bob();
     say!(p, "the decision point may start again");
-    all.sees_the_decision_points_end(p);
+    all.sees_a_new_decision_point();
     all.goes_on(p);
     say!(p, "a new run of the decision point answers from the tree");
     // The old one has ended by now if the manager asked before the new run had
