@@ -3,7 +3,7 @@
 
 # Security tokens and identity on ASPIS
 
-*2026-11-24, updated 2026-12-24. Input to the design session; the decisions it led to are recorded in [ADR 0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), and proposed in [0099](../decisions/0099-the-token-profile-and-login.md): the token profile and login.*
+*2026-11-24, updated 2026-12-26. Input to the design session; the decisions it led to are recorded in [ADR 0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), and proposed in [0099](../decisions/0099-the-token-profile-and-login.md): the token profile and login.*
 
 1. [The tenet](#1-the-tenet)
 2. [Standards status](#2-standards-status-november-2026)
@@ -108,6 +108,12 @@ sequenceDiagram
 
 The manager is the enforcement point. Its node's policy decision point (PDP) decides, against the node's replica of the authorization tree ([0019](../decisions/0019-authzen-decision-protocol.md), rules 1 and 3).
 
+Proposed since, and built for one node (C39a; [0099](../decisions/0099-the-token-profile-and-login.md), rules 6 and 24 to 28):
+
+- The client shows two tokens and a proof: the access token, the program's WIT, and a proof that is made for this one bind. It covers the action groups and the label too.
+- Before that the client asks the manager for its word, random octets that are new at each start. A proof holds for one word, so none can be used again after the manager has started anew.
+- The capability is a session on the same node too. A client renews it with new tokens, or it ends with the old ones.
+
 ### 4.4 Calls across nodes
 
 The session lives on the post-quantum channel between the two nodes ([0003](../decisions/0003-hybrid-post-quantum-cryptography.md)). That channel is TLS 1.3 over QUIC, and both nodes authenticate with realm certificates ([0020](../decisions/0020-realm-certificate-authority.md)). The token is bound to the client's key, so a stolen token is useless without that key.
@@ -127,7 +133,7 @@ External identity providers sit at the edge, as in conflict 5.
 
 ## 5. Open questions
 
-- The schema for authorization claims (objects, interfaces, versions, methods) and its ABNF. Proposed: scopes are action strings, and a proof names the object, the interface and the version ([0099](../decisions/0099-the-token-profile-and-login.md), rules 4, 6 and 10; `grammars/token.abnf`).
+- The schema for authorization claims (objects, interfaces, versions, methods) and its ABNF. Proposed: scopes are action strings, and a proof names the object, the interface and the version, and holds a hash of the rest of the request ([0099](../decisions/0099-the-token-profile-and-login.md), rules 4, 6 and 10; `grammars/token.abnf`).
 - Token lifetimes, clock-skew tolerance and refresh policy. Proposed: 600 seconds for an access token, 3,600 for a WIT and 60 for a proof, with a leeway of 5 to 60 seconds, and no refresh token ([0099](../decisions/0099-the-token-profile-and-login.md), rules 7 and 21).
 - How to authenticate time synchronization with post-quantum security, without depending on certificates a node can't validate before its clock is set ([0020](../decisions/0020-realm-certificate-authority.md)).
 - How signed authorization-tree roots are distributed ([0016](../decisions/0016-authorization-sparse-merkle-tree.md)).

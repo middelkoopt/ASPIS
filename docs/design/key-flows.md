@@ -3,7 +3,7 @@
 
 # Key flows
 
-*2026-11-24, updated 2026-12-25. The dynamic views: thirteen flows that show how the parts in [Inside a realm](realm-containers.md), [Inside a node](node-components.md) and [Inside the kernel](kernel-components.md) work together. For M3 they also follow [0071](../decisions/0071-the-call-runtime.md) to [0082](../decisions/0082-supervision-of-system-servers.md), and for the disk's passphrase [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md).*
+*2026-11-24, updated 2026-12-26. The dynamic views: thirteen flows that show how the parts in [Inside a realm](realm-containers.md), [Inside a node](node-components.md) and [Inside the kernel](kernel-components.md) work together. For M3 they also follow [0071](../decisions/0071-the-call-runtime.md) to [0082](../decisions/0082-supervision-of-system-servers.md), and for the disk's passphrase [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md).*
 
 Each flow follows the accepted decisions it cites. Where a step depends on something not yet decided, the diagram says so in a note rather than guessing.
 
@@ -307,7 +307,7 @@ sequenceDiagram
         OP-->>C: at+jwt, bound to<br/>the client's key
     end
     C->>M: bind(X, I, major, minimum minor),<br/>token and WPT-form proof
-    Note over C,M: The token profile is<br/>still to be specified
+    Note over C,M: The token profile is<br/>proposed, in ADR 0099
     M->>M: choose the version,<br/>verify the token<br/>and proof once
     break Newest signed root older<br/>than the staleness bound
         M-->>C: refuse the bind
@@ -334,7 +334,7 @@ sequenceDiagram
 - **Steps 10–12.** The manager returns a capability to an endpoint or memory object ([0002](../decisions/0002-capability-security-model.md), rule 3), with the version it will speak ([0014](../decisions/0014-versioned-object-apis.md), rule 4). It tags the capability with the determining policies and everything else the decision relied on, so it can revoke the capability when a new root revokes any of those branches ([0019](../decisions/0019-authzen-decision-protocol.md), rule 8).
 - **Step 13.** Calls go through the capability, with no token per call. The session also ends when its token expires ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 1).
 - **Open.**
-  - The token profile: the claims each token carries, and how an access token travels with the WPT-form proof. [0022](../decisions/0022-spiffe-and-wimse-workload-identity.md), rule 4, fixes only the proof's form and its `aud`.
+  - The token profile: the claims each token carries, and how an access token travels with the WPT-form proof. Proposed: [0099](../decisions/0099-the-token-profile-and-login.md), rules 4 to 9 and 24. Before step 3 the client also asks the manager for its word, which the proof is made with.
   - How servers bind before the node's first PDP runs, when authority comes only from the root server's capabilities ([0018](../decisions/0018-cedar-policy-language.md), rule 5). Decided: [0072](../decisions/0072-the-bind-interface-and-bootstrap-binding.md), rule 4. The root server hands each client one bind grant per manager its manifest allows. The client binds with no credentials, and the manager authorizes by the grant's badge, with no PDP and no token.
   - How signed roots are distributed ([the authorization tree note](authorization-tree.md#6-open-questions)).
   - The ASPIS AuthZEN profile ([0019](../decisions/0019-authzen-decision-protocol.md), Consequences). Settled by proposed [0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rules 6 to 11.
