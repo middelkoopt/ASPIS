@@ -9,7 +9,9 @@ mod stage;
 
 use aspis_display_svg::{
     Cell, ConsoleText, Document, Kind, MANAGER, Mode, Next, Pictures, Refusal, Size, Svg,
+    cell_height,
     limits::{CONSOLE_MEMORY, CONSOLE_RECORDS, SECOND},
+    shares::{DRAWING, KEYS, PERIOD_US, Share, WAKER, WHOLE_US},
 };
 use aspis_raster::{Format, PixelRect};
 use aspis_svg::{Tools, limits};
@@ -521,4 +523,27 @@ fn seeded_logs_look_as_the_kernels() {
         w.rest();
         w.is(&w.kernel, &format!("seed {seed}, at its end"));
     }
+}
+
+/// A run of the server that isn't the first takes the cells that the kernel
+/// would have taken.
+#[test]
+fn the_cells_are_as_high_as_the_kernels() {
+    let widths = [0, 1_024, 1_279, 1_280, 2_559, 2_560, 4_096];
+    let high = widths.map(cell_height);
+    assert_eq!(high, [16, 16, 16, 24, 24, 32, 32]);
+    let kernel = include_str!("../../../kernel/src/console.rs");
+    for line in ["0..1280 => 16,", "1280..2560 => 24,", "_ => 32,"] {
+        assert!(kernel.contains(line), "{line}");
+    }
+}
+
+/// The threads' shares are the entry's, and a key comes before a document.
+#[test]
+fn the_shares_are_the_entrys() {
+    let part = |s: Share| f64::from(s.budget_us) / f64::from(s.period_us);
+    let whole = f64::from(WHOLE_US) / f64::from(PERIOD_US);
+    let sum = part(KEYS) + part(DRAWING) + part(WAKER);
+    assert!((whole - sum).abs() < 1e-9 && whole < 0.5, "{whole}");
+    assert!(KEYS.priority > DRAWING.priority && WAKER.priority >= KEYS.priority);
 }

@@ -87,6 +87,17 @@ impl Cell {
     }
 }
 
+/// How high the kernel's console has its cells on a screen of this width (ADR
+/// 0034, rule 4). For a run of the server that isn't the first: the kernel drew
+/// nothing any more when that began, so no claim says it.
+pub const fn cell_height(width: u32) -> u32 {
+    match width {
+        0..1280 => 16,
+        1280..2560 => 24,
+        _ => 32,
+    }
+}
+
 /// When [`ConsoleText::turn`] wants to be called next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Next {

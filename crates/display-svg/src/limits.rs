@@ -118,7 +118,8 @@ pub const SCREEN_PIXELS: u32 = 786_432;
 /// back, the letters' tools and the lists.
 pub const DRAWING_HEAP: usize = 84 * MIB;
 /// The arena of the thread that takes keys: the batches and texts that wait,
-/// which the other thread frees, the places for events, and the console's text.
+/// which the other thread frees, the places for events, the console's text, and
+/// 0.2 MiB of the tables that the program serves with.
 pub const KEYS_HEAP: usize = 4 * MIB;
 
 // ---- Drawing -------------------------------------------------------------

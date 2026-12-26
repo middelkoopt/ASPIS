@@ -90,6 +90,7 @@ mod pictures;
 mod rate;
 mod refusal;
 pub mod serve;
+pub mod shares;
 mod studio;
 mod svg;
 #[cfg(feature = "testing")]
@@ -102,7 +103,7 @@ mod svg;
 )]
 pub mod testing;
 
-pub use console::{Cell, ConsoleText, Next};
+pub use console::{Cell, ConsoleText, Next, cell_height};
 pub use desk::{Bell, Described, Desk, Listening, Mode, Owner, Point, Whose};
 pub use document::{
     Block, Bound, Cursor, Damage, Document, Easel, Fixed, Font, Handle, Hit, Inside, PIXEL,
