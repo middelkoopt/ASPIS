@@ -89,10 +89,10 @@ impl Truth {
 }
 
 /// What `status` says.
-struct Status {
+pub(crate) struct Status {
     state: State,
     guess: Option<(Date, u64)>,
-    floor: Date,
+    pub(crate) floor: Date,
 }
 
 fn date<D: TryInto<Date>>(d: D) -> Date {
@@ -102,17 +102,17 @@ fn date<D: TryInto<Date>>(d: D) -> Date {
     }
 }
 
-/// Speaks `aspis.time/1`.
-struct Reader<'p>(time::Client<Session<'p, Rt>>);
+/// Speaks `aspis.time/1`. The authorization service's client uses it too.
+pub(crate) struct Reader<'p>(time::Client<Session<'p, Rt>>);
 
 impl<'p> Reader<'p> {
-    fn new(p: &Process<'p, '_>) -> Reader<'p> {
+    pub(crate) fn new(p: &Process<'p, '_>) -> Reader<'p> {
         let channel = bound(p, READ, &time::META, Some(&["read".into()]));
         Reader(time::Client { channel })
     }
 
     /// The date and its uncertainty, or the state.
-    fn now(&mut self) -> Result<(Date, u64), State> {
+    pub(crate) fn now(&mut self) -> Result<(Date, u64), State> {
         let mut o = opts();
         loop {
             let unknown_ = Unknown::default();
@@ -128,7 +128,7 @@ impl<'p> Reader<'p> {
         }
     }
 
-    fn status(&mut self) -> Status {
+    pub(crate) fn status(&mut self) -> Status {
         let mut o = opts();
         loop {
             let unknown_ = Unknown::default();
@@ -193,7 +193,7 @@ fn until(c: &mut Control<'_>, what: &str, holds: impl Fn(&Shown) -> bool) -> Sho
 /// How a call of the control interface ended without an answer: the number of
 /// the interface's error, or the name of the system's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum No {
+pub(crate) enum No {
     App(u16),
     Rpc(&'static str),
 }
@@ -231,10 +231,10 @@ struct Shown {
 }
 
 /// Speaks `aspis.time.control/1`.
-struct Control<'p>(control::Client<Session<'p, Rt>>);
+pub(crate) struct Control<'p>(control::Client<Session<'p, Rt>>);
 
 impl<'p> Control<'p> {
-    fn new(p: &Process<'p, '_>, groups: &[&str]) -> Control<'p> {
+    pub(crate) fn new(p: &Process<'p, '_>, groups: &[&str]) -> Control<'p> {
         let mut names = [const { idl_rt::view::Str::Borrowed("") }; 3];
         for (to, g) in names.iter_mut().zip(groups) {
             *to = (*g).into();
@@ -262,7 +262,7 @@ impl<'p> Control<'p> {
         }
     }
 
-    fn confirm(&mut self, time: Date, at: u64, go_back: bool) -> Result<u64, No> {
+    pub(crate) fn confirm(&mut self, time: Date, at: u64, go_back: bool) -> Result<u64, No> {
         let mut o = opts();
         loop {
             let request = m::confirm::Request {

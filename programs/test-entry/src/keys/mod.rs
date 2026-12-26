@@ -38,7 +38,9 @@ const TRIES: u32 = 80;
 /// For what verifies a signature. The entry has one thread, so nobody takes
 /// the second arena.
 #[global_allocator]
-static HEAP: Heap<{ 512 << 10 }, 4_096> = Heap::new(Arenas::new());
+static HEAP: Heap<{ HEAP_KIB << 10 }, 4_096> = Heap::new(Arenas::new());
+/// A copy of a realm's tree and its genesis take more (`crate::authz`).
+const HEAP_KIB: usize = if cfg!(feature = "authz") { 1_536 } else { 512 };
 
 /// The longest answers: a certificate, and a signature.
 const LONGEST: usize = 8_192;

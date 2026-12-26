@@ -33,6 +33,8 @@ mod after_gate;
 mod asker;
 mod asks;
 mod attack;
+#[cfg(feature = "authz")]
+mod authz;
 mod big;
 mod borrow;
 mod cache;
@@ -375,6 +377,8 @@ fn main(start: &mut Start<'_>) -> u64 {
         b"attack/reuse" => attack::reuse::run(p),
         b"attack/steady" => attack::steady::run(p),
         b"attack/victim" => attack::victim::run(p),
+        #[cfg(feature = "authz")]
+        b"authz/realm" => authz::realm::run(p),
         b"big" => big::run(p),
         b"borrow" => borrow::run(p),
         b"cache" => cache::run(p),

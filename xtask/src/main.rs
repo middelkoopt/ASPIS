@@ -3544,6 +3544,7 @@ const X509_EXAMPLE_USERS: &[&str] = &[
     "crates/rpc/Cargo.toml",
     "programs/ceremony/Cargo.toml",
     "programs/authz-server/Cargo.toml",
+    "programs/test-entry/Cargo.toml",
     "programs/test-tree/Cargo.toml",
     "std-programs/pdp/Cargo.toml",
     "std-programs/pdp-check/Cargo.toml",

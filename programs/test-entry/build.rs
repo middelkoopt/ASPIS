@@ -28,15 +28,21 @@ use idl_rt::names::InterfaceRef;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    // A stack of 1 MiB, four times the default, for the client that signs
-    // tokens: one frame of it, with two private keys, has 248 KiB.
-    if env::var_os("CARGO_FEATURE_ENFORCE").is_some()
-        && env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none")
-    {
+    link();
+    stack();
+    interfaces();
+}
+
+/// Asks for a main stack of 1 MiB, four times the default, for two clients. One
+/// signs tokens: one frame of it, with two private keys, has 248 KiB. The other
+/// is the authorization service's: its session with room for a realm's genesis
+/// is on the stack, and is copied on the way there.
+fn stack() {
+    let program = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none");
+    let on = |feature| env::var_os(feature).is_some();
+    if program && (on("CARGO_FEATURE_ENFORCE") || on("CARGO_FEATURE_AUTHZ")) {
         println!("cargo:rustc-link-arg-bins=-zstack-size=0x100000");
     }
-    link();
-    interfaces();
 }
 
 /// Writes `interfaces.rs`, with a module for each major of each interface

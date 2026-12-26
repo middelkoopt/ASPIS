@@ -38,6 +38,17 @@ enforce = [
     "dep:idl-fixtures",
     "aspis-rt/heap",
 ]
+# The authorization service's client, with the ceremony's library, a replica,
+# and the enterprise number for documentation (C30a). It needs all of `keys`.
+authz = [
+    "keys",
+    "dep:aspis-ceremony",
+    "dep:aspis-tree",
+    "dep:aspis-tree-replica",
+    "aspis-crypto/sha3",
+    "aspis-object-id/authority",
+    "aspis-x509/example-number",
+]
 
 [dependencies]
 # The environment's format, which says what an entry does.
@@ -60,6 +71,12 @@ aspis-entropy = { workspace = true, features = ["hook"] }
 aspis-crypto = { workspace = true, features = ["sha2"] }
 # The node's first certificate (C25).
 aspis-x509 = { workspace = true, optional = true }
+# The realm's first tree, the records of others, and a copy of it (C30a).
+aspis-ceremony = { path = "../../crates/ceremony", optional = true }
+aspis-tree = { path = "../../crates/tree", optional = true }
+aspis-tree-replica = { path = "../../crates/tree-replica", features = [
+    "client",
+], optional = true }
 # The service's client, which the behaviors `kept` and `pause` use (C21).
 aspis-random.workspace = true
 # The client of the name service (C23).
