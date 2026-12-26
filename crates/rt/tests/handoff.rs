@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! [`Handoff`]: each value goes from one thread to one other, once; and
-//! [`InPlace`], which one thread gets.
+//! [`Handoff`]: each value goes from one thread to one other, once; [`Ring`],
+//! which keeps their order; and [`InPlace`], which one thread gets.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use aspis_rt::handoff::{Handoff, InPlace};
+use aspis_rt::handoff::{Handoff, InPlace, Ring};
 
 #[test]
 fn a_value_goes_once() {
@@ -71,6 +71,58 @@ fn no_value_is_lost_or_doubled() {
     let mut taken = taken;
     taken.sort_unstable();
     assert_eq!(taken, (0..2 * EACH).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_ring_has_two_ends_and_so_many_places() {
+    let ring: Ring<u32, 3> = Ring::new();
+    let (mut to, mut from) = ring.split().unwrap();
+    assert!(ring.split().is_none(), "each end is one thread's");
+    assert_eq!(from.receive(), None);
+    // Around the end of it more than once.
+    for n in 0..7 {
+        for i in 0..3 {
+            assert!(to.has_room());
+            assert_eq!(to.send(10 * n + i), Ok(()));
+        }
+        assert!(!to.has_room());
+        assert_eq!(to.send(99), Err(99), "it is full");
+        assert_eq!(from.receive(), Some(10 * n));
+        assert!(to.has_room());
+        assert_eq!(to.send(10 * n + 3), Ok(()));
+        for i in 1..4 {
+            assert_eq!(from.receive(), Some(10 * n + i));
+        }
+        assert_eq!(from.receive(), None);
+    }
+}
+
+#[test]
+fn a_ring_keeps_the_order_between_threads() {
+    const ALL: u64 = 20_000;
+    let ring: Ring<Box<u64>, 5> = Ring::new();
+    let (mut to, mut from) = ring.split().unwrap();
+    std::thread::scope(|s| {
+        s.spawn(move || {
+            for i in 0..ALL {
+                while !to.has_room() {
+                    std::thread::yield_now();
+                }
+                assert_eq!(to.send(Box::new(i)), Ok(()), "there was room");
+            }
+        });
+        let mut next = 0;
+        while next < ALL {
+            match from.receive() {
+                Some(v) => {
+                    assert_eq!(*v, next);
+                    next += 1;
+                }
+                None => std::thread::yield_now(),
+            }
+        }
+        assert_eq!(from.receive(), None);
+    });
 }
 
 #[test]

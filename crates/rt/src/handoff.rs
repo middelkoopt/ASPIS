@@ -12,6 +12,9 @@
 //! It is a place for one value, not a lock and not a queue. Neither side
 //! ever waits.
 //!
+//! [`Ring`] is a queue of such places: what one thread sends to one other, in
+//! order. Whoever wakes them is the program's to say.
+//!
 //! [`InPlace`] is for a value that is too large for a stack: it stays in
 //! its static, and one thread gets it, for good.
 
@@ -85,6 +88,87 @@ impl<T> Handoff<T> {
         let value = unsafe { (*self.value.get()).take() };
         self.state.store(EMPTY, Ordering::Release);
         value
+    }
+}
+
+/// Places for `N` values on their way from one thread to one other, in order
+/// (module docs).
+#[derive(Debug)]
+pub struct Ring<T, const N: usize> {
+    places: [Handoff<T>; N],
+    split: AtomicBool,
+}
+
+impl<T, const N: usize> Default for Ring<T, N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T, const N: usize> Ring<T, N> {
+    pub const fn new() -> Ring<T, N> {
+        const { assert!(N > 0, "a ring has a place") };
+        Ring {
+            places: [const { Handoff::new() }; N],
+            split: AtomicBool::new(false),
+        }
+    }
+
+    /// The two ends. None from the second call on.
+    pub fn split(&self) -> Option<(Sender<'_, T, N>, Receiver<'_, T, N>)> {
+        if self.split.swap(true, Ordering::Relaxed) {
+            return None;
+        }
+        let ring = self;
+        Some((Sender { ring, at: 0 }, Receiver { ring, at: 0 }))
+    }
+
+    fn at(&self, at: usize) -> Option<&Handoff<T>> {
+        self.places.get(at)
+    }
+}
+
+/// The end of a [`Ring`] that values go into.
+#[derive(Debug)]
+pub struct Sender<'r, T, const N: usize> {
+    ring: &'r Ring<T, N>,
+    /// The next value's place.
+    at: usize,
+}
+
+impl<T, const N: usize> Sender<'_, T, N> {
+    /// Whether the next [`Sender::send`] takes a value. Once it is true it
+    /// stays so until then.
+    pub fn has_room(&self) -> bool {
+        let next = self.ring.at(self.at);
+        next.is_some_and(|p| p.state.load(Ordering::Relaxed) == EMPTY)
+    }
+
+    /// Sends a value. It comes back when the ring is full.
+    pub fn send(&mut self, value: T) -> Result<(), T> {
+        let Some(place) = self.ring.at(self.at) else {
+            return Err(value);
+        };
+        place.put(value)?;
+        self.at = (self.at + 1) % N;
+        Ok(())
+    }
+}
+
+/// The end of a [`Ring`] that values come out of.
+#[derive(Debug)]
+pub struct Receiver<'r, T, const N: usize> {
+    ring: &'r Ring<T, N>,
+    /// The oldest value's place.
+    at: usize,
+}
+
+impl<T, const N: usize> Receiver<'_, T, N> {
+    /// Takes the oldest value.
+    pub fn receive(&mut self) -> Option<T> {
+        let value = self.ring.at(self.at)?.take()?;
+        self.at = (self.at + 1) % N;
+        Some(value)
     }
 }
 
