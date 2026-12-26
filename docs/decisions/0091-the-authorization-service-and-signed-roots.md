@@ -156,7 +156,7 @@ Options weighed:
    - So a writer that fills the log can't stop another one's revocations. When a set doesn't fit, the answer is `log_full`. The way out is `replace_key` with a shorter `keep_log_days`, at least 7, and it needs a date. `status` warns when three quarters are used.
    - **A service that never learns the date erases nothing.** Its log fills up in the end, and then it takes no usual set. *Open:* whether a node without a date needs another way out.
 10. **The service's own work comes in pieces, at most one after each message.**
-    - **It clears what a revocation cut off,** at most 256 nodes in a piece. Up to 1,024 revoked branches can wait. The links to them are in the state, so a crash loses none.
+    - **It clears what a revocation cut off,** at most 256 nodes in a piece. The links to the branches that wait are in the state, so a crash loses none. It has room for 1,024. 260 of them are kept for the piece under way, which can leave more branches than it began with, and 64 more for `replace_key`. So a usual set may bring the number to 700, and `replace_key` to 764. A set that would bring more is answered `not_now`, which names what it waits for, until enough of them are cleared.
     - **It deletes what has ended,** a day after: a grant once nothing is beneath it, and a certificate once the week of its end has passed too. That is a set like any other, of at most 64 deletions, and at most one each minute. 
     - **It erases the log's oldest part** (rule 9).
     - **Nothing is deleted or erased by the date** until the node's date has gone on evenly for a day of the service's own time, to within an hour. A clock that is wrong for a while then does no harm.
@@ -185,17 +185,17 @@ Options weighed:
 
 ## Consequences
 
-- **Measured in QEMU on the development Mac,** with the service's 10% of a core. A full tree is one of 30,000 of 32,768 nodes, scattered as widely as they can be:
+- **Measured in QEMU on the development Mac,** with the service's 10% of a core. The small tree is that of the boot test's rows `authz`, `authz-again`, `authz-locked` and `authz-power`, on 4 cores, and the first two on 1 and 8 as well. The full tree is that of `authz-full`, on 4 cores: 30,000 of 32,768 nodes, scattered as widely as they can be. Each range is over all runs that were kept, some of them beside other work:
 
   | What | First part | Commit | Signature | Whole turn |
   |---|---|---|---|---|
-  | A usual set, small tree (7 to 9 pages) | 2 to 263 ms | 133 to 339 ms | 164 to 406 ms | 0.4 to 0.7 s |
-  | The founding (47 pages) | 1.1 to 1.4 s | 0.9 to 1.6 s | | 2.5 to 4.0 s, as the client sees it |
-  | A usual set, full tree (9 pages) | 0.2 s | 0.3 to 0.4 s | 0.2 to 0.9 s | 0.6 to 1.5 s |
-  | 64 records of 2 KB, full tree (268 pages) | 6.8 to 7.8 s, and 10.3 s beside other work | 4.7 to 7.1 s | 0.2 to 0.8 s | 11.7 to 18.2 s |
-  | The 50 deepest deletions, full tree (424 pages) | 8.7 to 9.1 s | 9.9 to 10.1 s | 1.0 to 1.3 s | 19.6 to 20.6 s |
+  | A usual set, small tree (5 to 10 pages, 121 sets) | 2 to 436 ms | 66 to 435 ms | 120 to 585 ms | 0.2 to 1.0 s |
+  | The founding (47 pages, 17 times) | 0.9 to 1.4 s | 0.6 to 1.6 s | 0.2 to 1.0 s | 1.8 to 3.4 s, and 2.5 to 4.0 s as the client sees it |
+  | A usual set, full tree (8 or 9 pages, 8 sets) | 0.2 to 0.8 s | 0.3 to 0.4 s | 0.2 to 0.9 s | 0.6 to 1.9 s |
+  | 64 records of 2 KB, full tree (268 pages, 4 sets) | 6.8 to 10.3 s | 4.7 to 7.1 s | 0.2 to 0.8 s | 11.7 to 18.2 s |
+  | The 50 deepest deletions, full tree (424 pages, 3 sets) | 8.7 to 9.9 s | 9.9 to 10.1 s | 0.7 to 1.3 s | 19.6 to 20.6 s |
 
-- **The largest sets have little room on a slower machine.** The storage server has 20 s to write a commit back. At 24 ms for each page, 610 pages take 14.6 s here, and 23.4 s on a machine that is 1.6 times slower. The most that a real set was made to change is 448 pages, which take 10.7 and 17.2 s. The first part of such a set, 9.1 s here, takes 14.6 of its 15 s there, and beside much other work it doesn't fit. A set that doesn't fit is refused with `not_now` and nothing of it is kept, so its writer sends it in parts.
+- **The largest sets have little room on a slower machine.** The storage server has 20 s to write a commit back. At 24 ms for each page, 610 pages take 14.6 s here, and 23.4 s on a machine that is 1.6 times slower. The most that a real set was made to change is 448 pages, which take 10.7 and 17.2 s. The first part of the largest sets, up to 10.3 s here, would take 16.5 s there, and it has 15. A set that doesn't fit is refused with `not_now` and nothing of it is kept. Another try goes faster, since pages stay in memory, and the runtime of a call makes up to three by itself. A writer that is refused after them sends its set in parts. `authz-full` does so too.
 - **A tree that has grown needs the memory server.** The storage server's own 256 pages are too few for a tree near its limit, and the service then ends with a memory fault. Its own memory was 370 pages at the most, with 358 KiB of its heap in use.
 - **After a start** the first root of a full tree is there within 1.2 to 3.1 s.
 - **A revocation holds at the service when it is answered,** and at a replica on the same node a moment later. A cut-off node learns of it after the bound at the latest, by refusing.
