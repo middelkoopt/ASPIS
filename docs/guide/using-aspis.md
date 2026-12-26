@@ -3,9 +3,9 @@
 
 # Using ASPIS
 
-*2026-12-24, updated 2026-12-31. How to log in, work with windows and type commands on an ASPIS node. For the person who sits down at the machine. It rests on [ADR 0011](../decisions/0011-dm-window-system.md) (the window system), [0031](../decisions/0031-abnf-is-not-a-command-language.md) (the command language isn't a protocol grammar), [0105](../decisions/0105-the-command-language.md) (the command language, proposed), [0103](../decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md) (F12 and who gets the keys, proposed) and [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) (the disk's passphrase, proposed). The records for the windows and the login are still to be written.*
+*2026-12-24, updated 2026-12-31. How to log in, work with windows and type commands on an ASPIS node. For the person who sits down at the machine. It rests on [ADR 0011](../decisions/0011-dm-window-system.md) (the window system), [0031](../decisions/0031-abnf-is-not-a-command-language.md) (the command language isn't a protocol grammar), [0105](../decisions/0105-the-command-language.md) (the command language, proposed), [0103](../decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md) (F12 and who gets the keys, proposed), [0106](../decisions/0106-dm-pads-and-keys.md) (windows, pads and dm's keys, proposed), [0099](../decisions/0099-the-token-profile-and-login.md) (the login, proposed) and [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) (the disk's passphrase, proposed). What the login pad looks like is still to be written down.*
 
-> **Nearly none of this can be typed yet.** ASPIS has no login, no windows and no commands today. Only three parts exist: the start in QEMU, the rights legend among the start messages, and the question for the disk's passphrase, which a node with a store on its disk asks at each start. What [part 3](#3-commands) says about the form of a line, the columns and the messages is built too, but only as a library with tests: no program uses it yet, and no command runs. This guide describes what is being built, so that you can see how it will work, and so that the builders have one text to follow. Where the finished system differs, this guide gets corrected. The [status in the README](../../README.md#status) says what runs today.
+> **Nearly none of this can be typed yet.** ASPIS has no login, no windows and no commands today. Only three parts can be seen: the start in QEMU, the rights legend among the start messages, and the question for the disk's passphrase, which a node with a store on its disk asks at each start. What [part 3](#3-commands) says about the form of a line, the columns and the messages is built too, and so is what [part 2](#2-windows-and-pads) says about windows, pads and keys. But both are only libraries with tests: no program uses them yet, no window has been on a screen, and no command runs. This guide describes what is being built, so that you can see how it will work, and so that the builders have one text to follow. Where the finished system differs, this guide gets corrected. The [status in the README](../../README.md#status) says what runs today.
 
 **The marks.** Each command, key and feature has one of these:
 
@@ -202,16 +202,18 @@ So write both passphrases down, and keep the paper in a safe place away from the
 
 ## 2. Windows and pads
 
+> **dm doesn't run yet, so none of this can be tried.** What decides about the windows, the keys, the pads and dm's commands is built and tested. The program around it, and the shell that takes commands in a pad, are still to come. The table of dm's commands and that of the function keys are compared with what is built, so that they stay true to it. What is said in words is compared with nothing.
+
 **dm** is ASPIS's window system. It is named after Apollo's Display Manager, and [looks like it](#colors-and-pointer-first).
 
 ### The screen (first)
 
-- **The bar at the top** belongs to dm. It shows ASPIS's version on the left, such as `ASPIS SR β1.0`, the realm and the node in the middle, and your name and the time on the right. If you are an administrator, it says so. Without a date it says `no date`. No window ever covers it. Hidden windows are listed there.
+- **The bar at the top** belongs to dm. It shows ASPIS's version on the left, such as `ASPIS SR β1.0`, the realm and the node in the middle, and your name and the time on the right. Without a date it says `no date`. No window ever covers it. Hidden windows are listed behind the version, as in `Hidden: 2, Console`. The number is the one in the window's title.
 - **The desktop** below it has the windows.
 - **The bottom row** has three small windows of dm's own, side by side. They are always there while you are logged in, and gone while the login pad or the lock screen is up.
   - **dm's command line** is on the left, with the label `Command:`. F1 moves the cursor to it.
-  - **The alarm** is in the middle. Two bells appear in it when a program writes into a window that is hidden or partly covered.
-  - **dm's messages** are on the right.
+  - **The alarm** is in the middle. Two bells appear in it when a program writes into a window that is hidden or partly covered. There is no sound. `aa` on dm's command line accepts the alarm, and `ap` also shows you the window.
+  - **dm's messages** are on the right. A long one is shown in up to six rows until you press the next key.
 - **The console's window** has the kernel's messages. It is there only if you may read logs, and it goes away when the screen locks or you log out. The kernel is the innermost part of the system.
 
 At most 16 windows can be open. **At the first login, at most two pads can take commands.** More come later.
@@ -230,6 +232,8 @@ A pad is a window for text. It has two parts:
 
 - **The input line,** at the bottom, where you type. It is as many lines long as you need. Enter runs it.
 - **The transcript,** above it. It has everything that was typed and shown, from the beginning. It only grows at its end. Its first line is ASPIS's version, such as `ASPIS SR β1.0`.
+
+**A line in white on the window's dark color is dm's own,** such as that first one, or the one that says that a program has ended. No program can write a line that looks so.
 
 **Reading the version.** SR stands for software release, as on Apollo. β1.0 is the first prerelease, and 1.0 will be the first full release. The numbers follow [Semantic Versioning](https://semver.org/).
 
@@ -278,7 +282,7 @@ Alt is the Option key on a Mac. These keys are a first choice, near to Apollo's,
 
 ### The function keys (first)
 
-The function keys belong to dm. No program gets any of them. The words in capitals are the labels of Apollo's keyboard. F11 and F12 are ASPIS's own. F13 to F24, where a keyboard has them, are dm's too, and do nothing yet.
+The function keys belong to dm. No program gets any of them. If you hold one down, it acts once. Only Shift makes a difference. The words in capitals are the labels of Apollo's keyboard. F11 and F12 are ASPIS's own. F13 to F24, where a keyboard has them, are dm's too, and do nothing yet.
 
 **On a Mac laptop, hold fn with each of these** ([On a Mac](#on-a-mac)).
 
@@ -286,7 +290,7 @@ The function keys belong to dm. No program gets any of them. The words in capita
 |---|---|---|---|---|
 | **F1** | **CMD** | Goes to dm's command line | **SHELL** | Opens a new pad for commands |
 | **F2** | **NEXT WNDW** | Goes to the next window | | Goes to the window before |
-| **F3** | **POP** | Brings the window to the front | | Hides the window |
+| **F3** | **POP** | Brings the window to the front, or puts it to the back if it is there already | | Hides the window |
 | **F4** | **GROW** | Changes the window's size | **MOVE** | Moves the window |
 | **F5** | **MARK** | Begins a selection | | Free |
 | **F6** | **COPY** | Copies what is selected | **CUT** | Cuts it out |
@@ -303,12 +307,13 @@ On the login pad and the lock screen, F1 to F11 do nothing.
 
 ### Moving, sizing and hiding windows (first)
 
-- **Focus.** One window has the focus, which means that it gets what you type. The red block is in it, and its frame looks like all others. It changes with F2 or Shift-F2, or with a click. It never changes because the mouse merely passes over a window.
-- **Placing.** A new window goes where there is room, beside the others. You can move it, and windows may overlap.
-- **Size:** press F4, use the arrows, and press Enter to keep the new size or Escape to go back.
+- **Focus.** One window has the focus, which means that it gets what you type. The red block is in it, and its frame looks like all others. It changes with F2 or Shift-F2, which go through the windows in the order in which they were opened, or with a click. It never changes because the mouse merely passes over a window.
+- **To the front:** F3. If nothing covers the window, F3 puts it behind the others. A click or F2 brings a window to the front only if nothing of it could be seen.
+- **Placing.** A new window goes where there is room: into a large place at the left or a small one at the right, and further down if others are there. You can move it, and windows may overlap.
+- **Size:** press F4 and use the arrows. They move the lower right corner by one character, and with Shift by one pixel. Enter keeps the new size, and Escape goes back. Meanwhile a hollow frame shows it.
 - **Move:** press Shift-F4, and then the same.
-- **Hide:** Shift-F3. The window is then listed in the bar, and its program goes on. The command `wi -w` shows a window again, and `wi` alone changes over. How you say which one isn't settled **(open)**.
-- **Close:** F10. If a program still runs in the window, dm asks first. **This doesn't log you out.** If no pad is left, press Shift-F1 for a new one, or press F1 and type `lo` to log out.
+- **Hide:** Shift-F3. The window is then listed in the bar, and its program goes on. The command `wi -w` shows the one again that you hid last. `wi -w 2` or `wi -w 'Pad 2'` shows that one, and so does the beginning of the title that its program gave it. If several fit, dm lists them.
+- **Close:** F10. If a program still runs in the window, dm asks first. Enter closes it, and Escape leaves it. Letters do nothing, and a click or a function key means no. The console's window is only hidden. **This doesn't log you out.** If no pad is left, press Shift-F1 for a new one, or press F1 and type `lo` to log out.
 
 ### Copy, cut and paste (first)
 
@@ -319,7 +324,8 @@ On the login pad and the lock screen, F1 to F11 do nothing.
 
 With the mouse, drag over the text instead of steps 1 and 2. Marked text is black on the dark color of the window's title.
 
-- You can copy from any transcript and from the console's window. You can't cut there, since a transcript never changes.
+- You can copy from any transcript. You can't cut there, since a transcript never changes.
+- **The text in the console's window can't be marked or copied.** To copy a message of the kernel's, print it in a pad with `logs`.
 - There is one copy at a time, for all windows. It is erased when you log out.
 - Nothing that you type into the login pad can be copied.
 - **The character under the cursor at the end isn't copied,** as on Apollo. If you marked nothing, COPY takes the text from the cursor to the end of the line.
@@ -331,12 +337,12 @@ With the mouse, drag over the text instead of steps 1 and 2. Marked text is blac
 **The cursor in the transcript.** A click brings it there. Without a mouse, press Alt-Up in the input line, or Control-T for the first character of the transcript and Control-B for the last.
 
 - All four arrows move it freely. Down past the last line leads back to the input line, and so do Alt-Down, Escape and Enter. Enter does nothing else there.
-- F8 (AGAIN) puts the line under the cursor into the input line, if the beginning of that line is still in the transcript.
+- F8 (AGAIN) puts the line under the cursor into the input line, if the beginning of that line is still in the transcript. In the input line it brings the last line that you entered.
 - What you type goes to the input line.
 
-### Search (later)
+### Search (first)
 
-You type the search on [dm's command line](#dms-command-line-first), as on Apollo: `/text/` looks forward, and `\text\` backward. In the pad, Control-R then looks forward for the same text again, and Control-U backward. The part that searches exists, and dm's commands for it are still to be built.
+You type the search on [dm's command line](#dms-command-line-first), as on Apollo: `/text/` looks forward, and `\text\` backward. In the pad, Control-R then looks forward for the same text again, and Control-U backward. The same sign alone, `/` or `\`, goes on too.
 
 - From the input line it goes through the whole transcript. In the transcript it goes on from the cursor, and it stops at the end or the beginning. It doesn't go around.
 - Any key stops a search that takes long.
@@ -344,12 +350,15 @@ You type the search on [dm's command line](#dms-command-line-first), as on Apoll
 - `% $ ? * [ ] { }` need an `@` before them, and `@` is typed as `@@`. They are kept for Apollo's patterns.
 - An accented letter can be stored in two ways, as one character or as two. If a program wrote it the other way, the search doesn't find it.
 
-Until then, use `fpat` on a command's output, as in `logs -last 200 | fpat storage`. Without `-last`, `logs` hands on only the newest 20 lines.
+To search only what one command says, use `fpat`, as in `logs -last 200 | fpat storage`. Without `-last`, `logs` hands on only the newest 20 lines.
 
 ### The mouse (first)
 
-- **A click** gives a window the focus, sets the cursor, and chooses a path or a command in a transcript.
-- **Dragging** marks text.
+- **The first click** into a window only gives it the focus. So nothing else happens when you change windows.
+- **The next click** sets the cursor, and chooses a path or a command in a transcript.
+- **Dragging** marks text, also with the first click.
+- **The wheel** scrolls the window under the pointer by three lines.
+- **A click on dm's command line** goes there, as F1 does.
 - **Moving and sizing** windows with the mouse come **(later)**. Use F4 and Shift-F4.
 
 In QEMU the Mac's own pointer disappears over the window, and ASPIS draws its own.
@@ -364,25 +373,27 @@ Nearly every function key runs a command of dm, and you can type the same comman
 | `cp` | Opens a new pad for commands. With a program's name **(later)** | Shift-F1 |
 | `tn`, `tlw` | To the next window, to the one before | F2, Shift-F2 |
 | `wp` | Brings a window to the front or puts it to the back. `-t`: front. `-b`: back | F3 |
-| `wi` | Hides or shows a window. `-i`: hide. `-w`: show. Without either, it changes over | Shift-F3 |
+| `wi` | Hides the window. `-w`: shows the one that was hidden last, or the one that you name, as in `wi -w 'Pad 2'`. `-i`: always hides | Shift-F3 |
 | `wge`, `wme` | Changes the size, moves | F4, Shift-F4 |
 | `wfull` | Fills the screen between the bar and this line, and back | F11 |
 | `wh` | Holds the view. `-on`, `-off` | F9 |
-| `wc` | Closes a window. `-q`: stops its program too | F10, Shift-F10 |
+| `wc` | Closes a window. `-q`: stops its program first | F10, Shift-F10 |
 | `dq` | Stops what this pad runs | Shift-F8, Control-Q |
 | `dr`, `xc`, `xd`, `xp`, `undo` | Mark, copy, cut, paste, undo | F5 to F7 |
-| `ag` | Puts the line under the cursor into the input line | F8 |
+| `ag` | Puts the line under the cursor into the input line, or the last one that you entered | F8 |
 | `pp n`, `pv n` | Scrolls by `n` pages, by `n` lines. A negative number scrolls back: `pp -1`. Whole numbers only | |
 | `ph n` | Moves the view sideways by `n` columns. A negative number moves it back | |
 | `pt`, `pb` | To the top, to the bottom | |
 | `aa`, `ap` | Accepts the alarm. `ap` also brings the window that called to the front | |
-| `kd` | Shows all keys. `kd key` shows one, and `kd key 'command'` changes it until you log out. F12 can't be changed. How you write a key's name isn't settled **(open)** | |
+| `kd` | Shows all keys. `kd f5` shows F5, and `kd f5s` F5 with Shift. `kd f5s 'wp -b'` changes it until you log out. F12 can't be changed, and F1 alone stays `tdm` | |
 | `help` | Lists these commands. `help wp` explains one, and `help keys` shows the function keys | Shift-F9 |
 | `lo` | Logs out | |
 
 - These commands belong on dm's line, and those of [part 3](#3-commands) in a pad. If you type a pad's command on dm's line, dm says that it belongs in a pad. A pad does the same with dm's commands. `lo` and `help` work in both, and `help` lists the commands of the place where you type it.
 - A line here has the same form as in a pad, without `|`.
-- How you leave this line without a command, and which window a typed command works on, isn't settled **(open)**.
+- **A typed command works on the window that had the focus** before you came here.
+- **Escape leaves this line** without running anything, and what you typed is gone. After Enter you are back in the window. Up brings back earlier lines, and Tab completes a command's name.
+- `/text/` and `\text\` search ([Search](#search-first)).
 
 ### On a Mac
 
@@ -1057,7 +1068,7 @@ Most of it will look familiar. These things differ:
 | A shell looked for a command in the working directory first | Never. Somebody could put a false `ld` there |
 | The window keys were blocks beside the letters | They are on the row of function keys |
 | `EXIT` was `pw;wc -q` | It is `wc`, which asks if a program still runs |
-| A window could become an icon | It is hidden, and listed in the bar |
+| A window could become an icon | It is hidden, and listed in the bar by its number |
 
 ### What is Apollo's, and what is ours
 
@@ -1065,7 +1076,7 @@ Most of it will look familiar. These things differ:
 
 **ASPIS's own:**
 
-- the commands `logs` and `wfull`;
+- the commands `logs`, `wfull` and `ag`, and `help` on dm's command line;
 - the options `-col` and `-tab`, `-s` and `-a` of `pst`, `-a` of `date` and `obty`, `-all` of `lusr`, `-r` of `shut`, `-num` of `srf` and `-u` of `stcode`;
 - the ending `unknown`, and its `??`;
 - `@:0a` for what can't be typed;

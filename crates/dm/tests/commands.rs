@@ -325,11 +325,15 @@ fn the_guide_has_the_same_commands_and_keys() {
             let name = command.split(' ').next().unwrap();
             named.insert(name.to_string());
         }
-        // One key, or as many as commands. `F5 to F7` names no single one.
-        let keys: Vec<_> = row[2].split(", ").filter(|k| k.contains('F')).collect();
-        if row[2].contains(" to ") {
-            continue;
-        }
+        // One key, or as many as commands.
+        let keys: Vec<_> = match row[2].as_str() {
+            "F5 to F7" => vec!["F5", "F6", "Shift-F6", "F7", "Shift-F7"],
+            keys => keys.split(", ").filter(|k| k.contains('F')).collect(),
+        };
+        assert!(
+            commands.len() == 1 || keys.is_empty() || keys.len() == commands.len(),
+            "{row:?}"
+        );
         for (nth, key) in keys.iter().enumerate() {
             let which = match key.strip_prefix("Shift-") {
                 Some(key) => format!("{key}s"),
@@ -345,9 +349,33 @@ fn the_guide_has_the_same_commands_and_keys() {
             keyed += 1;
         }
     }
-    assert!(keyed >= 12, "{keyed}");
+    // Each key that has a command, alone or with Shift.
+    let ours = keys::TABLE.iter().flat_map(|row| [row.alone, row.shifted]);
+    assert_eq!(keyed, ours.filter(|command| !command.is_empty()).count());
     let ours: BTreeSet<_> = names().iter().map(|n| n.to_string()).collect();
     assert_eq!(named, ours);
+}
+
+/// What it shows as a line that somebody types does something. `n` stands for a
+/// number.
+#[test]
+fn the_guides_examples_do_something() {
+    let mut read_well = 0;
+    for from in [
+        "### Moving, sizing and hiding windows (first)",
+        "### dm's command line (first)",
+    ] {
+        for line in codes(section(GUIDE, from, "\n### ")) {
+            let Some((name, rest)) = line.split_once(' ') else {
+                continue;
+            };
+            if names().contains(name) && rest != "n" {
+                assert!(!matches!(done(&line), Does::Nothing), "{line}");
+                read_well += 1;
+            }
+        }
+    }
+    assert!(read_well >= 8, "{read_well}");
 }
 
 /// Its table of keys says of each whether it does something.
