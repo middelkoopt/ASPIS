@@ -862,11 +862,13 @@ jobs:
       # developer's machine, so these 400 about 2 minutes on four cores that
       # are 2.5 to 4 times slower, with the build beside. Unmeasured on CI.
       # The node manager's searches of the log (C39a) take seconds.
-      - name: Seeded runs of a manager's check and of the node manager's log, 10 times the per-change count
+      # What the name service tells the policy decision point (C39a) too.
+      - name: Seeded runs of a manager's check, of what the name service tells and of the node manager's log, 10 times the per-change count
         if: matrix.shard == 4
         timeout-minutes: 6
         run: |
           cargo test --locked --release -p aspis-enforce --test model
+          cargo test --locked --release -p aspis-checked-names --test told
           cargo test --locked --release -p aspis-node-manager --test logs
         env:
           KSCHED_RUNS_SCALE: "10"
