@@ -356,7 +356,7 @@ fn a_shutdowns_limits_fit_the_times_that_were_measured() {
         let watch = m.watchdog.as_ref().expect("a watch");
         assert!(u64::from(all) + WORK_MS < 2 * u64::from(watch.timeout_ms));
     }
-    assert!(LONGEST_WORK_MS * 32 / 10 <= WORK_MS);
+    const { assert!(LONGEST_WORK_MS * 32 / 10 <= WORK_MS) };
 }
 
 /// Who is asked whether it still takes calls, how often, and what the node
