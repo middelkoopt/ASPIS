@@ -11,7 +11,7 @@ use aspis_call::MAX_INLINE;
 use aspis_call::limits::Timing;
 use aspis_dm::keys;
 use aspis_driver::worker::Budget;
-use aspis_driver::{Calls, Process, limit};
+use aspis_driver::{Process, limit};
 #[cfg(not(aspis_test_build))]
 use aspis_names::resolve::Variables;
 use aspis_rt::exit::exit;
@@ -20,8 +20,10 @@ use aspis_rt::id;
 use aspis_rt::slots::{CSlot, Slots};
 use aspis_rt::thread::{Builder, Tls};
 use aspis_rt::window::{Copier, Rw};
+#[cfg(not(aspis_test_build))]
+use aspis_session::Rt as Its;
 use aspis_session::manager::Configure;
-use aspis_session::{Buffer, Caller, Long, Rt, Shelf, Space};
+use aspis_session::{Buffer, Caller, Long, Shelf, Space};
 use aspis_shell::between::{Bells, Receives, Said, Sends, Work};
 use aspis_shell::hands::{Hands, Parts};
 use aspis_shell::limits::{COMMAND_ANSWER, PAD_ANSWER, REQUEST};
@@ -33,6 +35,8 @@ use aspis_words::help::Key;
 use crate::budget;
 use crate::first::{PAGE, copier, room, wipe};
 use crate::shared::{BETWEEN, HEAP, SECOND_ARENA};
+#[cfg(aspis_test_build)]
+use crate::spoiled::Spoiled as Its;
 
 /// The thread's stack. Every page of it is there from the start, since a fault
 /// in the middle of a command would need the memory server.
@@ -147,7 +151,7 @@ fn share(p: &Process<'_, '_>, context: CSlot) {
 }
 
 extern "C" fn thread(_: u64) -> ! {
-    let (Some(start), Some(kernel)) = (GIVEN.take(), Rt::new()) else {
+    let (Some(start), Some(kernel)) = (GIVEN.take(), Its::new()) else {
         exit(NOT_STARTED);
     };
     let Start {
@@ -168,10 +172,10 @@ extern "C" fn thread(_: u64) -> ! {
 /// Memory for a session's long messages. Every page of the buffer is written
 /// here, before anybody waits for it.
 fn long<'a>(
-    caller: &Calls<'a>,
+    caller: &Caller<'a, Its>,
     ((memory, window), copier): ((CSlot, Rw), Copier),
     answer: &'a mut [u8],
-) -> Long<'a, Rt> {
+) -> Long<'a, Its> {
     let out = match Buffer::new(&caller.kernel, caller.space, memory, window) {
         Ok(b) => b,
         Err(e) => panic!("no buffer for requests: {e:?}"),
@@ -183,7 +187,7 @@ fn long<'a>(
     }
 }
 
-fn run(caller: &Calls<'_>, given: Given) -> ! {
+fn run(caller: &Caller<'_, Its>, given: Given) -> ! {
     assert!(HEAP.inner().claim(SECOND_ARENA), "no heap for commands");
     let (Some(pad_room), Some(room)) = (PAD_ROOM.take(), ROOM.take()) else {
         panic!("another thread has the rooms");

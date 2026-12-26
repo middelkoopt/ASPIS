@@ -7,6 +7,7 @@
 //! |---|---|
 //! | `test-loop` | takes its thread for good, and calls nobody |
 //! | `test-die` | the process ends in the middle of the next line that isn't empty, [`DIES_NS`] after it began |
+//! | `test-call N HOW` | after N more of the commands' calls, one goes wrong ([`crate::spoiled`]) |
 //! | `test-measure` | logs how full the heap and the stacks were |
 //!
 //! **A stack's depth** is where the zeros that nobody touched begin. What was
@@ -68,6 +69,12 @@ pub fn line(text: &str) -> bool {
         },
         "test-die" => ARMED.store(true, Relaxed),
         "test-measure" => MEASURES.store(true, Relaxed),
+        other if let Some(words) = other.strip_prefix("test-call ") => {
+            assert!(
+                crate::spoiled::arrange(words),
+                "nothing goes wrong like that"
+            );
+        }
         other => {
             if !other.is_empty() && ARMED.load(Relaxed) {
                 DIES.store(true, Relaxed);

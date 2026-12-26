@@ -44,6 +44,8 @@ mod first;
 mod seam;
 mod second;
 mod shared;
+#[cfg(aspis_test_build)]
+mod spoiled;
 mod waker;
 
 use aspis_driver::worker::{self, Beside, Budget, Share};
