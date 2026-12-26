@@ -265,7 +265,7 @@ const COMMANDS: &[Command] = &[
             more: false,
         },
         changes: true,
-        calls: &[call(DIRECTORY, &["open", "link_symbolic"])],
+        calls: &[call(DIRECTORY, &["open", "link_symbolic", "link_variant"])],
         look: Look::Directory,
         examples: &["crl log /services/log", "crl lab/node \"/$(NODE)\""],
         ..COMMAND
