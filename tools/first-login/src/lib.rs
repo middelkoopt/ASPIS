@@ -203,9 +203,11 @@ impl Login {
     }
 
     /// Whether the code has been used, and the passphrase that [`Self::takes`]
-    /// chose is good.
+    /// chose is good, an hour after this date. That one let minutes pass which
+    /// nobody waited for, and the last login has its date. To the provider a date
+    /// before it is a clock that has gone back, and it changes the key for tokens.
     pub fn has_taken(&self, who: &Person, date: i64) -> Result<(), String> {
-        used(&mut self.stand(date)?, who)
+        used(&mut self.stand(date + 3_600)?, who)
     }
 }
 

@@ -15,6 +15,7 @@ use aspis_provider::{
     numbers::{LOGINS, OWN_LOGINS, SECOND, UNKNOWN},
     outside::{Date, NotConfirmed, Note},
     passphrase::new_cost,
+    rows::SLOT,
 };
 use aspis_seal::SealCost;
 use aspis_tree::record::{PrincipalKind, PrincipalState};
@@ -676,13 +677,23 @@ fn a_code_that_is_over_never_works_again() {
             stand.settle();
         }
         let ended = stand.world.borrow().store.clone();
+        let before = {
+            let world = stand.world.borrow();
+            (world.pad().wrong_tries, world.pad().codes)
+        };
         for days in [-7, -30, 400, -363] {
             date_goes(&mut stand, days);
             assert_eq!(try_it(&mut stand), Err(Refused::CodeEnded), "{days}");
             stand.settle();
         }
-        // It was no wrong try, and is stored once.
-        assert!(stand.world.borrow().store == ended);
+        // It was no wrong try, and is stored once. The pad has only heard of
+        // the date (`replace.rs`).
+        {
+            let world = stand.world.borrow();
+            assert!(world.store[SLOT..] == ended[SLOT..]);
+            let counts = |pad: stored::StoredPad<'_>| (pad.wrong_tries, pad.codes);
+            assert_eq!(counts(world.pad()), before);
+        }
         let made = stand.call(|p| p.make_code(&ada(), &made.person)).unwrap();
         let typed = made.code.text().as_str().to_owned();
         let done = stand.call(|p| p.first_passphrase(&PAD, "ben", &typed, BENS));

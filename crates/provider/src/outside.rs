@@ -62,6 +62,12 @@ pub trait Outside {
     /// That key's signature under this digest, with an empty context.
     fn sign(&mut self, digest: &[u8; PREHASH_LEN], until: Time) -> Result<Vec<u8>, NotSigned>;
 
+    /// Has another key take the place of the one with the public half `old`,
+    /// **in one change of the key service's,** and gives the new one's public
+    /// half. `old` never signs again. If it is gone already, this changes
+    /// nothing. Nobody hears of a new key that may not be stored.
+    fn replace_key(&mut self, old: &[u8], until: Time) -> Result<Vec<u8>, NotReplaced>;
+
     // ---- The store ------------------------------------------------------------
 
     /// The octets of `count` slots of the provider's object from `first` on,
@@ -138,6 +144,15 @@ pub enum NotSigned {
     /// The realm's keys are locked, since the node was restored.
     Locked,
     /// Anything else.
+    NoAnswer,
+}
+
+/// Why there is no other key.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NotReplaced {
+    /// The key service has none ready. It looks for one by itself.
+    NoSpare,
+    /// Anything else. The key may be another one.
     NoAnswer,
 }
 
@@ -281,8 +296,8 @@ pub struct Set {
     pub change: Change,
     /// The epoch: one more than that of the tree it was checked against.
     pub next: u64,
-    /// On whose behalf, for the audit log.
-    pub actor: ObjectId,
+    /// On whose behalf, for the audit log. None for the provider's own.
+    pub actor: Option<ObjectId>,
 }
 
 impl Set {
@@ -310,7 +325,7 @@ impl Set {
             changes: Seq::Slice(&[change]),
             records: Bytes::Borrowed(record),
             next: Some(self.next),
-            actor: Some(self.actor.octets()),
+            actor: self.actor.map(|actor| actor.octets()),
             unknown_: Unknown::default(),
         })
     }
@@ -360,6 +375,11 @@ pub enum Note {
     Left(ObjectId, ObjectId),
     /// This administrator vouched for the time. True if it went back.
     TimeConfirmed(ObjectId, bool),
+    /// The date went back by so many seconds. Nothing is signed until the realm
+    /// has another key for its tokens.
+    WentBack(u64),
+    /// The realm has another key for its tokens.
+    NewKey,
     /// Something doesn't answer, or refuses.
     Trouble(Trouble),
 }
@@ -379,6 +399,8 @@ pub enum Trouble {
     Keys,
     /// The key service's key isn't one of those in the tree.
     OtherKey,
+    /// The key service has no new key yet.
+    NoNewKey,
     /// The PDP.
     Policy,
     /// The entropy service.
@@ -426,6 +448,13 @@ impl fmt::Display for Note {
             Self::Left(who, group) => write!(f, "{who} isn't in the group {group} any more"),
             Self::TimeConfirmed(who, false) => write!(f, "{who} confirmed the time"),
             Self::TimeConfirmed(who, true) => write!(f, "{who} put the time back"),
+            Self::WentBack(by) => {
+                write!(
+                    f,
+                    "the date went back by {by} s: tokens wait for another key"
+                )
+            }
+            Self::NewKey => f.write_str("the realm has another key for tokens"),
             Self::Trouble(what) => f.write_str(match what {
                 Trouble::Storage => "the store doesn't answer",
                 Trouble::Authorization => "the authorization service doesn't answer",
@@ -433,6 +462,7 @@ impl fmt::Display for Note {
                 Trouble::Fault => "the authorization service refused a checked set",
                 Trouble::Keys => "the key service doesn't sign tokens",
                 Trouble::OtherKey => "the key for tokens isn't in the tree",
+                Trouble::NoNewKey => "there is no new key for tokens yet",
                 Trouble::Policy => "the policy decision point doesn't answer",
                 Trouble::Entropy => "there are no random octets",
                 Trouble::TimeService => "the time service doesn't answer",

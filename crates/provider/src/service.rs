@@ -29,6 +29,7 @@ use crate::{
     numbers::SECOND,
     outside::{Change, Epoch, NoAnswer, NotMade, Note, Outside, Set, Trouble},
     passphrase::{Salt, new_cost},
+    replace::Dates,
     rows::{KEY, Old, PAD_SLOT, Rows, SLOT, SLOTS, Slot},
     waits::Count,
 };
@@ -97,18 +98,18 @@ pub struct Caller {
 
 /// Something that is tried again after a wait, which doubles.
 #[derive(Clone, Copy, Debug)]
-struct Again {
-    at: Time,
+pub(crate) struct Again {
+    pub(crate) at: Time,
     wait: u64,
 }
 
 impl Again {
-    const NOW: Self = Self {
+    pub(crate) const NOW: Self = Self {
         at: Time(0),
         wait: AGAIN.0,
     };
 
-    fn failed(&mut self, now: Time) {
+    pub(crate) fn failed(&mut self, now: Time) {
         self.at = now.after(self.wait);
         self.wait = (2 * self.wait).min(AGAIN.1);
     }
@@ -128,6 +129,7 @@ pub struct Provider<O> {
     /// The wrong tries that make somebody wait, by slot, as the store has them.
     pub(crate) counts: Vec<Count>,
     pub(crate) logins: Logins,
+    pub(crate) dates: Dates,
     /// The slot that is read next, or None once it serves.
     start: Option<usize>,
     /// The epoch that this node's tree has to come to before anything is
@@ -211,6 +213,7 @@ impl<O: Outside> Provider<O> {
             replaced: Vec::new(),
             counts: vec![Count::stored(0, Time(0)); SLOTS],
             logins: Logins::new(),
+            dates: Dates::new(),
             start: Some(0),
             behind: None,
             known_from: Time(0),
@@ -322,6 +325,7 @@ impl<O: Outside> Provider<O> {
             .map(|n| Count::stored(self.rows.get(n).wait_tries(), now))
             .collect();
         self.known_from = self.known_from.max(now.after(LATE));
+        self.begin_dates();
         self.compared = None;
         self.start = None;
         let people = self.rows.people().count();
@@ -329,9 +333,9 @@ impl<O: Outside> Provider<O> {
         Ok(None)
     }
 
-    /// Compares rows and logins with the tree, ends the codes that are over, and
-    /// stores what time has left of the counts. It gives when there is something
-    /// to do again.
+    /// Looks whether the date went back, compares rows and logins with the tree,
+    /// ends the codes that are over, and stores what time has left of the
+    /// counts. It gives when there is something to do again.
     fn look_around(&mut self, now: Time) -> Result<Option<Time>, Trouble> {
         self.logins.prune(now);
         while let Some(old) = self.replaced.last() {
@@ -340,16 +344,19 @@ impl<O: Outside> Provider<O> {
                 .map_err(|_| Trouble::Storage)?;
             self.replaced.pop();
         }
+        let date = self.date();
+        let key = self.replace_the_key(now);
         let ready = self.catch_up(now.after(CALL_LIMIT));
         if ready {
             self.compare()?;
         }
         self.store_what_fell(now)?;
-        let more = self.end_codes()?;
+        let more = self.end_codes(date)?;
         let pending = self.rows.people().any(|(_, person)| person.pending);
         let next = [
             Some(if more { now } else { now.after(LOOK) }),
             self.counts.iter().filter_map(Count::falls_at).min(),
+            key,
             pending.then_some(self.known_from.max(now.after(LOOK_AT_TREE))),
         ];
         Ok(next.into_iter().flatten().min())
@@ -382,11 +389,8 @@ impl<O: Outside> Provider<O> {
     /// Ends the codes that are over at this date, a few in one change, and says
     /// whether there may be more. **So a code that is over once stays so:** the
     /// date can go back, if somebody corrects it.
-    fn end_codes(&mut self) -> Result<bool, Trouble> {
-        if !(self.rows.people()).any(|(_, person)| person.has_code_that_ends()) {
-            return Ok(false);
-        }
-        let Some(date) = self.outside.date() else {
+    fn end_codes(&mut self, date: Option<i64>) -> Result<bool, Trouble> {
+        let Some(date) = date else {
             return Ok(false);
         };
         let mut over = Vec::new();
@@ -470,7 +474,7 @@ impl<O: Outside> Provider<O> {
 
     /// Waits until the tree has all that this provider knows of. False if it
     /// hasn't by then.
-    fn catch_up(&mut self, until: Time) -> bool {
+    pub(crate) fn catch_up(&mut self, until: Time) -> bool {
         if let Some(epoch) = self.behind {
             let limit = self.outside.now().after(SIGNED_LIMIT);
             if !self.outside.reach(epoch, until.min(limit)) {

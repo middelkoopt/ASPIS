@@ -33,8 +33,8 @@ use aspis_policy::{People, Records, administrators, shipped::ADMINISTRATORS_CHAN
 use aspis_provider::{
     Caller, Program, Provider, Realm, actions,
     outside::{
-        Change, Clock, Date, Epoch, NoAnswer, NoMemory, NotConfirmed, NotMade, NotSigned, Note,
-        Outside, Question, Set, Write,
+        Change, Clock, Date, Epoch, NoAnswer, NoMemory, NotConfirmed, NotMade, NotReplaced,
+        NotSigned, Note, Outside, Question, Set, Write,
     },
     passphrase::{self, Salt},
     rows::{FIRST_PERSON, FIRST_UNKNOWN, PAD_SLOT, SLOT, SLOTS, first_contents},
@@ -98,6 +98,9 @@ pub const DISCOVER: &str = aspis_token::DISCOVER;
 pub const TOKEN_KEY: &str = "spare";
 pub const NEXT_TOKEN_KEY: &str = "next-root";
 pub const PROGRAM_KEY: &str = "workload";
+/// The keys that come one after another in the key service's token slot, and
+/// from the first again after the last.
+const TOKEN_KEYS: [&str; 5] = [TOKEN_KEY, NEXT_TOKEN_KEY, "peer", "server", "node"];
 
 pub fn public(name: &str) -> &'static CompositeVerifyingKey {
     &KEYS[name].1
@@ -146,6 +149,7 @@ pub enum Call {
     May(&'static str),
     IsRestored,
     TokenKey,
+    ReplaceKey,
     Sign,
     Read(usize, usize),
     /// Kinds of slots, in their order, and not which.
@@ -207,6 +211,13 @@ pub struct World {
     /// Whether the key service signs at all, and with which key.
     pub signs: bool,
     pub key: &'static str,
+    /// Whether the key service has a spare key, and how often it took another
+    /// one's place.
+    pub has_spare: bool,
+    pub replaced: u32,
+    /// The highest date of a token that the present key signed, and the moment.
+    /// After a start the provider knows of the last good login's alone.
+    pub signed: Option<(i64, Time)>,
     pub has_memory: bool,
     pub random_fails: bool,
     /// The entropy service says yes, and fills in nothing.
@@ -288,6 +299,9 @@ impl World {
             restored: false,
             signs: true,
             key: TOKEN_KEY,
+            has_spare: true,
+            replaced: 0,
+            signed: None,
             has_memory: true,
             random_fails: false,
             random_is_empty: false,
@@ -404,7 +418,7 @@ impl World {
         // The request that the program sends has the same in it.
         set.request(|request| {
             assert_eq!(request.next, Some(set.next));
-            assert_eq!(request.actor, Some(set.actor.octets()));
+            assert_eq!(request.actor, set.actor.map(|actor| actor.octets()));
             assert_eq!(request.changes.len(), 1);
         });
         let before = self.flat.clone();
@@ -431,12 +445,20 @@ impl World {
         check_groups(&self.flat);
         // What a set does is right in the very tree that it changes.
         let (Change::Put { path, .. } | Change::Revoke { path }) = &set.change;
-        let Some(Key::Principal(id)) = Key::parse(path) else {
-            panic!("the provider changes people and groups alone")
+        let id = match Key::parse(path) {
+            Some(Key::Principal(id)) => id,
+            Some(Key::TokenKey(_)) => {
+                self.is_a_new_key(set, &before);
+                return Ok(self.epoch);
+            }
+            _ => panic!("the provider changes people, groups and its key alone"),
         };
         if is_of_administrators(&before, &id) || is_of_administrators(&self.flat, &id) {
             let active = administrators::active(&*before, usize::MAX).unwrap();
-            assert!(active.contains(&set.actor), "somebody else touched one");
+            assert!(
+                active.contains(&set.actor.unwrap()),
+                "somebody else touched one"
+            );
         }
         assert!(
             !could_log_in || self.somebody_can_log_in(),
@@ -457,6 +479,46 @@ impl World {
             assert!(!is_empty(&self.flat), "nobody is left");
         }
         Ok(self.epoch)
+    }
+
+    /// A key gets into the tree in another one's place, while the provider's
+    /// mark says that the old one has to go. It is the key service's.
+    fn is_a_new_key(&self, set: &Set, before: &Flat) {
+        let Change::Put { path, was, .. } = &set.change else {
+            panic!("a token key is never revoked")
+        };
+        assert!(was.is_some() && set.actor.is_none());
+        assert!(matches!(before.get(path).unwrap(), Held::Record(_)));
+        assert!(self.pad().mark.is_some(), "no mark");
+        assert!(self.tree_has(self.key), "somebody else's key");
+    }
+
+    /// Whether the realm's tree has this key for tokens.
+    pub fn tree_has(&self, name: &str) -> bool {
+        let key = public(name).to_bytes();
+        TokenSlot::all().any(|slot| {
+            let held = self.flat.get(&Key::TokenKey(slot).path()).unwrap();
+            let Held::Record(octets) = held else {
+                return false;
+            };
+            let Ok(Entry::TokenKey(record)) = aspis_tree::record::decode(octets) else {
+                panic!("not a key")
+            };
+            record.key.iter().eq(&key[..])
+        })
+    }
+
+    fn date_now(&self) -> Option<i64> {
+        let running = i64::try_from(self.now.0 / SECOND).unwrap();
+        self.date.map(|date| date + running)
+    }
+
+    /// The provider starts again, and knows what is stored.
+    fn starts(&mut self) {
+        // With a mark the next key to sign is one that never has.
+        let pad = Some(self.pad()).filter(|pad| pad.mark.is_none());
+        let last = pad.and_then(|pad| pad.last_login.map(|date| date.seconds));
+        self.signed = last.map(|last| (last, self.now));
     }
 
     // ---- What a test looks up ------------------------------------------------
@@ -788,7 +850,46 @@ impl Outside for Node {
         if fault.is_some() || !world.signs {
             return Err(NotSigned::NoAnswer);
         }
-        Ok(signed(world.key, digest))
+        // **Whatever crashed before:** the realm knows the key, and no token of
+        // this key is from a date that is still to come.
+        assert!(world.tree_has(world.key), "a key that isn't in the tree");
+        assert!(world.pad().mark.is_none(), "the key has to go");
+        let key = world.key;
+        drop(world);
+        let mut world = self.world.borrow_mut();
+        let (date, now) = (world.date_now().unwrap(), world.now);
+        let mut highest = (date, now);
+        if let Some((last, at)) = world.signed {
+            let last = last + i64::try_from(now.since(at) / SECOND).unwrap();
+            assert!(date >= last - 121, "{date}, and {last} before");
+            highest = highest.max((last, now));
+        }
+        world.signed = Some(highest);
+        drop(world);
+        Ok(signed(key, digest))
+    }
+
+    fn replace_key(&mut self, old: &[u8], _: Time) -> Result<Vec<u8>, NotReplaced> {
+        let mut world = self.world.borrow_mut();
+        let fault = world.begin(Call::ReplaceKey);
+        if world.restored || fault == Some(Fault::Refused) {
+            return Err(NotReplaced::NoAnswer);
+        }
+        if old == &public(world.key).to_bytes()[..] {
+            if !world.has_spare {
+                return Err(NotReplaced::NoSpare);
+            }
+            assert!(world.pad().mark.is_some(), "no mark");
+            let at = TOKEN_KEYS.iter().position(|key| *key == world.key).unwrap();
+            world.key = TOKEN_KEYS[(at + 1) % TOKEN_KEYS.len()];
+            world.replaced += 1;
+            world.signed = None;
+        }
+        world.step();
+        match fault {
+            Some(Fault::Lost | Fault::Late) => Err(NotReplaced::NoAnswer),
+            _ => Ok(public(world.key).to_bytes().to_vec()),
+        }
     }
 
     fn read(&mut self, first: usize, count: usize) -> Result<Zeroizing<Vec<u8>>, NoAnswer> {
@@ -844,8 +945,7 @@ impl Outside for Node {
     fn date(&mut self) -> Option<i64> {
         let mut world = self.world.borrow_mut();
         world.begin(Call::Date);
-        let running = i64::try_from(world.now.0 / SECOND).unwrap();
-        world.date.map(|date| date + running)
+        world.date_now()
     }
 
     fn clock(&mut self) -> Result<Clock, NoAnswer> {
@@ -972,6 +1072,7 @@ impl Stand {
     /// The node starts again. Everything but the durable things is gone.
     pub fn restart(&mut self) {
         self.world.borrow_mut().crash_in = None;
+        self.world.borrow_mut().starts();
         self.provider = provider(&self.world, self.cost);
     }
 

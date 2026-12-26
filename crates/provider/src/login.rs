@@ -250,7 +250,7 @@ impl<O: Outside> Provider<O> {
             return Err(Refused::CodeUsed);
         }
         if code.ends.is_some() {
-            let Some(date) = self.outside.date() else {
+            let Some(date) = self.date() else {
                 self.take_back(&a_try)?;
                 return Err(Refused::NotNow(WaitsFor::TIME));
             };
@@ -362,9 +362,25 @@ impl<O: Outside> Provider<O> {
         if !look::is_administrator(tree.records, &person).map_err(|_| NotReady::Tree)? {
             return Err(Refused::NotAdministrator);
         }
+        // **The mark comes first:** a crash after the date went back must not
+        // leave a provider that signs with the same key.
+        let was_marked = self.needs_new_key();
+        if go_back {
+            self.mark().map_err(|why| match why {
+                NotStored::No => Refused::NotNow(WaitsFor::STORAGE),
+                NotStored::Unknown => Refused::Unfinished,
+            })?;
+        }
         let until = self.outside.now().after(CALL_LIMIT);
+        let done = self.outside.confirm(time, at, go_back, until);
+        let is_unchanged = !matches!(done, Ok(()) | Err(NotConfirmed::Unknown));
+        if go_back && !was_marked && is_unchanged {
+            // Nothing went back. If this can't be stored, there is another key
+            // for nothing.
+            let _ = self.unmark();
+        }
         let no_time = Refused::NotNow(WaitsFor::TIME);
-        match self.outside.confirm(time, at, go_back, until) {
+        match done {
             Ok(()) => {
                 self.outside.note(Note::TimeConfirmed(person, go_back));
                 Ok(())
@@ -607,22 +623,32 @@ impl<O: Outside> Provider<O> {
     /// Takes a try back that was right, and that opens no login. If that can't
     /// be stored, it still counts.
     fn take_back(&mut self, a_try: &Try) -> Result<(), Refused> {
-        let done = self.leave_behind(a_try, a_try.before.clone());
+        let done = self.leave_behind(a_try, a_try.before.clone(), None);
         done.map_err(|_| Refused::Unfinished)
     }
 
     /// Stores what a good try changes, and takes the try off the pad's count.
     fn finish(&mut self, a_try: &Try, person: Person) -> Result<(), NotStored> {
-        self.leave_behind(a_try, Slot::Person(Box::new(person)))
+        self.leave_behind(a_try, Slot::Person(Box::new(person)), None)
     }
 
     /// Stores what a try that was right leaves in its slot. **Both counts are
-    /// what they were before it, and no lower.**
-    fn leave_behind(&mut self, a_try: &Try, slot: Slot) -> Result<(), NotStored> {
+    /// what they were before it, and no lower.** With `login`, the date of a
+    /// good login, the pad has that too, unless it has a higher one.
+    fn leave_behind(
+        &mut self,
+        a_try: &Try,
+        slot: Slot,
+        login: Option<i64>,
+    ) -> Result<(), NotStored> {
         let now = self.outside.now();
         let (count, pad) = (a_try.count.fallen(now), a_try.pad.fallen(now));
         let slot = slot.with_wait_tries(count.wrong());
-        self.store([(a_try.slot, slot), self.pad_with(pad)])?;
+        let (n, mut pad_slot) = self.pad_with(pad);
+        if let Slot::Pad(pad) = &mut pad_slot {
+            pad.last_login = pad.last_login.max(login);
+        }
+        self.store([(a_try.slot, slot), (n, pad_slot)])?;
         self.set_count(a_try.slot, count);
         self.set_count(PAD_SLOT, pad);
         Ok(())
@@ -644,10 +670,10 @@ impl<O: Outside> Provider<O> {
             self.take_back(a_try)?;
             return Err(Refused::NotNow(WaitsFor::LOGINS));
         }
-        let done = self.finish(a_try, person);
+        let date = self.date();
+        let done = self.leave_behind(a_try, Slot::Person(Box::new(person)), date);
         done.map_err(|_| Refused::Unfinished)?;
         let now = self.outside.now();
-        let date = self.outside.date();
         self.logins.open(number, caller.client, id, now, date);
         let ask = match date {
             Some(_) => None,

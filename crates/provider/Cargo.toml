@@ -95,5 +95,9 @@ name = "model"
 path = "tests/model.rs"
 
 [[test]]
+name = "replace"
+path = "tests/replace.rs"
+
+[[test]]
 name = "secrets"
 path = "tests/secrets.rs"

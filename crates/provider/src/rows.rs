@@ -205,6 +205,10 @@ pub struct Pad {
     pub wrong_tries: u32,
     /// How many codes were made.
     pub codes: u32,
+    /// The realm needs another key for its tokens before one is signed again.
+    pub needs_new_key: bool,
+    /// The date of the last good login, in seconds since 1970.
+    pub last_login: Option<i64>,
 }
 
 macro_rules! quiet {
@@ -293,6 +297,8 @@ impl Slot {
                     key: array(&pad.key),
                     wrong_tries: pad.wrong_tries,
                     codes: pad.codes,
+                    mark: pad.needs_new_key.then_some(types::PadMark::NEW_KEY),
+                    last_login: pad.last_login.map(date),
                     unknown_: Unknown::default(),
                 };
                 fill(&mut octets, |w| record.encode(w, &EncodeCx::ANY))?;
@@ -345,10 +351,18 @@ fn strict() -> DecodeCx {
 
 fn read_pad(record: &[u8]) -> Option<Pad> {
     let read = decode_all(record, &mut strict(), types::StoredPad::decode).ok()?;
+    let needs_new_key = match read.mark {
+        None => false,
+        Some(types::PadMark::NEW_KEY) => true,
+        // A later version's, which this one must not overlook.
+        Some(_) => return None,
+    };
     let pad = Pad {
         key: secret(&read.key),
         wrong_tries: read.wrong_tries,
         codes: read.codes,
+        needs_new_key,
+        last_login: maybe(read.last_login.as_ref())?,
     };
     // A key that nobody drew is none.
     (read.format == FORMAT && *pad.key != [0; KEY]).then_some(pad)
@@ -480,6 +494,8 @@ pub fn first_contents(
         key: Zeroizing::new(*key),
         wrong_tries: 0,
         codes: 1,
+        needs_new_key: false,
+        last_login: None,
     });
     let code = StoredCode::new(code, administrator, None, made, None);
     let first = Slot::Person(Box::new(Person::new(*administrator, code, 1)));

@@ -7,6 +7,9 @@
 //! **No token without a date, and none for somebody who isn't active.** The
 //! provider looks at the tree when it is asked, and again when the signature
 //! is there. A token that is refused then is cleared as any other.
+//!
+//! **And none while the date went back** and the realm has no other key yet
+//! (`replace`).
 
 use alloc::string::String;
 
@@ -131,7 +134,12 @@ impl<O: Outside> Provider<O> {
         let login = self.login(caller, login)?;
         let program = self.program_of(caller)?;
         // Rounded so that no token makes a login younger than it is.
-        let date = self.outside.date().ok_or(Refused::NoDate)?;
+        let date = self.date().ok_or(Refused::NoDate)?;
+        if self.needs_new_key() {
+            // If it can't be stored now, the provider's own work does it.
+            let _ = self.mark();
+            return Err(Refused::NotNow(WaitsFor::KEYS));
+        }
         let now = self.outside.now();
         let issued = u64::try_from(date).map_err(|_| Refused::NoDate)?;
         Ok(Asked {
@@ -172,7 +180,7 @@ impl<O: Outside> Provider<O> {
     }
 
     /// Whether the tree has this as one of the realm's keys for tokens.
-    fn is_token_key(&self, key: &[u8]) -> Result<bool, NotReady> {
+    pub(crate) fn is_token_key(&self, key: &[u8]) -> Result<bool, NotReady> {
         let tree = self.tree()?;
         let mut found = false;
         for slot in TokenSlot::all() {

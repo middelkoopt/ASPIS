@@ -215,8 +215,12 @@ fn no_token_without_a_date() {
     // Once the administrator has confirmed it, there is one, and it says that
     // the passphrase was typed before that.
     stand.world.borrow_mut().date = None;
+    // The clock's answer stands still here, and is well behind the date of the
+    // last login. That would be a step back (`replace.rs`).
+    let mut time = ask.time.unwrap();
+    time.seconds += (ask.at / SECOND) as i64;
     stand
-        .call(|p| p.confirm_time(&PAD, opened.login, ask.time.unwrap(), ask.at, false))
+        .call(|p| p.confirm_time(&PAD, opened.login, time, ask.at, false))
         .unwrap();
     stand.wait(30 * SECOND);
     let token = renew(&mut stand, opened.login).unwrap();

@@ -537,7 +537,7 @@ impl<O: Outside> Provider<O> {
             let set = Set {
                 change,
                 next: tree.epoch.saturating_add(1),
-                actor: *actor,
+                actor: Some(*actor),
             };
             match self.send(&set, until) {
                 Ok(Sent::Made(_)) => return Ok(true),
@@ -622,7 +622,7 @@ impl<O: Outside> Provider<O> {
         by: &ObjectId,
         person: &ObjectId,
     ) -> Result<(Code, StoredCode, i64), NotDone> {
-        let date = self.outside.date().ok_or(NotDone::NoDate)?;
+        let date = self.date().ok_or(NotDone::NoDate)?;
         let ends = date.checked_add(CODE_S).ok_or(NotDone::NoDate)?;
         let octets = self.random().map_err(|NoAnswer| NotDone::Entropy)?;
         let code = Code::copied(&octets).ok_or(NotDone::Entropy)?;

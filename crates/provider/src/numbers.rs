@@ -60,6 +60,11 @@ pub const CODE_S: i64 = 7 * DAY as i64;
 /// little behind the one before.
 pub const CODE_BACK_S: i64 = HOUR as i64;
 
+/// The date may go back by so many seconds, and no more: managers allow for
+/// about as much between two nodes. After a larger step the realm gets another
+/// key for its tokens (ADR 0099, rule 6).
+pub const STEP_BACK_S: u64 = 2 * MINUTE;
+
 /// How long a login lasts after the passphrase was typed, in seconds.
 pub const LOGIN_S: u64 = DAY;
 /// How long an access token is good for, in seconds. It is also the most that

@@ -171,6 +171,7 @@ struct Seen {
     suspended: Cell<u32>,
     failed: Cell<u32>,
     over: Cell<u32>,
+    replaced: Cell<u32>,
     needs_code: Cell<u32>,
 }
 
@@ -239,6 +240,10 @@ impl Run<'_> {
                 world.behind = None;
             } else if !is_behind && self.is_rough && self.rng.below(25) == 0 {
                 world.falls_behind();
+            }
+            // Now and then the key service has no spare for a while.
+            if self.is_rough && self.rng.below(10) == 0 {
+                world.has_spare = !world.has_spare;
             }
             // A commit fails, and what is on the disk can't be read then.
             world.blind_at = None;
@@ -825,9 +830,20 @@ impl Run<'_> {
 
     /// At the end, everybody who has a passphrase can log in with it.
     fn end(mut self) {
-        self.stand.world.borrow_mut().tree_is_fresh = true;
+        {
+            let mut world = self.stand.world.borrow_mut();
+            (world.tree_is_fresh, world.has_spare) = (true, true);
+        }
         self.stand.calm();
         self.stand.is_sound();
+        {
+            // Whatever the date did, the realm has the key that signs, and no
+            // mark is left.
+            let world = self.stand.world.borrow();
+            assert!(world.pad().mark.is_none() && world.tree_has(world.key));
+            let replaced = self.seen.replaced.get() + world.replaced;
+            self.seen.replaced.set(replaced);
+        }
         let all = durable(&self.stand);
         for (id, (name, is_active)) in &all.people {
             let row = &all.rows[id];
@@ -925,6 +941,7 @@ fn seeded_runs_hold_to_the_reference() {
         ("suspended people", &seen.suspended, 15),
         ("people who need a new code first", &seen.needs_code, 3),
         ("codes that were over", &seen.over, 5),
+        ("replaced keys", &seen.replaced, 50),
         ("tries that failed half way", &seen.failed, 5),
     ];
     for (what, count, _) in all {

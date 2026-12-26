@@ -16,6 +16,7 @@
 //! | [`service`] | [`Provider`], how it starts, and what it does by itself |
 //! | [`login`] | `log_in`, `first_passphrase`, `change_passphrase` and `confirm_time` |
 //! | [`issue`] | `renew` and `renew_program`: the tokens |
+//! | `replace` | Another key for the tokens after the date went back |
 //! | [`people`] | The reading methods of `aspis.people/1` |
 //! | [`manage`] | Accounts, groups and codes |
 //! | [`rows`] | What is stored, and the first contents that the ceremony makes |
@@ -52,6 +53,7 @@ pub mod numbers;
 pub mod outside;
 pub mod passphrase;
 pub mod people;
+mod replace;
 pub mod rows;
 pub mod service;
 pub mod waits;
