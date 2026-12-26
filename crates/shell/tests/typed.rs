@@ -8,9 +8,10 @@ mod common;
 
 use aspis_interfaces::aspis::node::v1::types::State;
 use aspis_pad::taste::Action;
+use aspis_session::testing::Fault;
 use common::{
     desk::Desk,
-    script::{Script, Step, Typed, is_shown},
+    script::{How, Script, Spoil, Step, Typed, is_shown},
     stand_in::Instead,
 };
 
@@ -37,6 +38,26 @@ fn arrange(desk: &mut Desk, what: &str) {
             assert_eq!(desk.line(&format!("wd {path}")), [""; 0]);
         }
     }
+}
+
+/// The next line's call goes wrong.
+fn spoil(desk: &Desk, Spoil { after, how }: Spoil) {
+    let pad = desk.pad;
+    desk.at_call(after, move |of| {
+        Some(match how {
+            How::Unanswered => Fault::TimeOutAfter,
+            How::Ends => Fault::Exit,
+            How::Unreadable => Fault::Unreadable,
+            How::Stop | How::StopBefore => {
+                of.acts(pad, Action::Stop);
+                of.turns_now();
+                match how {
+                    How::Stop => Fault::CancelAfter,
+                    _ => Fault::CancelBefore,
+                }
+            }
+        })
+    });
 }
 
 /// Types it, and stops it where the file says that a person did.
@@ -72,16 +93,16 @@ fn types(desk: &mut Desk, typed: &Typed, stops: bool) -> Vec<String> {
 #[test]
 fn every_typed_line_shows_exactly_this_in_a_pad() {
     let mut desk = Desk::new();
-    let mut script = Script::new();
     let mut rounds = false;
     let mut count = 0;
-    for step in script.by_ref() {
+    for step in Script::new() {
         match step {
             Step::Node(_) => desk = Desk::new(),
             Step::Arrange(what) => {
                 rounds = what.starts_with("rounds ");
                 arrange(&mut desk, what);
             }
+            Step::Spoil(it) => spoil(&desk, it),
             Step::Line(typed) => {
                 let shown = types(&mut desk, &typed, std::mem::take(&mut rounds));
                 let same = shown.len() == typed.shows.len()
@@ -97,6 +118,6 @@ fn every_typed_line_shows_exactly_this_in_a_pad() {
             }
         }
     }
-    println!("{count} lines, {} left out", script.left_out);
-    assert!(count >= 150);
+    println!("{count} lines");
+    assert!(count >= 200);
 }

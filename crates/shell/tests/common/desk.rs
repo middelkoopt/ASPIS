@@ -979,10 +979,7 @@ impl Desk {
 
 /// Whether a cancel could come now.
 fn next_is_open(of: &Shared) -> bool {
-    let run = of.run().expect("a shell");
-    let mut open = false;
-    run.between.cancel(|| open = true);
-    open
+    of.run().expect("a shell").between.is_open()
 }
 
 /// A line that only this test has: it takes the core for good, and asks nobody.

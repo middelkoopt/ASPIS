@@ -4,9 +4,8 @@
 //! Reads `crates/commands/tests/typed.txt` as somebody who types into a pad
 //! does. It needs no `std`: the program `test-dm` includes this same file.
 //!
-//! What only a test that sits inside the caller can arrange isn't for a pad:
-//! that one call has no answer, or that somebody stops the line just before it.
-//! So what follows a `! call` or a `! stop` is left out, up to the next node.
+//! In a pad the calls that count for a `! call` and a `! stop` are the
+//! command's own, and not the shell's to dm.
 
 use super::alloc::vec::Vec;
 use core::{iter::Peekable, str::Lines};
@@ -19,7 +18,57 @@ pub enum Step {
     Node(&'static str),
     /// Something about it, from here on.
     Arrange(&'static str),
+    /// Something that goes wrong with the next line's calls.
+    Spoil(Spoil),
     Line(Typed),
+}
+
+/// One of a command's calls goes wrong.
+#[derive(Clone, Copy, Debug)]
+pub struct Spoil {
+    /// After so many more.
+    pub after: usize,
+    pub how: How,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    /// The server does what it does, and no answer comes in time.
+    Unanswered,
+    /// The server ends once it has done it.
+    Ends,
+    /// The answer comes, and can't be read.
+    Unreadable,
+    /// The person stops the line. The server has done it by then.
+    Stop,
+    /// The person stops the line before the server hears of the call.
+    StopBefore,
+}
+
+impl Spoil {
+    /// `call 3 ends`, or `stop 3`, for a line that shows times or doesn't.
+    fn parse(what: &str, shows_times: bool) -> Option<Self> {
+        let mut words = what.split(' ');
+        let is = words.next()?;
+        let call: usize = words.next()?.parse().ok()?;
+        let how = match (is, words.next()) {
+            ("stop", None) if call == 1 => How::StopBefore,
+            ("stop", None) => How::Stop,
+            ("call", Some("unanswered")) => How::Unanswered,
+            ("call", Some("ends")) => How::Ends,
+            ("call", Some("unreadable")) => How::Unreadable,
+            _ => return None,
+        };
+        // The file's first call is the command's bind. For a pad's commands dm
+        // binds, and has done so by their first call.
+        let mut after = call.saturating_sub(2);
+        // Before the first time that it shows, the shell asks what day it is, and
+        // closes that session.
+        if after > 0 && shows_times {
+            after += 2;
+        }
+        Some(Spoil { after, how })
+    }
 }
 
 /// A line that is typed.
@@ -45,17 +94,12 @@ impl Typed {
 
 pub struct Script {
     lines: Peekable<core::iter::Enumerate<Lines<'static>>>,
-    skips: bool,
-    /// Lines that were left out (module docs).
-    pub left_out: usize,
 }
 
 impl Script {
     pub fn new() -> Self {
         Script {
             lines: TYPED.lines().enumerate().peekable(),
-            skips: false,
-            left_out: 0,
         }
     }
 
@@ -75,14 +119,16 @@ impl Iterator for Script {
         loop {
             let (n, line) = self.lines.next()?;
             if let Some(name) = line.strip_prefix("== ") {
-                self.skips = false;
                 return Some(Step::Node(name));
             }
             if let Some(what) = line.strip_prefix("! ") {
-                self.skips |= what.starts_with("call ") || what.starts_with("stop ");
-                if !self.skips {
-                    return Some(Step::Arrange(what));
-                }
+                let of_next = self.lines.clone().skip(1).map(|(_, line)| line);
+                let mut shown = of_next.take_while(|line| line.starts_with("  "));
+                let shows_times = shown.any(|line| line.split(' ').any(is_time));
+                return Some(match Spoil::parse(what, shows_times) {
+                    Some(spoil) => Step::Spoil(spoil),
+                    None => Step::Arrange(what),
+                });
             }
             let Some(text) = line.strip_prefix("$ ") else {
                 continue;
@@ -104,12 +150,14 @@ impl Iterator for Script {
             if asks && typed.answers.is_empty() {
                 typed.answers.push("");
             }
-            if !self.skips {
-                return Some(Step::Line(typed));
-            }
-            self.left_out += 1;
+            return Some(Step::Line(typed));
         }
     }
+}
+
+/// `14:01:41`.
+fn is_time(word: &str) -> bool {
+    word.len() == 8 && word.split(':').filter(|n| n.parse::<u8>().is_ok()).count() == 3
 }
 
 /// Whether the pad shows this line of the file. What can't be seen in a file is

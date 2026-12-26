@@ -161,6 +161,11 @@ impl Between {
         self.place.store(OPEN, Release);
     }
 
+    /// Whether the second thread may be canceled.
+    pub fn is_open(&self) -> bool {
+        self.place.load(Acquire) != SHUT
+    }
+
     /// The second thread: from now on it isn't. If a cancel is on its way, this
     /// waits for it: a few microseconds, or as long as the first thread has to
     /// wait for its turn.
