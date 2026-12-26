@@ -8,6 +8,9 @@
 //! The process's allocator is the system's, except on a thread that a test
 //! gives one of the heaps below.
 
+#[path = "../../keys/tests/common/mod.rs"]
+mod common;
+
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::hint::black_box;
@@ -16,10 +19,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use aspis_crypto::composite::{
     CompositeSigningKey, CompositeVerifyingKey, PRIVATE_KEY_LEN, RANDOMNESS_LEN, SEED_LEN,
 };
+use aspis_keys::job::Found;
 use aspis_keys::scheme::Statement;
-use aspis_keys::{Composite, Scheme};
+use aspis_keys::service::{Client, Keys, ROOT_PIECE, STAGED};
+use aspis_keys::{Composite, PrivateKey, Purpose, Scheme};
 use aspis_rt::heap::{Arenas, Clearing, ThreadPointer};
 use aspis_x509::{RealmDomain, Serial, UnixTime, Validity};
+use common::model::{DIGEST, World, settle};
 
 /// The heap of a key service's main thread, which holds the open keys: the
 /// program's own.
@@ -104,6 +110,7 @@ type Arena<const N: usize> = Arenas<ThreadPointer, N, 0>;
 static CLEARED: Watched<Clearing<Arena<MAIN>>> = Watched::new(Clearing::new(Arenas::new()));
 static PLAIN: Watched<Arena<MAIN>> = Watched::new(Arenas::new());
 static FOR_KEYS: Watched<Clearing<Arena<MAIN>>> = Watched::new(Clearing::new(Arenas::new()));
+static FOR_ROOT: Watched<Clearing<Arena<MAIN>>> = Watched::new(Clearing::new(Arenas::new()));
 static FOR_CHANGES: Watched<Clearing<Arena<MAIN>>> = Watched::new(Clearing::new(Arenas::new()));
 static FOR_SEARCH: Watched<Clearing<Arena<SEARCH>>> = Watched::new(Clearing::new(Arenas::new()));
 
@@ -114,6 +121,7 @@ enum Use {
     Cleared,
     Plain,
     Keys,
+    Root,
     Changes,
     Search,
 }
@@ -133,6 +141,7 @@ impl Switch {
             Use::Cleared => &CLEARED,
             Use::Plain => &PLAIN,
             Use::Keys => &FOR_KEYS,
+            Use::Root => &FOR_ROOT,
             Use::Changes => &FOR_CHANGES,
             Use::Search => &FOR_SEARCH,
         }
@@ -146,6 +155,8 @@ impl Switch {
             &PLAIN
         } else if FOR_KEYS.heap.inner().addresses()[0].contains(&a) {
             &FOR_KEYS
+        } else if FOR_ROOT.heap.inner().addresses()[0].contains(&a) {
+            &FOR_ROOT
         } else if FOR_CHANGES.heap.inner().addresses()[0].contains(&a) {
             &FOR_CHANGES
         } else if FOR_SEARCH.heap.inner().addresses()[0].contains(&a) {
@@ -339,9 +350,97 @@ fn seven_open_keys_and_a_certificate_fit_the_main_threads_heap() {
     assert!(reach + REST < MAIN / 8 * 7, "{reach}");
 }
 
+/// The service itself, with six live keys, a root key's session and a spare: no
+/// method of the session needs more than the heap has, and an eighth stays
+/// free. `make` and `open` take the most.
+#[test]
+fn a_root_keys_session_fits_the_main_threads_heap() {
+    const US: Client = Client(1);
+    let stock = [
+        "genesis", "node", "rpc-ca", "https-ca", "tree", "workload", "server", "root", "spare",
+    ];
+    let world = World::new(3);
+    let found = |name: &str| {
+        let key = common::key(name);
+        Found {
+            private: PrivateKey::copied(&key.private).unwrap(),
+            public: Box::new(key.public.as_slice().try_into().unwrap()),
+        }
+    };
+    world.sim().stock = stock.map(found).into();
+    let start = FOR_ROOT.heap.inner().addresses()[0].start;
+    let mut keys: Keys<World, Composite> = within(Use::Root, || world.start_with(true));
+    let mut on = |what: &str, f: &mut dyn FnMut(&mut Keys<World, Composite>)| {
+        // Only what this call takes, beside what is there.
+        let live = FOR_ROOT.live.load(Ordering::Relaxed);
+        FOR_ROOT.most.store(live, Ordering::Relaxed);
+        within(Use::Root, || f(&mut keys));
+        let (most, reach) = FOR_ROOT.used(start);
+        println!("{what}: at most {most} live, {reach} octets of the arena so far");
+        most
+    };
+    on("a node's keys", &mut |keys| {
+        settle(keys);
+        for purpose in Purpose::ALL.into_iter().skip(1) {
+            keys.create(purpose).unwrap();
+            settle(keys);
+        }
+        assert_eq!(keys.list().len(), 6);
+    });
+    let about = common::about_root();
+    let mut most = on("make", &mut |keys| {
+        keys.make_root(US, about).unwrap();
+    });
+    // The next search ends while the session is there.
+    on("the next spare", &mut |keys| {
+        settle(keys);
+    });
+    let mut all = |what: &str, f: &mut dyn FnMut(&mut Keys<World, Composite>)| {
+        most = most.max(on(what, f));
+    };
+    all("sign", &mut |keys| {
+        drop(keys.sign_with_root(US, &DIGEST).unwrap());
+    });
+    all("seal", &mut |keys| keys.seal_root(US).unwrap());
+    let (mut file, mut recovery) = (Vec::new(), [0; 32]);
+    all("sealed", &mut |keys| {
+        file = keys.sealed_root(US).unwrap().to_vec();
+        recovery = *keys.root_recovery(US).unwrap();
+    });
+    let len = file.len() as u16;
+    assert_eq!(len, 2_879);
+    let fill = |keys: &mut Keys<World, Composite>| {
+        for (n, piece) in file.chunks(ROOT_PIECE).enumerate() {
+            keys.fill_root(US, (n * ROOT_PIECE) as u16, piece).unwrap();
+        }
+    };
+    all("check", &mut |keys| {
+        fill(keys);
+        keys.check_root(US, len, &recovery).unwrap();
+    });
+    all("sign beside the file", &mut |keys| {
+        drop(keys.sign_with_root(US, &DIGEST).unwrap());
+    });
+    all("end", &mut |keys| keys.end_root(US).unwrap());
+    all("open", &mut |keys| {
+        fill(keys);
+        keys.open_root(US, len, &recovery).unwrap();
+    });
+    all("sign after an open", &mut |keys| {
+        drop(keys.sign_with_root(US, &DIGEST).unwrap());
+    });
+    all("the end", &mut |keys| keys.end_root(US).unwrap());
+    let (_, reach) = FOR_ROOT.used(start);
+    println!("a root key's session: at most {most} live, {reach} octets of the arena");
+    // Its records and the model's disk are in it, which are part of the rest.
+    assert!(reach + REST < MAIN / 8 * 7, "{reach}");
+    within(Use::Root, || drop((file, keys)));
+}
+
 /// Changes of keys leave gaps in the arena, so it needs more than what is live.
 /// Seven eighths of it are enough for 200 changes, in the order in which
-/// `aspis_keys::service` opens and closes keys. If they weren't, the test's
+/// `aspis_keys::service` opens and closes keys, with a root key's session after
+/// some of them. If they weren't, the test's
 /// process would end with "memory allocation of ... bytes failed".
 #[test]
 fn an_eighth_of_the_main_threads_heap_stays_free_after_many_changes_of_keys() {
@@ -372,6 +471,7 @@ fn an_eighth_of_the_main_threads_heap_stays_free_after_many_changes_of_keys() {
         (0..6).map(|n| (vec![1u8; ROW], key(n))).collect()
     });
     let genesis = 13;
+    let mut sessions = 0;
     for _ in 0..200 {
         let (at, with) = (below(6), below(13));
         within(Use::Changes, || {
@@ -393,9 +493,24 @@ fn an_eighth_of_the_main_threads_heap_stays_free_after_many_changes_of_keys() {
             }
             open.push((row.unwrap_or_else(|| vec![1u8; ROW]), key(with)));
             certify(&key(genesis), &keys[with].1);
+            // A root key, made or opened: its octets, two public keys, what is
+            // staged, its file, and the file that `check` or `open` decodes.
+            if below(4) == 0 {
+                const FILE: usize = 2_879;
+                let staged = (below(2) == 0).then(|| vec![1u8; STAGED]);
+                let octets = [448, 2_350, 1_216, FILE].map(|len| vec![1u8; len]);
+                let root = key(with);
+                sign(&root);
+                sign(&open[below(6)].1);
+                drop(vec![1u8; FILE]);
+                sign(&root);
+                drop((staged, octets, root));
+                sessions += 1;
+            }
         });
     }
     let (most, reach) = FOR_CHANGES.used(start);
+    assert!(sessions > 20, "{sessions} sessions of a root key");
     println!("200 changes: at most {most} live, with the eighth, {reach} octets of the arena");
     within(Use::Changes, || drop((open, rest, eighth)));
     assert_eq!(FOR_CHANGES.live.load(Ordering::Relaxed), 0);
