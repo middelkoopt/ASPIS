@@ -27,7 +27,7 @@ use aspis_interfaces::aspis::{
 };
 use aspis_names::{
     name::MAX_PATH,
-    server::{LIMITS, NETWORK_ROLE, Names, SERVED, WATCHED},
+    server::{LIMITS, NETWORK_ROLE, Names, SERVED, TRUSTED_ROLE, WATCHED},
     tree::DIRECTORIES,
 };
 use aspis_session::{
@@ -370,7 +370,9 @@ fn a_bind_gets_what_its_role_says() {
         (None, None, None, [None, None, none]),
         (Some(NETWORK_ROLE), None, None, [None, None, none]),
         (Some(0), None, None, [none; 3]),
-        (Some(2), None, None, [none; 3]),
+        (Some(TRUSTED_ROLE), None, None, [None, None, none]),
+        (Some(TRUSTED_ROLE), None, me, [none, none, None]),
+        (Some(3), None, None, [none; 3]),
         (None, None, me, [none, none, None]),
         (Some(NETWORK_ROLE), None, me, [none, none, None]),
         (None, None, Some(ID), [none; 3]),
@@ -394,7 +396,7 @@ fn a_bind_gets_what_its_role_says() {
                 && i.id == directory::ID
             {
                 let there = c.dir(s).walk("x");
-                let root = role.is_none();
+                let root = role != Some(NETWORK_ROLE);
                 assert_eq!(there.is_ok(), root);
             }
         }

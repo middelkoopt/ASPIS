@@ -109,6 +109,16 @@ path = "tests/stored_server.rs"
 required-features = ["server"]
 
 [[test]]
+name = "somebody"
+path = "tests/somebody.rs"
+required-features = ["server"]
+
+[[test]]
+name = "services"
+path = "tests/services.rs"
+required-features = ["server"]
+
+[[test]]
 name = "server"
 path = "tests/server.rs"
 required-features = ["server"]

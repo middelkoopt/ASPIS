@@ -98,6 +98,8 @@ impl Process {
 /// An interface that a grant allows, with these action groups or with all.
 pub type Allows<'g> = (&'static InterfaceMeta, Option<&'g [&'g str]>);
 
+pub type Service<B> = Directories<'static, 'static, Thread, B>;
+
 /// `B` is the store that its directories are in.
 pub struct Place<B: Backing + 'static = Volatile> {
     pub node: Node,
@@ -138,6 +140,16 @@ impl<B: Backing + 'static> Place<B> {
     /// The same on a node that has other servers. `store` makes the backing
     /// for the service's process.
     pub fn on(node: Node, tree: &'static mut Tree, store: impl FnOnce(&Process) -> B) -> Place<B> {
+        Place::made(node, tree, store, |service| service)
+    }
+
+    /// The same, whose directories have something more.
+    pub fn made(
+        node: Node,
+        tree: &'static mut Tree,
+        store: impl FnOnce(&Process) -> B,
+        more: impl FnOnce(Service<B>) -> Service<B>,
+    ) -> Place<B> {
         let server = Process::new(&node, || Some(*b"names000"));
         let k = &server.k;
         let [endpoint, reply] = [1, 2].map(|i| k.slot(i));
@@ -150,6 +162,7 @@ impl<B: Backing + 'static> Place<B> {
         });
         let backing = store(&server);
         let service = Directories::stored(tree, backing, eventcounts, k.clone(), server.space);
+        let service = more(service);
         let parts = Parts {
             endpoint,
             reply,
@@ -261,6 +274,32 @@ impl<B: Backing + 'static> Place<B> {
     pub fn client(&self, groups: &[&str]) -> Client {
         let allows = [(&directory::META, Some(groups)), (&collection::META, None)];
         self.client_with(None, None, &allows)
+    }
+
+    /// A client with a session that rests on somebody's right on this directory
+    /// (`aspis_names::server`), as a server that checks people issues it. It has
+    /// a grant for `/` too.
+    #[allow(dead_code, reason = "as `eventcounts`")]
+    pub fn somebody(&self, object: [u8; 32], groups: &[&str]) -> (Client, Dir) {
+        let client = self.client(groups);
+        let mut names = self.names.borrow_mut();
+        let (core, port) = names.split();
+        let payer = core.open_account().unwrap();
+        let groups = Groups::named(&directory::META, groups.iter().copied()).unwrap();
+        let issue = Issue {
+            served: 0,
+            groups,
+            object: Object::Id(object),
+            label: "somebody",
+        };
+        let made = core.issue(payer, issue, port).unwrap();
+        let (from, by) = (&self.server, &client.process);
+        let to = by.space.alloc().unwrap();
+        self.node
+            .give((&from.k, made.cap), (&by.k, to), Rights(15), 0);
+        from.space.discard(&from.k, made.cap);
+        let dir = client.dir(Session::new(&by.caller(), to, directory::MINOR));
+        (client, dir)
     }
 
     /// The root server's session, to ask whether the service still takes calls.
@@ -414,6 +453,9 @@ pub enum At {
     /// One that is stored.
     Stored([u8; 32]),
     Object([u8; 32]),
+    /// The directory, and the octets that lead there: more is to be done from
+    /// there.
+    Elsewhere([u8; 32], u16),
     /// The kind, the target and the octets that are done.
     Link(u8, Vec<u8>, u16),
 }
@@ -464,6 +506,7 @@ impl Dir {
                 })
             }
             types::Walked::Link(l) => Ok(at_link(&l)),
+            types::Walked::Elsewhere(at) => Ok(At::Elsewhere(at.object, at.consumed)),
             other => panic!("{other:?}"),
         }
     }
@@ -502,6 +545,10 @@ impl Dir {
                 assert!(r.session.is_none() && r.minor.is_none());
                 Ok(Err(at_link(&l)))
             }
+            types::Opened::Elsewhere(at) => {
+                assert!(r.session.is_none() && r.minor.is_none());
+                Ok(Err(At::Elsewhere(at.object, at.consumed)))
+            }
             other => panic!("{other:?}"),
         }
     }
@@ -537,6 +584,10 @@ impl Dir {
             types::Opened::Link(l) => {
                 assert!(r.session.is_none() && r.minor.is_none());
                 Ok(Err(at_link(&l)))
+            }
+            types::Opened::Elsewhere(at) => {
+                assert!(r.session.is_none() && r.minor.is_none());
+                Ok(Err(At::Elsewhere(at.object, at.consumed)))
             }
             other => panic!("{other:?}"),
         }

@@ -94,7 +94,7 @@ impl DirId {
     pub const NETWORK: DirId = DirId::new(1, 1);
 
     /// No directory: a used row counts from 1.
-    pub(crate) const NONE: DirId = DirId(0);
+    pub const NONE: DirId = DirId(0);
 
     const fn new(row: u32, generation: u32) -> DirId {
         DirId((generation as u64) << 32 | row as u64)
@@ -572,7 +572,7 @@ impl<const E: usize, const D: usize, const L: usize, const S: usize> Tree<E, D, 
     }
 
     /// Every directory there is.
-    fn all(&self) -> impl Iterator<Item = DirId> {
+    pub(crate) fn all(&self) -> impl Iterator<Item = DirId> {
         let rows = self.dirs.iter().zip(&self.generations).enumerate();
         rows.filter(|(_, (d, _))| d.is_some())
             .map(|(row, (_, g))| DirId::new(row as u32, *g))

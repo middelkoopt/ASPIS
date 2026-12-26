@@ -53,6 +53,23 @@
 //! | Any method of `aspis.directory` on `/` | `not_ready` |
 //! | `list` and `watch` on `/` | `overloaded`, with a time to try again |
 //!
+//! # A session that rests on somebody's right
+//!
+//! A server that checks people (`aspis-checked-names`) gives them sessions on a directory's
+//! ID ([`Object::Id`]) and not on its number. The policy decision point knows
+//! directories by their IDs, and the root by the node's own `0xf001`. Such a
+//! session differs in this:
+//!
+//! - **It goes down one name at a time.** A path that leads through a directory
+//!   is answered with `elsewhere`: that directory, and how much of the path is
+//!   done. The client opens that much and goes on from there
+//!   (`client::Namespace` does), and the new session is asked about at its
+//!   first use. So every directory on the way is checked (ADR 0078, rule 6),
+//!   and none is looked into for somebody who may not.
+//! - `rename` takes no path of more than one name: `method_not_granted`.
+//! - What it opens is of the same kind.
+//! - The root is `0xf001` to it, and never the ID that it is stored under.
+//!
 //! # Nobody gains by `open`
 //!
 //! - A session from `open` has the caller's own action groups.
@@ -121,9 +138,11 @@ use idl_rt::{
 };
 
 use crate::{
+    name::{components, is_walk_path},
+    services::{NAME, Services, Wanted},
     start::{Authority, Start, Told},
     stored::{Backing, Search, Volatile},
-    tree::{Changed, Changes, DirId, Found, Refused, Tree},
+    tree::{Changed, Changes, DirId, Found, Refused, Tree, Walked},
 };
 
 /// Directories that are watched at one time. Each has a readiness eventcount
@@ -138,8 +157,12 @@ const _: () = assert!(
 );
 
 /// The role of a grant that binds `//`. One without a role binds `/`. No
-/// other means anything.
+/// other but [`TRUSTED_ROLE`] means anything.
 pub const NETWORK_ROLE: u32 = 1;
+/// The role of a grant that binds `/` as one without a role does. A server that
+/// checks people lets nobody else but this one and [`NETWORK_ROLE`] in without
+/// a token: it is for the servers that the policy decision point needs itself.
+pub const TRUSTED_ROLE: u32 = 2;
 
 /// When a client may try again that came before the directories were read, or
 /// whose change the store had no time for: after 2 s, in nanoseconds.
@@ -205,11 +228,11 @@ pub const LIMITS: Limits = Limits {
 };
 
 /// The server with the tables that [`LIMITS`] needs, which is at most 64 KiB.
-/// It serves a [`Directories`].
-pub type Names<'s, K = Rt> = Server<'s, K, Roles, 8, 10, 72, 20, 30, 0>;
+/// It serves a [`Directories`]. `A` decides binds.
+pub type Names<'s, K = Rt, A = Roles> = Server<'s, K, A, 8, 10, 72, 20, 30, 0>;
 
 /// The name service's ID, on every node.
-fn service() -> [u8; 32] {
+pub fn service() -> [u8; 32] {
     well_known::reserved(well_known::NAME_SERVICE)
         .map(|id| id.octets())
         .unwrap_or_default()
@@ -257,9 +280,13 @@ impl Described {
                 attributes: None,
             };
         }
-        let dir = directory_of(object);
+        let dir = directory_of(tree, object);
         Described {
-            object: tree.id(dir),
+            object: if is_somebodys(object) {
+                public_id(tree, dir)
+            } else {
+                tree.id(dir)
+            },
             directory: true,
             attributes: tree.len(dir).and_then(attributes),
         }
@@ -320,7 +347,7 @@ impl<K, B> Objects for Directories<'_, '_, K, B> {
 }
 
 /// Whether an ID is the well-known one of some node's root directory.
-fn is_a_root(id: &[u8; 32]) -> bool {
+pub fn is_a_root(id: &[u8; 32]) -> bool {
     let id = ObjectId::from_octets(*id);
     well_known::root_directory(id.authority()) == Some(id)
 }
@@ -340,7 +367,8 @@ impl Authorizer for Roles {
         objects: &dyn Objects,
     ) -> Result<Decision, Denied> {
         let d = Bootstrap.authorize(grant, req, served, objects)?;
-        let object = match (d.object, d.served, grant.role) {
+        let role = grant.role.filter(|role| *role != TRUSTED_ROLE);
+        let object = match (d.object, d.served, role) {
             // The service, which is no directory.
             (Object::Id(id), BASE, _) if id == service() => Some(d.object),
             // Any other ID, before the directories are read. A grant for `/`
@@ -391,11 +419,55 @@ impl From<DirId> for Object {
 
 /// The directory of a session. Whatever is none of the tree's makes a number
 /// that isn't there.
-fn directory_of(object: &Object) -> DirId {
-    DirId::from_raw(match object {
-        Object::Local(n) => *n,
-        Object::Id(_) | Object::Unnamed => 0,
-    })
+fn directory_of<const E: usize, const D: usize, const L: usize, const S: usize>(
+    tree: &Tree<E, D, L, S>,
+    object: &Object,
+) -> DirId {
+    match object {
+        Object::Local(n) => DirId::from_raw(*n),
+        Object::Id(id) => tree.find(id).unwrap_or(DirId::NONE),
+        Object::Unnamed => DirId::NONE,
+    }
+}
+
+/// Whether a session rests on somebody's right (module docs).
+const fn is_somebodys(object: &Object) -> bool {
+    matches!(object, Object::Id(_))
+}
+
+/// The ID that a directory has for everybody outside: its own, and for the root
+/// the node's `0xf001`. None for a volatile one, or for the root of a node
+/// without an authority.
+fn public_id<const E: usize, const D: usize, const L: usize, const S: usize>(
+    tree: &Tree<E, D, L, S>,
+    dir: DirId,
+) -> Option<[u8; 32]> {
+    let own = tree.id(dir)?;
+    if dir == DirId::ROOT {
+        return well_known::root_directory(tree.authority()?).map(|id| id.octets());
+    }
+    Some(own)
+}
+
+// ---- Whoever has to know where the directories are ------------------------
+
+/// A stored directory, as [`Follow`] hears of it. Its IDs are those for
+/// everybody outside: the root is the node's `0xf001`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stored {
+    pub id: [u8; 32],
+    /// What it is in. None for the root.
+    pub parent: Option<[u8; 32]>,
+    /// How many entries it has. None if it can't be used.
+    pub entries: Option<u32>,
+}
+
+/// Hears where the stored directories are: once they are read, and with each
+/// change, after it is stored and before anybody else is told of it, its client
+/// among them.
+pub trait Follow: core::fmt::Debug {
+    /// All of them, as they are now.
+    fn follow(&self, all: &mut dyn Iterator<Item = Stored>);
 }
 
 // ---- Errors ---------------------------------------------------------------
@@ -410,6 +482,10 @@ fn overloaded() -> RpcError<'static> {
 
 fn internal() -> RpcError<'static> {
     RpcError::Internal(rpc::Internal { unknown_: u() })
+}
+
+fn not_granted() -> RpcError<'static> {
+    RpcError::MethodNotGranted(rpc::MethodNotGranted { unknown_: u() })
 }
 
 /// One of the interface's own errors.
@@ -529,6 +605,10 @@ pub struct Directories<'t, 's, K, B = Volatile> {
     page: Page,
     /// A directory that couldn't be read can be now, by the next run.
     again: bool,
+    follower: Option<&'t dyn Follow>,
+    services: Services,
+    /// What came of it, until somebody logs it.
+    filled: Option<Result<(), Refused>>,
     /// A client has called a method, and has its answer after this turn.
     #[cfg(feature = "kept")]
     called: bool,
@@ -566,9 +646,93 @@ impl<'t, 's, K: Kernel, B: Backing> Directories<'t, 's, K, B> {
             bells: Bells { kernel, space },
             page: Page::new(),
             again: false,
+            follower: None,
+            services: Services::NONE,
+            filled: None,
             #[cfg(feature = "kept")]
             called: false,
         }
+    }
+
+    /// The same, with somebody who has to know where the directories are.
+    #[must_use]
+    pub fn followed_by(mut self, follower: &'t dyn Follow) -> Self {
+        self.follower = Some(follower);
+        self
+    }
+
+    /// The same, which keeps `/services` too.
+    #[must_use]
+    pub fn with_services(mut self, services: Services) -> Self {
+        self.services = services;
+        self
+    }
+
+    /// When the next change of `/services` is due.
+    fn services_due(&self) -> Option<u64> {
+        let can = self.tree.is_ready() && !self.tree.has_given_up();
+        self.services.due().filter(|_| can)
+    }
+
+    /// Makes the next one.
+    fn fill(&mut self) {
+        let wanted = self.services.wanted(self.tree);
+        let made = match wanted {
+            Ok(Some(Wanted::Directory)) => self.change(|c| c.make_directory(DirId::ROOT, NAME)),
+            Ok(Some(Wanted::Entry(dir, name, id))) => self.change(|c| c.link(dir, name, &id)),
+            Ok(Some(Wanted::Gone(dir, name))) => self.change(|c| c.unlink(dir, name, false)),
+            Ok(None) | Err(_) => Ok(()),
+        };
+        let now = self.bells.kernel.now();
+        let done = self.services.done(now, made.and(wanted));
+        self.filled = done.or(self.filled);
+    }
+
+    /// What came of `/services`, once: it is as it should be, or why it is left
+    /// as it is.
+    pub fn take_filled(&mut self) -> Option<Result<(), Refused>> {
+        self.filled.take()
+    }
+
+    /// Tells the one who follows, once there is something to tell.
+    fn tell(&self) {
+        let Some(follower) = self.follower else {
+            return;
+        };
+        let tree = &*self.tree;
+        if !tree.is_ready() || tree.has_given_up() {
+            return;
+        }
+        let mut all = tree.all().filter_map(|dir| {
+            let above = tree.ancestors(dir).next();
+            Some(Stored {
+                id: public_id(tree, dir)?,
+                parent: above.and_then(|above| public_id(tree, above)),
+                entries: tree.len(dir),
+            })
+        });
+        follower.follow(&mut all);
+    }
+
+    /// Makes a change, and tells everybody but its client.
+    fn change(
+        &mut self,
+        make: impl FnOnce(&mut Changes<'_, B>) -> Result<Changed, Refused>,
+    ) -> Result<(), Refused> {
+        let made = make(&mut self.tree.with(&mut self.backing));
+        match &made {
+            Ok(c) => {
+                self.tell();
+                self.wake(c.iter());
+            }
+            // Those that the change may have broken, and any that were.
+            Err(Refused::StorageFailed) => {
+                self.tell();
+                self.wake(self.tree.unusable().map(|(d, _)| d));
+            }
+            Err(_) => {}
+        }
+        made.map(|_| ())
     }
 
     /// Whether a client has called a method of any object here. What the root
@@ -625,12 +789,10 @@ impl<'t, 's, K: Kernel, B: Backing> Directories<'t, 's, K, B> {
         let now = || kernel.now();
         let told = start.piece(self.tree, &mut self.backing, authority, now);
         self.again |= matches!(told, Told::ReadAgain(_));
+        if matches!(told, Told::Ready { .. }) {
+            self.tell();
+        }
         told
-    }
-
-    /// The tree and its store, for a change.
-    fn changes(&mut self) -> Changes<'_, B> {
-        self.tree.with(&mut self.backing)
     }
 }
 
@@ -667,7 +829,8 @@ impl<K: Kernel, B: Backing> Service<CSlot> for Directories<'_, '_, K, B> {
         }
         let object = host.session().object;
         let mut on = On {
-            dir: directory_of(&object),
+            dir: directory_of(self.tree, &object),
+            is_somebodys: is_somebodys(&object),
             service: self,
             host,
         };
@@ -687,19 +850,26 @@ impl<K: Kernel, B: Backing> Service<CSlot> for Directories<'_, '_, K, B> {
 /// nobody calls or enough were served ([`Start::served`]). When the start is
 /// over it waits for the next message, as [`Server::turn`] does, but that a
 /// directory at which the store failed is looked at from time to time. `buf`
-/// is as for that.
+/// is as for that. Before it waits, the one who decides binds does a piece of
+/// what is due for it ([`Server::tend`]).
 ///
 /// The program ends itself when [`Directories::must_end`] says so after it.
-pub fn turn<'s, K: Kernel, B: Search>(
-    names: &mut Names<'s, K>,
+pub fn turn<'s, K: Kernel, B: Search, A: Authorizer>(
+    names: &mut Names<'s, K, A>,
     service: &mut Directories<'_, 's, K, B>,
     start: &mut Start,
     authority: &mut impl Authority,
     buf: &mut [u8],
 ) -> (Turn, Told) {
-    let turn = names.turn_until(service, buf, start.due());
+    let tend = names.tend(service);
+    let due = [start.due(), tend, service.services_due()];
+    let due = due.into_iter().flatten().min();
+    let turn = names.turn_until(service, buf, due);
     let piece = match turn {
-        Turn::TimedOut => true,
+        Turn::TimedOut => {
+            let now = service.bells.kernel.now();
+            start.due().is_some_and(|due| due <= now)
+        }
         Turn::Message => start.served(service.bells.kernel.now()),
         Turn::Advance(_) | Turn::Stop(_) => false,
     };
@@ -711,12 +881,18 @@ pub fn turn<'s, K: Kernel, B: Search>(
     } else {
         Told::Nothing
     };
+    let now = service.bells.kernel.now();
+    if service.services_due().is_some_and(|due| due <= now) && !service.must_end() {
+        service.fill();
+    }
     (turn, told)
 }
 
 /// One request on a session of a directory.
 struct On<'v, 't, 's, K, B> {
     dir: DirId,
+    /// The session rests on somebody's right (module docs).
+    is_somebodys: bool,
     service: &'v mut Directories<'t, 's, K, B>,
     host: &'v mut dyn Host<CSlot>,
 }
@@ -756,30 +932,7 @@ impl<K: Kernel, B: Backing> On<'_, '_, '_, K, B> {
         if !goes || may_look_up(self.host.session()) {
             return Ok(());
         }
-        Err(Fail::rpc(RpcError::MethodNotGranted(
-            rpc::MethodNotGranted { unknown_: u() },
-        )))
-    }
-
-    fn changed<'a, R>(
-        &self,
-        c: Result<Changed, Refused>,
-        reply: R,
-    ) -> Result<R, Fail<'a, Error<'a>>> {
-        match c {
-            Ok(c) => {
-                self.service.wake(c.iter());
-                Ok(reply)
-            }
-            Err(r) => {
-                // Those that the change may have broken, and any that were.
-                if r == Refused::StorageFailed {
-                    let broken = self.service.tree.unusable().map(|(d, _)| d);
-                    self.service.wake(broken);
-                }
-                Err(fail(r))
-            }
-        }
+        Err(Fail::rpc(not_granted()))
     }
 
     /// Resolves a path, and opens a session of this interface on the
@@ -790,7 +943,14 @@ impl<K: Kernel, B: Backing> On<'_, '_, '_, K, B> {
         served: u8,
         groups: Groups,
     ) -> Result<Opens<'_>, Fail<'_, Error<'_>>> {
-        let w = self.service.tree.walk(self.dir, path).map_err(fail)?;
+        let way = Way {
+            tree: self.service.tree,
+            is_somebodys: self.is_somebodys,
+        };
+        let w = match way.go(self.dir, path).map_err(fail)? {
+            Gone::Through(at) => return Ok((types::Opened::Elsewhere(at), None)),
+            Gone::To(w) => w,
+        };
         let dir = match w.found {
             Found::Directory(d) => d,
             Found::Link { kind, target } => {
@@ -804,10 +964,14 @@ impl<K: Kernel, B: Backing> On<'_, '_, '_, K, B> {
             }
         };
         let label = self.host.session().label;
+        let object = match way.id(dir) {
+            Some(id) if self.is_somebodys => Object::Id(id),
+            _ => dir.into(),
+        };
         let session = self.host.issue(Issue {
             served,
             groups,
-            object: dir.into(),
+            object,
             label: label.as_str(),
         });
         let cap = session.map_err(|e| {
@@ -818,10 +982,58 @@ impl<K: Kernel, B: Backing> On<'_, '_, '_, K, B> {
             })
         })?;
         let here = types::Here {
-            object: self.service.tree.id(dir),
+            object: way.id(dir),
             unknown_: u(),
         };
         Ok((types::Opened::Directory(here), Some(CapArg::Move(cap))))
+    }
+}
+
+/// What [`Way::go`] came to.
+enum Gone<'t> {
+    To(Walked<'t>),
+    /// A directory, and there is more of the path.
+    Through(types::AtOther<'t>),
+}
+
+/// The tree, as a session sees it.
+#[derive(Clone, Copy)]
+struct Way<'t> {
+    tree: &'t Tree,
+    is_somebodys: bool,
+}
+
+impl<'t> Way<'t> {
+    /// The ID that the session hears of a directory.
+    fn id(self, dir: DirId) -> Option<[u8; 32]> {
+        if self.is_somebodys {
+            public_id(self.tree, dir)
+        } else {
+            self.tree.id(dir)
+        }
+    }
+
+    /// Where a path leads from here, as far as the session may see: one that
+    /// rests on somebody's right stops at the first directory on the way.
+    fn go(self, from: DirId, path: &[u8]) -> Result<Gone<'t>, Refused> {
+        let first = components(path).next().map_or(path, |(name, _)| name);
+        let consumed = first.len();
+        if !self.is_somebodys || consumed == path.len() || !is_walk_path(path) {
+            return self.tree.walk(from, path).map(Gone::To);
+        }
+        let w = self.tree.walk(from, first)?;
+        match w.found {
+            Found::Directory(d) => Ok(Gone::Through(types::AtOther {
+                object: self.id(d).ok_or(Refused::Gone)?,
+                consumed: consumed as u16,
+                unknown_: u(),
+            })),
+            Found::Link { .. } => Ok(Gone::To(w)),
+            Found::Object(_) => {
+                let in_to = false;
+                Err(Refused::NotADirectory { consumed, in_to })
+            }
+        }
     }
 }
 
@@ -848,7 +1060,19 @@ impl<K: Kernel, B: Backing> directory::Server for On<'_, '_, '_, K, B> {
         _: &Ctx<'a, CSlot>,
         req: methods::walk::Request<'a>,
     ) -> Result<methods::walk::Reply<'a>, Fail<'a, Error<'a>>> {
-        let w = self.service.tree.walk(self.dir, &req.path).map_err(fail)?;
+        let way = Way {
+            tree: self.service.tree,
+            is_somebodys: self.is_somebodys,
+        };
+        let w = match way.go(self.dir, &req.path).map_err(fail)? {
+            Gone::Through(at) => {
+                return Ok(methods::walk::Reply {
+                    result: types::Walked::Elsewhere(at),
+                    unknown_: u(),
+                });
+            }
+            Gone::To(w) => w,
+        };
         let entry = |kind, object, directory| {
             types::Walked::Entry(types::Found {
                 kind: own_kind(kind),
@@ -859,7 +1083,7 @@ impl<K: Kernel, B: Backing> directory::Server for On<'_, '_, '_, K, B> {
         };
         Ok(methods::walk::Reply {
             result: match w.found {
-                Found::Directory(d) => entry(MemberKind::COLLECTION, self.service.tree.id(d), true),
+                Found::Directory(d) => entry(MemberKind::COLLECTION, way.id(d), true),
                 Found::Object(id) => entry(MemberKind::OBJECT, Some(*id), false),
                 Found::Link { kind, target } => {
                     types::Walked::Link(at_link(kind, target, w.consumed))
@@ -914,9 +1138,10 @@ impl<K: Kernel, B: Backing> directory::Server for On<'_, '_, '_, K, B> {
         _: &Ctx<'a, CSlot>,
         req: methods::link::Request<'a>,
     ) -> Result<methods::link::Reply<'a>, Fail<'a, Error<'a>>> {
-        let changes = &mut self.service.changes();
-        let c = changes.link(self.dir, &req.name, &req.object);
-        self.changed(c, methods::link::Reply { unknown_: u() })
+        let dir = self.dir;
+        let made = self.service.change(|c| c.link(dir, &req.name, &req.object));
+        made.map_err(fail)?;
+        Ok(methods::link::Reply { unknown_: u() })
     }
 
     fn link_symbolic<'a>(
@@ -924,9 +1149,12 @@ impl<K: Kernel, B: Backing> directory::Server for On<'_, '_, '_, K, B> {
         _: &Ctx<'a, CSlot>,
         req: methods::link_symbolic::Request<'a>,
     ) -> Result<methods::link_symbolic::Reply<'a>, Fail<'a, Error<'a>>> {
-        let changes = &mut self.service.changes();
-        let c = changes.link_symbolic(self.dir, &req.name, &req.target);
-        self.changed(c, methods::link_symbolic::Reply { unknown_: u() })
+        let dir = self.dir;
+        let made = self
+            .service
+            .change(|c| c.link_symbolic(dir, &req.name, &req.target));
+        made.map_err(fail)?;
+        Ok(methods::link_symbolic::Reply { unknown_: u() })
     }
 
     fn link_variant<'a>(
@@ -934,9 +1162,12 @@ impl<K: Kernel, B: Backing> directory::Server for On<'_, '_, '_, K, B> {
         _: &Ctx<'a, CSlot>,
         req: methods::link_variant::Request<'a>,
     ) -> Result<methods::link_variant::Reply<'a>, Fail<'a, Error<'a>>> {
-        let changes = &mut self.service.changes();
-        let c = changes.link_variant(self.dir, &req.name, &req.target);
-        self.changed(c, methods::link_variant::Reply { unknown_: u() })
+        let dir = self.dir;
+        let made = self
+            .service
+            .change(|c| c.link_variant(dir, &req.name, &req.target));
+        made.map_err(fail)?;
+        Ok(methods::link_variant::Reply { unknown_: u() })
     }
 
     fn make_directory<'a>(
@@ -944,8 +1175,10 @@ impl<K: Kernel, B: Backing> directory::Server for On<'_, '_, '_, K, B> {
         _: &Ctx<'a, CSlot>,
         req: methods::make_directory::Request<'a>,
     ) -> Result<methods::make_directory::Reply<'a>, Fail<'a, Error<'a>>> {
-        let c = self.service.changes().make_directory(self.dir, &req.name);
-        self.changed(c, methods::make_directory::Reply { unknown_: u() })
+        let dir = self.dir;
+        let made = self.service.change(|c| c.make_directory(dir, &req.name));
+        made.map_err(fail)?;
+        Ok(methods::make_directory::Reply { unknown_: u() })
     }
 
     fn unlink<'a>(
@@ -953,9 +1186,12 @@ impl<K: Kernel, B: Backing> directory::Server for On<'_, '_, '_, K, B> {
         _: &Ctx<'a, CSlot>,
         req: methods::unlink::Request<'a>,
     ) -> Result<methods::unlink::Reply<'a>, Fail<'a, Error<'a>>> {
-        let changes = &mut self.service.changes();
-        let c = changes.unlink(self.dir, &req.name, req.directory);
-        self.changed(c, methods::unlink::Reply { unknown_: u() })
+        let dir = self.dir;
+        let made = self
+            .service
+            .change(|c| c.unlink(dir, &req.name, req.directory));
+        made.map_err(fail)?;
+        Ok(methods::unlink::Reply { unknown_: u() })
     }
 
     fn rename<'a>(
@@ -963,9 +1199,15 @@ impl<K: Kernel, B: Backing> directory::Server for On<'_, '_, '_, K, B> {
         _: &Ctx<'a, CSlot>,
         req: methods::rename::Request<'a>,
     ) -> Result<methods::rename::Reply<'a>, Fail<'a, Error<'a>>> {
-        self.goes_down([&req.from, &req.to].iter().any(|p| p.contains(&b'/')))?;
-        let c = self.service.changes().rename(self.dir, &req.from, &req.to);
-        self.changed(c, methods::rename::Reply { unknown_: u() })
+        let goes = [&req.from, &req.to].iter().any(|p| p.contains(&b'/'));
+        if goes && self.is_somebodys {
+            return Err(Fail::rpc(not_granted()));
+        }
+        self.goes_down(goes)?;
+        let dir = self.dir;
+        let made = self.service.change(|c| c.rename(dir, &req.from, &req.to));
+        made.map_err(fail)?;
+        Ok(methods::rename::Reply { unknown_: u() })
     }
 
     fn mount<'a>(

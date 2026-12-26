@@ -15,6 +15,12 @@
 //! started again, the prefix's session is dropped. The call fails, and the
 //! caller's next one binds.
 //!
+//! **A session that rests on somebody's right goes down one name at a time,** so
+//! that each directory on the way is checked (ADR 0078, rule 6). The name
+//! service says `elsewhere` then, and the resolver opens that directory and goes
+//! on from there. Nobody who uses a `Namespace` notices, but that a path takes
+//! up to three calls for each of its names. The one [`Until`] bounds them too.
+//!
 //! A `Namespace` has room for the sessions of 8 prefixes, about 28 KiB. That
 //! is a ninth of the main thread's default stack, and nearly half of another
 //! thread's.
@@ -37,7 +43,7 @@ use idl_rt::{
 };
 
 use crate::{
-    name::MAX_PATH,
+    name::{MAX_PATH, MAX_TARGET},
     resolve::{Answer, End, Error, On, Origin, Resolver, Step, Variables},
 };
 
@@ -56,6 +62,14 @@ pub struct Path {
 }
 
 impl Path {
+    /// `/`, for a [`Directory`] on a session that the caller bound itself, as
+    /// with tokens.
+    pub const ROOT: Path = {
+        let mut octets = [0; MAX_PATH];
+        octets[0] = b'/';
+        Path { octets, len: 1 }
+    };
+
     fn new(path: &[u8]) -> Result<Path, Failed> {
         let mut octets = [0; MAX_PATH];
         let to = octets.get_mut(..path.len());
@@ -313,6 +327,7 @@ impl<'a, K: Kernel, const N: usize> Namespace<'a, K, N> {
         ) -> Result<(Answer<'r>, T), Failed>,
     ) -> Result<(End, T, Path), Failed> {
         let opts = CallOptions::new(until.deadline());
+        let caller = self.caller.clone();
         let at;
         let (origin, mut start) = match from {
             From::Table => (Origin::Table, None),
@@ -337,16 +352,36 @@ impl<'a, K: Kernel, const N: usize> Namespace<'a, K, N> {
                 On::Start => start.as_deref_mut().ok_or(Failed::Session)?,
                 On::Prefix(i) => self.reach(i, until)?,
             };
-            let made = if is_last {
-                last(client, path, &opts).map(|(answer, got)| (answer, Some(got)))
-            } else {
-                walk(client, path, &opts).map(|(answer, _)| (answer, None))
-            };
-            let (answer, got) = match made {
-                Ok(made) => made,
-                Err(e) => {
-                    self.forget(on, e);
-                    return Err(e);
+            // The directory on the way that the call is made in, and how much of
+            // the path leads there.
+            let (mut below, mut done) = (None, 0);
+            let mut target = [0; MAX_TARGET];
+            let (answer, got) = loop {
+                let on_the_way = below.is_some();
+                let at = below.as_mut().unwrap_or(&mut *client);
+                let rest = path.get(done..).unwrap_or(&[]);
+                let made = if is_last {
+                    last(at, rest, &opts).map(|(answer, got)| (answer, Some(got)))
+                } else {
+                    walk(at, rest, &opts).map(|(answer, _)| (answer, None))
+                };
+                let next = match made {
+                    Ok((Answer::Elsewhere, _)) => through(&caller, at, rest, &opts),
+                    Ok((answer, got)) => break (shifted(answer, done, &mut target)?, got),
+                    Err(e) => Err(e),
+                };
+                match next {
+                    Ok(Some((client, consumed))) => {
+                        below = Some(client);
+                        done += consumed + 1;
+                    }
+                    Ok(None) => break (Answer::Elsewhere, None),
+                    Err(e) => {
+                        if !on_the_way {
+                            self.forget(on, e);
+                        }
+                        return Err(e);
+                    }
                 }
             };
             if let Some(end) = r.answer(answer)? {
@@ -388,6 +423,66 @@ impl<'a, K: Kernel, const N: usize> Namespace<'a, K, N> {
             reach.client = None;
         }
     }
+}
+
+/// An answer to the rest of a path, as one to the whole: `done` octets lead to
+/// where the rest was asked for.
+fn shifted<'t>(
+    answer: Answer<'_>,
+    done: usize,
+    room: &'t mut [u8; MAX_TARGET],
+) -> Result<Answer<'t>, Failed> {
+    Ok(match answer {
+        Answer::Directory => Answer::Directory,
+        Answer::Object => Answer::Object,
+        Answer::Elsewhere => Answer::Elsewhere,
+        Answer::Link {
+            variant,
+            target,
+            consumed,
+        } => {
+            let to = room.get_mut(..target.len());
+            let to = to.ok_or(Failed::Path(Error::BadAnswer))?;
+            to.copy_from_slice(target);
+            Answer::Link {
+                variant,
+                target: to,
+                consumed: done.saturating_add(consumed),
+            }
+        }
+    })
+}
+
+/// A client of a directory, and how many octets of the path led to it.
+type Below<'a, K> = Option<(Client<'a, K>, usize)>;
+
+/// Opens the directory at which a manager has stopped on the way, and says how
+/// many octets of the path lead there. None if another manager serves it.
+fn through<'a, K: Kernel>(
+    caller: &Caller<'a, K>,
+    client: &mut Client<'a, K>,
+    path: &[u8],
+    opts: &CallOptions,
+) -> Result<Below<'a, K>, Failed> {
+    let req = methods::walk::Request {
+        path: Bytes::Borrowed(path),
+        unknown_: Unknown::default(),
+    };
+    let consumed = match client.walk(opts, req).map_err(refused)?.result {
+        types::Walked::Elsewhere(at) => usize::from(at.consumed),
+        // The directory has changed since.
+        _ => return Err(Failed::Path(Error::BadAnswer)),
+    };
+    // With each directory, less of the path is left.
+    let there = match path.get(consumed) {
+        Some(b'/') if consumed > 0 => path.get(..consumed),
+        _ => None,
+    };
+    let there = there.ok_or(Failed::Path(Error::BadAnswer))?;
+    Ok(match open(caller, client, there, opts)? {
+        (Answer::Directory, Some(channel)) => Some((directory::Client { channel }, consumed)),
+        _ => None,
+    })
 }
 
 /// `walk`, and its entry's kind and ID.

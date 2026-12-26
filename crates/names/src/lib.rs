@@ -10,6 +10,7 @@
 //! - `kept`: the store that a node has them in, and its clients.
 //! - `server`: `aspis.directory`, and `aspis.collection` on each directory,
 //!   on `aspis-session`'s loop, with `aspis.base` for the service itself.
+//! - `services`: the directory `/services`, which the server fills itself.
 //! - [`resolve`]: the client's side of a path: links, `..` and the prefixes
 //!   of the process's namespace, without a call.
 //! - `client`: the same with the calls, over `aspis-session`.
@@ -18,13 +19,16 @@
 //! **Features.** Names and the resolver come without any, and need neither
 //! `aspis-session` nor `aspis-rt`. `server` adds the tree and the server, and
 //! `client` the client. A program takes the one it is. `kept` adds a node's
-//! store to the server. No program takes it yet. `testing` needs std, and no
+//! store to the server. `testing` needs std, and no
 //! product crate turns it on.
 //!
 //! **Stored directories** (ADR 0078, rule 11) come with `server`: `stored`
 //! has their form, and the trait of the store that they are in, and `kept` has
 //! the one of a node. Without one every entry is volatile, and lasts as long as
 //! the service's process does.
+//!
+//! **Who may do what** is `aspis-checked-names`', for a service that checks
+//! people. This crate has only what each client's grant says.
 //!
 //! The crate is `no_std`, allocates nothing and has no `unsafe` code.
 
@@ -49,6 +53,8 @@ pub mod name;
 pub mod resolve;
 #[cfg(feature = "server")]
 pub mod server;
+#[cfg(feature = "server")]
+pub mod services;
 #[cfg(feature = "server")]
 pub mod start;
 #[cfg(feature = "server")]
