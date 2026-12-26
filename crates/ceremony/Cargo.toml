@@ -15,27 +15,42 @@ rust-version.workspace = true
 # each new file in tests/ here.
 autotests = false
 
+[features]
+default = ["run"]
+# The run, with its questions, certificates and first tree. Without it there are
+# the disk's areas, the hand-over and the code's form, for the tool that a person
+# founds a realm with (`cargo xtask found`): it builds nothing that makes or
+# checks a composite signature (ADR 0069, rule 2).
+run = [
+    "dep:aspis-log",
+    "dep:aspis-names",
+    "dep:aspis-time",
+    "dep:aspis-tree",
+    "dep:aspis-x509",
+    "aspis-crypto/composite",
+]
+
 [dependencies]
-# The composite keys and the hashes (ADR 0069, rule 2). It signs nothing. The
-# recovery key and the first administrator's code are encrypted to the
-# person's key with X-Wing and ChaCha20-Poly1305.
-aspis-crypto = { workspace = true, features = ["composite", "sha3", "sealed", "aead"] }
+# The composite keys, with the feature `run`, and the hashes (ADR 0069, rule 2).
+# It signs nothing. The recovery key and the first administrator's code are
+# encrypted to the person's key with X-Wing and ChaCha20-Poly1305.
+aspis-crypto = { workspace = true, features = ["sha3", "sealed", "aead", "alloc"] }
 # The bindings of the ceremony's records, and the runtime that decodes them.
 aspis-interfaces.workspace = true
 idl-rt.workspace = true
 # Lines of the log with nothing but fixed words and integers.
-aspis-log = { path = "../log" }
+aspis-log = { path = "../log", optional = true }
 # The form of the first administrator's name.
-aspis-names = { path = "../names" }
+aspis-names = { path = "../names", optional = true }
 # The realm's IDs, and the node's authority from its genesis key.
 aspis-object-id = { workspace = true, features = ["authority"] }
 # Dates, which the time service takes.
-aspis-time = { path = "../time" }
+aspis-time = { path = "../time", optional = true }
 # The first tree's records, and its signed root.
-aspis-tree = { path = "../tree" }
+aspis-tree = { path = "../tree", optional = true }
 # The certificates. The enterprise number is an argument here, so never one
 # of the features that give the number for documentation.
-aspis-x509 = { path = "../x509" }
+aspis-x509 = { path = "../x509", optional = true }
 
 [dev-dependencies]
 # The two services that a run talks to. Its tests run the real ones, over

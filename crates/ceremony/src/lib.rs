@@ -22,6 +22,9 @@
 //! - [`world`]: what a run needs from outside, as traits. The ceremony's
 //!   program implements them, and its tests model them.
 //!
+//! Without the feature `run` there are [`disk`], [`hand_over`] and [`code`]
+//! alone, for `cargo xtask found`.
+//!
 //! The records on the disk are `aspis.ceremony.record/1`'s, whose comments
 //! give the format (`interfaces/aspis/ceremony/record/v1.idl`).
 //!
@@ -46,15 +49,22 @@
 
 extern crate alloc;
 
+#[cfg(feature = "run")]
 pub mod certificates;
 pub mod code;
 pub mod disk;
+#[cfg(feature = "run")]
 pub mod genesis;
 pub mod hand_over;
+#[cfg(feature = "run")]
 pub mod ids;
+#[cfg(feature = "run")]
 pub mod numbers;
+#[cfg(feature = "run")]
 pub mod questions;
+#[cfg(feature = "run")]
 pub mod run;
+#[cfg(feature = "run")]
 pub mod world;
 
 /// The types of the records on the disk.
