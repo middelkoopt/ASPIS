@@ -1563,9 +1563,15 @@ impl World {
             // The client of what is owed hasn't started again.
             Step::CloseSession { .. } | Step::EndSessionsAt { .. } if !self.starts => {
                 assert!(self.starting.is_none() && self.ending.is_none());
-                assert!(self.e[i].now.is_none() && !self.e[i].owes.is_empty());
-                let due = |o: &(bool, usize, usize, u16, u64)| self.now >= o.4 + OWED_RETRY_MS;
-                assert!(self.e[i].owes.iter().all(due), "too soon");
+                assert!(self.e[i].now.is_none());
+                let which = match step {
+                    Step::CloseSession { route, .. } => (false, route),
+                    Step::EndSessionsAt { grant, .. } => (true, grant),
+                    _ => unreachable!(),
+                };
+                let owed = self.e[i].owes.iter().find(|o| (o.0, o.1) == which);
+                let since = owed.expect("it had its answer").4;
+                assert!(self.now >= since + OWED_RETRY_MS, "too soon");
                 *self.kinds.entry("owed, and it never started").or_default() += 1;
             }
             // Everything else is part of a start: what the last run's end
@@ -1735,7 +1741,7 @@ impl World {
             Step::CloseSession { route, by, .. } => {
                 let run = self.e[i].duplicates.get(&route).copied();
                 assert_eq!(run, Some(self.e[by].run), "no such duplicate");
-                let last = self.ending != Some(i);
+                let last = self.lets_go(i);
                 let answered = !self.rng.percent(20) || self.quiet;
                 if answered || last {
                     self.e[i].duplicates.remove(&route);
@@ -1753,11 +1759,8 @@ impl World {
                     .map(|p| p.table.contains_key(&number));
                 assert_eq!(there, Some(true), "no such grant");
                 let answered = !self.rng.percent(20) || self.quiet;
-                self.owe(
-                    (true, grant, manager),
-                    i,
-                    !answered && self.ending == Some(i),
-                );
+                let last = self.lets_go(i);
+                self.owe((true, grant, manager), i, !answered && !last);
                 if !answered {
                     return Outcome::NoAnswer;
                 }
@@ -1787,6 +1790,13 @@ impl World {
             }
         }
         Outcome::Done
+    }
+
+    /// Whether an end of `i` that has no answer now is let go, as at its next
+    /// start. Else it is asked again. A start that fails is undone, and that is
+    /// an end.
+    fn lets_go(&self, i: usize) -> bool {
+        self.starting == Some(i) && self.ending != Some(i)
     }
 
     /// Whether the client `i` still owes the end of a grant's sessions, or of

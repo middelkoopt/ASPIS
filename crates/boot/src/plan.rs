@@ -71,10 +71,13 @@
 //! that answers each just in time would hold every start for minutes.
 //!
 //! `end_sessions` and `session_close` can be asked again. One that isn't
-//! answered is **owed**, and is tried once more: after [`OWED_RETRY_MS`],
-//! or before the client's next run if that comes first. After that it is let
-//! go: the client's next end asks again for the same grant, and the
-//! manager's end does it in any case.
+//! answered is **owed**, and is tried again every [`OWED_RETRY_MS`] until it
+//! is answered or the manager ends. A session may hold more than a row of a
+//! table: a realm's root key is open for as long as its client has one (ADR
+//! 0086, rule 11), and the key service may be busy for longer than such a
+//! call may take. **The client's next run is the last chance:** what is owed is
+//! tried once before it, and then let go, since a later call would end the new
+//! run's sessions too. That run's own end asks again for the same grant.
 //!
 //! After a [`Verdict::Reboot`] nothing starts, and a start that is under way
 //! is undone. [`Line::Halted`] says so. The root server then has the node
@@ -232,8 +235,9 @@ pub const REPEAT_MS: u64 = 30_000;
 /// How long `end_sessions` and `session_close` may take, before the
 /// deadline scale.
 pub const END_CALL_MS: u64 = 1_000;
-/// How long after a client's end an `end_sessions` or `session_close` that
-/// wasn't answered is tried again, if the client doesn't start before.
+/// How long after a client's end, and then after each try, an `end_sessions`
+/// or `session_close` that wasn't answered is tried again, if the client
+/// doesn't start before.
 pub const OWED_RETRY_MS: u64 = 10_000;
 /// How long the boot thread waits for the root server's own threads before
 /// it logs a line, and again after each. It never gives up on them: a
@@ -1376,6 +1380,10 @@ struct Live {
     /// The grants and the duplicates whose end is owed, as sets.
     owed_grants: u16,
     owed_duplicates: u16,
+    /// Those of them that were tried again without an answer. They are owed
+    /// once the others were tried too, so that none keeps another waiting.
+    again_grants: u16,
+    again_duplicates: u16,
     /// When what is owed is tried again.
     owed_at: u64,
     /// Of a manager: how long the calls of `asked_for`'s start took, in all.
@@ -1442,6 +1450,8 @@ impl Live {
         to_end: 0,
         owed_grants: 0,
         owed_duplicates: 0,
+        again_grants: 0,
+        again_duplicates: 0,
         owed_at: 0,
         asked_ms: 0,
         asked_for: 0,
@@ -1469,7 +1479,7 @@ impl Live {
 
     /// Whether a call at its last end is still to be made again.
     fn owes(&self) -> bool {
-        self.owed_grants | self.owed_duplicates != 0
+        self.owed_grants | self.owed_duplicates | self.again_grants | self.again_duplicates != 0
     }
 }
 
@@ -2176,21 +2186,25 @@ impl<P: Policy> Plan<P> {
 
     /// `session_close` or `end_sessions`, at an end, or owed from the last.
     fn closed(&mut self, step: Step, i: usize, outcome: Outcome) {
-        // Owed once at the most: the second time it is let go.
-        let owe = outcome != Outcome::Done && self.live[i].state == State::Ending;
+        // At a start it is let go.
+        let failed = outcome != Outcome::Done;
+        let owe = failed && self.live[i].state == State::Ending;
+        let again = failed && !owe && self.starting != Some(i);
         let live = &mut self.live[i];
         match step {
             Step::CloseSession { route, .. } => {
                 set(&mut live.owed_duplicates, route, owe);
-                set(&mut live.closed, route, !owe);
+                set(&mut live.again_duplicates, route, again);
+                set(&mut live.closed, route, !owe && !again);
             }
             Step::EndSessionsAt { grant, .. } => {
                 set(&mut live.owed_grants, grant, owe);
+                set(&mut live.again_grants, grant, again);
                 set(&mut live.to_end, grant, false);
             }
             _ => {}
         }
-        if outcome != Outcome::Done {
+        if failed {
             self.trouble(step, outcome);
         }
     }
@@ -2905,17 +2919,24 @@ impl<P: Policy> Plan<P> {
         })
     }
 
-    /// The next call that the client's last end still owes. Without one it
-    /// owes nothing.
+    /// The next call that the client's last end still owes. Without one, all
+    /// of it was tried: what had no answer is owed once more. At a start it was
+    /// the last time, and nothing is owed.
     fn owed_step(&mut self, client: usize) -> Option<Step> {
-        let live = &self.live[client];
+        let starts = self.starting == Some(client);
+        let live = &mut self.live[client];
+        if starts {
+            live.owed_duplicates |= core::mem::take(&mut live.again_duplicates);
+            live.owed_grants |= core::mem::take(&mut live.again_grants);
+        }
         let (duplicates, grants) = (live.owed_duplicates, live.owed_grants);
         let step = self
             .close_step(client, duplicates)
             .or_else(|| self.end_sessions_step(client, grants));
         if step.is_none() {
             let live = &mut self.live[client];
-            (live.owed_duplicates, live.owed_grants) = (0, 0);
+            live.owed_duplicates = core::mem::take(&mut live.again_duplicates);
+            live.owed_grants = core::mem::take(&mut live.again_grants);
         }
         step
     }
@@ -2923,11 +2944,18 @@ impl<P: Policy> Plan<P> {
     /// The same, of the clients that haven't started again by the time that
     /// it is due. They may never.
     fn owed_again(&mut self, now: u64) -> Option<Step> {
-        (0..self.count).find_map(|i| {
+        for i in 0..self.count {
             let live = &self.live[i];
-            let due = live.owes() && !live.made.job && now >= live.owed_at;
-            due.then(|| self.owed_step(i)).flatten()
-        })
+            if !live.owes() || live.made.job || now < live.owed_at {
+                continue;
+            }
+            let step = self.owed_step(i);
+            if step.is_some() {
+                return step;
+            }
+            self.live[i].owed_at = now.saturating_add(OWED_RETRY_MS);
+        }
+        None
     }
 
     /// How long a call to `manager` for `client` may take: what the client's

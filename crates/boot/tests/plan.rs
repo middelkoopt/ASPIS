@@ -1237,7 +1237,7 @@ fn a_grant_that_cant_be_given_again_is_said_once() {
 }
 
 #[test]
-fn an_unanswered_end_of_sessions_is_owed_and_tried_once_more() {
+fn an_unanswered_end_of_sessions_is_tried_once_before_the_next_run() {
     let mut b = Boot::new(with_an_offer());
     b.go();
     b.ready("store");
@@ -1291,7 +1291,8 @@ fn what_an_ended_client_owes_is_tried_again_though_it_never_starts() {
         e[1] = once(e[1].clone());
         e
     };
-    for answers in [true, false] {
+    // How often neither call has an answer, after the end itself.
+    for misses in [0, 1, 2, 30] {
         let mut b = Boot::new(entries());
         b.go();
         b.ready("store");
@@ -1300,21 +1301,45 @@ fn what_an_ended_client_owes_is_tried_again_though_it_never_starts() {
         b.fault("client");
         b.took();
         b.lines();
-        b.pass(OWED_RETRY_MS - 1);
-        assert!(b.took().is_empty(), "too soon");
-        if answers {
-            b.answer = Box::new(well);
+        for n in 0..=misses {
+            b.pass(OWED_RETRY_MS - 1);
+            assert!(b.took().is_empty(), "too soon");
+            if n == misses {
+                b.answer = Box::new(well);
+            }
+            b.pass(1);
+            assert_eq!(b.took(), [CLOSE, END_SESSIONS], "try {n}");
+            assert_eq!(b.lines().len(), if n == misses { 0 } else { 2 });
         }
-        b.pass(1);
-        assert_eq!(b.took(), [CLOSE, END_SESSIONS]);
-        assert_eq!(b.lines().len(), if answers { 0 } else { 2 });
-        // Then it is let go, answered or not.
+        // Once each has its answer, nothing is owed.
         b.pass(10 * OWED_RETRY_MS);
         assert!(b.took().is_empty() && b.lines().is_empty());
         assert_eq!(b.state("store"), State::Running);
     }
 
-    // A server that ended meanwhile is owed nothing.
+    // One that has its answer isn't asked again with the other.
+    let mut b = Boot::new(entries());
+    b.go();
+    b.ready("store");
+    b.ready("client");
+    b.answer = Box::new(deaf);
+    b.fault("client");
+    b.took();
+    b.answer = Box::new(|s| match s {
+        Step::EndSessionsAt { .. } => Outcome::NoAnswer,
+        s => well(s),
+    });
+    b.pass(OWED_RETRY_MS);
+    assert_eq!(b.took(), [CLOSE, END_SESSIONS]);
+    b.pass(OWED_RETRY_MS);
+    assert_eq!(b.took(), [END_SESSIONS]);
+    // A server that ends meanwhile is owed nothing.
+    b.fault("store");
+    b.took();
+    b.pass(10 * OWED_RETRY_MS);
+    assert!(!b.took().contains(&END_SESSIONS));
+
+    // Nor is one that had ended before.
     let mut b = Boot::new(entries());
     b.go();
     b.ready("store");
