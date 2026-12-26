@@ -51,7 +51,7 @@ Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). Repor
 
 Useful `run` options:
 
-- `--window` shows the screen in a window. `--resolution 1024x768` has GRUB set that video mode first; QEMU's `ramfb` offers 1024×768 at most. The machine then has a USB keyboard, which the firmware reads for the disk's passphrase, and a virtio keyboard and tablet, for ASPIS's own driver. Only test images start that driver so far. With `--show-keys` too, such an image shows [which keys reach ASPIS](#which-keys-reach-aspis-on-a-mac).
+- `--window` shows the screen in a window. `--resolution 1024x768` has GRUB set that video mode first; QEMU's `ramfb` offers 1024×768 at most. The machine then has a USB keyboard, which the firmware reads for the disk's passphrase, and a virtio keyboard and tablet, for ASPIS's own driver. Only test images start that driver so far. With `--show-keys` too, such an image shows [which keys reach ASPIS](#which-keys-reach-aspis-on-a-mac), and with `--show-screen` [what the display server draws](#what-the-display-server-draws).
 - `--args "<kernel arguments>"` passes kernel arguments through GRUB, for example `--args "console.cell=32"` for the 32-pixel console. The grammar is in [grammars/kernel-args.abnf](grammars/kernel-args.abnf).
 - `--config a72-v2|a72-v3|max-v2|max-v3` picks the CPU and GIC version. `--smp`, `--memory` and `--virtualization` set the cores, the memory and EL2 firmware.
 - `--test-build` boots a test build, which runs the in-QEMU tests and exits. `--direct` boots `aspis.efi` straight from the firmware, without GRUB.
@@ -96,6 +96,21 @@ Some keys are expected not to arrive:
 - *Neither read nor tried:* what happens to combinations with Command. Other programs on the Mac may take keys as well.
 
 `cargo xtask boot-test show-keys` boots the same image without a window, and types at it through QEMU's monitor. It shows that ASPIS handles the keys, and says nothing about the Mac.
+
+### What the display server draws
+
+Display SVG, the server that has the screen, is in test images only so far ([0103](docs/decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md), proposed). To look at it:
+
+```text
+cargo xtask run --window --show-screen
+```
+
+1. The kernel's console comes first, as at every start.
+2. After some seconds one picture takes its place. At the top is a teal bar with the words "ASPIS boot test: the window manager's bar", and under it a purple strip where the kernel's title and logo were. Below, the kernel's text stands where it was, on its dark ground, and a green and a red window in orange frames lie over it at the right. A program of the tests draws all but the kernel's text.
+3. **It takes no keys and no clicks yet.** Nothing happens when you type.
+4. Close the window to end it.
+
+If the console stays, or a part of the picture is black, please report it, with the terminal's lines. `cargo xtask boot-test screen` draws the same without a window, and checks the picture.
 
 ### Debugging
 
