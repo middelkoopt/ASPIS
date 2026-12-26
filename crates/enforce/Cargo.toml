@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: 2026 Nicole Roy
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "aspis-enforce"
+description = "What an object's manager does with tokens and permits: it checks who binds, asks the policy decision point, and ends or asks again when the authorization tree changes (ADR 0099; ADR 0085, rule 8)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+# Tests are declared below, not discovered: iCloud's conflict copies, such
+# as "tests/model 2.rs", would otherwise be built as test targets. Declare
+# each new file in tests/ here.
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+# `client`: the policy decision point over a session of `aspis.pdp/1`, and the
+# date from the time service, for a program on ASPIS. Without it the library
+# knows no kernel.
+client = ["dep:aspis-rt", "dep:aspis-session", "dep:aspis-time"]
+
+[dependencies]
+# The trait that this library implements, and the runtime's sessions.
+aspis-call.workspace = true
+# The questions to the policy decision point, and its answers (ADR 0085).
+aspis-authzen = { path = "../authzen" }
+# The tokens (ADR 0099). On one line and without features, as `cargo xtask
+# lint` checks.
+aspis-token = { path = "../token" }
+# Where a principal is in the authorization tree (ADR 0084, rule 1).
+aspis-tree = { path = "../tree" }
+# The type of a token key.
+aspis-crypto = { workspace = true, features = ["composite"] }
+# Only the realm's domain (ADR 0083, rule 3). On one line and without
+# features, as `cargo xtask lint` checks.
+aspis-x509 = { workspace = true }
+aspis-interfaces = { workspace = true, features = ["alloc"] }
+aspis-object-id.workspace = true
+idl-rt = { workspace = true, features = ["alloc", "rpc"] }
+# The feature `client`.
+aspis-rt = { workspace = true, optional = true }
+aspis-session = { workspace = true, optional = true }
+aspis-time = { workspace = true, optional = true }
+
+[dev-dependencies]
+# The capability space under a server's registry.
+aspis-call = { workspace = true, features = ["testing"] }
+# The reader of the policy decision point's requests, for the tests' own.
+aspis-policy = { path = "../policy" }

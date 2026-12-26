@@ -1999,6 +1999,8 @@ fn services_tests() {
                 "-p",
                 "aspis-token",
                 "-p",
+                "aspis-enforce",
+                "-p",
                 "aspis-time",
                 "-p",
                 "aspis-keys",
@@ -3428,9 +3430,10 @@ fn may_test_token(path: &str) -> bool {
 }
 
 /// Manifests that name aspis-token and have the feature `testing` of other
-/// crates: aspis-provider's tests take aspis-seal's (C38). Each must leave
-/// aspis-token without features ([`without_features`]).
-const TOKEN_BESIDE_TESTING: &[&str] = &["crates/provider/Cargo.toml"];
+/// crates: aspis-provider's tests take aspis-seal's (C38), and
+/// aspis-enforce's take aspis-call's (C39a). Each must leave aspis-token
+/// without features ([`without_features`]).
+const TOKEN_BESIDE_TESTING: &[&str] = &["crates/enforce/Cargo.toml", "crates/provider/Cargo.toml"];
 
 /// Whether this manifest is one of [`TOKEN_BESIDE_TESTING`]'s, and turns on
 /// nothing of aspis-token.
@@ -3458,11 +3461,13 @@ fn check_token_testing_users() {
 /// crates: aspis-rpc's tests take aspis-call's and aspis-session's, and the
 /// peer of the boot test runs on aspis-session's (C29); aspis-key-sessions'
 /// (C25), aspis-pdp-check's and aspis-tree-replica's (C32) take
-/// aspis-session's, aspis-token has one of its own (C37a), and
-/// aspis-provider's tests take aspis-seal's (C38). Each must leave aspis-x509
-/// without features ([`without_features`]), but for the number for examples,
-/// which has a list of its own ([`X509_EXAMPLE_USERS`]).
+/// aspis-session's, aspis-token has one of its own (C37a),
+/// aspis-provider's tests take aspis-seal's (C38), and aspis-enforce's take
+/// aspis-call's (C39a). Each must leave aspis-x509 without features
+/// ([`without_features`]), but for the number for examples, which has a list
+/// of its own ([`X509_EXAMPLE_USERS`]).
 const X509_BESIDE_TESTING: &[&str] = &[
+    "crates/enforce/Cargo.toml",
     "crates/key-sessions/Cargo.toml",
     "crates/provider/Cargo.toml",
     "crates/rpc/Cargo.toml",
@@ -3879,6 +3884,8 @@ fn lint() {
         "-p",
         "aspis-token",
         "-p",
+        "aspis-enforce",
+        "-p",
         "aspis-time",
         "-p",
         "aspis-keys",
@@ -4183,8 +4190,8 @@ fn lint() {
     // aspis-ip-server, the IP server's logic (C75), without its own,
     // aspis-network-server, what the network server is beside its engine
     // (C29a), aspis-token, the realm's signed tokens, without its own (C37),
-    // and aspis-version, the version's name, which the kernel shows (ADR
-    // 0101).
+    // aspis-enforce, what a manager does with them (C39a), and aspis-version,
+    // the version's name, which the kernel shows (ADR 0101).
     run_cmd(
         cargo()
             .args(["build", "--locked", "--target", "aarch64-unknown-none"])
@@ -4215,7 +4222,7 @@ fn lint() {
             .args(["-p", "aspis-x509", "-p", "aspis-tree", "-p", "aspis-keys"])
             .args(["-p", "aspis-key-sessions"])
             .args(["-p", "aspis-authzen", "-p", "aspis-authz"])
-            .args(["-p", "aspis-token"])
+            .args(["-p", "aspis-token", "-p", "aspis-enforce"])
             .args(["-p", "aspis-ceremony", "-p", "aspis-registry"])
             .args(["-p", "aspis-provider"])
             .args(["-p", "aspis-node-identity"])
@@ -5690,6 +5697,7 @@ mod tests {
     fn the_stand_in_for_token_signatures_reaches_no_product() {
         let found = manifests_naming("aspis-token", "testing");
         let expected = [
+            "crates/enforce/Cargo.toml",
             "crates/provider/Cargo.toml",
             "crates/token/Cargo.toml",
             "fuzz/gate/Cargo.toml",
@@ -5699,7 +5707,7 @@ mod tests {
             let beside = TOKEN_BESIDE_TESTING.contains(&path.as_str());
             assert_eq!(may_test_token(&path), !beside, "{path}");
         }
-        // The provider's tests sign for real, or not at all.
+        // These crates' tests sign for real, or not at all.
         for path in TOKEN_BESIDE_TESTING {
             let real = fs::read_to_string(root().join(path)).unwrap();
             assert!(names_token_harmlessly(path, &real));

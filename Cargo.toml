@@ -79,6 +79,7 @@ members = [
     "crates/idl-rt",
     "crates/authzen",
     "crates/token",
+    "crates/enforce",
     "crates/policy",
     "crates/call",
     "crates/rpc",

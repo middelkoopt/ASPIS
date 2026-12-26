@@ -302,6 +302,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-enforce"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-authzen",
+ "aspis-call",
+ "aspis-crypto",
+ "aspis-interfaces",
+ "aspis-object-id",
+ "aspis-policy",
+ "aspis-rt",
+ "aspis-session",
+ "aspis-time",
+ "aspis-token",
+ "aspis-tree",
+ "aspis-x509",
+ "idl-rt",
+]
+
+[[package]]
 name = "aspis-entropy"
 version = "1.0.0-beta.1"
 dependencies = [
