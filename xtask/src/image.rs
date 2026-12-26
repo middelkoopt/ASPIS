@@ -101,13 +101,68 @@ fn parse(args: &[String]) -> Result<(Flavor, esp::Boot, u64), String> {
 /// Writes the disk image that boots `images`, with a store partition of
 /// `store` MiB. The ESP's own image, which it is made of, stays beside it.
 pub fn write(out: &Path, images: &Path, boot: &esp::Boot, store: u64) {
-    let esp = out.with_extension("esp.img");
+    write_from(out, &out.with_extension("esp.img"), images, boot, store);
+}
+
+/// The same with the ESP's own image in the file `esp`.
+pub fn write_from(out: &Path, esp: &Path, images: &Path, boot: &esp::Boot, store: u64) {
+    new_esp(esp, images, boot);
+    assemble(out, esp, store).unwrap_or_else(|e| fail(format!("{}: {e}", out.display())));
+}
+
+fn new_esp(esp: &Path, images: &Path, boot: &esp::Boot) {
     let fixed = esp::Fixed {
         epoch: source_date_epoch(),
         first: ALIGN,
     };
-    esp::write(&esp, images, boot, Some(&fixed));
-    assemble(out, &esp, store).unwrap_or_else(|e| fail(format!("{}: {e}", out.display())));
+    esp::write(esp, images, boot, Some(&fixed));
+}
+
+/// Has the disk image `disk` boot `images` from now on. **All of its ESP is
+/// written over,** with zeros too, so nothing is left there of what it booted
+/// before. The rest of the disk stays as it is. The new ESP's own image is
+/// left in the file `esp`.
+pub fn replace_esp(disk: &Path, esp: &Path, images: &Path, boot: &esp::Boot) -> Result<(), String> {
+    new_esp(esp, images, boot);
+    put_esp(disk, esp)
+}
+
+/// Writes the file `esp` over the ESP of `disk`, and reads it back.
+fn put_esp(disk: &Path, esp: &Path) -> Result<(), String> {
+    let place = partition(disk, Guid::EFI_SYSTEM)?;
+    let of = |e: io::Error| format!("the first partition of {}: {e}", disk.display());
+    let from = File::open(esp).map_err(of)?;
+    let len = from.metadata().map_err(of)?.len();
+    let room = place.sectors() * SECTOR_SIZE as u64;
+    if len != room {
+        return Err(format!(
+            "{}: its first partition has {room} octets, and the new one {len}",
+            disk.display()
+        ));
+    }
+    let to = File::options().read(true).write(true).open(disk);
+    let to = to.map_err(of)?;
+    let start = place.first * SECTOR_SIZE as u64;
+    let mut piece = vec![0; MIB as usize];
+    let mut back = piece.clone();
+    let mut each = |go: &mut dyn FnMut(&mut [u8], u64) -> io::Result<()>| {
+        (0..len).step_by(piece.len()).try_for_each(|at| {
+            let n = piece.len().min((len - at) as usize);
+            from.read_exact_at(&mut piece[..n], at)?;
+            go(&mut piece[..n], start + at)
+        })
+    };
+    each(&mut |octets, at| to.write_all_at(octets, at)).map_err(of)?;
+    to.sync_all().map_err(of)?;
+    each(&mut |octets, at| {
+        let back = &mut back[..octets.len()];
+        to.read_exact_at(back, at)?;
+        match back == octets {
+            true => Ok(()),
+            false => Err(io::Error::other("it isn't what was written")),
+        }
+    })
+    .map_err(of)
 }
 
 /// Has the disk image `disk` boot what is in its ESP with `boot`'s arguments
@@ -331,6 +386,39 @@ mod tests {
         };
         assert!(rewrite_esp(&disk, &direct).is_err());
         assert!(fs::read(&disk).unwrap() == after);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Another ESP takes the place of the whole old one, zeros too, and
+    /// nothing else changes.
+    #[test]
+    fn another_esp_leaves_nothing_of_the_old_one() {
+        let dir = std::env::temp_dir().join(format!("aspis-replace-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (esp, disk) = (dir.join("esp.img"), dir.join("aspis.img"));
+        let len = 3 * MIB as usize + 5 * SECTOR_SIZE;
+        for_test(&disk, &vec![0xa5; len], 8);
+        let mut before = fs::read(&disk).unwrap();
+        let place = partition(&disk, Guid::ASPIS_STORE).unwrap();
+        let store = place.first as usize * SECTOR_SIZE;
+        before[store..store + 9].copy_from_slice(b"the store");
+        fs::write(&disk, &before).unwrap();
+
+        // Another size, a sector more or less, is refused first.
+        for other in [len - SECTOR_SIZE, len + SECTOR_SIZE] {
+            fs::write(&esp, vec![1; other]).unwrap();
+            assert!(put_esp(&disk, &esp).is_err());
+            assert!(fs::read(&disk).unwrap() == before);
+        }
+        let mut new = vec![0; len];
+        new[7] = 7;
+        new[len - 1] = 9;
+        fs::write(&esp, &new).unwrap();
+        put_esp(&disk, &esp).unwrap();
+        let place = partition(&disk, Guid::EFI_SYSTEM).unwrap();
+        let start = place.first as usize * SECTOR_SIZE;
+        before[start..start + len].copy_from_slice(&new);
+        assert!(fs::read(&disk).unwrap() == before);
         fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -224,6 +224,11 @@ pub struct Options {
     /// Whoever runs this types: QEMU gets our own input, and what the UART
     /// shows is passed on as it comes, not a line at a time.
     pub ask_passphrase: bool,
+    /// A second virtio disk, which is there already: its file, and its serial
+    /// number. The guest may write to it.
+    pub second: Option<(PathBuf, String)>,
+    /// Whoever started this writes to the UART, by [`Qemu::send`].
+    pub is_talked_to: bool,
     /// Lets a production image with `network-time` have the user network, over
     /// which it asks public time servers. Only the project owner does so, by
     /// hand (the `way_out` module).
@@ -282,6 +287,8 @@ impl Default for Options {
             cut: None,
             ends_by_key: &[],
             ask_passphrase: false,
+            second: None,
+            is_talked_to: false,
             ask_real_servers: false,
         }
     }
@@ -437,8 +444,8 @@ pub fn from_build(ahead: i64) -> i64 {
     }
 }
 
-/// A date for QEMU's `-rtc base=`, in UTC: `2026-12-23T04:05:06`.
-fn rtc_base(seconds: i64) -> String {
+/// A date in UTC, as QEMU's `-rtc base=` takes it: `2026-12-23T04:05:06`.
+pub fn rtc_base(seconds: i64) -> String {
     let (days, rest) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
     let leap = |y: i64| y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
     let (mut year, mut day) = (1970, days);
@@ -478,12 +485,27 @@ fn serial(text: String) -> Result<String, String> {
 /// of the file's full path, whichever link leads there. So a disk has the same
 /// one at each boot, another disk another one, and a copy is another disk.
 pub fn serial_of(disk: &Path) -> io::Result<String> {
-    let full = fs::canonicalize(disk)?;
+    Ok(serial_at(&fs::canonicalize(disk)?))
+}
+
+/// What [`serial_of`] says once there is a disk at `disk`, whose directory is
+/// there already: a disk that is made under another name gets the number of
+/// the name that it will have.
+pub fn serial_to_be(disk: &Path) -> io::Result<String> {
+    let name = disk.file_name().ok_or(io::ErrorKind::InvalidFilename)?;
+    let dir = match disk.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    };
+    Ok(serial_at(&fs::canonicalize(dir)?.join(name)))
+}
+
+fn serial_at(full: &Path) -> String {
     let mut hash = Sha3_256::new();
     hash.update(b"aspis: the serial number of a disk\0");
     hash.update(full.as_os_str().as_encoded_bytes());
     let first = hash.finalize().into_iter().take(8);
-    Ok(first.map(|octet| format!("{octet:02x}")).collect())
+    first.map(|octet| format!("{octet:02x}")).collect()
 }
 
 /// The boot disk's device, for `-device`, when it isn't a USB stick.
@@ -756,7 +778,7 @@ impl Qemu {
 
     /// Sends text to the UART. QEMU may be gone already, which the caller
     /// sees next.
-    fn send(&mut self, text: &str) {
+    pub fn send(&mut self, text: &str) {
         if let Some(input) = &mut self.input {
             let _ = input
                 .write_all(text.as_bytes())
@@ -862,6 +884,11 @@ impl Qemu {
                 Piece::Peer(line) => seen.push_str(&line),
             }
         }
+    }
+
+    /// The line that has no end yet, such as a prompt.
+    pub fn rest(&self) -> &str {
+        &self.rest
     }
 
     /// Waits for the reader to copy QEMU's last lines, once QEMU is gone,
@@ -1111,6 +1138,20 @@ pub fn start(o: &Options) -> Qemu {
                 "virtio-blk-pci,{VIRTIO},drive=scratch-file,serial={SCRATCH_SERIAL},id={SCRATCH_ID}"
             ));
     }
+    if let Some((file, number)) = &o.second {
+        let number = serial(number.clone()).unwrap_or_else(|e| fail(e));
+        // QEMU runs in another directory.
+        let file = std::path::absolute(file).unwrap_or_else(|_| file.clone());
+        cmd.arg("-drive")
+            .arg(format!(
+                "if=none,id=second,format=raw,file={}",
+                file.display()
+            ))
+            .arg("-device")
+            .arg(format!(
+                "virtio-blk-pci,{VIRTIO},drive=second,serial={number}"
+            ));
+    }
     if o.no_reboot {
         cmd.arg("-no-reboot");
     }
@@ -1137,6 +1178,7 @@ pub fn start(o: &Options) -> Qemu {
     }
     cmd.stdin(match o.script.is_empty() {
         _ if o.ask_passphrase => Stdio::inherit(),
+        true if o.is_talked_to => Stdio::piped(),
         true => Stdio::null(),
         false => Stdio::piped(),
     })
@@ -1704,6 +1746,16 @@ mod tests {
         assert_eq!(serial_of(&one).unwrap(), first);
         assert_eq!(serial_of(&link).unwrap(), first);
         assert_ne!(serial_of(&two).unwrap(), first);
+        // Of a disk that isn't there yet, whichever way leads to it.
+        let _ = fs::remove_file(&link);
+        std::os::unix::fs::symlink(&dir, &link).unwrap();
+        let later = dir.join("later.img");
+        let said = serial_to_be(&later).unwrap();
+        assert_eq!(serial_to_be(&link.join("later.img")).unwrap(), said);
+        fs::write(&later, b"a").unwrap();
+        assert_eq!(serial_of(&later).unwrap(), said);
+        assert!(serial_to_be(&dir.join("none").join("later.img")).is_err());
+        assert!(serial_to_be(Path::new("/")).is_err());
 
         let device = |args: &[&str]| {
             let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
