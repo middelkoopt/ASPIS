@@ -857,7 +857,7 @@ $ stcode -u
 
 - It keeps the last 32 of them, and says how many older ones are gone.
 - **It keeps no line that couldn't be read,** and no other words of a command than its options and the names that it worked on. You may have typed a passphrase at the wrong place.
-- A path is written in full, so it means the same wherever you are. You can choose a command there and enter it again, if nothing is missing from it. The value of an option, such as `20` in `-last 20`, isn't kept.
+- A path is written in full, so it means the same wherever you are. You can choose a command there and enter it again, if nothing is missing from it. What stands behind an option isn't kept.
 - **It knows only what this shell has seen.** After a new login, or if the shell ended, it begins anew.
 - Without a date it says how many seconds ago it was.
 
