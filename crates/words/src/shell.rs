@@ -847,10 +847,7 @@ const COMMANDS: &[Command] = &[
         task: Task::Pad,
         does: "Logs you out. The pads and what is in them are gone then.",
         changes: true,
-        calls: &[Call {
-            is_there: false,
-            ..call("aspis.pad/1", &["log_out"])
-        }],
+        calls: &[call("aspis.pad/1", &["log_out"])],
         examples: &["lo"],
         ..COMMAND
     },

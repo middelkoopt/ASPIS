@@ -247,7 +247,7 @@ fn what_waits_for_others() {
     let texts: Vec<_> = texts.into_iter().collect();
     assert_eq!(texts, [("pst", "aspis.status/1")]);
     let calls: Vec<_> = calls.into_iter().collect();
-    assert_eq!(calls, [("lo", "aspis.pad/1"), ("pst", "aspis.status/1")]);
+    assert_eq!(calls, [("pst", "aspis.status/1")]);
     let through: Vec<&str> = through.iter().map(|(command, _)| *command).collect();
     assert_eq!(
         through,
