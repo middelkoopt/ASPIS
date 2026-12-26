@@ -4,7 +4,7 @@
 # 0020. The realm as its own certificate authority, with hybrid post-quantum certificates
 
 - **Status:** Accepted
-- **Date:** 2026-11-24, updated 2026-12-24
+- **Date:** 2026-11-24, updated 2026-12-26
 
 ## Context
 
@@ -34,7 +34,7 @@ Facts this decision relies on (details and sources in the [design note](../desig
 
 1. **Each realm runs its own CA hierarchy.**
    - **An offline root.** It signs only intermediate certificates, cross-certificates, the tree-signing key's certificate and its CRL, in a ceremony. Its key is used for nothing else, and is distinct from the realm's tree-signing and federation keys.
-   - **The tree-signing key's certificate** can issue nothing (`cA` is false) and is good for one purpose, signing the authorization tree's roots ([0016](0016-authorization-sparse-merkle-tree.md), rule 4). So a node trusts that key through its one anchor.
+   - **The tree-signing key's certificate** can issue nothing (`cA` is false) and is good for one purpose, signing the authorization tree's roots ([0016](0016-authorization-sparse-merkle-tree.md), rule 4). So a node trusts that key through its one anchor. It reads the certificate and the root's CRL from the authorization service, and checks both itself ([0091](0091-the-authorization-service-and-signed-roots.md), rule 5, proposed).
    - **One intermediate per purpose**, each with its own key:
      - the **RPC CA** certifies nodes and workloads, named by URI;
      - the **HTTPS CA** certifies servers in the realm's DNS domain, named by DNS name.
@@ -74,7 +74,7 @@ Facts this decision relies on (details and sources in the [design note](../desig
      - A peer from another realm is checked against that realm's signed roots (0016, rule 8).
      - When a new root revokes a certificate, the connections that use it close.
      - Revoking a principal's branch or a CA's branch revokes every certificate under it.
-     - A tree can't revoke the key that signs it. So the root's CRL revokes the tree-signing key's certificate, inside ASPIS too.
+     - A tree can't revoke the key that signs it. So the root's CRL revokes the tree-signing key's certificate, inside ASPIS too. Every reader of the tree checks that CRL when its number goes up. A CRL or a certificate that a node has accepted doesn't stop it by ending. One that it never saw is refused once it has ended.
    - **Outside ASPIS:**
      - the root publishes a CRL, generated from the tree, covering intermediates and cross-certificates, and the tree-signing key's certificate;
      - end-entity certificates rely on expiry;
@@ -96,6 +96,7 @@ Facts this decision relies on (details and sources in the [design note](../desig
    - The realm publishes every CA certificate issued for an intermediate: its root's, and each import or cross-certificate. The intermediate's AIA `caIssuers` URL serves them as one certs-only CMS bundle, so path builders find every path (RFC 4158).
    - A TLS endpoint sends the chain that leads to an anchor its peer trusts. It chooses that chain from the peer's trust anchors (`draft-ietf-tls-trust-anchor-ids`), from the peer's realm, or by configuration.
    - Re-keying an intermediate produces a new CSR, and signers certify the new key. Intermediates overlap their successors, so no path lapses.
+   - The authorization service gives the root's certificate, the tree-signing key's certificate and the root's CRL to every node of the realm.
 10. **ASPIS realms cross-certify one another.**
     - Suppose realm A's policy accepts realm B for RPC through an ASPIS-native federation ([0017](0017-openid-federation-membership.md)). A's root then issues a cross-certificate for B's RPC CA, from the CSR in B's federation metadata. The cross-certificate is limited to B's trust domain, with path length 0.
     - For every certificate of a realm, a node trusts one anchor, its own realm's root. It validates nodes from other realms through these cross-certificates. The public roots that vouch for public time servers count for those servers' names alone ([0088](0088-time-on-a-node-and-between-nodes.md), rule 11, proposed).
