@@ -35,7 +35,11 @@ use aspis_rt::heap::{
     crossing::{Crossing, Sizes},
 };
 use aspis_svg::{Attribute, Console, Tools};
-use fuzz_alloc::{Bounded, Heap, Within, live, peak, reset_peak, within};
+use fuzz_alloc::{
+    Bounded, Heap, Within,
+    mine::{live, peak, reset_peak},
+    within,
+};
 use klog::{
     Level,
     screen::{Item, OnScreen},

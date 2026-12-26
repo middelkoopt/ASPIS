@@ -16,7 +16,10 @@ use aspis_svg::{
     Step, Surfaces, Tools,
     limits::{CLASSES, ELEMENTS, PIECES, PIECES_OF_ONE, RULES, TEXT, TEXT_OF_ONE},
 };
-use fuzz_alloc::{Bounded, held, peak_held, reset_peak};
+use fuzz_alloc::{
+    Bounded,
+    mine::{held, peak_held, reset_peak},
+};
 
 #[allow(clippy::duplicate_mod)]
 #[path = "../../../crates/svg/tests/common/mod.rs"]
@@ -130,7 +133,6 @@ fn a_path(pieces: usize) -> Vec<Segment> {
     path
 }
 
-/// One test, since what is counted is everybody's.
 #[test]
 fn a_document_takes_no_more_than_it_says() {
     // The three atlases are the test's.

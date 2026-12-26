@@ -3,8 +3,8 @@
 
 //! What `aspis-ceremony` allocates (C35): when it reads its disk, which
 //! anybody can have written, and in whole runs, for its program's heap. It is
-//! here for the counting allocator. It is one test in a program of its own,
-//! since the count is the whole program's.
+//! here for the counting allocator, and counts the test's own thread
+//! ([`fuzz_alloc::mine`]).
 //!
 //! What the models of a node allocate isn't a run's. Nor is the message of a
 //! call, which the program writes: the one of `found` has the genesis once
@@ -61,10 +61,10 @@ fn reading(area: Area, length: u32, body: &[u8]) -> (Option<DiskError<Infallible
     let octets = [&head.concat()[..], body].concat();
     let at = area.first() as usize * SECTOR;
     disk.0[at..at + octets.len()].copy_from_slice(&octets);
-    fuzz_alloc::reset_peak();
-    let base = fuzz_alloc::live();
+    fuzz_alloc::mine::reset_peak();
+    let base = fuzz_alloc::mine::live();
     let found = read(&mut disk, area);
-    let peak = fuzz_alloc::peak().saturating_sub(base);
+    let peak = fuzz_alloc::mine::peak().saturating_sub(base);
     (found.err(), peak)
 }
 
@@ -135,23 +135,23 @@ fn stack_now() -> usize {
 
 impl Meter for Counts {
     fn begins(&self) {
-        self.others.set(fuzz_alloc::live());
+        self.others.set(fuzz_alloc::mine::live());
         self.stack.set(stack_now());
-        fuzz_alloc::reset_peak();
+        fuzz_alloc::mine::reset_peak();
     }
 
     fn leaves(&self) {
-        let own = fuzz_alloc::peak().saturating_sub(self.others.get());
+        let own = fuzz_alloc::mine::peak().saturating_sub(self.others.get());
         self.most.set(self.most.get().max(own));
         let depth = self.stack.get().saturating_sub(stack_now());
         self.depth.set(self.depth.get().max(depth));
-        self.before.set(fuzz_alloc::live());
+        self.before.set(fuzz_alloc::mine::live());
     }
 
     fn is_back(&self, given: usize) {
-        let others = self.others.get() + fuzz_alloc::live() - self.before.get() - given;
+        let others = self.others.get() + fuzz_alloc::mine::live() - self.before.get() - given;
         self.others.set(others);
-        fuzz_alloc::reset_peak();
+        fuzz_alloc::mine::reset_peak();
     }
 }
 

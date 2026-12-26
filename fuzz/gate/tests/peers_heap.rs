@@ -5,9 +5,9 @@
 //! once by peers that don't mean well, over real TLS and with its calls, and
 //! whether [`HEAP`] is enough for it (C29). A full heap ends the process.
 //!
-//! It is its own test binary, with one test, so no other test's allocations
-//! are counted. Only what the engine allocates counts: the model network,
-//! which is `crates/rpc`'s own, says when it calls into the engine.
+//! It counts the test's own thread ([`fuzz_alloc::mine`]), and there only what
+//! the engine allocates: the model network, which is `crates/rpc`'s own, says
+//! when it calls into the engine.
 //!
 //! **It counts twice:** the octets that were asked for, and what they take in
 //! the process's own allocator, which puts a header before each block and
@@ -78,12 +78,12 @@ fn counter() -> (Arc<Mutex<Count>>, Calls) {
             return;
         }
         let mut c = of.lock().unwrap();
-        let now = [fuzz_alloc::live(), fuzz_alloc::held()];
+        let now = [fuzz_alloc::mine::live(), fuzz_alloc::mine::held()];
         if before {
             c.before = now;
-            fuzz_alloc::reset_peak();
+            fuzz_alloc::mine::reset_peak();
         } else {
-            let peak = [fuzz_alloc::peak(), fuzz_alloc::peak_held()];
+            let peak = [fuzz_alloc::mine::peak(), fuzz_alloc::mine::peak_held()];
             for i in 0..2 {
                 c.peak[i] = c.peak[i].max(c.live[i] + peak[i] - c.before[i]);
                 c.live[i] = c.live[i] + now[i] - c.before[i];

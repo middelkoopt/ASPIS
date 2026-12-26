@@ -234,11 +234,11 @@ fn the_oracles_judge_their_targets_longest_inputs() {
                 let judge = || {
                     g.matches_constrained(g.rule(rule).unwrap(), &input, &abnf::Context::default())
                 };
-                fuzz_alloc::reset_peak();
-                let base = fuzz_alloc::live();
+                fuzz_alloc::mine::reset_peak();
+                let base = fuzz_alloc::mine::live();
                 let mut got = None;
                 let first = cost::once(|| got = Some(judge()));
-                let peak = fuzz_alloc::peak().saturating_sub(base);
+                let peak = fuzz_alloc::mine::peak().saturating_sub(base);
                 eprintln!(
                     "{what}, {want}: {:.0} ms of {}, peak {:.1} MiB",
                     first * 1e3,

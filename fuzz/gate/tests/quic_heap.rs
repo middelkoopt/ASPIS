@@ -5,13 +5,11 @@
 //! smallest pieces that a peer can send (C29). The network server's heap is
 //! set from these numbers, so a change that raises them fails here first.
 //!
-//! It is its own test binary, whose tests take turns, so no other test's
-//! allocations are counted. TLS's keys aren't: `fuzz/quinn-oracle`'s `heap` measures
-//! those.
-
-use std::sync::{Mutex, MutexGuard};
+//! Each test counts what its own thread allocates ([`fuzz_alloc::mine`]). TLS's
+//! keys aren't counted: `fuzz/quinn-oracle`'s `heap` measures those.
 
 use aspis_quic::config::{self, CONNECTION_WINDOW, STREAM_WINDOW, STREAMS_BOTH_WAYS};
+use fuzz_alloc::mine;
 use fuzz_gate::quic_targets::{Space, World, setting, step, stream_frame, varint};
 
 #[global_allocator]
@@ -135,22 +133,16 @@ fn fill_and_read(world: &mut World, fin: bool) {
     }
 }
 
-static TURN: Mutex<()> = Mutex::new(());
-
-fn turn() -> MutexGuard<'static, ()> {
-    TURN.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// `stays` and `most` are what was measured in December 2026, and about a
 /// tenth.
 fn measure(name: &str, stays: usize, most: usize, fill: &dyn Fn(&mut World)) {
-    let before = fuzz_alloc::live();
-    fuzz_alloc::reset_peak();
+    let before = mine::live();
+    mine::reset_peak();
     let mut world = world();
     fill(&mut world);
     assert!(world.is_open(), "{name}: {:?}", world.kinds);
-    let live = fuzz_alloc::live() - before;
-    let peak = fuzz_alloc::peak() - before;
+    let live = mine::live() - before;
+    let peak = mine::peak() - before;
     let kept = world.stats().reassembly;
     eprintln!(
         "{name}: {} KiB, at most {} KiB; {} pieces, {} wasted, {} copied in {} times",
@@ -168,7 +160,6 @@ fn measure(name: &str, stays: usize, most: usize, fill: &dyn Fn(&mut World)) {
 
 #[test]
 fn a_connection_with_full_windows() {
-    let _turn = turn();
     // Whatever is made once for each process.
     drop(world());
     measure("idle", 10, 16, &|_| {});
@@ -232,7 +223,8 @@ fn a_connection_with_full_windows() {
 /// what it remembers began again at. A thousand of its records took 192 KiB.
 #[test]
 fn what_is_never_acknowledged_is_bounded() {
-    let _turn = turn();
+    // As above.
+    drop(world());
     let ping = [1, 0, 0, 0];
     measure("PINGs alone", 20, 22, &|world| {
         (0..20_000).for_each(|_| world.frames(Space::Data, &ping));
@@ -284,7 +276,6 @@ fn send_small(world: &mut World, count: usize) -> Vec<u32> {
 /// round trip.
 #[test]
 fn a_peer_that_acknowledges_the_oldest_alone_gets_few_probes() {
-    let _turn = turn();
     for wait in [1_u16, 40, 512, 5000] {
         let mut world = world();
         let numbers = send_small(&mut world, 400);
@@ -307,7 +298,6 @@ fn a_peer_that_acknowledges_the_oldest_alone_gets_few_probes() {
 /// they are. A peer that means well makes about 55 (`crates/quic`'s tests).
 #[test]
 fn too_many_gaps_end_the_connection() {
-    let _turn = turn();
     for streams in [1, 8, STREAMS] {
         let mut taken = world();
         send_alone(&mut taken, gaps(streams, 512));
@@ -329,7 +319,6 @@ fn too_many_gaps_end_the_connection() {
 /// a way over; these are the worst that are known.
 #[test]
 fn compacting_is_rare() {
-    let _turn = turn();
     let measure = |name, most: u64, fill: &dyn Fn(&mut World)| {
         let mut world = world();
         fill(&mut world);

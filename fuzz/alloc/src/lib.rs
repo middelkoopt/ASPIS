@@ -17,6 +17,10 @@
 //! `unsafe` here only forwards to the system allocator. It also counts
 //! the peak, which `fuzz-gate measure` reads to set each target's limit.
 //!
+//! **A test that judges how much it takes itself counts in [`mine`],** which has
+//! the calling thread's blocks alone. The other counts are the whole
+//! process's, with those of the test runner's threads.
+//!
 //! [`Within`] is for a test that runs a program's logic in heaps of the sizes
 //! that the program has.
 
@@ -96,12 +100,89 @@ impl<A> Bounded<A> {
             let size = takes(layout);
             let before = HELD.fetch_add(size, Ordering::Relaxed);
             PEAK_HELD.fetch_max(before.saturating_add(size), Ordering::Relaxed);
+            mine::HELD.with(|c| c.add(size));
         }
     }
 
     fn give_back(&self, layout: Layout) {
         if let Some(takes) = self.takes {
             HELD.fetch_sub(takes(layout), Ordering::Relaxed);
+            mine::HELD.with(|c| c.sub(takes(layout)));
+        }
+    }
+}
+
+/// `size` bytes fewer are live, in both counts.
+fn less(size: usize) {
+    LIVE.fetch_sub(size, Ordering::Relaxed);
+    mine::LIVE.with(|c| c.sub(size));
+}
+
+/// The same counts of the calling thread alone: what it asked for, less what it
+/// gave back. A test that holds itself to a number takes these, since the test
+/// runner's threads allocate whenever they like, a finished test's too.
+///
+/// **Only a difference between two of them means anything.** They begin at
+/// [`mine::START`], so that a thread can give back what another one asked for.
+pub mod mine {
+    use std::cell::Cell;
+
+    /// Where the counts of each thread begin.
+    pub const START: usize = 1 << 48;
+
+    pub(crate) struct Count {
+        now: Cell<usize>,
+        most: Cell<usize>,
+    }
+
+    impl Count {
+        const fn new() -> Self {
+            Count {
+                now: Cell::new(START),
+                most: Cell::new(START),
+            }
+        }
+
+        // Without a check: a panic here would allocate.
+        pub(crate) fn add(&self, size: usize) {
+            self.now.set(self.now.get().wrapping_add(size));
+            self.most.set(self.most.get().max(self.now.get()));
+        }
+
+        pub(crate) fn sub(&self, size: usize) {
+            self.now.set(self.now.get().wrapping_sub(size));
+        }
+    }
+
+    thread_local! {
+        pub(crate) static LIVE: Count = const { Count::new() };
+        pub(crate) static HELD: Count = const { Count::new() };
+    }
+
+    /// As [`crate::live`].
+    pub fn live() -> usize {
+        LIVE.with(|c| c.now.get())
+    }
+
+    /// As [`crate::peak`].
+    pub fn peak() -> usize {
+        LIVE.with(|c| c.most.get())
+    }
+
+    /// As [`crate::held`].
+    pub fn held() -> usize {
+        HELD.with(|c| c.now.get())
+    }
+
+    /// As [`crate::peak_held`].
+    pub fn peak_held() -> usize {
+        HELD.with(|c| c.most.get())
+    }
+
+    /// As [`crate::reset_peak`].
+    pub fn reset_peak() {
+        for count in [&LIVE, &HELD] {
+            count.with(|c| c.most.set(c.now.get()));
         }
     }
 }
@@ -167,6 +248,7 @@ impl<A> Bounded<A> {
             self.abort(before, size);
         }
         PEAK.fetch_max(before.saturating_add(size), Ordering::Relaxed);
+        mine::LIVE.with(|c| c.add(size));
     }
 
     #[cold]
@@ -198,7 +280,7 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Bounded<A> {
         // `GlobalAlloc::alloc` requires of it.
         let p = unsafe { self.from.alloc(layout) };
         if p.is_null() {
-            LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
+            less(layout.size());
         } else {
             self.hold(layout);
         }
@@ -210,7 +292,7 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Bounded<A> {
         // SAFETY: as for `alloc`.
         let p = unsafe { self.from.alloc_zeroed(layout) };
         if p.is_null() {
-            LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
+            less(layout.size());
         } else {
             self.hold(layout);
         }
@@ -221,7 +303,7 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Bounded<A> {
         // SAFETY: the caller allocated `ptr` with `layout` through this
         // allocator, which got it from `from` with the same layout.
         unsafe { self.from.dealloc(ptr, layout) };
-        LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
+        less(layout.size());
         self.give_back(layout);
     }
 
@@ -245,10 +327,10 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for Bounded<A> {
         if p.is_null() {
             // The old block is still allocated: undo the reservation.
             if new_size > old {
-                LIVE.fetch_sub(new_size - old, Ordering::Relaxed);
+                less(new_size - old);
             }
         } else if new_size < old {
-            LIVE.fetch_sub(old - new_size, Ordering::Relaxed);
+            less(old - new_size);
         }
         p
     }
@@ -338,6 +420,7 @@ mod tests {
         assert_eq!(Bounded::unlimited().limit, usize::MAX);
     }
 
+    /// One test, since the first counts are everybody's.
     #[test]
     fn it_counts_as_another_allocator_does() {
         let bounded = Bounded::as_in(|l| l.size() + 16);
@@ -353,6 +436,33 @@ mod tests {
             assert_eq!(peak_held(), 56);
             bounded.dealloc(p, layout(40));
         }
+        assert_eq!((held(), live()), (0, 0));
+
+        // A thread's own counts have nothing of another's, but for what it gives
+        // back.
+        mine::reset_peak();
+        let own = || [mine::live(), mine::peak(), mine::held(), mine::peak_held()];
+        let before = own();
+        let of_another = || {
+            // SAFETY: as above. The first one is freed below.
+            unsafe {
+                let p = bounded.alloc(layout(1_000));
+                bounded.dealloc(bounded.alloc(layout(5_000)), layout(5_000));
+                p.expose_provenance()
+            }
+        };
+        let theirs = std::thread::scope(|s| s.spawn(of_another).join().unwrap());
+        assert_eq!((live(), held()), (1_000, 1_016));
+        assert_eq!(own(), before);
+        // SAFETY: as above, and nobody else has the first one any more.
+        unsafe {
+            let p = bounded.alloc(layout(100));
+            assert_eq!(own(), [100, 100, 116, 116].map(|n| mine::START + n));
+            bounded.dealloc(p, layout(100));
+            bounded.dealloc(std::ptr::with_exposed_provenance_mut(theirs), layout(1_000));
+        }
+        let now = [-1_000, 100, -1_016, 116].map(|n| mine::START.wrapping_add_signed(n));
+        assert_eq!(own(), now);
         assert_eq!((held(), live()), (0, 0));
     }
 

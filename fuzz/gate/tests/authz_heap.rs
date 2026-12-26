@@ -22,7 +22,10 @@ use aspis_interfaces::aspis::authz::v1::methods::submit;
 use aspis_object_id::ObjectId;
 use aspis_tree::root::Date;
 use aspis_x509::EnterpriseNumber;
-use fuzz_alloc::{Bounded, live, peak, reset_peak};
+use fuzz_alloc::{
+    Bounded,
+    mine::{live, peak, reset_peak},
+};
 use idl_rt::view::{Bytes, Seq, Unknown};
 
 #[allow(clippy::duplicate_mod)]
