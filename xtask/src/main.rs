@@ -118,6 +118,10 @@
 //!                         the host repeats one. Everything pressed is logged,
 //!                         so type no passphrase. CONTRIBUTING.md says what to
 //!                         press. No time limit unless --timeout gives one
+//! --show-screen           with --window: boot a test image with Display SVG,
+//!                         whose window manager is a stand-in: a bar, two
+//!                         windows and the kernel's log. It takes no keys. No
+//!                         time limit unless --timeout gives one
 //! --ask-passphrase        the terminal is the node's serial line, so that you
 //!                         can type the disk's passphrase; Ctrl-C ends the
 //!                         run, and there is no time limit unless --timeout
@@ -274,6 +278,9 @@ fn main() {
             build(opts.flavor);
             if opts.show_keys {
                 boot_test::show_keys(&mut opts);
+            }
+            if opts.show_screen {
+                boot_test::show_screen(&mut opts);
             }
             phrase::prepare(&mut opts).unwrap_or_else(|e| fail(e));
             let code = qemu::run(&opts);

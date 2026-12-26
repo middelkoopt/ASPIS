@@ -156,6 +156,9 @@ pub struct Options {
     /// Boot the test image that shows each key that arrives
     /// (`boot_test::show_keys`), for a person at the window.
     pub show_keys: bool,
+    /// Boot the test image whose window manager is a stand-in with a picture of
+    /// its own (`boot_test::show_screen`), for a person at the window.
+    pub show_screen: bool,
     /// Boot a whole disk image, with a partition table and an empty store
     /// partition of so many MiB (the `image` module), not the ESP alone.
     pub gpt: Option<u64>,
@@ -259,6 +262,7 @@ impl Default for Options {
             window: false,
             keyboards: false,
             show_keys: false,
+            show_screen: false,
             gpt: None,
             disk: None,
             usb: false,
@@ -330,6 +334,7 @@ impl Options {
                 }
                 "--window" => o.window = true,
                 "--show-keys" => o.show_keys = true,
+                "--show-screen" => o.show_screen = true,
                 "--ask-passphrase" => o.ask_passphrase = true,
                 // `--store-size` implies `--gpt`, whichever comes first.
                 "--gpt" => {
@@ -371,25 +376,32 @@ impl Options {
                 }
             }
         }
-        if o.show_keys {
+        for (shows, what, run) in [
+            (o.show_keys, "--show-keys", "show-keys"),
+            (o.show_screen, "--show-screen", "screen"),
+        ] {
+            if !shows {
+                continue;
+            }
             if !o.window {
-                return Err(
-                    "--show-keys is for a person at the window, so it needs --window; without \
-                     one there is the boot test's run, `cargo xtask boot-test show-keys`"
-                        .into(),
-                );
+                return Err(format!(
+                    "{what} is for a person at the window, so it needs --window; without one \
+                     there is the boot test's run, `cargo xtask boot-test {run}`"
+                ));
             }
             for (given, name) in [
                 (o.disk.is_some(), "--disk"),
                 (o.images.is_some(), "--images"),
+                (o.show_keys && o.show_screen, "--show-screen"),
             ] {
                 if given {
                     return Err(format!(
-                        "--show-keys boots an image of its own, so it can't take {name}"
+                        "{what} boots an image of its own, so it can't take {name}"
                     ));
                 }
             }
-            // It logs what is typed, so it is a test build.
+            // The first logs what is typed, and the second takes keys from a
+            // stand-in, so both are test builds.
             o.flavor = Flavor::Test;
         }
         if o.gdb.is_some() {
@@ -1723,6 +1735,31 @@ mod tests {
             ("--show-keys", "needs --window"),
             ("--show-keys --window --disk a.img", "can't take --disk"),
             ("--images a --window --show-keys", "can't take --images"),
+        ] {
+            let e = parse(args).unwrap_err();
+            assert!(e.contains(why), "{args}: {e}");
+        }
+    }
+
+    /// So is the one with the picture.
+    #[test]
+    fn the_screen_is_shown_in_a_window_alone() {
+        let parse = |s: &str| {
+            let args: Vec<String> = s.split_whitespace().map(String::from).collect();
+            Options::try_parse(&args)
+        };
+        let o = parse("--show-screen --window").unwrap();
+        assert!(o.show_screen && !o.show_keys && o.window && o.flavor == Flavor::Test);
+        assert!(!parse("--window").unwrap().show_screen);
+        for (args, why) in [
+            ("--show-screen", "needs --window"),
+            ("--show-screen", "boot-test screen`"),
+            ("--show-screen --window --disk a.img", "can't take --disk"),
+            ("--images a --window --show-screen", "can't take --images"),
+            (
+                "--show-keys --window --show-screen",
+                "can't take --show-screen",
+            ),
         ] {
             let e = parse(args).unwrap_err();
             assert!(e.contains(why), "{args}: {e}");

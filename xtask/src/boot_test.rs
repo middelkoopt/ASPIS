@@ -8910,7 +8910,17 @@ pub fn show_keys_image() -> Vec<u8> {
 /// Has a `cargo xtask run` boot that image, after a test build. The machine is
 /// the run's own, and there is no limit but the one that was asked for.
 pub fn show_keys(o: &mut qemu::Options) {
-    let images = Images::InputShow;
+    show(o, Images::InputShow);
+}
+
+/// The same with the picture that the run `screen` judges, on the screen that it
+/// is made for.
+pub fn show_screen(o: &mut qemu::Options) {
+    show(o, Images::Screen);
+    o.resolution = Some("1024x768".into());
+}
+
+fn show(o: &mut qemu::Options, images: Images) {
     make(images, &images.build());
     o.images = Some(out().join(images.name()));
     o.args = format!("test.boot {}", o.args).trim_end().into();
