@@ -17,7 +17,8 @@
 //! `tools/boot-manifest/src/test_names.rs` (C23b): [`kept`], whose changes are
 //! those of [`script`], and [`lives`] beside it; [`full`], which is another
 //! manager of the store too; and [`before`], which comes before the node's
-//! authority.
+//! authority. [`trusted`] is in those of `test_people.rs`, beside people who
+//! show tokens (C39a).
 
 pub mod a;
 pub mod b;
@@ -27,6 +28,7 @@ pub mod full;
 pub mod kept;
 pub mod lives;
 pub mod script;
+pub mod trusted;
 
 use aspis_interfaces::aspis::{
     collection::v1::{self as collection, methods as listing},

@@ -72,6 +72,8 @@
 //!   decision point, with a client that signs them (C39a).
 //! - [`Table::Node`]: the node manager and all that it asks, with a client that
 //!   is two people (`crate::test_node`; C39a).
+//! - [`Table::NamesPeople`] and [`Table::NamesPeopleSlow`]: the name service
+//!   that checks people, with all that it asks (`crate::test_people`; C39a).
 //! - [`Table::Keys`], [`Table::KeysPurposes`], [`Table::KeysWait`] and
 //!   [`Table::KeysRoot`]: the key service with the storage server, the entropy
 //!   service and its clients (`crate::test_keys`).
@@ -126,7 +128,8 @@ use crate::table::{
 };
 use crate::{
     test_authz, test_chain, test_devices, test_display, test_input, test_keys, test_names,
-    test_net, test_node, test_nts, test_pdp, test_rpc, test_screen, test_store, test_time,
+    test_net, test_node, test_nts, test_pdp, test_people, test_rpc, test_screen, test_store,
+    test_time,
 };
 
 /// The program's name in the image.
@@ -194,6 +197,8 @@ pub enum Table {
     PdpProduction,
     Enforce,
     Node,
+    NamesPeople,
+    NamesPeopleSlow,
     Net,
     Nts,
     NtsKept,
@@ -226,7 +231,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 67] = [
+    pub const ALL: [Table; 69] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -271,6 +276,8 @@ impl Table {
         Table::PdpProduction,
         Table::Enforce,
         Table::Node,
+        Table::NamesPeople,
+        Table::NamesPeopleSlow,
         Table::Net,
         Table::Nts,
         Table::NtsKept,
@@ -342,6 +349,8 @@ impl Table {
             Table::PdpProduction => "pdp-production",
             Table::Enforce => "enforce",
             Table::Node => "node",
+            Table::NamesPeople => "names-people",
+            Table::NamesPeopleSlow => "names-people-slow",
             Table::Net => "net",
             Table::Nts => "nts",
             Table::NtsKept => "nts-kept",
@@ -413,6 +422,7 @@ impl Table {
             Table::PdpProduction => test_pdp::production_clients(),
             Table::Enforce => test_pdp::enforce_clients(),
             Table::Node => test_node::clients(),
+            Table::NamesPeople | Table::NamesPeopleSlow => test_people::clients(),
             Table::PdpSizes => test_pdp::sizes_clients(),
             Table::PdpEnds | Table::PdpLimits | Table::PdpTimes => Vec::new(),
             Table::Net => test_net::clients(),
@@ -514,6 +524,8 @@ impl Table {
             Table::PdpProduction => test_pdp::production(),
             Table::Enforce => test_pdp::enforce(),
             Table::Node => test_node::table(),
+            Table::NamesPeople => test_people::table(test_people::FASTER),
+            Table::NamesPeopleSlow => test_people::table(test_people::AS_PRODUCTION),
             Table::Net => test_net::table(),
             Table::Nts => test_nts::table(),
             Table::NtsKept => test_nts::kept_table(),
@@ -616,6 +628,8 @@ impl Table {
             | Table::PdpProduction
             | Table::Enforce
             | Table::Node
+            | Table::NamesPeople
+            | Table::NamesPeopleSlow
             | Table::Net
             | Table::Nts
             | Table::NtsKept

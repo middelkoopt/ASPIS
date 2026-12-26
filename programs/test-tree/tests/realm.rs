@@ -261,3 +261,14 @@ fn each_run_has_papers_of_its_own() {
     assert_ne!(one.tree, two.tree);
     assert!(Papers::signed(&keys, i64::MIN, 1).is_err());
 }
+
+/// The boot test of the name service has directories of the founder's
+/// authority, which its table says in hexadecimal (C39a).
+#[test]
+fn the_founders_authority_is_in_the_boot_tests_table() {
+    let authority = founded::founder().unwrap().authority().octets();
+    let digits: String = authority.iter().map(|o| format!("{o:02x}")).collect();
+    let table = include_str!("../../../tools/boot-manifest/src/test_people.rs");
+    let row = format!("pub const FOUNDER: &str = \"{digits}\";");
+    assert!(table.contains(&row), "{row}");
+}

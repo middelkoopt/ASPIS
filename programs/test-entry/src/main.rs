@@ -431,6 +431,7 @@ fn main(start: &mut Start<'_>) -> u64 {
         b"names/full" => names::full::run(p),
         b"names/kept" => names::kept::run(p),
         b"names/lives" => names::lives::run(p),
+        b"names/trusted" => names::trusted::run(p),
         b"narrow" => narrow::run(p),
         b"never" => never::run(p),
         b"objects" => objects::run(p),
@@ -446,6 +447,8 @@ fn main(start: &mut Start<'_>) -> u64 {
         b"pdp/p-asks" => pdp::p_asks::run(p),
         #[cfg(feature = "enforce")]
         b"pdp/p-buys" => pdp::p_buys::run(p),
+        #[cfg(feature = "enforce")]
+        b"pdp/p-names" => pdp::p_names::run(p),
         #[cfg(feature = "enforce")]
         b"pdp/p-people" => pdp::p_people::run(p),
         b"pdp/p-restores" => pdp::p_restores::run(p),

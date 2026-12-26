@@ -183,6 +183,11 @@ enum Images {
     Enforce,
     /// People who use a node through the node manager (C39a).
     Node,
+    /// The name service that checks people, with all that it asks, and its
+    /// clients (C39a).
+    NamesPeople,
+    /// The same with the share that a production image would give it.
+    NamesPeopleSlow,
     /// The IP server, what it needs, and its clients (C75).
     Net,
     /// A node without a clock, and `network-time`, which asks the tests' time
@@ -291,6 +296,8 @@ impl Images {
             | Images::Enforce
             | Images::Chain
             | Images::Node
+            | Images::NamesPeople
+            | Images::NamesPeopleSlow
             | Images::Screen
             | Images::ScreenMemory
                 if when == When::Change =>
@@ -323,6 +330,8 @@ impl Images {
             | Images::KeysRoot
             | Images::Chain
             | Images::Node
+            | Images::NamesPeople
+            | Images::NamesPeopleSlow
                 if when == When::Nightly =>
             {
                 4
@@ -402,6 +411,8 @@ impl Images {
             Images::PdpProduction => "pdp-production",
             Images::Enforce => "enforce",
             Images::Node => "node",
+            Images::NamesPeople => "names-people",
+            Images::NamesPeopleSlow => "names-people-slow",
             Images::Net => "net",
             Images::Nts => "nts",
             Images::NtsKept => "nts-kept",
@@ -457,6 +468,7 @@ impl Images {
             Images::PdpProduction => programs::PDP_PRODUCTION_TEST,
             Images::Enforce => programs::ENFORCE_TEST,
             Images::Node => programs::NODE_TEST,
+            Images::NamesPeople | Images::NamesPeopleSlow => programs::NAMES_PEOPLE_TEST,
             Images::Net => programs::NET_TEST,
             Images::Nts => programs::NTS_TEST,
             Images::NtsKept => programs::NTS_KEPT_TEST,
@@ -5969,6 +5981,20 @@ const RUNS: &[Run] = &[
         when: When::Nightly,
         ..NODE
     },
+    NAMES_PEOPLE,
+    Run {
+        name: "names-people-2-cores",
+        smp: 2,
+        when: When::Nightly,
+        ..NAMES_PEOPLE
+    },
+    Run {
+        name: "names-people-8-cores",
+        smp: 8,
+        when: When::Nightly,
+        ..NAMES_PEOPLE
+    },
+    NAMES_PEOPLE_SLOW,
     KEY,
     FULL,
     Run {
@@ -8862,6 +8888,106 @@ const NODE: Run = Run {
     ..EMPTY
 };
 
+/// People who use a node's names (C39a; ADR 0078, rule 6), in the realm that the
+/// ceremony founds: its first administrator, and a guest, who has no right.
+/// `p-names` signs their tokens, does what the shell's `ld`, `crd` and `obty` do
+/// with a session of its own each, and panics if anything isn't as the first
+/// tree's policies say. The script stops the policy decision point, starts it
+/// again, and then the name service. `t-names`, a server below the bootstrap line, has its
+/// names all the while without a token.
+///
+/// How long each takes is for people to read, and so are what `t-names` waited
+/// at the most, and what the name service has of its heap and its stack.
+const NAMES_PEOPLE: Run = Run {
+    name: "names-people",
+    images: Images::NamesPeople,
+    config: "max-v3",
+    types: FIRST_START,
+    require: &[
+        "p-names: strangers get nothing",
+        "p-names: the administrator, ld /services: a session after ",
+        "p-names: the administrator, ld /: a session after ",
+        "p-names: the administrator, crd people in /: a session after ",
+        "p-names: the administrator, crd ann in /people: a session after ",
+        "p-names: the administrator, obty: a session after ",
+        "p-names: a guest gets nothing",
+        "names: at most ",
+        "trusted: of 100 calls the longest look took ",
+    ],
+    order: &[
+        ("the condition gate holds", "started pdp run 1"),
+        ("started pdp run 1", "started names run 1"),
+        (
+            "names: start: made the root",
+            "names: /services has the servers",
+        ),
+        (
+            "trusted: has its names without a token",
+            "p-names: the name",
+        ),
+        (
+            "started pdp run 2",
+            "p-names: a new decision point knows where the directories are",
+        ),
+        ("started names run 2", "names: start: found the root"),
+        (
+            "names: start: found the root",
+            "p-names: a new name service has the directories, and says so",
+        ),
+        (
+            "started names run 2",
+            "trusted: has its names again after a restart",
+        ),
+    ],
+    reject: &[
+        " panicked: ",
+        " panics: ",
+        "started pdp run 3",
+        "started names run 3",
+        "started tree run 2",
+        "started p-names run 2",
+        "pdp: its tree is too old",
+        "pdp: denies everything",
+        "names: start: no root",
+        "names: trouble: ",
+        "/services is left as it is",
+        "not started ",
+        "late ",
+        "no answer from ",
+    ],
+    script: &[
+        // Steps on the way, as in `node`.
+        ("the condition gate holds", ""),
+        ("started names run 1 ", ""),
+        ("p-names: the name service knows the realm", ""),
+        ("p-names: waits for the decision point to stop", "stop pdp"),
+        (
+            "p-names: nobody gets in without a decision point",
+            "restart pdp",
+        ),
+        ("p-names: a new decision point knows", ""),
+        (
+            "p-names: waits for the name service to start again",
+            "restart names",
+        ),
+    ],
+    end: End::Line("p-names: all of it was as it should be"),
+    limit_s: LONG,
+    store: Some(Store::Once),
+    ..EMPTY
+};
+
+/// The same with the 1% of a core that the name service has in production's row
+/// today: how long a person waits then.
+const NAMES_PEOPLE_SLOW: Run = Run {
+    name: "names-people-slow",
+    images: Images::NamesPeopleSlow,
+    when: When::Nightly,
+    script_step: LONGER - 10,
+    limit_s: LONGER,
+    ..NAMES_PEOPLE
+};
+
 /// The kernel's last line before `test.panic=reset`'s reset, and before
 /// `test.on-panic=halt`'s halt.
 const RESETTING: &str = "panic: resetting, as test.panic=reset asks";
@@ -9498,6 +9624,8 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::PdpProduction
         | Images::Enforce
         | Images::Node
+        | Images::NamesPeople
+        | Images::NamesPeopleSlow
         | Images::Net
         | Images::Nts
         | Images::NtsKept
@@ -11250,8 +11378,9 @@ mod tests {
             }
             longest = longest.max(1 + rest.len());
         }
-        // The eleven that boot production's own table draw too.
-        assert_eq!((draw, given, longest), (67, 10, 3));
+        // The eleven that boot production's own table draw too, and the four in
+        // which the name service checks people.
+        assert_eq!((draw, given, longest), (71, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");

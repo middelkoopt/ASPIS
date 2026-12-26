@@ -26,7 +26,7 @@ use boot_manifest::table::{
 use boot_manifest::test_entries::{COUNTER_ID, FORGED, PDP, PROGRAM, STORE_ID, Table};
 use boot_manifest::{
     Programs, entries, record, record_but, test_chain, test_devices, test_display, test_input,
-    test_pdp, test_rpc, test_screen,
+    test_pdp, test_people, test_rpc, test_screen,
 };
 use idl_rt::view::Seq;
 
@@ -766,11 +766,14 @@ fn a_server_has_room_for_its_grants() {
 }
 
 /// The name service, the manifest's checks and the boot test's table mean the
-/// same grant by the role that leads to `//`.
+/// same grant by the role that leads to `//`, and by the one that leads to `/`
+/// without a token.
 #[test]
 fn the_role_of_the_network_root() {
     let role = aspis_boot::check::NETWORK_ROLE;
     assert_eq!(role, aspis_names::server::NETWORK_ROLE);
+    let trusted = aspis_boot::check::TRUSTED_ROLE;
+    assert_eq!(trusted, aspis_names::server::TRUSTED_ROLE);
     let m = Table::Names.manifest();
     let e = find(&m, "names-b");
     let g = e.grants.iter().find(|g| &*g.name == "network");
@@ -862,9 +865,9 @@ fn the_storage_server_draws_from_the_entropy_service() {
     }
     // Production's, `store-start`, the four with stored names, `servers`,
     // `key`, `full`, `nts-kept`, the key service's four, the authorization
-    // service's two and `chain`; and those that measure, with the time service's
-    // `time-kept`.
-    assert_eq!((with, without), (17, 5));
+    // service's two, `chain` and the two in which the name service checks
+    // people; and those that measure, with the time service's `time-kept`.
+    assert_eq!((with, without), (19, 5));
 }
 
 /// The key service's row (C25; ADR 0086): what a node with its keys can't do
@@ -1932,6 +1935,72 @@ fn the_node_managers_row() {
     }
 }
 
+/// The name service that checks people has the row of the one with stored
+/// directories, and what the check takes. Servers below the bootstrap line have
+/// the role that needs no token, and the people's program has none (C39a).
+#[test]
+fn the_checked_name_services_row() {
+    let main = programs_dir().join("name-service/src/people.rs");
+    let main = std::fs::read_to_string(main).expect("read");
+    let roles = programs_dir().join("../crates/policy/src/roles.rs");
+    let roles = std::fs::read_to_string(roles).expect("read");
+    let row = format!("pub const NAME_SERVICE: u32 = {};", test_people::ROLE);
+    assert!(roles.contains(&row));
+
+    for (table, kept, core) in [
+        (Table::NamesPeople, Table::NamesKept, 1),
+        (
+            Table::NamesPeopleSlow,
+            Table::NamesKeptSlow,
+            entries::names::CORE,
+        ),
+    ] {
+        let (m, kept) = (table.manifest(), kept.manifest());
+        let e = find(&m, entries::names::NAMES);
+        let before = find(&kept, entries::names::NAMES);
+        let thread = types::Thread {
+            core,
+            ..before.thread.clone()
+        };
+        assert_eq!(e.thread, thread);
+        assert_eq!(e.liveness_ms, before.liveness_ms);
+        assert!(!e.critical && e.lifecycle);
+        let new: Vec<_> = (e.grants.iter())
+            .filter(|g| before.grants.iter().all(|b| b.name != g.name))
+            .map(|g| {
+                let allowed = g.allows.iter().next().expect("one");
+                let groups = allowed.groups.as_ref().expect("names its groups");
+                let groups: Vec<_> = groups.iter().map(|g| g.to_string()).collect();
+                assert!(main.contains(&format!("&str = \"{}\";", &*g.name)));
+                (g.manager.to_string(), g.role, groups.join(" "))
+            })
+            .collect();
+        let of = |manager: &str, role, groups: &str| (manager.to_owned(), role, groups.to_owned());
+        assert_eq!(
+            new,
+            [
+                of(PDP, Some(test_people::ROLE), "decide follow place"),
+                of("time", None, "read"),
+            ]
+        );
+        // Nobody whom it calls needs a name to start: they all come before it,
+        // and none has a grant on it.
+        for g in e.grants.iter() {
+            let called = find(&m, &g.manager);
+            assert!(called.grants.iter().all(|g| *g.manager != *e.name));
+            assert!(called.thread.priority >= e.thread.priority);
+        }
+        let on_it = m.entries.iter().flat_map(|client| {
+            let on_it = client.grants.iter().filter(|g| *g.manager == *e.name);
+            let on_it = on_it.map(|g| (client.name.to_string(), g.role));
+            on_it.collect::<Vec<_>>()
+        });
+        let trusted = Some(aspis_names::server::TRUSTED_ROLE);
+        let want = [("t-names".into(), trusted), ("p-names".into(), None)];
+        assert_eq!(on_it.collect::<Vec<_>>(), want);
+    }
+}
+
 /// The policy decision point's row says what the program itself expects, and
 /// its clients in the boot test have the roles that the test build knows.
 #[test]
@@ -2070,9 +2139,15 @@ fn the_chain_runs_on_three_cores_and_more() {
         };
         assert_eq!(left_out, want, "{cores} cores");
     }
-    // That is this table's own choice, and `node` asks for two. The row says
-    // nothing of cores, and with the stand-in one is enough elsewhere.
-    let choose = [Table::Chain, Table::Node];
+    // That is this table's own choice, and `node` and the two in which the name
+    // service checks people ask for two. The row says nothing of cores, and with
+    // the stand-in one is enough elsewhere.
+    let choose = [
+        Table::Chain,
+        Table::Node,
+        Table::NamesPeople,
+        Table::NamesPeopleSlow,
+    ];
     for t in Table::ALL.into_iter().filter(|t| !choose.contains(t)) {
         let m = t.manifest();
         let mut all = m.entries.iter().filter(|e| *e.name == *PDP);
