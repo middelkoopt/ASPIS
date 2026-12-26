@@ -2021,6 +2021,8 @@ fn services_tests() {
                 "-p",
                 "aspis-authz",
                 "-p",
+                "aspis-authz-sessions",
+                "-p",
                 "aspis-tree-replica",
                 "-p",
                 "aspis-policy",
@@ -3910,6 +3912,8 @@ fn lint() {
         "-p",
         "aspis-authz",
         "-p",
+        "aspis-authz-sessions",
+        "-p",
         "aspis-tree-replica",
         "-p",
         "aspis-policy",
@@ -4191,7 +4195,8 @@ fn lint() {
     // aspis-registry, what a node proves to get its certificate (C36),
     // aspis-provider, the logic of accounts and logins (C38),
     // aspis-node-identity, a node's own side of that (C36), aspis-authz, the
-    // authorization service's logic, and aspis-tree-replica, a node's copy of
+    // authorization service's logic, aspis-authz-sessions, what it serves and
+    // what it asks of its servers, and aspis-tree-replica, a node's copy of
     // the tree (C30a), aspis-policy, what the policy decision point and the
     // policy service share without the policy engine (C32, C33),
     // aspis-net, a node's IPv6 and UDP, without its `testing` feature (C75),
@@ -4230,6 +4235,7 @@ fn lint() {
             .args(["-p", "aspis-x509", "-p", "aspis-tree", "-p", "aspis-keys"])
             .args(["-p", "aspis-key-sessions"])
             .args(["-p", "aspis-authzen", "-p", "aspis-authz"])
+            .args(["-p", "aspis-authz-sessions"])
             .args(["-p", "aspis-token", "-p", "aspis-enforce"])
             .args(["-p", "aspis-ceremony", "-p", "aspis-registry"])
             .args(["-p", "aspis-provider"])

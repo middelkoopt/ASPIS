@@ -64,6 +64,7 @@ members = [
     "crates/network-time",
     "crates/tree",
     "crates/authz",
+    "crates/authz-sessions",
     "crates/tree-replica",
     "crates/keys",
     "crates/key-sessions",
