@@ -1390,6 +1390,10 @@ fn check_test_markers() {
     ] {
         check_marked(&pdp, name, marker).unwrap_or_else(|e| fail(e));
     }
+    let enforce = boot_test::enforce_image();
+    for name in ["test-entry", "test-tree"] {
+        check_marked(&enforce, name, TEST_TREE_MARKER).unwrap_or_else(|e| fail(e));
+    }
     eprintln!("xtask: the test images hold what check-production looks for");
 }
 

@@ -511,6 +511,7 @@ fn run(p: &mut Process<'_, '_>) -> ! {
     let run = p.run.into();
     let site = match p.text("REALM") {
         "" => Site::new(now, run),
+        "checked" => Site::checked(now, run),
         "full" => Site::of(World::Full(Fill::Large), now, run),
         "full-many" => Site::of(World::Full(Fill::Many), now, run),
         other => panic!("no realm {other}"),

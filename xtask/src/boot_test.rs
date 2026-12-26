@@ -18,8 +18,9 @@
 //! [`programs::ENTROPY_TEST`], for the display driver's of
 //! [`programs::DISPLAY_TEST`] or [`programs::PICTURE_TEST`], for the policy
 //! decision point's of [`programs::PDP_TEST`],
-//! [`programs::PDP_SERVES_TEST`] and [`programs::PDP_PRODUCTION_TEST`], for
-//! the IP server's of
+//! [`programs::PDP_SERVES_TEST`] and [`programs::PDP_PRODUCTION_TEST`], for a
+//! manager that checks tokens of [`programs::ENFORCE_TEST`], for the IP
+//! server's of
 //! [`programs::NET_TEST`], or for the key service's of
 //! [`programs::KEYS_TEST`], with a manifest of its own. A test
 //! build's stub waives the whole image's digest, so an image can be changed
@@ -173,6 +174,9 @@ enum Images {
     PdpRestore,
     /// As `PdpServes`, with the policy decision point as it will ship.
     PdpProduction,
+    /// A manager that checks its clients' tokens, with the policy decision
+    /// point, and a client (C39a).
+    Enforce,
     /// The IP server, what it needs, and its clients (C75).
     Net,
     /// A node without a clock, and `network-time`, which asks the tests' time
@@ -227,12 +231,13 @@ const FORGED: &str = "test-entry-forged";
 impl Images {
     /// The shard whose job boots them, for every row that does. Shard 1 has all
     /// else that its command runs, so shard 2 has more of the rows, in seconds:
-    /// 17 of a change's 44 minutes on the development Mac. On CI's runners a
+    /// 17 of a change's 45 minutes on the development Mac. On CI's runners a
     /// row takes 1.0 to 3.3 times as long, by how busy it keeps the guest's
     /// cores, and that is what the shards go by. A change's third has what
     /// needs the network, time servers, the policy engine or the key service,
-    /// the memory server's and, for the balance, the entropy service's and the
-    /// clock's. The rows of keyboards are in its second, for the balance too.
+    /// the memory server's and, for the balance, the entropy service's. The
+    /// rows of keyboards and the clock's are in its second, for the balance
+    /// too.
     /// The night has a fourth, for what is the
     /// longest there. Its third has the IP server's rows, the calls between two
     /// nodes, the rows of production's own table and, for the balance, the key
@@ -254,13 +259,13 @@ impl Images {
             | Images::PdpServes
             | Images::PdpEnds
             | Images::PdpRestore
+            | Images::Enforce
             | Images::Entropy
-            | Images::Clock
                 if when == When::Change =>
             {
                 3
             }
-            Images::Input | Images::InputShow if when == When::Change => 2,
+            Images::Input | Images::InputShow | Images::Clock if when == When::Change => 2,
             Images::Servers
             | Images::Key
             | Images::Net
@@ -279,6 +284,7 @@ impl Images {
             | Images::PdpSizes
             | Images::PdpRestore
             | Images::PdpProduction
+            | Images::Enforce
                 if when == When::Nightly =>
             {
                 4
@@ -355,6 +361,7 @@ impl Images {
             Images::PdpSizes => "pdp-sizes",
             Images::PdpRestore => "pdp-restore",
             Images::PdpProduction => "pdp-production",
+            Images::Enforce => "enforce",
             Images::Net => "net",
             Images::Nts => "nts",
             Images::NtsKept => "nts-kept",
@@ -402,6 +409,7 @@ impl Images {
             Images::PdpServes | Images::PdpRestore | Images::PdpSizes => programs::PDP_SERVES_TEST,
             // The policy decision point is the other flavor's ([`Images::build`]).
             Images::PdpProduction => programs::PDP_PRODUCTION_TEST,
+            Images::Enforce => programs::ENFORCE_TEST,
             Images::Net => programs::NET_TEST,
             Images::Nts => programs::NTS_TEST,
             Images::NtsKept => programs::NTS_KEPT_TEST,
@@ -5001,6 +5009,7 @@ const RUNS: &[Run] = &[
         ..PDP_SIZES
     },
     PDP_PRODUCTION,
+    ENFORCE,
     KEY,
     FULL,
     Run {
@@ -7363,6 +7372,61 @@ const PDP_PRODUCTION: Run = Run {
     ..EMPTY
 };
 
+/// A manager that checks its clients' tokens and asks the policy decision
+/// point (C39a; ADR 0099, proposed), with a small realm that has a key for
+/// tokens. `p-buys` signs them, and panics if anything isn't as the realm says
+/// (`programs/test-tree/src/checked.rs`). In the end the decision point is
+/// stopped, whom the manager needs only for who is new.
+///
+/// How long things take, and what the manager has of its heap and its stack, are
+/// for people to read.
+const ENFORCE: Run = Run {
+    name: "enforce",
+    images: Images::Enforce,
+    config: "max-v3",
+    require: &[
+        "p-buys: without tokens: bind_refused",
+        "p-buys: a program for nobody: no_such_object",
+        "p-buys: eve, who has no right: no_such_object",
+        "p-buys: signs two tokens in ",
+        "p-buys: ann has a session after ",
+        "p-buys: ann's session is renewed",
+        "p-buys: a tree with somebody else: nobody is asked about",
+        "p-buys: bob joins a group: only he is asked about, and goes on",
+        "p-buys: ann's right is gone, and so is her session; bob's goes on",
+        "p-buys: a policy changes: 7 sessions are asked about and go on",
+        "p-buys: nobody new gets in without it, and bob's session goes on",
+        "p-shop: asked again ",
+        "p-shop: at most ",
+    ],
+    order: &[("the condition gate holds", "started pdp run 1")],
+    reject: &[
+        " panicked: ",
+        " panics: ",
+        "started pdp run 2",
+        "started tree run 2",
+        "started p-shop run 2",
+        "pdp: its tree is too old",
+        "pdp: denies everything",
+        "not started ",
+        "late ",
+        "no answer from ",
+    ],
+    script: &[
+        // Steps on the way: on a slow machine what comes before the last one
+        // takes more than a step's time.
+        ("the condition gate holds", ""),
+        ("started pdp run 1 ", ""),
+        ("p-buys: ann's session is renewed", ""),
+        ("p-buys: waits for the decision point to end", "stop pdp"),
+    ],
+    end: End::Line("p-buys: all of it was as it should be"),
+    also: &["ended pdp run 1: stopped"],
+    limit_s: 240,
+    here_s: 60,
+    ..EMPTY
+};
+
 /// The kernel's last line before `test.panic=reset`'s reset, and before
 /// `test.on-panic=halt`'s halt.
 const RESETTING: &str = "panic: resetting, as test.panic=reset asks";
@@ -7849,6 +7913,11 @@ pub fn pdp_image() -> Vec<u8> {
     image(Images::PdpServes)
 }
 
+/// That of a boot with a manager that checks tokens, and with who signs them.
+pub fn enforce_image() -> Vec<u8> {
+    image(Images::Enforce)
+}
+
 /// That of a boot with the entropy service and the IP server.
 pub fn net_image() -> Vec<u8> {
     image(Images::Net)
@@ -7972,6 +8041,7 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::PdpSizes
         | Images::PdpRestore
         | Images::PdpProduction
+        | Images::Enforce
         | Images::Net
         | Images::Nts
         | Images::NtsKept
@@ -9822,7 +9892,10 @@ mod tests {
         let both = |r| (limit(r, true), limit(r, false));
         assert_eq!(both(&PDP_ENDS), (180, 60));
         assert_eq!(both(&PDP_SERVES), (240, 60));
-        for r in RUNS.iter().filter(|r| !r.name.starts_with("pdp-")) {
+        for r in RUNS
+            .iter()
+            .filter(|r| !r.name.starts_with("pdp-") && r.name != "enforce")
+        {
             assert_eq!(limit(r, false), limit(r, true), "{}", r.name);
         }
     }

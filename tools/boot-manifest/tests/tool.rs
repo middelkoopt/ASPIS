@@ -1645,6 +1645,9 @@ fn the_test_interfaces_ids() {
     let file = programs_dir().join("test-tree/interfaces/org/example/orders/v1.idl");
     let text = std::fs::read_to_string(&file).expect("read");
     assert!(text.contains(&format!("object_id({})", test_pdp::ORDERS_ID)));
+    let file = programs_dir().join("../crates/idl/tests/data/interfaces/org/example/shelf/v1.idl");
+    let text = std::fs::read_to_string(&file).expect("read");
+    assert!(text.contains(&format!("object_id({})", test_pdp::SHELF_ID)));
 }
 
 /// The policy decision point's row says what the program itself expects, and
@@ -1676,6 +1679,7 @@ fn the_policy_decision_points_row() {
     for (name, role) in [
         ("MAY_SEARCH", test_pdp::MAY_SEARCH),
         ("MAY_NOT_SEARCH", test_pdp::MAY_NOT_SEARCH),
+        ("MAY_PLACE", test_pdp::MAY_PLACE),
         ("UNKNOWN_ROLE", test_pdp::UNKNOWN_ROLE),
     ] {
         let thousands = format!("{}_{:03}", role / 1_000, role % 1_000);
@@ -1687,6 +1691,7 @@ fn the_policy_decision_points_row() {
         Table::PdpSizes,
         Table::PdpRestore,
         Table::PdpProduction,
+        Table::Enforce,
     ] {
         let m = table.manifest();
         let e = find(&m, PDP);
@@ -1746,7 +1751,9 @@ fn the_policy_decision_points_row() {
         let above: Vec<bool> = clients
             .map(|c| c.thread.priority > e.thread.priority)
             .collect();
-        assert_eq!(above, [false], "{}", table.name());
+        // `enforce` has two of them.
+        let all = vec![false; if table == Table::Enforce { 2 } else { 1 }];
+        assert_eq!(above, all, "{}", table.name());
     }
 }
 

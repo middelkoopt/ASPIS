@@ -24,7 +24,19 @@ const ITEMS: &[Managed<'static>] = &[
     },
 ];
 
-static ROLES: [Role<'static>; 2] = [
+/// The things of a manager that checks tokens, and what they are in.
+const BOXES: &[Managed<'static>] = &[
+    Managed {
+        name: who::ITEM,
+        id: Some(who::ITEM_TYPE),
+    },
+    Managed {
+        name: who::CASE,
+        id: Some(who::CASE_TYPE),
+    },
+];
+
+static ROLES: [Role<'static>; 3] = [
     Role {
         number: who::MAY_SEARCH,
         types: ITEMS,
@@ -36,6 +48,12 @@ static ROLES: [Role<'static>; 2] = [
         types: ITEMS,
         may_search: false,
         may_place: false,
+    },
+    Role {
+        number: who::MAY_PLACE,
+        types: BOXES,
+        may_search: false,
+        may_place: true,
     },
 ];
 

@@ -86,6 +86,9 @@ pub const READ: &str = "org.example.shelf/1/@read";
 /// them ships (`aspis_policy::roles`).
 pub const MAY_SEARCH: u32 = 60_001;
 pub const MAY_NOT_SEARCH: u32 = 60_002;
+/// The name service's in the test of a manager's check (C39a), and that
+/// manager's. It has [`CASE`]s too.
+pub const MAY_PLACE: u32 = 60_003;
 /// Nothing knows this one.
 pub const UNKNOWN_ROLE: u32 = 60_009;
 

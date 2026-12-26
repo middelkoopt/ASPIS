@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The boot test's tables `pdp-serves`, `pdp-sizes`, `pdp-restore` and
-//! `pdp-production` (C32): the policy decision point as its own row has it
+//! `pdp-production` (C32), and `enforce` (C39a): the policy decision point as its own row has it
 //! (`crate::entries::pdp`), the entropy service and the time service as
 //! production does, the stand-in for the authorization service
 //! (`programs/test-tree`), and clients, which are `programs/test-entry`.
@@ -14,6 +14,7 @@
 //! The runs that boot them are in `xtask/src/boot_test.rs`.
 
 use aspis_interfaces::aspis::{
+    entropy::v1 as randomness,
     pdp::v1 as pdp,
     time::{control::v1 as control, v1 as time},
 };
@@ -31,11 +32,17 @@ const TEST_TREE: &str = "test-tree";
 pub const ORDERS_ID: &str =
     "0e8a3c1f-5b7d-8e2a-9c4f-6d1b3a5e7c90-0000000000010ca4-01-0006-ca11ca11ca";
 
+/// The interface that the manager of `enforce` serves, a fixture of the IDL
+/// compiler's.
+pub const SHELF_ID: &str =
+    "0e8a3c1f-5b7d-8e2a-9c4f-6d1b3a5e7c90-00000000000100f1-01-0006-f1f1f1f1f1";
+
 /// The roles of the clients' grants. `programs/test-tree/src/who.rs` has the
-/// first three, and the test build of the decision point knows the first two.
+/// first four, and the test build of the decision point knows the first three.
 /// The last is the policy service's, the one that ships.
 pub const MAY_SEARCH: u32 = 60_001;
 pub const MAY_NOT_SEARCH: u32 = 60_002;
+pub const MAY_PLACE: u32 = 60_003;
 pub const UNKNOWN_ROLE: u32 = 60_009;
 const POLICY_SERVICE: u32 = 1;
 
@@ -88,6 +95,45 @@ pub fn production_clients() -> Vec<(&'static str, Entry)> {
     vec![client("p-alive", |e| {
         orders(asks(e, "policies", POLICY_SERVICE))
     })]
+}
+
+/// A manager that checks tokens with `aspis-enforce`, and its client, who signs
+/// them (C39a). The client has most of what is left of one core: a signature
+/// is the slowest thing here.
+pub fn enforce_clients() -> Vec<(&'static str, Entry)> {
+    let endpoint = aspis_time::service::ENDPOINT;
+    let date = |e: Entry| {
+        let read = allows(time::ID, time::META.major, Some(&["read"]));
+        e.grant("time", dates::TIME, endpoint, None, vec![read])
+    };
+    let decides = |e: Entry, name, groups: &[&str]| {
+        let all = vec![allows(pdp::ID, pdp::META.major, Some(groups))];
+        e.grant(name, decides::PDP, decides::PDP, Some(MAY_PLACE), all)
+    };
+    let shop = client(SHOP, |e| {
+        let draw = allows(randomness::ID, randomness::META.major, Some(&["draw"]));
+        let e = decides(date(e), "pdp", &["decide", "follow"]);
+        e.grant("entropy", entropy::ENTROPY, entropy::MAIN, None, vec![draw])
+            .thread(Thread::on(3).priority(128).budget_us(1_400, 20_000))
+            .pages(512, 1_024)
+            .serves("shop", 128)
+    });
+    let buys = client("p-buys", |e| {
+        let shelf = vec![allows(id(SHELF_ID), 1, None)];
+        let e = decides(orders(date(e)), "names", &["follow", "place"]);
+        e.grant("shop", SHOP, "shop", None, shelf)
+            .thread(Thread::on(0).budget_us(1_400, 20_000))
+            .pages(512, 1_024)
+    });
+    vec![shop, buys]
+}
+const SHOP: &str = "p-shop";
+
+pub fn enforce() -> Vec<Entry> {
+    let tree = stand_in()
+        .env("REALM", "checked")
+        .thread(Thread::on(1).priority(130).budget_us(1_400, 20_000));
+    with(tree, decides::pdp(TREE, TREE), enforce_clients())
 }
 
 pub fn serves() -> Vec<Entry> {

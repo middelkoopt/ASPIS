@@ -68,6 +68,8 @@
 //!   machine was restored, again and again.
 //! - [`Table::PdpProduction`]: the same with the production build of the policy
 //!   decision point, which no production image has yet.
+//! - [`Table::Enforce`]: a manager that checks tokens and asks the policy
+//!   decision point, with a client that signs them (C39a).
 //! - [`Table::Keys`], [`Table::KeysPurposes`] and [`Table::KeysWait`]: the key
 //!   service with the storage server, the entropy service and its clients
 //!   (`crate::test_keys`).
@@ -179,6 +181,7 @@ pub enum Table {
     PdpSizes,
     PdpRestore,
     PdpProduction,
+    Enforce,
     Net,
     Nts,
     NtsKept,
@@ -205,7 +208,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 59] = [
+    pub const ALL: [Table; 60] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -248,6 +251,7 @@ impl Table {
         Table::PdpSizes,
         Table::PdpRestore,
         Table::PdpProduction,
+        Table::Enforce,
         Table::Net,
         Table::Nts,
         Table::NtsKept,
@@ -311,6 +315,7 @@ impl Table {
             Table::PdpSizes => "pdp-sizes",
             Table::PdpRestore => "pdp-restore",
             Table::PdpProduction => "pdp-production",
+            Table::Enforce => "enforce",
             Table::Net => "net",
             Table::Nts => "nts",
             Table::NtsKept => "nts-kept",
@@ -374,6 +379,7 @@ impl Table {
             Table::PdpServes => test_pdp::serves_clients(),
             Table::PdpRestore => test_pdp::restore_clients(),
             Table::PdpProduction => test_pdp::production_clients(),
+            Table::Enforce => test_pdp::enforce_clients(),
             Table::PdpSizes => test_pdp::sizes_clients(),
             Table::PdpEnds | Table::PdpLimits | Table::PdpTimes => Vec::new(),
             Table::Net => test_net::clients(),
@@ -469,6 +475,7 @@ impl Table {
             Table::PdpSizes => test_pdp::sizes(),
             Table::PdpRestore => test_pdp::restore(),
             Table::PdpProduction => test_pdp::production(),
+            Table::Enforce => test_pdp::enforce(),
             Table::Net => test_net::table(),
             Table::Nts => test_nts::table(),
             Table::NtsKept => test_nts::kept_table(),
@@ -563,6 +570,7 @@ impl Table {
             | Table::PdpSizes
             | Table::PdpRestore
             | Table::PdpProduction
+            | Table::Enforce
             | Table::Net
             | Table::Nts
             | Table::NtsKept

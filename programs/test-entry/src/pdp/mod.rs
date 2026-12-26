@@ -8,10 +8,17 @@
 //!
 //! Each behavior is a module, which panics if an answer isn't what
 //! [`who::may_look`] says. Each wait has a bound.
+//!
+//! With the feature `enforce` there are also a manager that checks tokens and
+//! its client, `p_shop` and `p_buys` (C39a).
 
 pub mod p_alive;
 pub mod p_asks;
+#[cfg(feature = "enforce")]
+pub mod p_buys;
 pub mod p_restores;
+#[cfg(feature = "enforce")]
+pub mod p_shop;
 pub mod p_sizes;
 pub mod restored;
 

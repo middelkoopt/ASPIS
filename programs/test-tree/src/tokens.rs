@@ -40,7 +40,8 @@ pub const SCOPES: [&str; 2] = ["aspis.catalog/1/discover", "org.example.shelf/1/
 /// stays as it is.
 pub fn discoverable(fragment: &str) -> String {
     let all = "resource: [aspis::ca, aspis::directory,";
-    let more = "resource: [aspis::ca, org::example::box, org::example::box::item, aspis::directory,";
+    let more =
+        "resource: [aspis::ca, org::example::box, org::example::box::item, aspis::directory,";
     fragment.replace(all, more)
 }
 

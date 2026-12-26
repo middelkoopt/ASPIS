@@ -7,6 +7,7 @@
 //!
 //! - [`who`] says who and what is in its realm, and what each epoch changes.
 //! - [`realm`] makes the records, the trees and the signed roots.
+//! - [`checked`] is the realm in which a manager checks tokens (C39a).
 //! - [`papers`] has the certificates and the revocation list.
 //! - [`site`] answers as `aspis.tree/1` does.
 //! - [`tokens`] makes the tokens that a provider and a program would (C39a).
@@ -23,6 +24,7 @@
 
 extern crate alloc;
 
+pub mod checked;
 pub mod largest;
 pub mod papers;
 pub mod realm;

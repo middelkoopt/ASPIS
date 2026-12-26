@@ -193,7 +193,7 @@ impl World {
                 all.put(principal(person(1), &[])?);
                 all.put(head(ASKED, THING_TYPE)?);
                 for n in 0..GRANTS {
-                    let (at, record, hash) = template(LOOK, &texts::numbered(n as usize))?;
+                    let (at, record, hash) = template(&[LOOK], &texts::numbered(n as usize))?;
                     all.put((at, Some(record)));
                     all.put(grant(ASKED, n + 1, person(1), &hash)?);
                 }
@@ -222,7 +222,7 @@ impl World {
                     "permit (principal in ?principal, action in [aspis::Action::\"{READ}\"], \
                      resource == ?resource);"
                 );
-                let (at, record, reader) = template(READ, &text)?;
+                let (at, record, reader) = template(&[READ], &text)?;
                 all.put((at, Some(record)));
                 for thing in (1..=BATCH).map(object) {
                     all.put(head(thing, ITEM_TYPE)?);
@@ -286,7 +286,7 @@ impl Tree {
         texts.pop();
         texts.push(texts::refused());
         for text in &texts {
-            let (at, record, hash) = template(LOOK, text)?;
+            let (at, record, hash) = template(&[LOOK], text)?;
             self.put((at, Some(record)));
             hashes.push(hash);
         }
@@ -310,14 +310,14 @@ impl Tree {
         let left = left.filter(|left| *left >= FILLERS);
         let left = left.ok_or(Failed("room for what fills the tree"))?;
         let has: usize = self.0.values().map(Vec::len).sum();
-        let one = |octets| template(LOOK, &texts::filler(0, octets));
+        let one = |octets| template(&[LOOK], &texts::filler(0, octets));
         // A record's octets around its text, which is as long as the others'.
         let around = one(2_000)?.1.len() - 2_000;
         let room = OCTETS.checked_sub(has).ok_or(Failed("room for octets"))?;
         let each = (room / left).checked_sub(around);
         let each = each.ok_or(Failed("room for each"))?;
         for n in 0..left {
-            let (at, record, _) = template(LOOK, &texts::filler(n, each))?;
+            let (at, record, _) = template(&[LOOK], &texts::filler(n, each))?;
             self.put((at, Some(record)));
         }
         Ok(())

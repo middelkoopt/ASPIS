@@ -21,6 +21,9 @@
 #[cfg(not(aspis_test_build))]
 compile_error!("test-entry is a test program: `cargo xtask boot-test` builds it");
 
+#[cfg(feature = "enforce")]
+extern crate alloc;
+
 /// Logs a line: `say!(p, "holds {n} pages")`.
 macro_rules! say {
     ($p:expr, $($text:tt)+) => { $p.say(format_args!($($text)+)) };
@@ -424,7 +427,11 @@ fn main(start: &mut Start<'_>) -> u64 {
         b"pause" => pause::run(p),
         b"pdp/p-alive" => pdp::p_alive::run(p),
         b"pdp/p-asks" => pdp::p_asks::run(p),
+        #[cfg(feature = "enforce")]
+        b"pdp/p-buys" => pdp::p_buys::run(p),
         b"pdp/p-restores" => pdp::p_restores::run(p),
+        #[cfg(feature = "enforce")]
+        b"pdp/p-shop" => pdp::p_shop::run(p),
         b"pdp/p-sizes" => pdp::p_sizes::run(p),
         b"pdp/restored" => pdp::restored::run(p),
         b"pieces" => pieces::run(p),

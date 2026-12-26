@@ -111,6 +111,7 @@ impl Program {
         };
         let twice = [
             (TEST_ENTRY_KEYS, TEST_ENTRY),
+            (TEST_ENTRY_ENFORCE, TEST_ENTRY),
             (NETWORK_SERVER_NODE, NETWORK_SERVER),
         ];
         let first = twice.iter().find(|(again, _)| again.name == self.name);
@@ -182,6 +183,7 @@ pub const KEY_SERVICE: Program = program("aspis-key-service", "key-service");
 const HEAP_PROGRAMS: &[Program] = &[
     KEY_SERVICE,
     TEST_ENTRY_KEYS,
+    TEST_ENTRY_ENFORCE,
     NETWORK_TIME,
     TEST_TREE,
     NETWORK_SERVER,
@@ -322,6 +324,18 @@ const TEST_ENTRY_KEYS: Program = Program {
 /// The feature that makes it so.
 const KEYS_CLIENTS: &str = "aspis-test-entry/keys";
 
+/// The same with a manager that checks tokens and its client, which have a heap
+/// and sign with keys that everybody has (C39a).
+///
+/// **It is built by a cargo of its own** ([`apart`]), like [`TEST_TREE`], whose
+/// library it has.
+const TEST_ENTRY_ENFORCE: Program = Program {
+    name: "test-entry-enforce",
+    ..TEST_ENTRY
+};
+/// The feature that makes it so.
+const ENFORCES: &str = "aspis-test-entry/enforce";
+
 /// The program that the clients of the drivers and of the IP server are.
 const TEST_DEVICE: Program = program("aspis-test-device", "test-device");
 
@@ -424,6 +438,16 @@ pub const PDP_PRODUCTION_TEST: &[Program] = &[
     TIME_SERVICE,
     TEST_TREE,
     TEST_ENTRY,
+];
+
+/// Those of the run in which a manager checks tokens (C39a).
+pub const ENFORCE_TEST: &[Program] = &[
+    ROOT_SERVER,
+    ENTROPY_SERVICE,
+    TIME_SERVICE,
+    TEST_TREE,
+    TEST_ENTRY_ENFORCE,
+    PDP,
 ];
 
 /// The programs of the boot test's device runs (C20b): production's, with the
@@ -687,6 +711,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(SERVERS_TEST)
         .chain(PDP_TEST)
         .chain(PDP_SERVES_TEST)
+        .chain(ENFORCE_TEST)
         .chain(NET_TEST)
         .chain(TIME_TEST)
         .chain(CLOCK_TEST)
@@ -716,7 +741,8 @@ fn all() -> impl Iterator<Item = &'static Program> {
 /// - the stand-in for the authorization service, whose library has tests;
 /// - the network server's test identity, whose key everybody knows, in the
 ///   calls between two nodes alone (C29);
-/// - the key service's clients in the program of the tests' entries.
+/// - the key service's clients in the program of the tests' entries, and the
+///   manager that checks tokens with the client that signs them.
 ///
 /// Both flavors have the IP server's flows for `network-time`.
 ///
@@ -733,6 +759,7 @@ pub fn features(flavor: Flavor, list: &[Program]) -> Vec<&'static str> {
         (PDP, TEST_REALM),
         (TEST_TREE, TEST_TREE_PROGRAM),
         (TEST_ENTRY_KEYS, KEYS_CLIENTS),
+        (TEST_ENTRY_ENFORCE, ENFORCES),
         (NETWORK_SERVER_NODE, TEST_IDENTITY),
     ];
     let tests = tests.into_iter().filter(|_| flavor == Flavor::Test);
@@ -764,13 +791,19 @@ pub struct Built {
 
 /// The programs that are built one by one: what each turns on in a library,
 /// no other is to have.
-const ALONE: &[Program] = &[NETWORK_TIME, TEST_TREE, NETWORK_SERVER];
+const ALONE: &[Program] = &[
+    NETWORK_TIME,
+    TEST_TREE,
+    TEST_ENTRY_ENFORCE,
+    NETWORK_SERVER,
+    NETWORK_SERVER_NODE,
+];
 
 /// The programs without `std`, in the groups that a cargo builds at once:
 /// those without a heap, the [`HEAP_PROGRAMS`], and each of [`ALONE`]. No group
 /// is empty.
 pub fn apart(list: &[Program]) -> Vec<Vec<Program>> {
-    let is = |p: &Program, q: &Program| p.package == q.package;
+    let is = |p: &Program, q: &Program| p.name == q.name;
     let others = list.iter().filter(|p| !ALONE.iter().any(|q| is(p, q)));
     let (heap, plain) = others.partition(|p| p.has_heap());
     let alone = ALONE
@@ -1303,13 +1336,13 @@ mod tests {
             all
         };
         let every: Vec<Program> = all().filter(|p| !p.has_std()).copied().collect();
-        for (list, of) in [(PRODUCTION, 3), (&every, 5)] {
+        for (list, of) in [(PRODUCTION, 3), (&every, 7)] {
             let groups = apart(list);
             assert_eq!(groups.len(), of);
-            for alone in ALONE.iter().map(|p| p.package) {
-                let has = |g: &&Vec<Program>| g.iter().any(|p| p.package == alone);
+            for alone in ALONE.iter().map(|p| p.name) {
+                let has = |g: &&Vec<Program>| g.iter().any(|p| p.name == alone);
                 for g in groups.iter().filter(has) {
-                    assert!(g.iter().all(|p| p.package == alone), "{alone}");
+                    assert!(g.iter().all(|p| p.name == alone), "{alone}");
                 }
             }
             let built: Vec<Program> = groups.into_iter().flatten().collect();

@@ -76,7 +76,7 @@ pub struct Epoch {
 
 // ---- Records --------------------------------------------------------------
 
-fn record(at: Path, entry: &Entry<'_>) -> Result<Change, Failed> {
+pub(crate) fn record(at: Path, entry: &Entry<'_>) -> Result<Change, Failed> {
     Ok((at, Some(need("a record", encode(entry))?)))
 }
 
@@ -134,14 +134,14 @@ fn reader() -> Result<Made, Failed> {
         "permit (principal in ?principal, action in [aspis::Action::\"{READ}\"], \
          resource == ?resource);"
     );
-    template(READ, &text)
+    template(&[READ], &text)
 }
 
 /// A template's record, with its place and its hash.
 pub(crate) type Made = (Path, Vec<u8>, Hash);
 
-pub(crate) fn template(action: &str, text: &str) -> Result<Made, Failed> {
-    let actions = [action.into()];
+pub(crate) fn template(actions: &[&str], text: &str) -> Result<Made, Failed> {
+    let actions: Vec<_> = actions.iter().map(|action| (*action).into()).collect();
     let entry = Entry::Template(Template {
         name: "reader".into(),
         actions: Seq::Slice(&actions),
@@ -155,7 +155,7 @@ pub(crate) fn template(action: &str, text: &str) -> Result<Made, Failed> {
 }
 
 /// The place of the object's grant with this number.
-fn grant_path(object: ObjectId, number: u32) -> Result<Path, Failed> {
+pub(crate) fn grant_path(object: ObjectId, number: u32) -> Result<Path, Failed> {
     let key = Key::Grant {
         object: ObjectKey::of(&object),
         generation: NonZeroU8::MIN,
@@ -355,10 +355,19 @@ pub(crate) fn build(records: &Records) -> Result<(Store, Option<Link>), Failed> 
 
 /// Every epoch, from 1 on.
 pub fn epochs(keys: &Keys) -> Result<Vec<Epoch>, Failed> {
+    follow(keys, ENDED, changes)
+}
+
+/// The epochs up to this one of a realm whose changes these are.
+pub(crate) fn follow(
+    keys: &Keys,
+    end: u64,
+    changes: fn(u64) -> Result<Vec<Change>, Failed>,
+) -> Result<Vec<Epoch>, Failed> {
     let key = TreeKey::new(NonZeroU32::MIN, keys.tree.verifying_key().clone());
     let mut all: Vec<Epoch> = Vec::new();
     let mut last = None;
-    for epoch in 1..=ENDED {
+    for epoch in 1..=end {
         let mut records = all.last().map_or_else(Records::new, |e| e.records.clone());
         let mut changes = changes(epoch)?;
         changes.sort_by_key(|(at, _)| Prefix::whole(at));

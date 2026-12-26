@@ -10,13 +10,13 @@
 use std::time::Duration;
 
 use aspis_authzen::{
-    Asked, Channel, Context, Decision, MAX_TEXT, Principal, Resource, Semantic, Token,
+    Asked, Channel, Context, Decision, Entity, MAX_TEXT, Principal, Resource, Semantic, Token,
 };
 use aspis_object_id::ObjectId;
 use aspis_pdp::{At, Look, Rules, serve::Trees};
 use aspis_policy::{
     grants::Moment,
-    parents::Table,
+    parents::{Directory, Table},
     roles::{Managed, Role},
 };
 use aspis_policy_load::{
@@ -24,11 +24,13 @@ use aspis_policy_load::{
     tree::{BOUNDS, Statics},
 };
 use aspis_test_tree::{
+    checked,
     papers::EARLIEST,
     site::Site,
+    tokens::SCOPES,
     who::{
-        ANN, BOB, BOOK, BOX, CASE, ENDED, EVE, GIVEN, ITEM, ITEM_TYPE, LOOK, MANY, READ, SHAKE,
-        SHELF, WHOLE, may_look, one_of_many,
+        ANN, BOB, BOOK, BOX, CASE, CASE_TYPE, ENDED, EVE, GIVEN, ITEM, ITEM_TYPE, LOOK, MANY, READ,
+        SHAKE, SHELF, WHOLE, may_look, one_of_many,
     },
 };
 use aspis_tree_replica::{
@@ -93,8 +95,7 @@ const ROLE: Role<'static> = Role {
 };
 
 /// The node's copy of the tree, up to this epoch.
-fn replica(epoch: u64) -> (Replica<Both<Site, Date>>, Time) {
-    let mut site = Site::new(EARLIEST, 1).unwrap();
+fn replica(mut site: Site, epoch: u64) -> (Replica<Both<Site, Date>>, Time) {
     assert!(site.serve(epoch));
     let world = Both {
         source: site,
@@ -115,7 +116,17 @@ fn replica(epoch: u64) -> (Replica<Both<Site, Date>>, Time) {
 
 /// Asks one question of a tree, with the rules that it has.
 fn with<T>(epoch: u64, ask: impl FnOnce(&mut Rules, &At<'_>) -> T) -> T {
-    let (replica, now) = replica(epoch);
+    let site = Site::new(EARLIEST, 1).unwrap();
+    with_site(site, epoch, (&ROLE, &Table::new()), ask)
+}
+
+fn with_site<T>(
+    site: Site,
+    epoch: u64,
+    (role, parents): (&Role<'static>, &Table),
+    ask: impl FnOnce(&mut Rules, &At<'_>) -> T,
+) -> T {
+    let (replica, now) = replica(site, epoch);
     let tree = Trees::newest(&replica, now).unwrap();
     assert_eq!(tree.epoch.get(), epoch);
     let schemas = Schemas::whole(tree.records).unwrap();
@@ -123,12 +134,12 @@ fn with<T>(epoch: u64, ask: impl FnOnce(&mut Rules, &At<'_>) -> T) -> T {
     let at = At {
         records: tree.records,
         epoch: tree.epoch,
-        parents: &Table::new(),
+        parents,
         date: Some(Moment {
             seconds: EARLIEST,
             nanos: 0,
         }),
-        role: &ROLE,
+        role,
         look: &Still,
     };
     ask(&mut Rules::new(schemas, statics), &at)
@@ -173,6 +184,77 @@ fn everybody_gets_what_the_table_says() {
                 3
             }
         );
+    }
+}
+
+/// The realm of the boot test of a manager's check: a right on a box above the
+/// thing's own is enough, and only one epoch takes one away.
+#[test]
+fn who_may_look_in_the_realm_of_the_check() {
+    const BOXES: Role<'static> = Role {
+        number: aspis_test_tree::who::MAY_PLACE,
+        types: &[
+            Managed {
+                name: ITEM,
+                id: Some(ITEM_TYPE),
+            },
+            Managed {
+                name: CASE,
+                id: Some(CASE_TYPE),
+            },
+        ],
+        may_search: false,
+        may_place: true,
+    };
+    struct Inside([Entity<'static>; 1]);
+    impl Resource for Inside {
+        fn kind(&self) -> &str {
+            ITEM
+        }
+
+        fn id(&self) -> ObjectId {
+            checked::THING
+        }
+
+        fn parents(&self) -> &[Entity<'_>] {
+            &self.0
+        }
+    }
+    let inside = Inside([Entity {
+        kind: CASE,
+        id: checked::NEAR,
+    }]);
+    let mut table = Table::new();
+    let place = |id, parent| (id, Directory { kind: CASE, parent });
+    for (id, directory) in [
+        place(checked::FAR, None),
+        place(checked::NEAR, Some(checked::FAR)),
+    ] {
+        table.put(id, &directory);
+    }
+    for epoch in checked::BEGUN..=checked::RULED {
+        let site = Site::checked(EARLIEST, 1).unwrap();
+        let permitted = with_site(site, epoch, (&BOXES, &table), |rules, at| {
+            [ANN, BOB, EVE].map(|who| {
+                [LOOK, "aspis.catalog/1/discover"].map(|action| {
+                    let mut buf = vec![0; MAX_TEXT];
+                    let context = Context {
+                        token: Some(Token {
+                            scopes: &SCOPES,
+                            ..CONTEXT.token.unwrap()
+                        }),
+                        ..CONTEXT
+                    };
+                    let who = Principal(who);
+                    let asked = aspis_authzen::evaluate(&mut buf, who, &context, action, &inside);
+                    let answer = rules.evaluate(at, asked.unwrap()).unwrap();
+                    let answer = aspis_authzen::decision(&answer, &context.asked()).unwrap();
+                    matches!(answer, Decision::Permit(_))
+                })
+            })
+        });
+        let ann = epoch < checked::ENDED;
+        assert_eq!(permitted, [[ann; 2], [true; 2], [false; 2]], "{epoch}");
     }
 }
 

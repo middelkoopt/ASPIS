@@ -1234,6 +1234,7 @@ dependencies = [
  "aspis-boot",
  "aspis-call",
  "aspis-crypto",
+ "aspis-enforce",
  "aspis-entropy",
  "aspis-interfaces",
  "aspis-names",
@@ -1243,9 +1244,11 @@ dependencies = [
  "aspis-rt",
  "aspis-session",
  "aspis-startup-block",
+ "aspis-test-tree",
  "aspis-time",
  "aspis-x509",
  "idl",
+ "idl-fixtures",
  "idl-rt",
 ]
 

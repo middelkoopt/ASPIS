@@ -29,6 +29,15 @@ bench = false
 # The key service's clients, which verify its signatures, and the heap that
 # this takes (C25). Only the images with the key service have it.
 keys = ["dep:aspis-x509", "aspis-crypto/composite", "aspis-rt/heap"]
+# A manager that checks tokens, with a client that signs its own by keys that
+# everybody can read, and the heap that both take (C39a). Only the images of
+# the boot test `enforce` have it, never with `keys`: each has its heap.
+enforce = [
+    "dep:aspis-enforce",
+    "dep:aspis-test-tree",
+    "dep:idl-fixtures",
+    "aspis-rt/heap",
+]
 
 [dependencies]
 # The environment's format, which says what an entry does.
@@ -57,6 +66,11 @@ aspis-random.workspace = true
 aspis-names = { workspace = true, features = ["client"] }
 # What the policy decision point's clients ask it, and what it answers (C32).
 aspis-authzen = { path = "../../crates/authzen" }
+# The feature `enforce` (C39a): the check, the tokens, and the interface that
+# the manager serves.
+aspis-enforce = { path = "../../crates/enforce", features = ["client"], optional = true }
+aspis-test-tree = { path = "../test-tree", features = ["prover"], optional = true }
+idl-fixtures = { workspace = true, optional = true }
 # Dates, and the time service's client (C34a).
 aspis-time.workspace = true
 # The generated bindings of its own interfaces use it.
