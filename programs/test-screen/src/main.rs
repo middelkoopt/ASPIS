@@ -15,6 +15,7 @@
 //! | `does` | What |
 //! |---|---|
 //! | `draw` | The picture, which then stays |
+//! | `still` | The same, and it says when nothing has changed for longer than the display's driver waits before it paints a lost picture dark |
 //! | `log` | The same picture, and once nothing happens any more the kernel writes a record |
 //! | `wait` | Opens the screen and makes a window, but no root document |
 //! | `busy` | The picture, then the whole screen in one color after the other without a pause, and then the kernel panics |
@@ -98,6 +99,11 @@ const _: () = assert!(ROOM > MAX_INLINE);
 /// surface.
 const TEXT_MS: u64 = 3_000;
 
+/// How long `still` changes nothing. The boot test starts the display's driver
+/// again at its beginning. The driver has some 15 s for that, and paints the
+/// screen dark 30 s later, unless the server has claimed it again.
+const STILL_MS: u64 = 45_000;
+
 /// How long the server draws without a rest before the panic.
 const BUSY_MS: u64 = 2_000;
 
@@ -111,6 +117,7 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
     assert!(HEAP.inner().claim(MAIN_ARENA), "no heap");
     match p.text("does") {
         "draw" => draw::<ROOM>(p, |_, w| w.draws(&window(0)).map(|_| ())),
+        "still" => still(p),
         "log" => log(p),
         "busy" => busy(p),
         "flood" => flood::flood(p),
@@ -169,6 +176,19 @@ fn draw<const BUF: usize>(
     sleep_ms(TEXT_MS);
     say!(p, "its picture is on the screen");
     p.ready();
+    stay()
+}
+
+/// The picture, which nobody changes for [`STILL_MS`].
+#[inline(never)]
+fn still(p: &mut Process<'_, '_>) -> u64 {
+    let first = |_: &Process<'_, '_>, w: &mut Surface<'_, ROOM>| w.draws(&window(0)).map(|_| ());
+    let _picture = expected(Picture::draw(p, first, |_| ()));
+    sleep_ms(TEXT_MS);
+    say!(p, "its picture is on the screen");
+    p.ready();
+    sleep_ms(STILL_MS);
+    say!(p, "it has changed nothing for {} s", STILL_MS / 1_000);
     stay()
 }
 

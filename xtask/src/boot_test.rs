@@ -5229,6 +5229,7 @@ const RUNS: &[Run] = &[
     SCREEN_FLOOD,
     SCREEN_KEYS,
     SCREEN_DARK,
+    SCREEN_STILL,
     SCREEN_FULL,
     SCREEN_TIMES,
     SCREEN_8_CORES,
@@ -6611,7 +6612,8 @@ const SCREEN_ONE_CORE: Run = Run {
 /// - After Display SVG's end the stand-in opens the screen again and draws all
 ///   of it anew. The console's text begins with the ring's oldest record.
 /// - After its own end the screen is locked and black until its next run has a
-///   root document. Display SVG knows of it before that run begins.
+///   root document. That no key gets to anybody meanwhile is a host test's
+///   (`crates/display-svg/tests/focus.rs`).
 const SCREEN_RESTARTS: Run = Run {
     name: "screen-restarts",
     args: "root.test-screen.does=hold",
@@ -6621,16 +6623,10 @@ const SCREEN_RESTARTS: Run = Run {
         "ended test-screen run 1: stopped",
         "shutdown: display-svg: finished, after ",
     ],
-    order: &[
-        (
-            "asking for restart test-screen",
-            "display-svg: its window manager is gone",
-        ),
-        (
-            "display-svg: its window manager is gone",
-            "started test-screen run 2",
-        ),
-    ],
+    order: &[(
+        "asking for restart test-screen",
+        "display-svg: its window manager is gone",
+    )],
     reject: &[
         " panicked: ",
         ": fault ",
@@ -6725,6 +6721,39 @@ const SCREEN_DARK: Run = Run {
     ],
     require: &["ready test-screen run 1"],
     look: Some(|_| screens::the_dark(&out().join("run-screen-dark"))),
+    end: End::Line("entry test-screen: run 1, "),
+    off_within_s: 0,
+    qemu: &[],
+    ..SCREEN
+};
+
+/// The display's driver is started again while the picture stays as it is, and no
+/// frame tells Display SVG of that. It notices all the same, claims the screen
+/// again and shows the whole picture, before the driver paints that dark.
+const SCREEN_STILL: Run = Run {
+    name: "screen-still",
+    when: When::Nightly,
+    args: "root.test-screen.does=still",
+    script: &[
+        ("test-screen: its picture is on the screen", ""),
+        ("ever:boot complete: 3 entries", "restart bootfb"),
+        ("ended bootfb run 1: stopped", ""),
+        ("display-svg: it has the display", ""),
+        ("test-screen: it has changed nothing for ", dump!("still")),
+        ("ever:ended bootfb run 1: stopped", "entries"),
+    ],
+    require: &[
+        "bootfb: ready: output 0 is 1024x768, the kernel has stopped drawing",
+        "ready test-screen run 1",
+    ],
+    reject: &[
+        " panicked: ",
+        ": fault ",
+        "late ",
+        "bootfb: nobody has claimed the output again",
+        "display-svg: a batch of the console's text was refused",
+    ],
+    look: Some(|_| screens::the_still(&out().join("run-screen-still"))),
     end: End::Line("entry test-screen: run 1, "),
     off_within_s: 0,
     qemu: &[],

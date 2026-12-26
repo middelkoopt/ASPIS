@@ -158,6 +158,13 @@ pub fn the_dark(run: &Path) -> Judged {
     has(&dark, "the screen", whole, [0; 3])
 }
 
+/// That of `screen-still`: all of the stand-in's picture, and the console's text.
+pub fn the_still(run: &Path) -> Judged {
+    let still = read(run, "still.ppm")?;
+    stand_ins(&still, false)?;
+    kernels_console(&still)
+}
+
 /// Those of `screen-nobody`: the kernel's console, and the same with more text.
 pub fn the_kernels(run: &Path) -> Judged {
     let (before, after) = (read(run, "console.ppm")?, read(run, "after.ppm")?);
