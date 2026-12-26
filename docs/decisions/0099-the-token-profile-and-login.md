@@ -10,15 +10,18 @@
 
 [0015](0015-jwt-tokens-and-oidc-identity.md) makes signed tokens the portable form of authority, and [0022](0022-spiffe-and-wimse-workload-identity.md) gives programs tokens of the WIMSE form. Both leave the profile open: which claims a token has, how long it lives, whom it is for, and how a person's token travels with the proof that the sender holds a key. The [design backlog](../design/design-backlog.md#m5-two-nodes-one-realm) asks this in D85 and D86, and the call-language specification in [L10](../design/call-language.md#l10-scope-semantics) and [L13](../design/call-language.md#l13-token-rejected-reasons). C37 builds the answer.
 
-**Terms.** JSON is the JavaScript Object Notation. A JWT is a JSON Web Token, a signed set of statements (claims) in JSON. JOSE is the family of standards around it (JSON Object Signing and Encryption): a JWS is a signed object (JSON Web Signature), a JWK a key (JSON Web Key), and AKP the kind of key that carries its algorithm's name (Algorithm Key Pair, RFC 9964). WIMSE is the IETF's working group on Workload Identity in Multi System Environments. An **access token** says which person this is, for a few minutes. A **WIT** (Workload Identity Token) says which program this is, and which key it holds. A **WPT** (Workload Proof Token), here **a proof**, is signed with that key, for one bind (rule 6 says how much of the bind it covers). The **provider** is the realm's OpenID Provider and authorization server. The **PDP** is the policy decision point.
+**Terms.** JSON is the JavaScript Object Notation. A JWT is a JSON Web Token, a signed set of statements (claims) in JSON. JOSE is the family of standards around it (JSON Object Signing and Encryption): a JWS is a signed object (JSON Web Signature), a JWK a key (JSON Web Key), and AKP the kind of key that carries its algorithm's name (Algorithm Key Pair, RFC 9964). WIMSE is the IETF's working group on Workload Identity in Multi System Environments. An **access token** says which person this is, for a few minutes. A **WIT** (Workload Identity Token) says which program this is, and which key it holds. A **WPT** (Workload Proof Token), here **a proof**, is signed with that key, for one bind or for one renewal of a session (rule 6). The **provider** is the realm's OpenID Provider and authorization server. The **PDP** is the policy decision point.
 
-**It says of each rule whether it is built.** What is built are two libraries, on the host: `crates/token` (`aspis-token`), with `grammars/token.abnf`, and `crates/provider` (`aspis-provider`), the provider's logic. No program runs either yet, so nobody can log in, and no manager asks for a token. The programs are C38's, and the managers' check at a bind C39's.
+**It says of each rule whether it is built.** What is built are three libraries: `crates/token` (`aspis-token`), with `grammars/token.abnf`; `crates/provider` (`aspis-provider`), the provider's logic; and `crates/enforce` (`aspis-enforce`), the managers' check (C39a). The third also runs on ASPIS, in one test server of the boot test. No program that ships runs any of them, so nobody can log in, and no manager that ships asks for a token.
+
+**What a manager does with tokens** is in rules 24 to 28: the bind, what ends a session, what makes the manager ask again, and its bounds.
 
 **How a person logs in** is in rules 15 to 23: names and passphrases, codes for new people, waits after wrong tries, where the provider's key is, and who may change people and groups. It answers D89 for a realm with one node, and the passphrase part of D105. **The provider's part of it is built as a library, and nothing that a person could see.** Each rule says what is built, and names the step of the plan for a first login that brings the rest:
 
 | Step | What |
 |---|---|
 | L2 | The provider's logic, on the host. *Built* |
+| L3 | The managers' check at a bind, and of each open session. *Built, with a test server alone* |
 | L4 | Two new purposes of keys in the key service. *Built, in test images* |
 | L6 | The realm ceremony as a program |
 | L7 | The provider as a program |
@@ -26,7 +29,7 @@
 | L9 | The login pad, in the display manager (dm) |
 | L10 | Users and grants, with the methods for them, and the emergency way |
 
-Claude drafted this record. **Every choice in it is Claude's default, but for four answers of the project owner, of 2026-12-24.** They are in rule 15, and marked there.
+Claude drafted this record. **Every choice in it is Claude's default, but for what is marked as the project owner's decision:** four answers of 2026-12-24 in rule 15, and two on open sessions in rule 26, of 2026-12-24 and 2026-12-25.
 
 What was read, on 2026-12-24:
 
@@ -46,7 +49,7 @@ What was read, on 2026-12-24:
    - **Header and claims are JSON with a fixed set of members in a fixed order**, that of their names' octets, without whitespace and without escapes. No value needs an escape, since each comes from an alphabet without quotation marks, backslashes or control characters.
    - So a reader compares and never interprets. The same rule refuses a name that comes twice, another order, an unknown member, a critical extension (`crit`), and a key or a key's address in the header (`jwk`, `jku`, `x5c`, `x5u`).
    - `grammars/token.abnf` is the definition. The grammar and the reader accept the same texts.
-   - **The price:** a new claim is a new form. All who check must know it before the first one writes it.
+   - **The price:** a new claim is a new form. All who check must know it before the first one writes it. The claim `rqh` came with C39a that way, while no program wrote proofs yet.
 
 3. **The header.** *Built.*
 
@@ -74,13 +77,14 @@ What was read, on 2026-12-24:
    | `iss` | `https://<realm-domain>` | The same | – |
    | `jti` | 16 random octets | The same | The same |
    | `oth` | – | – | `{"access_token":…}`, exactly when there is an access token |
+   | `rqh` | – | – | The hash of the request (rule 6) |
    | `scope` | 1 to 64 scopes, together at most 4,096 octets | – | – |
    | `sub` | The person's object ID | The program's identity URI | – |
    | `wth` | – | – | The WIT's hash |
 
    - Every claim in a column is there, except `oth`.
    - A date is a number of seconds since 1970 without a fraction, an exponent or a leading zero, from 0 to 2^63 - 1. It is read in 64 bits, and no sum of dates overflows.
-   - `wth` and `oth` hold SHA-256 of the other token's exact text, in base64url.
+   - `wth` and `oth` hold SHA-256 of the other token's exact text, in base64url. `rqh` holds that of a text which nobody sends (rule 6). The name `rqh`, for "request hash", is ASPIS's own and in no registry.
 
 5. **Who is named.** *Built.*
    - **An access token's audience is the realm**, by the URI of [0022](0022-spiffe-and-wimse-workload-identity.md), rule 3. So one token serves many binds, and the proof says for which one it is shown.
@@ -91,15 +95,24 @@ What was read, on 2026-12-24:
 6. **What a proof is for.** *Built.*
    - Its audience is `<object ID>/<interface ID>/<major>.<minor>`, with both IDs in their text form ([0070](0070-the-object-id-format.md), rule 2) and the minimum minor of the bind. A bind carries the interface's ID and not its name, so a manager compares what it was sent.
    - The second ID is of class `interface`. So nobody can mix the two up.
-   - **It covers nothing else of the bind.** A bind also has action groups and a label ([0072](0072-the-bind-interface-and-bootstrap-binding.md), rule 1). Whoever gets the bind before the manager does, such as one who passes it on, can change both. The label carries no authority. The groups do: a program that asked for the reading methods alone could get a session with every method, if somebody left the groups out. So the groups in a bind protect a program from its own mistakes, and not from whoever passes the bind on. **What limits that one is the token's scopes and the policy, and nothing more.** A program that wants less asks the provider for fewer scopes. To cover the groups too would be a new claim. It is cheap until the first manager checks proofs (C39), and that step looks at it again.
+   - **It covers the rest of the request too, by the claim `rqh`:** the SHA-256 of a short text. Whoever makes the proof writes that text from what it sends, and the manager from what it got. Its form is `proof-request` in `grammars/token.abnf`. It has:
+     - what the proof is for: `bind`, or `renew` with the number of the session. So neither can be used as the other;
+     - the manager's word, below;
+     - of a bind the action groups, just as they are sent and in their order, or `*` if they are left out, which asks for every method;
+     - of a bind the label.
+   - So whoever passes a bind on can change none of it. The groups are what matters: with them left out, a program that asked for the reading methods alone would get a session with every method.
    - **A bind with tokens is of an object that has an ID,** and the program must know it, since it signs it. [0072](0072-the-bind-interface-and-bootstrap-binding.md), rule 1 lets a bind leave the object out in two cases:
      - The bind capability names one object. The bind may still leave it out, and the manager compares the proof with the object that the capability names.
      - The manager presents no object by ID, as the drivers and each volume's storage server don't. **Such a manager can't take tokens.** Its clients hold grants, as those below the bootstrap line do. A manager that is to take tokens has to present an object with an ID.
    - **A proof is for one use.** The library gives back its `jti` and says until when to remember it (rule 7). The manager refuses the same `jti` from the same key within that time.
    - **What a manager has forgotten it refuses for good.** A date may step back ([0088](0088-time-on-a-node-and-between-nodes.md), rule 2, proposed), a little by itself, and by any amount when a person corrects it. A proof that had ended would then hold again. So a manager keeps one more date: the latest until which any proof that it forgot was to be remembered. The library asks for it at each check (`Forgotten`), and refuses a proof that was to be remembered no longer than that, whatever the date is now.
-   - **A manager that starts remembers nothing,** and so it refuses each proof that may have been made before. Those are the ones that end within 120 seconds and the leeway from the first date that it has. **The price:** new proofs are taken only 65 seconds after a manager's start, if the clock is sure, and 120 if it is just sure enough. A manager for which that is too long can keep its memory on the disk instead (C39).
-   - **After a large step back the same rule stops new proofs too,** until the date is nearly where it was: a correction by an hour stops them for about an hour. Up to about two minutes, no program notices.
-     - Such a correction needs new token keys in any case. The tokens that were issued under the wrong date hold again when that date comes, and so do their proofs, for a manager that started meanwhile. **With new token keys, and the old ones out of the tree at once, all of them are refused,** and a manager may begin with an empty memory as at its start. L7 is to have the provider change its key after a correction by more than two minutes.
+   - **A manager that starts remembers nothing, so it draws a word:** 16 random octets, new at each start. Anybody who holds a capability to bind can ask for it (rule 24), and a proof is made for one word. So no proof from before the start is taken, and **new ones are taken at once.**
+     - The word is no secret and gives no right. It doesn't take the place of the memory: within one word that alone refuses a second use.
+     - A proof with an old word gets `bad_proof`. The client then asks for the word again, and tries once more if it is another one.
+     - *Weighed and left out:* a memory on the disk, which would be a write for each bind; a wait after each start, which was 65 to 120 seconds in the first draft of this rule; and a number for each bind, which a manager would have to keep for each caller that never comes back.
+   - **After a large step back the same rule would stop new proofs too,** until the date is nearly where it was. Up to about two minutes, no program notices. After a larger step the manager draws a new word and begins with an empty memory, as at its start, so nobody waits.
+     - Only a date brings that about, never many proofs. When the memory is full, further proofs are refused, with `resource_limit`, and none is forgotten to make room (rule 28).
+     - Such a correction needs new token keys in any case. The tokens that were issued under the wrong date hold again when that date comes. With new token keys, and the old ones out of the tree at once, all of them are refused. L7 is to have the provider change its key after a correction by more than two minutes.
 
 7. **Lifetimes.** *Built.* They are one table.
 
@@ -120,31 +133,33 @@ What was read, on 2026-12-24:
    - The WIT's key signed the proof, and its thumbprint is the access token's `cnf`.
    - The access token's `client_id` is the ID in the WIT's identity.
    - `wth` is the hash of the WIT that was shown. `oth` is that of the access token. An access token that `oth` doesn't cover is refused, and so is an `oth` without an access token.
+   - `rqh` is the hash of the request that the manager got, with the word that it has now.
    - A WIT's key is none of the realm's token keys.
-   - **A WIT alone** names the program as the principal, and has no scopes. The ceiling of [0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 9, proposed, then denies everything. That is the safe side. It is asked again when programs bind for themselves (C49).
+   - **A WIT alone** names the program as the principal, and has no scopes. The ceiling of [0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 9, proposed, then denies everything. That is the safe side, and the managers' check follows it: such a bind is asked about as the program's own, without a token's scopes, and under the policies that ship the answer is no. It is asked again when programs bind for themselves (C49).
 
 9. **The order of the checks, and what a hostile token costs.** *Built.*
-   - The order is: a date; the length; the form, with `alg` and `typ`; the key's name; the issuer; the audience; the IDs; the dates; the hashes; **and the signature last.** A holder's key is decoded after the signature over it held.
+   - The order is: a date; the length; the form, with `alg` and `typ`; the key's name; the issuer; the audience; the IDs; the dates; the hashes, with that of the request; **and the signature last.** So a wrong word costs no signature check. A holder's key is decoded after the signature over it held.
    - **There is at most one signature check for each token.** `kid` picks one of at most 4 keys of the realm. Keys are never tried one after another.
-   - A longer text than any token could have is refused unread: 11,770 octets for an access token, 10,295 for a WIT and 5,456 for a proof. Those are the grammar's longest texts.
+   - A longer text than any token could have is refused unread: 11,770 octets for an access token, 10,295 for a WIT and 5,526 for a proof. Those are the grammar's longest texts.
    - The work is linear in the length, and the heap that a check takes is bounded. Tests count both, and signature checks. None measures time. **What each count sees:** all signature checks, since one function makes them, and the real algorithm's are counted too; all of the heap; but of the work only what the library's loops say they look at. A new loop that says nothing isn't seen, so who adds one adds its count.
    - A refusal says which token and why, and nothing of what the token said. Before the signature holds, nobody vouches for its text. Neither the library nor who uses it writes a token to a log, and a proof least of all.
 
-10. **Scopes.**
-    - A scope is an action string of [0063](0063-names-and-the-canonical-call-text.md), rule 7: a method, a group (`x/1/@g`) or a whole major (`x/1/*`). *Built.* Their order and repetition mean nothing (RFC 6749, section 3.3).
-    - **`x/1/*` covers every method of major 1 of `x`**, those that a later minor adds and those in no group too. A group covers its methods ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rules 5 and 9, proposed). No scope covers more than one major. *Planned:* the PDP works out the names that cover an action, and doesn't count `*` among them yet. Until it does, such a scope covers nothing.
+10. **Scopes.** *Built.*
+    - A scope is an action string of [0063](0063-names-and-the-canonical-call-text.md), rule 7: a method, a group (`x/1/@g`) or a whole major (`x/1/*`). Their order and repetition mean nothing (RFC 6749, section 3.3).
+    - **`x/1/*` covers every method of major 1 of `x`**, those that a later minor adds and those in no group too. A group covers its methods ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rules 5 and 9, proposed). No scope covers more than one major. The PDP works out the names that cover an action, and `x/1/*` is one of them.
+    - **An access token without the scope `aspis.catalog/1/discover` is good for no bind.** A manager asks first whether the person may know of the object ([0072](0072-the-bind-interface-and-bootstrap-binding.md), rule 3), and the token's scopes hold for that question too. So a login has to ask for this scope beside the others. `crates/provider` says nothing of it yet: L5 and L7 see to it.
 
 11. **Why a token was refused.** *Built.* `token_rejected` of `aspis.rpc` has five reasons ([L13](../design/call-language.md#l13-token-rejected-reasons)), and the list is enough:
 
     | Reason | When |
     |---|---|
-    | `expired` | One of the three has ended |
+    | `expired` | One of the three has ended, or the proof ends so early that the manager may have forgotten it (rule 6) |
     | `wrong_audience` | An access token for another realm, or a proof for another object, interface or version |
-    | `unknown_issuer` | Another `iss`, or a key that isn't the realm's |
-    | `bad_proof` | Anything else about the proof, and a proof, a WIT and an access token that don't go together: the key, the program, `wth` or `oth` |
+    | `unknown_issuer` | Another `iss`, or a key that isn't the realm's, or a realm that has no token key |
+    | `bad_proof` | Anything else about the proof, and a proof, a WIT and an access token that don't go together: the key, the program, `wth` or `oth`. Also a proof for another request or an old word, and one that was used |
     | `other` | Everything else: a node without a date, and a WIT that holds one of the realm's token keys. A new proof doesn't help |
 
-12. **A signature identifies nothing.** One message has many valid signatures ([0069](0069-cryptography-libraries.md), rule 4), so one set of claims can have many texts that hold. A hash of a text may serve to find a token that was checked before, since another text is just checked anew. **It may never serve to refuse one:** what was used is known by its `jti` and the key that signed, never by its text.
+12. **A signature identifies nothing.** One message has many valid signatures ([0069](0069-cryptography-libraries.md), rule 4), so one set of claims can have many texts that hold. A hash of a text may serve to find a token that was checked before, since another text is just checked anew. The managers' check does that (rule 28). **It may never serve to refuse one:** what was used is known by its `jti` and the key that signed, never by its text.
 
 13. **Where this departs from the drafts.** [0022](0022-spiffe-and-wimse-workload-identity.md), rule 10 pins them, to the revisions named above. ASPIS departs in three points. All of them hold only because such tokens never leave the realm or an ASPIS-native federation, in which everybody runs this library. Today no checker takes a token of another realm (rule 5):
     - `alg` is a private name, where credentials -03, section 5.1 allows only registered ones (0022, rule 10).
@@ -155,7 +170,7 @@ What was read, on 2026-12-24:
 
     What a token for somebody outside the realm looks like isn't settled here.
 
-14. **What no token has:** the epoch it was issued at, attached proofs of the authorization tree ([0016](0016-authorization-sparse-merkle-tree.md), rule 5), a number that the manager gave, or a chain of delegation. Token exchange is D90's.
+14. **What no token has:** the epoch it was issued at, attached proofs of the authorization tree ([0016](0016-authorization-sparse-merkle-tree.md), rule 5), or a chain of delegation. Token exchange is D90's. An access token and a WIT have no number that a manager gave. A proof depends on two: the manager's word and, for a renewal, the session's number. Both are in the text behind `rqh`, and neither stands in the proof by itself.
 
 15. **A person logs in with a name and a passphrase.** *The provider's part is built, on the host (L2). Not built: its program (L7) and the pad (L9).*
     - **The project owner's answers, of 2026-12-24:**
@@ -257,14 +272,105 @@ What was read, on 2026-12-24:
     - **The provider alone removes people.** The registry refuses them ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 4), which is Claude's default. Its role at the authorization service isn't narrower for that.
     - **Any other service that adds somebody to the group `administrators` first asks for a new code,** as the provider does. None does so today. The emergency way ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 11) will have to.
 
+24. **How tokens get to a manager.** *Built. The interface's minor is unpublished until the login has used it.*
+    - They come with the ordinary bind, in the arm `tokens` of its credentials, by `aspis.bind/1` 1.1 ([0072](0072-the-bind-interface-and-bootstrap-binding.md), rules 1 and 4). A request with the three longest tokens has 28,308 octets without its header, and a renewal 27,622.
+    - `word` gives the manager's word (rule 6). It needs no credentials.
+    - The answer to a bind has the session's number, and the value of the node's count at which the session ends without a renewal.
+    - **`renew` shows new tokens for that number.** It works only through the same bind capability, and for the same person and the same program. The manager first looks what became of the session's own paths, so a new token brings back nobody whose session is over. Then it checks the tokens, and asks the whole question again. A refusal leaves the session as it was, until its old end.
+    - Of the program's side there is `TokenBinder` in `crates/session`. It asks for the word, has the program make a proof, and tries once more if the word is another one by then. It never sends one proof twice, since the manager may have used it up.
+
+25. **A bind with tokens, in this order.** *Built, in `crates/enforce`.*
+    1. **The grant's bounds,** as below the bootstrap line. Tokens never widen a grant.
+    2. The manager learns the newest tree and the realm's token keys from the PDP (`newest` and `realm` of `aspis.pdp/1`; [0092](0092-the-node-pdp-and-the-policy-service.md), rule 14, proposed). If it can't, the bind ends here, and the tokens weren't looked at.
+    3. **The WIT, the access token, the proof** (rules 7 to 9).
+    4. **The proof is noted as used before anybody is asked about the person.** So a bind that fails later has used it up too.
+    5. The program itself has to be a principal of the tree that isn't revoked. The PDP isn't told of the program, so it can't say.
+    6. **The question:** may this person do each of these methods to this object, as the object is now? `discover` comes first. All batches are sent, whatever the first one says ([0072](0072-the-bind-interface-and-bootstrap-binding.md), rule 3).
+    7. A permit from an older tree than the newest one that the manager knows doesn't count ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 8, proposed).
+    8. The session opens, tagged with everything that the answer rests on, the person and the program always among it.
+    - **What a refusal tells:** `token_rejected` with its reason (rule 11) for tokens; `no_such_object` if there is no such object, or if the person may not know of it; `bind_refused` for anything else that isn't allowed, with how recent a login would do, if the PDP says so; `overloaded` or `tree_too_stale`, with a wait, if nobody can say now; and `resource_limit` where there is no room.
+    - **Without credentials** a bind is `bind_refused`. The exception is a client whose grant has a role on the server's own list of clients below the bootstrap line. That list is empty unless the server fills it, and nobody is asked about those clients.
+    - **Not taken yet:** a bind from another node, and one of an object without an ID (rule 6). Both are `bind_refused`.
+    - *Open:* the time isn't hidden. For an object that doesn't exist the PDP isn't asked, so whoever measures can tell that from one that they may not know of.
+
+26. **What ends a session, and what makes the manager ask again.** *Built.* The rules are [0016](0016-authorization-sparse-merkle-tree.md), rule 6, [0019](0019-authzen-decision-protocol.md), rule 8 and [0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 8 (proposed). This is what `crates/enforce` makes of them:
+
+    | What happens | What the manager does |
+    |---|---|
+    | One of the session's paths was newly revoked, alone or with a whole branch | Ends it at once |
+    | The same, but all that was revoked is exactly principals whom an attribute of the object names, none of them the session's person, its program or this node | Asks again |
+    | A path changed or is gone without a marker; a static policy or the schema changed; an attribute of the object or what it is in changed; a directory was moved or taken away and the object is in one | Asks again, first about sessions whose own person or program changed |
+    | A new tree in which nothing of that happened | Nothing. The session goes on, once the manager has looked |
+    | The permit's `expires` has come | Asks again |
+    | A key that signed its tokens is no longer the realm's | Ends it |
+    | Its tokens have ended, and nobody renewed it | Ends it, at the first end of the two with the leeway that the check itself has (rule 7) |
+
+    - **Two of these are the project owner's decisions.** Of 2026-12-24: when somebody is removed whom only an attribute names, such as a file's owner, the manager asks again about the sessions of others on that file, keeps each if the answer is still yes, and ends it only on a no. Of 2026-12-25: a session about which no answer comes in time ends (rule 27).
+    - **After a yes** the new answer's tags take the place of the old ones. **After a no** the session ends, with all its badges.
+    - What was revoked already when the last yes was given ends nothing again.
+    - A session that a method of another session makes acts with the same tokens. It is asked about at its first use, and ends with them. Only the bound session can be renewed, and that renews the others.
+    - The client hears `expired` where a time was over, and `revoked` otherwise. If the session ended while the manager was idle, its capability is gone, and the client hears `unknown`. For all three it does the same: it binds anew.
+    - **How the manager hears of a new tree:** the PDP has an eventcount that advances with each one. A manager with sessions looks at it before each use of a session, and once a second when it is idle. Then it asks what became of its paths, up to 512 in one call (`fates`).
+    - *Open:* **a suspended program isn't noticed.** The PDP is asked about the person, and a suspension is only a change of the program's record. So a program that is suspended while a person uses it goes on, and may bind again, until its WIT ends. A removed one ends at once.
+    - *Open:* the project owner's decision that a **suspended** owner closes nothing to others is built on another branch. The managers' check needs no change for it, by reading, and a joined test is owed.
+
+27. **While the manager asks, and when nobody answers.** *Built. The times are Claude's defaults, each a constant in `crates/enforce/src/limits.rs`.*
+
+    | Time | Value |
+    |---|---|
+    | From a new tree, or whatever else made the manager ask, to an answer. Then the session ends. A later tree doesn't begin the time anew | 60 s |
+    | The same after a permit's `expires`, since each second would be access that nobody gave | 10 s |
+    | Since somebody last confirmed that the tree is the newest one. Then every session ends | 600 s |
+    | Between two questions whether that is still so | 60 s |
+    | For one call to the PDP; for a new session with it | 5 s; 1 s |
+    | For a whole bind; for one use of a session | 10 s; 2 s |
+
+    - **While it asks, a session does nothing.** A request that comes on it has its own session asked about first, for up to 2 seconds. If there is no answer by then, the client gets `overloaded` with a time to wait, and nothing ran. So the manager holds no request: the client's runtime comes again by itself, a few times and never past its deadline. No other badge of the session is given out meanwhile either. What the client holds already, such as mapped memory, stays until the answer.
+    - **A PDP that is away lets nobody new in.** An open session goes on as long as no newer tree and nothing else makes the manager ask, until its tokens end or the 600 seconds are over.
+    - **It takes at most a fifth of the manager's time.** After a call without an answer the manager waits four times as long as the call took, between 1 and 5 seconds, before it asks again. Everybody else is served meanwhile.
+    - After a new run of the PDP, whatever is in a directory is denied to new binds until the directories' manager has said again where they are ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 4, proposed). **An open session on such a thing is asked about too, and ends if that manager wasn't quicker.** *Open, for L8:* how the name service gets there first.
+    - **A node without a date** opens no session with tokens and renews none (rule 7). An open session keeps the end that was worked out when it was opened, as a value of the node's count, which no change of the date moves.
+    - *Open:* **the 600 seconds don't follow the realm's own choice.** A realm may choose 2 minutes to 24 hours. With less, the PDP refuses new binds sooner, and open sessions still have up to 600 seconds, which [0016](0016-authorization-sparse-merkle-tree.md), rule 7 allows. With more, sessions end and binds stop after 600 seconds all the same. That is a yes too few. `aspis.pdp/1` would have to say what the realm chose.
+
+28. **What a manager keeps.** *Built. The numbers are Claude's defaults, and a manager may have its own.*
+
+    | What | At most |
+    |---|---|
+    | Checked WITs, about 45 KB each with the key ready | 16 |
+    | Checked access tokens, up to 4 KB each | 64 |
+    | Used proofs, of all programs and of one | 2,048 and 512 |
+    | Sessions that were bound with tokens | 256 |
+    | Different paths of the tree, over all sessions | 4,096 |
+    | The same, counted for each session | 32,768 |
+
+    - **What doesn't fit is refused,** with `resource_limit`. The one memory that forgets by itself is that of checked tokens, and such a token is just checked again.
+    - A checked token is remembered by its hash. At each bind the manager still looks whether it holds now, and whether its key is still the realm's.
+    - The library has no clock, draws nothing and knows no kernel. The manager gives it the node, the PDP and its own objects. **It reads an object's attributes anew each time, and notes by itself which principals they name.** So no manager can forget to say that somebody is an owner.
+    - One thread is enough. Between two messages the library makes at most one call.
+
 ## Consequences
 
-- **A bind with a person's authority carries about 21 KB**: an access token of 5,671 octets with two scopes, a WIT of 9,621 and a proof of 5,434. At the limits it is 27.5 KB.
-- **Checking the three takes about a millisecond on the development Mac,** nearly all of it for signatures. How long it takes in QEMU isn't measured, since no program checks one yet. The library, with the names that it needs, adds about 25 KB of code to a program that has the cryptography already, and its writers 12 KB more.
+- **A bind with a person's authority carries about 21 KB**: an access token of 5,671 octets with two scopes, a WIT of 9,621 and a proof of 5,503. At the limits it is 28,308 octets.
+- **Checking the three takes about a millisecond on the development Mac,** nearly all of it for signatures. **Measured in QEMU on the same Mac, on 2026-12-26,** by the guest's clock, with 85 % of a core for the manager:
+
+  | What | New tokens | Tokens seen before |
+  |---|---|---|
+  | WIT | 3.8 to 4.1 ms | 0.06 to 0.12 ms |
+  | Access token | 1.4 to 1.5 ms | 0.03 ms |
+  | Proof | 1.3 to 1.7 ms | 1.3 to 1.5 ms |
+  | The whole bind, with the PDP | 10 to 12 ms | 4.5 to 7.3 ms |
+
+  - The first bind after a new tree takes 50 to 200 ms, since the PDP reads the policies first.
+  - In the boot test `enforce` the manager has 7 % of a core. There a bind takes its client 0.4 to 0.6 s, the making of the proof included.
+- **60 seconds are enough to ask again about every session.** In the same boot test 7 sessions took 163 to 214 ms, about 25 to 30 ms each. By that, 64 would take about 2 s, and all 256 about 8 s. That is an estimate: more than 7 weren't measured in QEMU. On the host, with the real PDP, 64 took 18 ms. **It isn't enough** if all 256 sessions have about 1,000 methods each. Then those that weren't used end. No interface has so many. Nor was it measured beside the largest tree, after which a PDP needed up to 42 s to answer at all ([0092](0092-the-node-pdp-and-the-policy-service.md), Consequences).
+- **A manager that checks tokens is no small program.** The test's had at most 486 KB of heap in use, with 8 sessions, and 273 KB of stack. That is more than the 256 KiB that a thread has by default. L8 has to look at the name service's.
+- **A dead PDP is felt a little by everybody.** In the boot test the longest call on an open session took about 1 s, in 6 s without a PDP.
+- The token library, with the names that it needs, adds about 25 KB of code to a program that has the cryptography already, and its writers 12 KB more.
 - **A program that binds for a person needs a WIT too**, dm first of all.
 - A change of the claims is a change of every manager. That is easy within one realm on one node, and gets harder with every node.
-- The managers need the time, the realm's token keys, and a place to remember `jti`s, with the date of what they forgot (rule 6).
-- **For about a minute after a manager starts, nobody can bind to it with tokens** (rule 6). After a node's start that holds for all of them, so a login may have to wait that long. Whether the managers keep their memory on the disk instead is C39's to decide.
+- The managers need the time, the PDP with the realm's token keys, random octets for their word, and a place to remember `jti`s, with the date of what they forgot (rule 6).
+- **A manager takes tokens as soon as it has started and knows the tree.** An earlier draft had it refuse all proofs for about a minute.
+- **Every object type that is bound with tokens has to be in the list of `aspis.catalog/1/discover`** in the schema fragment of `aspis.pdp/1`, an app's types too ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 4, proposed). Who adds an app's type is open.
 - **The provider needs 64 MiB of memory for each check of a passphrase.** Its thread needs 128 KiB of stack, by a measurement on the development Mac: a token took 62,025 octets.
 - **Who can stop the provider's store from answering can stop everybody from logging in,** since a try that can't be counted isn't checked.
 - **Somebody at the keyboard can make everybody wait up to 5 minutes,** by wrong tries with many names (rule 18). They can switch the machine off, too.
@@ -273,13 +379,13 @@ What was read, on 2026-12-24:
 - **dm holds all of a person's sessions.** A fault in dm is a fault with that person's rights.
 - **Until the emergency way is built, a forgotten passphrase of the only administrator ends the realm.** That is one reason why the first realms are for trying out.
 - **The two drafts can change.** ASPIS alone uses these tokens at first, so a change costs a new version of the library.
-- **Records that change with this one,** each by a proposed edit: 0015, rule 2, which gave WITs to nodes, and its Consequences, which said that the profile is still to be specified; 0022, rule 10, which named one departure and no revisions; and 0085, rule 9, which left `*` open. With the provider's library: [0070](0070-the-object-id-format.md), rule 5, whose table has the numbers of two interfaces, a type and the provider's object; and 0084, rules 1, 4, 5, 9 and 10, with a person's name and the keys for tokens.
+- **Records that change with this one,** each by a proposed edit: 0015, rule 2, which gave WITs to nodes, and its Consequences, which said that the profile is still to be specified; 0022, rule 10, which named one departure and no revisions; and 0085, rule 9, which left `*` open. With the provider's library: [0070](0070-the-object-id-format.md), rule 5, whose table has the numbers of two interfaces, a type and the provider's object; and 0084, rules 1, 4, 5, 9 and 10, with a person's name and the keys for tokens. With the managers' check: [0072](0072-the-bind-interface-and-bootstrap-binding.md), rules 1 and 4; [0078](0078-the-realm-namespace-and-path-resolution.md), rule 7; [0036](0036-qemu-configuration-and-test-builds.md), rule 5, for a boot; 0085, rules 6 and 9; and [0092](0092-the-node-pdp-and-the-policy-service.md), rules 3, 4, 12 and 14. The first three are accepted, so each edit is a proposal in a commit of its own.
 - **Records that change when the login is built:** 0015, rule 1, 0022, rule 7, and 0088, rule 3, with 0082 for the provider's class (L7).
-- **Open:** D88, D90 and D91; D89 for keys to the outside and for more than one node; and D105 for security keys, smart cards and step-up.
+- **Open:** what rules 25 to 27 mark as open; D88, D90 and D91; D89 for keys to the outside and for more than one node; and D105 for security keys, smart cards and step-up.
 
 ## References
 
-- [0015. Security tokens](0015-jwt-tokens-and-oidc-identity.md); [0020. The realm's certificate authority](0020-realm-certificate-authority.md); [0022. Workload identity](0022-spiffe-and-wimse-workload-identity.md); [0063. Names](0063-names-and-the-canonical-call-text.md); [0069. Cryptography libraries](0069-cryptography-libraries.md); [0070. The object ID format](0070-the-object-id-format.md); [0072. The bind interface](0072-the-bind-interface-and-bootstrap-binding.md); [0078. The namespace](0078-the-realm-namespace-and-path-resolution.md); [0083. The certificate profile](0083-the-certificate-profile-and-its-library.md); [0084. The authorization tree's format](0084-the-authorization-trees-format.md); [0085. Cedar schemas](0085-cedar-schemas-and-the-authzen-profile.md); [0086. Key records](0086-key-records-and-the-key-service.md); [0087. Restores](0087-restores-copies-and-a-nodes-new-authority.md); [0088. Time](0088-time-on-a-node-and-between-nodes.md); [0095. Admission](0095-admission-enrollment-and-the-rpc-ca.md); [0097. The disk's passphrase](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md); [0098. Copies of crashed servers](0098-encrypted-copies-of-crashed-servers.md)
+- [0015. Security tokens](0015-jwt-tokens-and-oidc-identity.md); [0016. The authorization tree](0016-authorization-sparse-merkle-tree.md); [0019. The decision protocol](0019-authzen-decision-protocol.md); [0020. The realm's certificate authority](0020-realm-certificate-authority.md); [0022. Workload identity](0022-spiffe-and-wimse-workload-identity.md); [0063. Names](0063-names-and-the-canonical-call-text.md); [0069. Cryptography libraries](0069-cryptography-libraries.md); [0070. The object ID format](0070-the-object-id-format.md); [0072. The bind interface](0072-the-bind-interface-and-bootstrap-binding.md); [0078. The namespace](0078-the-realm-namespace-and-path-resolution.md); [0083. The certificate profile](0083-the-certificate-profile-and-its-library.md); [0084. The authorization tree's format](0084-the-authorization-trees-format.md); [0085. Cedar schemas](0085-cedar-schemas-and-the-authzen-profile.md); [0086. Key records](0086-key-records-and-the-key-service.md); [0087. Restores](0087-restores-copies-and-a-nodes-new-authority.md); [0088. Time](0088-time-on-a-node-and-between-nodes.md); [0092. The node PDP](0092-the-node-pdp-and-the-policy-service.md); [0095. Admission](0095-admission-enrollment-and-the-rpc-ca.md); [0097. The disk's passphrase](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md); [0098. Copies of crashed servers](0098-encrypted-copies-of-crashed-servers.md)
 - [RFC 7515](https://www.rfc-editor.org/rfc/rfc7515) (JWS); [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519) (JWT); [RFC 7638](https://www.rfc-editor.org/rfc/rfc7638) (thumbprints); [RFC 7800](https://www.rfc-editor.org/rfc/rfc7800) (`cnf`); [RFC 8725](https://www.rfc-editor.org/rfc/rfc8725) (best practice); [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068) (access tokens); [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449) (`jkt`); [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) (AKP keys); [RFC 10073](https://www.rfc-editor.org/rfc/rfc10073) (the composite); [RFC 6749](https://www.rfc-editor.org/rfc/rfc6749) (scopes); [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106) (Argon2)
 - **Drafts,** which may still change, as read on 2026-12-24: [draft-ietf-wimse-identifier-04](https://datatracker.ietf.org/doc/draft-ietf-wimse-identifier/04/) (2026-10-23); [draft-ietf-wimse-workload-creds-03](https://datatracker.ietf.org/doc/draft-ietf-wimse-workload-creds/03/) (2026-10-30); [draft-ietf-wimse-wpt-02](https://datatracker.ietf.org/doc/draft-ietf-wimse-wpt/02/) (2026-08-27); [draft-ietf-jose-pq-composite-sigs-07](https://datatracker.ietf.org/doc/draft-ietf-jose-pq-composite-sigs/07/) (2026-11-23); [draft-ietf-oauth-rfc8725bis-10](https://datatracker.ietf.org/doc/draft-ietf-oauth-rfc8725bis/10/) (2026-08-21)
 - [OpenID Connect Core 1.0](https://openid.net/specs/openid-connect-core-1_0.html), section 2 (`acr`, `auth_time`); [RFC 6711](https://www.rfc-editor.org/rfc/rfc6711) (names for `acr`)
