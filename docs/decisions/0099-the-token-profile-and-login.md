@@ -305,7 +305,7 @@ What was read, on 2026-12-24:
     | A key that signed its tokens is no longer the realm's | Ends it |
     | Its tokens have ended, and nobody renewed it | Ends it, at the first end of the two with the leeway that the check itself has (rule 7) |
 
-    - **Two of these are the project owner's decisions.** Of 2026-12-24: when somebody is removed whom only an attribute names, such as a file's owner, the manager asks again about the sessions of others on that file, keeps each if the answer is still yes, and ends it only on a no. Of 2026-12-25: a session about which no answer comes in time ends (rule 27).
+    - **Two of these are the project owner's decisions.** Of 2026-12-24: when somebody is removed whom only an attribute names, such as a file's owner, the manager asks again about the sessions of others on that file, keeps each if the answer is still yes, and ends it only on a no. Of 2026-12-25: while a manager asks again, the session does nothing new, and it ends if no answer comes in time. The times themselves are Claude's defaults (rule 27).
     - **After a yes** the new answer's tags take the place of the old ones. **After a no** the session ends, with all its badges.
     - What was revoked already when the last yes was given ends nothing again.
     - A session that a method of another session makes acts with the same tokens. It is asked about at its first use, and ends with them. Only the bound session can be renewed, and that renews the others.
@@ -351,7 +351,7 @@ What was read, on 2026-12-24:
 ## Consequences
 
 - **A bind with a person's authority carries about 21 KB**: an access token of 5,671 octets with two scopes, a WIT of 9,621 and a proof of 5,503. At the limits it is 28,308 octets.
-- **Checking the three takes about a millisecond on the development Mac,** nearly all of it for signatures. **Measured in QEMU on the same Mac, on 2026-12-26,** by the guest's clock, with 85 % of a core for the manager:
+- **Checking the three takes about a millisecond on the development Mac,** nearly all of it for signatures. **Measured in QEMU on the same Mac, on 2026-12-26,** by the guest's clock, with 85 % of a core for the manager, and with clocks around each check that aren't in the committed code:
 
   | What | New tokens | Tokens seen before |
   |---|---|---|
