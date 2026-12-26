@@ -42,6 +42,7 @@ use crate::HEAP;
 use crate::outside::Outside;
 use crate::record::{LOG, NAME};
 use crate::setup::{Points, SERVER_STACK};
+use crate::slot_key;
 
 /// How deep the work with a key went below [`clear`], in octets (measured in
 /// QEMU on 2026-12-24, on a painted stack). A realm's root key goes no deeper:
@@ -129,6 +130,8 @@ fn buffers<'p>(p: &mut Process<'p, '_>) -> Vec<Buffer<'p, Rt>> {
 
 fn serve(p: &mut Process<'_, '_>, points: Points) -> ! {
     let began = now_ms();
+    let key = slot_key::take(p);
+    clear();
     let outside = Outside {
         caller: p.caller,
         entropy: Drawn::new(
@@ -149,7 +152,7 @@ fn serve(p: &mut Process<'_, '_>, points: Points) -> ! {
         secret: false,
     };
     // Only the first run in a boot counts the start.
-    let keys = RefCell::new(Service::new(outside, p.run == 1));
+    let keys = RefCell::new(Service::new(outside, p.run == 1, key));
 
     let mut buffers = buffers(p);
     let mut loans = [Loan::Free; SHARES.total as usize];

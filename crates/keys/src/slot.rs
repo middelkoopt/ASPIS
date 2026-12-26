@@ -5,6 +5,12 @@
 //! each row of the key table is encrypted under, what tells this machine from a
 //! copy of its disk, the public key that copies of crashed servers' memory are
 //! encrypted to, and which row holds the next operational key.
+//!
+//! **On the disk it is sealed** (ADR 0086, rule 6): a `sealed_slot`, in which
+//! all of it but the emergency public key is encrypted under the slot key
+//! (`aspis_seal::slot`). No function here writes it in any other way. The
+//! same contents give the same octets, so the service can compare what it
+//! reads back with what it wrote.
 
 use alloc::{boxed::Box, vec::Vec};
 use core::num::NonZeroU32;
@@ -12,16 +18,18 @@ use core::num::NonZeroU32;
 use aspis_crypto::composite::{CompositeSigningKey, PUBLIC_KEY_LEN};
 use aspis_interfaces::aspis::keys::record::v1::{consts, types};
 use aspis_object_id::{ObjectId, Uuid, authority};
+pub use aspis_seal::slot::SlotKey;
+use aspis_seal::slot::{IV_LEN, OVERHEAD, open, seal};
 use aspis_x509::RealmDomain;
 use idl_rt::{
     view::{Bytes, Seq, Str, Unknown as Later},
-    wire::{EncodeCx, Writer},
+    wire::{EncodeCx, Reader},
 };
 
 use crate::{
     FORMAT, ROWS,
     emergency::{Emergency, EmergencyKey},
-    octets::{ALGORITHM, Head, Unknown, array, array_into, ascending, decode, measure},
+    octets::{ALGORITHM, Unknown, array, array_into, ascending, decode, encode},
     secret::{PrivateKey, Record, WrappingKey},
 };
 
@@ -37,8 +45,11 @@ pub const MAX_SERIAL: usize = 20;
 pub enum SlotError {
     /// It is longer than [`MAX_LEN`].
     Length,
-    /// A later version may have written it.
+    /// A later version may have written it, or an earlier test build, whose
+    /// slots weren't sealed ([`Unknown::Sealing`] with 0).
     Unknown(Unknown),
+    /// It doesn't open: the key is another one, or something was changed.
+    Sealed,
     /// It isn't a slot's record, or a part of it is out of its bounds.
     Malformed,
     /// The authority isn't the one that the public key gives.
@@ -122,10 +133,11 @@ pub struct Slot {
     pub realm: Option<RealmDomain>,
     /// The emergency public key, once the node has one: copies of crashed
     /// servers' memory are encrypted to it (ADR 0098, rule 3). A later
-    /// identity keeps it, unless it is certified for another realm. Whoever
-    /// writes the disk can't put one of their own here: the tag of the store's
-    /// root record covers the whole slot, under the volume's key. They can put
-    /// an older slot of this volume back, with the key that it had.
+    /// identity keeps it, unless it is certified for another realm. The key is
+    /// in the open on the disk, and its realm inside the seal. Whoever writes
+    /// the disk can't put one of their own there: the slot's tag covers it, and
+    /// so does that of the store's root record. They can put an older slot of
+    /// this volume back, with the key that it had.
     pub emergency: Option<Emergency>,
     /// The row of the operational key that is to take the present one's
     /// place, below [`ROWS`]. If that row has no key, neither is there a next
@@ -164,26 +176,54 @@ impl Slot {
         }
     }
 
-    /// Reads a slot's record, and checks all of it but the pair of keys,
-    /// which [`Slot::open`] does. The order is the length, the format's
-    /// version, the sealing method, the algorithm, the rest, and the
-    /// authority against the public key.
-    pub fn decode(octets: &[u8]) -> Result<Self, SlotError> {
+    /// Reads a sealed slot, and checks all of it but the pair of keys, which
+    /// [`Slot::open`] does. The order is the length, the format's version, the
+    /// sealing method, the form, the tag, and then what is inside: its version,
+    /// its algorithm, the rest, and the authority against the public key.
+    ///
+    /// **Nothing uses the key before the method is known, and nothing looks
+    /// inside before the tag was right.**
+    pub fn decode(octets: &[u8], key: SlotKey<'_>) -> Result<Self, SlotError> {
         if octets.len() > MAX_LEN {
             return Err(SlotError::Length);
         }
-        let head = Head::read(octets).ok_or(SlotError::Malformed)?;
-        if head.format != FORMAT {
-            return Err(SlotError::Unknown(Unknown::Format(head.format)));
+        let (format, sealing) = sealed_head(octets).ok_or(SlotError::Malformed)?;
+        if format != FORMAT {
+            return Err(SlotError::Unknown(Unknown::Format(format)));
         }
-        if head.octet != types::Sealing::NONE.0 {
-            return Err(SlotError::Unknown(Unknown::Sealing(head.octet)));
+        if sealing != types::Sealing::PASSPHRASE.0 {
+            return Err(SlotError::Unknown(Unknown::Sealing(sealing)));
         }
-        if head.algorithm != ALGORITHM.0 {
-            return Err(SlotError::Unknown(Unknown::Algorithm(head.algorithm)));
+        let sealed = decode(octets, types::SealedSlot::decode).ok_or(SlotError::Malformed)?;
+        let emergency = sealed.emergency.as_deref();
+        let len = sealed.body.len().checked_sub(OVERHEAD);
+        let mut inside = Record::zeros(len.ok_or(SlotError::Malformed)?);
+        let mut iv = [0; IV_LEN];
+        array_into(&sealed.iv, &mut iv);
+        let open_part = sealed_record(&[0; IV_LEN], &[], emergency).ok_or(SlotError::Malformed)?;
+        open(
+            key,
+            &iv,
+            open_part.octets(),
+            &sealed.body,
+            inside.octets_mut(),
+        )
+        .map_err(|_| SlotError::Sealed)?;
+        Self::inside(inside.octets(), emergency)
+    }
+
+    /// Reads what was sealed. The key's holder wrote it, so nothing in it that
+    /// is wrong comes from the disk.
+    fn inside(octets: &[u8], emergency: Option<&[u8]>) -> Result<Self, SlotError> {
+        let (format, algorithm) = inner_head(octets).ok_or(SlotError::Malformed)?;
+        if format != FORMAT {
+            return Err(SlotError::Unknown(Unknown::Format(format)));
+        }
+        if algorithm != ALGORITHM.0 {
+            return Err(SlotError::Unknown(Unknown::Algorithm(algorithm)));
         }
         let record = decode(octets, types::GenesisRecord::decode).ok_or(SlotError::Malformed)?;
-        let slot = Self::from_record(&record).ok_or(SlotError::Malformed)?;
+        let slot = Self::from_record(&record, emergency).ok_or(SlotError::Malformed)?;
         let public_key: &[u8; PUBLIC_KEY_LEN] = slot
             .public_key
             .as_slice()
@@ -234,9 +274,21 @@ impl Slot {
         &self.public_key
     }
 
-    /// The record's octets, or None if a field is out of its bounds. They
-    /// hold every secret of the node.
-    pub fn encode(&self) -> Option<Record> {
+    /// The slot, sealed under `key`, or None if a field is out of its bounds.
+    /// The same slot gives the same octets.
+    pub fn encode(&self, key: SlotKey<'_>) -> Option<Record> {
+        let emergency = self.emergency.as_ref().map(|e| e.key.octets());
+        let open_part = sealed_record(&[0; IV_LEN], &[], emergency)?;
+        let inside = self.contents()?;
+        let mut body = alloc::vec![0; inside.octets().len().checked_add(OVERHEAD)?];
+        let iv = seal(key, open_part.octets(), inside.octets(), &mut body).ok()?;
+        // The largest slot needs the room.
+        drop((open_part, inside));
+        sealed_record(&iv, &body, emergency)
+    }
+
+    /// What is sealed. It holds every secret of the node.
+    fn contents(&self) -> Option<Record> {
         if !self.is_sound() {
             return None;
         }
@@ -251,7 +303,6 @@ impl Slot {
         let former: Vec<[u8; Uuid::LEN]> = self.former.iter().map(Uuid::octets).collect();
         let record = types::GenesisRecord {
             format: FORMAT,
-            sealing: types::Sealing::NONE,
             algorithm: ALGORITHM,
             authority: self.authority.octets(),
             private_key: Bytes::Borrowed(self.private_key.octets()),
@@ -269,23 +320,21 @@ impl Slot {
                 .map(|g| Bytes::from(&g[..])),
             key_table: self.key_table.as_ref().map(ObjectId::octets),
             realm: self.realm.as_ref().map(|r| Str::Borrowed(r.as_str())),
-            emergency: self.emergency.as_ref().map(|e| types::Emergency {
-                realm: Str::Borrowed(e.realm.as_str()),
-                key: Bytes::Borrowed(e.key.octets()),
-            }),
+            emergency_realm: self
+                .emergency
+                .as_ref()
+                .map(|e| Str::Borrowed(e.realm.as_str())),
             next: self.next,
             lost_slot: self.lost_slot,
             unknown_: Later::default(),
         };
-        let mut out = Record::zeros(measure(|w| record.encode(w, &EncodeCx::ANY))?);
-        record
-            .encode(&mut Writer::new(out.octets_mut()), &EncodeCx::ANY)
-            .ok()?;
-        Some(out)
+        encode(|w| record.encode(w, &EncodeCx::ANY))
     }
 
-    /// What a record holds, if each field is within its bounds.
-    fn from_record(record: &types::GenesisRecord<'_>) -> Option<Self> {
+    /// What a record holds, if each field is within its bounds. `emergency` is
+    /// the public key beside it, whose realm is in the record: neither is there
+    /// without the other.
+    fn from_record(record: &types::GenesisRecord<'_>, emergency: Option<&[u8]>) -> Option<Self> {
         let mut wrapping_keys = WrappingKeys::default();
         if !ascending(&record.wrapping_keys, |k| k.row) {
             return None;
@@ -306,12 +355,13 @@ impl Slot {
             Some(text) => Some(RealmDomain::parse(text).ok()?),
             None => None,
         };
-        let emergency = match &record.emergency {
-            Some(held) => Some(Emergency {
-                realm: RealmDomain::parse(&held.realm).ok()?,
-                key: EmergencyKey::new(&held.key)?,
+        let emergency = match (&record.emergency_realm, emergency) {
+            (Some(realm), Some(key)) => Some(Emergency {
+                realm: RealmDomain::parse(realm).ok()?,
+                key: EmergencyKey::new(key)?,
             }),
-            None => None,
+            (None, None) => None,
+            _ => return None,
         };
         let slot = Self {
             private_key: PrivateKey::copied(&record.private_key)?,
@@ -351,4 +401,31 @@ impl Slot {
                 .is_none_or(|s| (1..=MAX_SERIAL).contains(&s.len()))
             && self.next.is_none_or(|row| usize::from(row) < ROWS)
     }
+}
+
+/// The version and the sealing method, which every version of a slot begins
+/// with.
+fn sealed_head(octets: &[u8]) -> Option<(u16, u8)> {
+    let mut r = Reader::new(octets);
+    Some((r.u16().ok()?, r.u8().ok()?))
+}
+
+/// The version of what is inside, and the genesis key's algorithm.
+fn inner_head(octets: &[u8]) -> Option<(u16, u16)> {
+    let mut r = Reader::new(octets);
+    Some((r.u16().ok()?, r.u16().ok()?))
+}
+
+/// The record on the disk. With `iv` as zeros and an empty `body` it is the
+/// open part, which the seal covers.
+fn sealed_record(iv: &[u8; IV_LEN], body: &[u8], emergency: Option<&[u8]>) -> Option<Record> {
+    let record = types::SealedSlot {
+        format: FORMAT,
+        sealing: types::Sealing::PASSPHRASE,
+        iv: array(iv),
+        body: Bytes::Borrowed(body),
+        emergency: emergency.map(Bytes::Borrowed),
+        unknown_: Later::default(),
+    };
+    encode(|w| record.encode(w, &EncodeCx::ANY))
 }

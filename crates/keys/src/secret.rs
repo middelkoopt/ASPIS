@@ -9,6 +9,8 @@
 use alloc::{boxed::Box, vec::Vec};
 use core::fmt;
 
+use aspis_seal::slot::SlotKey;
+
 use aspis_crypto::{
     Zeroizing, aead,
     composite::{CompositeSigningKey, CompositeVerifyingKey, PRIVATE_KEY_LEN},
@@ -178,6 +180,25 @@ impl WrappingKey {
     }
 }
 
+/// The key that the genesis slot is sealed under, which the service keeps as
+/// long as it has the slot. It comes from the passphrase that somebody typed,
+/// and is the same until that changes.
+pub struct SealingKey(Secret<{ aspis_seal::KEY_LEN }>);
+
+impl SealingKey {
+    /// A copy of the key in the page that the boot stub filled.
+    pub fn of(key: SlotKey<'_>) -> Self {
+        let mut out = Secret::zeros();
+        key.copy_to(&mut out.0);
+        Self(out)
+    }
+
+    /// The key where it lies. None never comes: a [`SlotKey`] isn't zeros.
+    pub(crate) fn key(&self) -> Option<SlotKey<'_>> {
+        SlotKey::new(&self.0.0).ok()
+    }
+}
+
 /// The key that a realm's root key is saved under. It is in no file, and
 /// whoever has it and the file has the root key and the emergency secret.
 pub struct RecoveryKey(WrappingKey);
@@ -199,8 +220,8 @@ impl RecoveryKey {
     }
 }
 
-/// Octets that clear themselves: a slot's, which hold every secret of the
-/// node, or a saved root key's file.
+/// Octets that clear themselves: what a slot has inside, which is every secret
+/// of the node, a sealed slot, or a saved root key's file.
 pub struct Record(Zeroizing<Vec<u8>>);
 
 impl Record {
@@ -235,6 +256,7 @@ prints_nothing!(
     PrivateKey,
     EmergencySecret,
     WrappingKey,
+    SealingKey,
     RecoveryKey,
     Record
 );

@@ -12,14 +12,25 @@ edition 2026;
 //! stays unpublished until C36 has used it. The crate `aspis-keys` reads and
 //! writes the records, and checks what a field may hold beyond its type.
 //!
-//! **The format's version comes first** in all three records, in the same two
+//! **The format's version comes first** in all four records, in the same two
 //! octets for good. A reader refuses a version, a sealing method, an
 //! algorithm, a state, a purpose or a protection that it doesn't know, and
 //! never writes over such a record. Version 1 is read at minor 0. A later minor that adds
 //! a field raises the version, since a reader that skipped the field would
 //! lose it with its next write.
 //!
-//! **The slot** is one [aspis.keys.record/1.genesis_record], of at most 8,192 octets.
+//! **The slot** is one [aspis.keys.record/1.sealed_slot], of at most 8,192
+//! octets. Its body is a [aspis.keys.record/1.genesis_record], encrypted
+//! under the slot key, which comes from the passphrase that a person types at
+//! each start (ADR 0097). Nobody writes a `genesis_record` anywhere else: a
+//! slot in the open, as earlier test builds wrote it, has the `sealing` 0,
+//! which isn't known any more.
+//!
+//! **How the slot is sealed** is the crate `aspis-seal`'s to say, whose
+//! documentation has each octet. The associated data, and what `iv` is made
+//! of, is the open part: this record with `iv` as zeros and `body` empty. So
+//! no field in the open can be changed either. **Nobody outside ASPIS has
+//! reviewed it.**
 //!
 //! **The key table** is one stored object. Row `n` is its page `n`, of 4,096
 //! octets: the length of a [aspis.keys.record/1.row] as a big-endian `u32`,
@@ -38,7 +49,7 @@ edition 2026;
 //! dropped. **It holds two secrets:** the root's private key, and the
 //! emergency secret, from which the emergency key pair for the encrypted
 //! copies of crashed servers' memory comes (ADR 0098, rule 3). The slot has
-//! that pair's public key.
+//! that pair's public key, in the open.
 //!
 //! Its object ID is `reserved(0x022a)`, its number in ADR 0070's well-known
 //! table (rule 5).
@@ -64,11 +75,16 @@ interface record {
     const emergency_key_len: u32 = 1216;
     /// The longest domain name of a realm, in octets (ADR 0083).
     const max_realm: u32 = 249;
+    /// The longest encrypted body of a slot, in octets, with its tag of 16.
+    const max_body: u32 = 6600;
 
-    /// How the slot's secrets are protected on the disk.
+    /// How the slot is sealed on the disk. 0 was a slot in the open, which
+    /// only test builds ever wrote. It is never given out again, and every
+    /// reader refuses it.
     enum sealing: u8 {
-        /// They aren't. Whoever has the disk has the node's keys.
-        none = 0,
+        /// Under a key that comes from the passphrase, with
+        /// ChaCha20-Poly1305 (RFC 8439).
+        passphrase = 1,
     }
 
     /// What kind of key it is.
@@ -128,23 +144,32 @@ interface record {
         [sensitive] key: array<u8, 32>,
     }
 
-    /// The emergency public key, with the realm it was given for. Whoever has
-    /// that realm's root key file and recovery key opens what is encrypted to
-    /// it, so another realm's node must not use it.
-    [closed]
-    struct emergency {
-        /// The domain name of the realm.
-        realm: string<max_realm>,
-        /// X-Wing's public key, whose private half is in the realm's root key
-        /// file.
-        key: bytes<emergency_key_len>,
-    }
-
-    /// The node's genesis identity, and what goes with it.
-    struct genesis_record {
+    /// The genesis slot, as it is on the disk.
+    struct sealed_slot {
         /// The format's version: 1.
         format: u16,
         sealing: sealing,
+        /// SHA3-256 of the slot key, the open part and the contents. The key of
+        /// the body is made from it, so no two contents share one, and the
+        /// same contents give the same octets.
+        iv: array<u8, 32>,
+        /// A [aspis.keys.record/1.genesis_record], encrypted, and then the
+        /// tag.
+        body: bytes<max_body>,
+        /// The emergency public key, to which copies of crashed servers' memory
+        /// are encrypted: X-Wing's, whose private half is in the realm's root
+        /// key file. **It is in the open,** so that the boot stub can read it
+        /// without the slot key. Which realm gave it is inside, and one isn't
+        /// there without the other. The tag covers it, so nobody changes it
+        /// without the slot key.
+        emergency: bytes<emergency_key_len>?,
+    }
+
+    /// The node's genesis identity, and what goes with it: what a slot has
+    /// inside.
+    struct genesis_record {
+        /// The format's version: 1.
+        format: u16,
         /// The genesis key's.
         algorithm: algorithm,
         /// The node's authority, which the public key gives (ADR 0070, rule
@@ -172,11 +197,12 @@ interface record {
         key_table: id?,
         /// The realm that this identity was first certified for.
         realm: string<max_realm>?,
-        /// The emergency public key, to which copies of crashed servers'
-        /// memory are encrypted. A new identity takes it over, and loses it if
-        /// it is certified for another realm. **Nothing in this version
-        /// protects it from whoever writes the disk.**
-        emergency: emergency?,
+        /// The realm that the emergency public key outside was given for.
+        /// Whoever has that realm's root key file and recovery key opens what
+        /// is encrypted to the key, so another realm's node must not use it. A
+        /// new identity takes both over, and loses them if it is certified for
+        /// another realm.
+        emergency_realm: string<max_realm>?,
         /// The row of the operational key that is to take the present one's
         /// place, below `max_rows`. Nothing else says it: that row looks like
         /// any other. It is written together with the row's wrapping key. If

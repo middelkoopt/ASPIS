@@ -108,8 +108,9 @@ impl<W: World, S: Scheme> Keys<W, S> {
 
     /// Puts a slot's pieces, then makes them the slot: with `renew`'s counter
     /// if there is an authority, and else with `replace`.
+    /// It goes out sealed: there is no other way to write it.
     fn write_slot(&mut self, slot: &Slot, authority: Option<Uuid>) -> Written {
-        let Some(record) = slot.encode() else {
+        let Some(record) = self.slot_key().and_then(|key| slot.encode(key)) else {
             return Written::Not(StoreError::Offline);
         };
         let octets = record.octets();
@@ -275,13 +276,17 @@ impl<W: World, S: Scheme> Keys<W, S> {
                 return Err(Trouble::Offline);
             }
         };
+        // The same slot is sealed as the same octets.
+        let sealed = |slot: &Slot| self.slot_key().and_then(|key| slot.encode(key));
         let is = |slot: Option<&Slot>| match (slot, &held) {
             (None, Some(held)) => held.octets().is_empty(),
-            (Some(slot), Some(held)) => slot.encode().is_some_and(|r| r.octets() == held.octets()),
+            (Some(slot), Some(held)) => sealed(slot).is_some_and(|r| r.octets() == held.octets()),
             (_, None) => false,
         };
         let renewing = matches!(self.stage, Stage::Renew { .. });
-        if is(Some(&new)) {
+        let is_new = is(Some(&new));
+        let is_old = !is_new && is(self.slot.as_ref());
+        if is_new {
             match then {
                 Then::Nothing => self.adopt(new),
                 Then::Destroyed(row) => match self.write_slot(&new, None) {
@@ -303,7 +308,7 @@ impl<W: World, S: Scheme> Keys<W, S> {
             }
             return Ok(());
         }
-        if is(self.slot.as_ref()) {
+        if is_old {
             match then {
                 Then::Renewed(Otherwise::Again) if renewing => {
                     self.stage = Stage::Renew { next: Some(new) };
@@ -318,7 +323,7 @@ impl<W: World, S: Scheme> Keys<W, S> {
         }
         // Nobody else writes the slot, so it is damaged.
         if matches!(self.stage, Stage::Mark { .. }) {
-            self.slot = None;
+            self.forget_slot();
             self.world.note(Note::MarkNotStored);
         } else {
             self.fail(Problem::Damaged);

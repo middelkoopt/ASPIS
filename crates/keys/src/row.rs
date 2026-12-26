@@ -244,8 +244,8 @@ impl Row {
         if head.format != FORMAT {
             return Some(Unknown::Format(head.format));
         }
-        if head.octet != types::RowState::LIVE.0 {
-            return Some(Unknown::State(head.octet));
+        if head.state != types::RowState::LIVE.0 {
+            return Some(Unknown::State(head.state));
         }
         if head.algorithm != ALGORITHM.0 {
             return Some(Unknown::Algorithm(head.algorithm));

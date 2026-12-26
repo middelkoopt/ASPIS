@@ -122,7 +122,7 @@ fn before(seed: u64) -> Before {
     // Every one of these starts has an emergency key to keep.
     let mut slot = world.see().disk.slot().unwrap();
     slot.emergency = Some(common::emergency(common::REALM));
-    let record = slot.encode().unwrap().octets().to_vec();
+    let record = sealed(&slot);
     world.sim().disk.set_slot(record);
     Before {
         world,
@@ -243,7 +243,7 @@ fn store_signs(before: &Before, signs: Signs) {
     let mut sim = before.world.sim();
     let mut slot = sim.disk.slot().unwrap();
     slot.signs = signs;
-    let record = slot.encode().unwrap().octets().to_vec();
+    let record = sealed(&slot);
     sim.disk.set_slot(record);
 }
 
@@ -312,10 +312,7 @@ fn a_first_boot_makes_an_identity() {
     let pieces = (0..see.trace.len())
         .filter(|n| *n < renew && matches!(see.trace[*n], Op::Put(_)))
         .collect::<Vec<_>>();
-    assert_eq!(
-        pieces.len(),
-        slot.encode().unwrap().octets().len().div_ceil(PIECE)
-    );
+    assert_eq!(pieces.len(), sealed(&slot).len().div_ceil(PIECE));
     assert!(at(Op::GeneratePr(80)) < pieces[0]);
     assert_eq!(see.trace[pieces[0] - 1], Op::Generate(32));
     assert_eq!(renew, pieces.last().unwrap() + 1);
@@ -385,56 +382,162 @@ fn a_decision_of_an_earlier_run_holds() {
     let mut sim = before.world.sim();
     let mut slot = sim.disk.slot().unwrap();
     slot.must_renew = true;
-    let record = slot.encode().unwrap().octets().to_vec();
+    let record = sealed(&slot);
     sim.disk.set_slot(record);
     drop(sim);
     renews(&before, Why::Decided);
+}
+
+/// Starts on `slot` with `key`, with three kinds of machine around it, and
+/// checks that the service only says what is wrong.
+fn is_refused(good: &Disk, slot: &[u8], key: Option<[u8; 32]>, problem: Problem) {
+    for (new_machine, serial) in [(0, SERIAL), (1, SERIAL), (0, b"OTHER")] {
+        let world = World::new(9);
+        let mut sim = world.sim();
+        sim.disk = good.clone();
+        sim.disk.set_slot(slot.to_vec());
+        sim.new_machines = new_machine;
+        sim.serial = Some(serial.to_vec());
+        sim.slot_key = key;
+        let disk = sim.disk.clone();
+        drop(sim);
+        let mut keys = world.start(true);
+        for _ in 0..40 {
+            turn(&mut keys);
+        }
+        let status = keys.status();
+        assert_eq!(
+            (status.phase, status.problem),
+            (Phase::Failed, Some(problem))
+        );
+        assert_eq!((status.node, status.incarnation), (None, 0));
+        assert!(!keys.wants_reboot());
+        assert_eq!(keys.create(Purpose::Tree), Err(ManageError::Stopped));
+        assert_eq!(keys.bind(Purpose::Tree), Err(SignError::Stopped));
+        let see = world.see();
+        assert!(see.disk == disk, "it was written to");
+        assert_eq!(see.searches, 0, "it looks for an identity");
+        // Each problem is told once, and whether the slot is in the open.
+        let stopped = see.notes.iter().filter(|n| **n == Note::Stopped(problem));
+        assert_eq!(stopped.count(), 1);
+        let open = key.is_some() && slot.starts_with(&[0, 1, 0]);
+        assert_eq!(see.notes.contains(&Note::NotSealed), open);
+        // Without a key it asks for nothing, the slot least of all.
+        assert_eq!(see.trace.is_empty(), key.is_none(), "{:?}", see.trace);
+    }
 }
 
 /// A slot that can't be used stops the service, whatever else holds, and
 /// nothing is written.
 #[test]
 fn a_slot_that_cannot_be_used_is_never_written_over() {
-    let good = before(4).world.see().disk.clone();
-    let mut slots = Vec::new();
-    let mut changed = good.slot[0].clone();
-    changed[1] = 2;
-    slots.push((changed, Problem::UnknownFormat));
-    // One half of the genesis key or the other. The rest of the record is
-    // for the store's own checksum.
-    for at in [30, 500, 2700] {
-        let mut changed = good.slot[0].clone();
+    use Problem::{Damaged, Sealed, UnknownFormat};
+    let disk = before(4).world.see().disk.clone();
+    let good = &disk.slot[0];
+    let flipped = |octets: &[u8], at: usize| {
+        let mut changed = octets.to_vec();
         changed[at] ^= 1;
-        slots.push((changed, Problem::Damaged));
+        changed
+    };
+    let mut slots = Vec::new();
+    // Another version, and two methods that aren't known, of which one is a
+    // slot in the open.
+    for (at, value) in [(1, 2), (2, 0), (2, 2)] {
+        let mut changed = good.clone();
+        changed[at] = value;
+        slots.push((changed, UnknownFormat));
     }
-    slots.push((vec![0; 8193], Problem::Damaged));
-    slots.push((vec![7; 3], Problem::Damaged));
+    slots.extend(common::OPEN.map(|name| (common::golden(name), UnknownFormat)));
+    // `iv`, the body, its tag, and the emergency key in the open.
+    let body = u32::from_be_bytes(good[35..39].try_into().unwrap()) as usize;
+    for at in [3, 34, 39, 500, 2700, 38 + body, good.len() - 1] {
+        slots.push((flipped(good, at), Sealed));
+    }
+    // The key's holder sealed something wrong: one half of the genesis key or
+    // the other, or no record at all.
+    let inside = opened(good).unwrap();
+    let emergency = &good[good.len() - 1216..];
+    let again = |contents: &[u8]| seal_by_hand(&SLOT_KEY, contents, Some(emergency));
+    assert!(again(&inside) == *good);
+    for at in [30, 500, 2700] {
+        slots.push((again(&flipped(&inside, at)), Damaged));
+    }
+    slots.push((again(&[]), Damaged));
+    slots.push((again(&[0; 100]), UnknownFormat));
+    slots.push((vec![0; 8193], Damaged));
+    slots.push((vec![7; 3], UnknownFormat));
+    slots.push((vec![0, 1], Damaged));
+    slots.push((good[..good.len() - 1].to_vec(), Damaged));
     for (slot, problem) in slots {
-        for (new_machine, serial) in [(0, SERIAL), (1, SERIAL), (0, b"OTHER")] {
-            let world = World::new(9);
-            let mut sim = world.sim();
-            sim.disk = good.clone();
-            sim.disk.set_slot(slot.clone());
-            sim.new_machines = new_machine;
-            sim.serial = Some(serial.to_vec());
-            let disk = sim.disk.clone();
-            drop(sim);
-            let mut keys = world.start(true);
-            for _ in 0..40 {
-                turn(&mut keys);
-            }
-            let status = keys.status();
-            assert_eq!(
-                (status.phase, status.problem),
-                (Phase::Failed, Some(problem))
-            );
-            assert_eq!((status.node, status.incarnation), (None, 0));
-            assert!(!keys.wants_reboot());
-            assert_eq!(keys.create(Purpose::Tree), Err(ManageError::Stopped));
-            assert_eq!(keys.bind(Purpose::Tree), Err(SignError::Stopped));
-            assert!(world.see().disk == disk, "it was written to");
-        }
+        is_refused(&disk, &slot, Some(SLOT_KEY), problem);
     }
+}
+
+/// The key is missing or another one. With none there is no new identity
+/// either, not even for a slot that is empty: nobody could seal it.
+#[test]
+fn without_the_right_key_nothing_is_read_or_written() {
+    let disk = before(4).world.see().disk.clone();
+    let good = disk.slot[0].clone();
+    let mut other = SLOT_KEY;
+    other[31] ^= 1;
+    is_refused(&disk, &good, Some(other), Problem::Sealed);
+    let open = common::golden("open-slot-full");
+    is_refused(&disk, &open, Some(other), Problem::UnknownFormat);
+    for slot in [good, open, Vec::new(), vec![7; 3]] {
+        is_refused(&disk, &slot, None, Problem::Sealed);
+    }
+    // The right key again, and nothing was lost.
+    let world = World::new(9);
+    world.sim().disk = disk;
+    settle(&mut world.start(true));
+}
+
+/// The mark "must renew" is stored while the entropy service gives nothing:
+/// the seal takes no random number.
+#[test]
+fn the_mark_needs_no_random_number() {
+    let (world, mut keys, tree) = with_tree(40);
+    world.sim().become_a_copy();
+    world.sim().look();
+    assert_eq!(keys.sign(&tree, &DIGEST), Err(SignError::Stopped));
+    assert!(!world.see().disk.slot().unwrap().must_renew);
+    world.sim().entropy_answers = false;
+    let from = world.see().trace.len();
+    until(&mut keys, "the reboot", |k| k.wants_reboot());
+    let see = world.see();
+    assert!(see.disk.slot().unwrap().must_renew);
+    let asked = |op: &Op| matches!(op, Op::Generate(_) | Op::GeneratePr(_));
+    assert!(!see.trace[from..].iter().any(asked));
+}
+
+/// Two machines go on from one state, and draw the same random octets. **What
+/// they write under the one slot key never shares a keystream,** unless it is
+/// the same slot.
+#[test]
+fn twins_write_different_octets() {
+    let (world, keys, tree) = with_tree(41);
+    drop(keys);
+    let disk = world.see().disk.clone();
+    let twin = |change: &dyn Fn(&mut Service)| {
+        let world = World::new(42);
+        world.sim().disk = disk.clone();
+        let mut keys = world.start(true);
+        settle(&mut keys);
+        change(&mut keys);
+        world.see().disk.slot[0].clone()
+    };
+    let one = twin(&|keys| keys.destroy(&tree).unwrap());
+    let other = twin(&|keys| {
+        keys.create(Purpose::RpcCa).unwrap();
+    });
+    assert!(one == twin(&|keys| keys.destroy(&tree).unwrap()));
+    assert_ne!(one[3..35], other[3..35], "iv");
+    let xor = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| a ^ b).collect::<Vec<_>>();
+    let sealed = xor(&one[39..], &other[39..]);
+    let plain = xor(&opened(&one).unwrap(), &opened(&other).unwrap());
+    let same = plain.iter().zip(&sealed).filter(|(a, b)| a == b).count();
+    assert!(plain.len() > 2000 && same < plain.len() / 32, "{same}");
 }
 
 /// The entropy service noticed a new machine earlier in this boot, perhaps

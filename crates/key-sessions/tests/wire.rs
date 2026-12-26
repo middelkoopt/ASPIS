@@ -49,7 +49,9 @@ use aspis_session::{
     Want,
     testing::{EVENTCOUNT, Node, Thread},
 };
-use common::model::{Cheap, DIGEST, World, cheap_certificate, cheap_request, cheap_verify, settle};
+use common::model::{
+    Cheap, DIGEST, World, cheap_certificate, cheap_request, cheap_verify, settle, until,
+};
 use idl_rt::{
     cap::Rights,
     channel::{CallOptions, Request, Responder, WithCaps},
@@ -198,8 +200,12 @@ impl Desk {
 
     /// The same, whose client has the grants of these roles.
     fn with_grants(roles: &[u64]) -> Desk {
+        Desk::on(World::new(7), roles)
+    }
+
+    /// The same in this world.
+    fn on(world: World, roles: &[u64]) -> Desk {
         let node = Node::new();
-        let world = World::new(7);
         let keys: &'static RefCell<_> = Box::leak(Box::new(RefCell::new(world.start(true))));
         let client = Process::new(&node);
         let works = Rc::new(Cell::new(false));
@@ -508,9 +514,36 @@ fn a_client_waits_for_the_key_and_signs() {
     assert_eq!(s.phase, manage::types::Phase::SERVING);
     assert_eq!((s.incarnation, s.boots, s.counted), (1, 1, true));
     assert_eq!(s.detects, manage::types::Signs::DISK_SERIAL);
-    assert_eq!(s.sealing, manage::types::u2::Sealing::NONE);
     assert!(s.node.is_some() && s.problem.is_none() && s.realm.is_none());
     assert!(!s.lost_slot && s.former.is_none());
+}
+
+/// Without the slot's key, or with another one, the manager still answers and
+/// says why, and nobody gets a key.
+#[test]
+fn a_slot_that_does_not_open_is_told() {
+    let made = Desk::with_keys();
+    let disk = made.world.see().disk.clone();
+    let mut other = common::model::SLOT_KEY;
+    other[0] ^= 1;
+    for key in [None, Some(other)] {
+        let world = World::new(7);
+        world.sim().disk = disk.clone();
+        world.sim().slot_key = key;
+        let desk = Desk::on(world, &ROLES);
+        until(&mut desk.keys.borrow_mut(), "it fails", |k| {
+            k.phase() == Phase::Failed
+        });
+        let mut manager = desk.manager();
+        let req = manage::methods::status::Request { unknown_: u() };
+        let s = manager.status(&opts(), req).unwrap();
+        assert_eq!(s.phase, manage::types::Phase::FAILED);
+        assert_eq!(s.problem, Some(manage::types::Problem::SEALED));
+        assert_eq!((s.node, s.incarnation, s.boots), (None, 0, 0));
+        assert!(create(&mut manager, Purpose::Tree).is_err());
+        assert!(desk.key(1).is_err());
+        assert!(desk.world.see().disk == disk, "it was written to");
+    }
 }
 
 /// The grant's role says which key a session is of, and nothing else does.

@@ -312,9 +312,18 @@ pub fn page_of(row: &[u8]) -> Vec<u8> {
     page
 }
 
-/// Each golden record's name and octets.
+/// The golden slots that lie in the open, as test builds wrote them before the
+/// slot was sealed. Nothing here can make them any more.
+pub const OPEN: [&str; 4] = [
+    "open-slot-first",
+    "open-slot-full",
+    "open-slot-emergency",
+    "open-slot-next",
+];
+
+/// Each golden record's name and octets, but for [`OPEN`].
 pub fn golden_records() -> Vec<(&'static str, Vec<u8>)> {
-    let slot = |s: Slot| s.encode().unwrap().octets().to_vec();
+    let slot = |s: Slot| model::sealed(&s);
     let row = |r: Row| row_octets(&r.page().unwrap()[..]);
     vec![
         ("slot-first", slot(first_slot())),

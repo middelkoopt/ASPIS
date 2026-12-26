@@ -23,7 +23,7 @@ edition 2026;
 //! table (rule 5).
 
 use aspis.keys/1.0.{key_state, waits_for};
-use aspis.keys.record/1.0.{algorithm, date, purpose, sealing};
+use aspis.keys.record/1.0.{algorithm, date, purpose};
 
 [id(aspis.keys.manage), object_id(reserved(0x0216)), version(1.0), local, groups(watch, make, confirm, certify, rotate, emergency, renounce)]
 interface manage {
@@ -69,6 +69,12 @@ interface manage {
         /// Somebody gave the node's identity up
         /// ([aspis.keys.manage/1.renounce]). The next start makes a new one.
         renounced = 6,
+        /// The stored identity can't be opened: this start brought no key for
+        /// it, or another one, or the slot was changed. It is never written
+        /// over, and the node gets no other identity instead. The right
+        /// passphrase helps, if there is one, and else the disk has to be
+        /// erased.
+        sealed = 7,
     }
 
     /// One of the node's operational keys.
@@ -186,7 +192,6 @@ interface manage {
     [group(watch), readonly]
     @1 status() -> (
         phase: phase,
-        sealing: sealing,
         detects: signs,
         /// Whether a key is ready for the next `create`.
         spare: bool,

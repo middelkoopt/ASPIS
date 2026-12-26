@@ -15,15 +15,17 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use aspis_crypto::aead::ChaCha20Poly1305Key;
 use aspis_crypto::composite::{PRIVATE_KEY_LEN, PUBLIC_KEY_LEN, SIGNATURE_LEN};
-use aspis_crypto::hash::sha512;
+use aspis_crypto::hash::{sha3_256, sha512};
 use aspis_keys::job::{Found, Job};
 use aspis_keys::row::PAGE;
 use aspis_keys::scheme::{Signature, Statement};
 use aspis_keys::secret::PrivateKey;
 use aspis_keys::service::{Client, Keys, Phase, ROOT_PIECE, RootError, Status};
+use aspis_keys::slot::SlotKey;
 use aspis_keys::world::*;
-use aspis_keys::{AboutRoot, EmergencyDigest, Page, Purpose, ROWS, Row, Scheme, Slot};
+use aspis_keys::{AboutRoot, EmergencyDigest, Page, Purpose, ROWS, Row, Scheme, SealingKey, Slot};
 use aspis_object_id::{Counter, ObjectId, Uuid};
 
 // ---- Numbers ------------------------------------------------------------
@@ -234,6 +236,90 @@ pub fn cheap_request(key: &[u8]) -> Vec<u8> {
     [&b"request"[..], &sha512(key)].concat()
 }
 
+// ---- The slot's seal, by hand -------------------------------------------
+
+/// The key that every model's slot is sealed under. A copy of a disk keeps
+/// it, since it comes from the passphrase.
+pub const SLOT_KEY: [u8; 32] = {
+    let mut octets = [0x21; 32];
+    let mut i = 0;
+    while i < 32 {
+        octets[i] += 3 * i as u8;
+        i += 1;
+    }
+    octets
+};
+
+pub fn slot_key() -> SlotKey<'static> {
+    SlotKey::new(&SLOT_KEY).unwrap()
+}
+
+/// A slot's octets on the disk of a model.
+pub fn sealed(slot: &Slot) -> Vec<u8> {
+    slot.encode(slot_key()).unwrap().octets().to_vec()
+}
+
+/// The record `sealed_slot`, from its declaration and with no code of the
+/// IDL's runtime.
+fn sealed_slot(iv: &[u8; 32], body: &[u8], emergency: Option<&[u8]>) -> Vec<u8> {
+    let long = |octets: &[u8]| [&(octets.len() as u32).to_be_bytes()[..], octets].concat();
+    let tail = match emergency {
+        Some(key) => [&[0, 0, 0, 1, 0, 5][..], &long(&long(key))].concat(),
+        None => vec![0; 4],
+    };
+    [&[0, 1, 1][..], iv, &long(body), &tail].concat()
+}
+
+/// The associated data of a slot's body, from the documentation of
+/// `aspis-seal`, and the hash in it.
+fn open_part(emergency: Option<&[u8]>) -> (Vec<u8>, [u8; 32]) {
+    let hash = sha3_256(&sealed_slot(&[0; 32], &[], emergency));
+    ([&b"aspis-seal/1 slot\0"[..], &hash].concat(), hash)
+}
+
+fn body_cipher(key: &[u8; 32], iv: &[u8; 32]) -> ChaCha20Poly1305Key {
+    let octets = [&b"aspis-seal/1 slot body key\0"[..], key, iv].concat();
+    ChaCha20Poly1305Key::from_bytes(&sha3_256(&octets))
+}
+
+/// Seals any contents as a slot is sealed, with no code of `aspis-seal`.
+pub fn seal_by_hand(key: &[u8; 32], contents: &[u8], emergency: Option<&[u8]>) -> Vec<u8> {
+    let (data, hash) = open_part(emergency);
+    let octets = [&b"aspis-seal/1 slot iv\0"[..], key, &hash, contents].concat();
+    let iv = sha3_256(&octets);
+    let mut body = vec![0; contents.len() + 16];
+    let cipher = body_cipher(key, &iv);
+    cipher.seal(&[0; 12], &data, contents, &mut body).unwrap();
+    sealed_slot(&iv, &body, emergency)
+}
+
+/// What a slot on the disk of a model has inside, if it is one.
+pub fn opened(record: &[u8]) -> Option<Vec<u8>> {
+    let iv = record.get(3..35)?.try_into().ok()?;
+    let len = u32::from_be_bytes(record.get(35..39)?.try_into().ok()?) as usize;
+    let body = record.get(39..39 + len)?;
+    let emergency = match record.get(39 + len..)? {
+        [0, 0, 0, 0] => None,
+        [0, 0, 0, 1, 0, 5, _, _, _, _, _, _, _, _, key @ ..] => Some(key),
+        _ => return None,
+    };
+    if sealed_slot(iv, body, emergency) != record {
+        return None;
+    }
+    let mut contents = vec![0; len.checked_sub(16)?];
+    let cipher = body_cipher(&SLOT_KEY, iv);
+    let data = open_part(emergency).0;
+    cipher.open(&[0; 12], &data, body, &mut contents).ok()?;
+    Some(contents)
+}
+
+/// Whether a copy of the slot has these octets, in the open or for whoever
+/// has the slot's key.
+pub fn slot_has(copy: &[u8], octets: &[u8]) -> bool {
+    let has = |all: &[u8]| all.windows(octets.len()).any(|w| w == octets);
+    has(copy) || opened(copy).is_some_and(|inside| has(&inside))
+}
+
 // ---- The disk -----------------------------------------------------------
 
 /// What a disk keeps. A clone is a copy of the disk.
@@ -253,7 +339,7 @@ pub struct Disk {
 impl Disk {
     /// The slot, if it is one.
     pub fn slot(&self) -> Option<Slot> {
-        Slot::decode(&self.slot[0]).ok()
+        Slot::decode(&self.slot[0], slot_key()).ok()
     }
 
     pub fn set_slot(&mut self, octets: Vec<u8>) {
@@ -306,12 +392,13 @@ impl Disk {
     }
 }
 
-/// The wrapping key of a row, as a slot's record has it.
-pub fn wrapping_key_in(record: &[u8], row: usize) -> Option<[u8; 32]> {
+/// The wrapping key of a row, as a slot has it inside.
+pub fn wrapping_key_in(slot: &[u8], row: usize) -> Option<[u8; 32]> {
     use aspis_interfaces::aspis::keys::record::v1::types::GenesisRecord;
     use idl_rt::wire::{DecodeCx, Mode, decode_all};
     let mut cx = DecodeCx::new(0, Mode::Strict, 0);
-    let record = decode_all(record, &mut cx, GenesisRecord::decode).ok()?;
+    let inside = opened(slot)?;
+    let record = decode_all(&inside, &mut cx, GenesisRecord::decode).ok()?;
     let held = record
         .wrapping_keys
         .iter()
@@ -382,7 +469,11 @@ pub struct Sim {
     pub disk: Disk,
     pub serial: Option<Vec<u8>>,
     pub generation: Option<[u8; 16]>,
+    /// The key that the next start gets for the slot.
+    pub slot_key: Option<[u8; 32]>,
     staging: Vec<u8>,
+    /// Pieces of every secret that must be nowhere on the disk in the open.
+    secrets: BTreeSet<[u8; 16]>,
 
     // The entropy service.
     pub restores: u64,
@@ -560,8 +651,34 @@ impl Sim {
         answer
     }
 
+    /// No octets that go to the disk have a private key in them, a wrapping
+    /// key or the slot's key.
+    fn is_no_secret(&self, octets: &[u8]) {
+        let mut places = octets.array_windows();
+        let has = places.any(|w| self.secrets.contains(w));
+        assert!(!has, "a secret goes to the disk");
+    }
+
     /// With `half`, the second copy stays as it is, however old it is.
     fn set_slot(&mut self, record: Vec<u8>, half: bool) {
+        let keep = |secrets: &mut BTreeSet<_>, octets: &[u8]| {
+            secrets.extend(octets.as_chunks().0);
+        };
+        if let Some(key) = &self.slot_key {
+            keep(&mut self.secrets, key);
+        }
+        if self.slot_key == Some(SLOT_KEY) {
+            let inside = opened(&record).expect("a slot that isn't sealed");
+            // The genesis key, after the version, the algorithm and the
+            // authority.
+            keep(&mut self.secrets, &inside[24..440]);
+            for row in 0..ROWS {
+                if let Some(key) = wrapping_key_in(&record, row) {
+                    keep(&mut self.secrets, &key);
+                }
+            }
+        }
+        self.is_no_secret(&record);
         if !half {
             self.disk.slot[1].clone_from(&record);
         }
@@ -595,7 +712,9 @@ impl World {
                 disk: Disk::default(),
                 serial: Some(b"DISK-1".to_vec()),
                 generation: None,
+                slot_key: Some(SLOT_KEY),
                 staging: Vec::new(),
+                secrets: BTreeSet::new(),
                 restores: 0,
                 eventcount: false,
                 brings_eventcount: true,
@@ -645,6 +764,17 @@ impl World {
 
     /// The same, with keys of another scheme.
     pub fn start_with<S: Scheme>(&self, first_run: bool) -> Keys<World, S> {
+        let key = self.see().slot_key;
+        let key = key.map(|octets| SealingKey::of(SlotKey::new(&octets).unwrap()));
+        self.start_sealed(first_run, key)
+    }
+
+    /// The same with this key for the slot, or none.
+    pub fn start_sealed<S: Scheme>(
+        &self,
+        first_run: bool,
+        key: Option<SealingKey>,
+    ) -> Keys<World, S> {
         let world = World {
             sim: self.sim.clone(),
             job: Rc::new(Job::new()),
@@ -654,7 +784,7 @@ impl World {
         // The one before had it, not this one.
         sim.eventcount = false;
         drop(sim);
-        Keys::new(world, first_run)
+        Keys::new(world, first_run, key)
     }
 
     /// The power goes, and comes back.
@@ -683,11 +813,15 @@ impl World {
         if sim.finds_nothing > 0 {
             sim.finds_nothing -= 1;
             self.job.finish(None);
-        } else if sim.stock.is_empty() {
-            self.job.finish(Some(&cheap_key(&seed[..])));
-        } else {
-            self.job.finish(Some(&sim.stock.remove(0)));
+            return true;
         }
+        let found = if sim.stock.is_empty() {
+            cheap_key(&seed[..])
+        } else {
+            sim.stock.remove(0)
+        };
+        sim.secrets.extend(found.private.octets().as_chunks().0);
+        self.job.finish(Some(&found));
         true
     }
 }
@@ -867,6 +1001,7 @@ impl Storage for World {
         until: Time,
     ) -> Result<(), StoreError> {
         self.sim().store(Op::WriteRow(row), until, |s, _| {
+            s.is_no_secret(page);
             let pages = s.disk.objects.get_mut(table).ok_or(StoreError::Gone)?;
             pages[row] = *page;
             s.disk.unreadable.remove(&row);

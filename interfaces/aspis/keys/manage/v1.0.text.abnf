@@ -11,7 +11,6 @@ m-status--call = %s"aspis.keys.manage/1/status" SP object-id-text [ SP m-status-
 ; method 1 "status": the reply
 m-status--results = "{" m-status--results--phase m-status--results---a1 "}"
 m-status--results--phase = %x22 %s"phase" %x22 ":" t-phase
-m-status--results--sealing = %x22 %s"sealing" %x22 ":" u2--t-sealing
 m-status--results--detects = %x22 %s"detects" %x22 ":" t-signs
 m-status--results--spare = %x22 %s"spare" %x22 ":" json-bool
 m-status--results--locked = %x22 %s"locked" %x22 ":" m-status--results--locked---value
@@ -38,24 +37,23 @@ m-status--results--emergency---value---elem = json-uint
 m-status--results--lost-slot = %x22 %s"lost_slot" %x22 ":" json-bool
 m-status--results---unknown = %x22 "@" m-status--results---unknown-tag %x22 ":" json-bytes
 m-status--results---unknown-tag = json-uint
-    ; constraint: in 17..65535
+    ; constraint: in 16..65535
 m-status--results---unknowns = m-status--results---unknown *( "," m-status--results---unknown )
-m-status--results---a1 = "," m-status--results--sealing m-status--results---a2
-m-status--results---a2 = "," m-status--results--detects m-status--results---a3
-m-status--results---a3 = "," m-status--results--spare m-status--results---a4
-m-status--results---a4 = "," m-status--results--locked m-status--results---a5
-m-status--results---a5 = "," m-status--results--incarnation m-status--results---a6
-m-status--results---a6 = "," m-status--results--boots m-status--results---a7
-m-status--results---a7 = "," m-status--results--counted m-status--results---a8
-m-status--results---a8 = [ "," m-status--results--waits-for ] m-status--results---a9
-m-status--results---a9 = [ "," m-status--results--problem ] m-status--results---a10
-m-status--results---a10 = [ "," m-status--results--node ] m-status--results---a11
-m-status--results---a11 = [ "," m-status--results--former ] m-status--results---a12
-m-status--results---a12 = [ "," m-status--results--realm ] m-status--results---a13
-m-status--results---a13 = "," m-status--results--root-key m-status--results---a14
-m-status--results---a14 = [ "," m-status--results--emergency ] m-status--results---a15
-m-status--results---a15 = "," m-status--results--lost-slot m-status--results---a16
-m-status--results---a16 = *1( "," m-status--results---unknowns )
+m-status--results---a1 = "," m-status--results--detects m-status--results---a2
+m-status--results---a2 = "," m-status--results--spare m-status--results---a3
+m-status--results---a3 = "," m-status--results--locked m-status--results---a4
+m-status--results---a4 = "," m-status--results--incarnation m-status--results---a5
+m-status--results---a5 = "," m-status--results--boots m-status--results---a6
+m-status--results---a6 = "," m-status--results--counted m-status--results---a7
+m-status--results---a7 = [ "," m-status--results--waits-for ] m-status--results---a8
+m-status--results---a8 = [ "," m-status--results--problem ] m-status--results---a9
+m-status--results---a9 = [ "," m-status--results--node ] m-status--results---a10
+m-status--results---a10 = [ "," m-status--results--former ] m-status--results---a11
+m-status--results---a11 = [ "," m-status--results--realm ] m-status--results---a12
+m-status--results---a12 = "," m-status--results--root-key m-status--results---a13
+m-status--results---a13 = [ "," m-status--results--emergency ] m-status--results---a14
+m-status--results---a14 = "," m-status--results--lost-slot m-status--results---a15
+m-status--results---a15 = *1( "," m-status--results---unknowns )
     ; constraint: ascending m-status--results---unknown-tag
 m-status--reply = %s"ok" [ SP m-status--results ] / outcome-word SP error-ref
 
@@ -442,9 +440,9 @@ t-phase = %x22 ( %s"deciding" / %s"renewing" / %s"serving" / %s"stopping" / %s"f
 
 ; problem
 t-problem---number = json-uint
-    ; constraint: not one of 1, 2, 3, 4, 5, 6
+    ; constraint: not one of 1, 2, 3, 4, 5, 6, 7
     ; constraint: at most 255
-t-problem = %x22 ( %s"new_machine" / %s"damaged" / %s"unknown_format" / %s"no_key_found" / %s"authorities_full" / %s"renounced" ) %x22 / t-problem---number
+t-problem = %x22 ( %s"new_machine" / %s"damaged" / %s"unknown_format" / %s"no_key_found" / %s"authorities_full" / %s"renounced" / %s"sealed" ) %x22 / t-problem---number
 
 ; which
 t-which---number = json-uint
@@ -527,7 +525,3 @@ u1--t-waits-for---number = json-uint
     ; constraint: not one of 1, 2, 3, 4, 5, 6
     ; constraint: at most 255
 u1--t-waits-for = %x22 ( %s"deciding" / %s"renewing" / %s"reseed" / %s"entropy" / %s"storage" / %s"root_key" ) %x22 / u1--t-waits-for---number
-u2--t-sealing---number = json-uint
-    ; constraint: not 0
-    ; constraint: at most 255
-u2--t-sealing = %x22 ( %s"none" ) %x22 / u2--t-sealing---number

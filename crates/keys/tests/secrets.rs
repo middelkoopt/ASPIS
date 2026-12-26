@@ -9,7 +9,7 @@ use std::fmt::Debug;
 
 use aspis_crypto::composite::CompositeSigningKey;
 use aspis_keys::service::{Client, Which};
-use aspis_keys::{Page, PrivateKey, Record, RecoveryKey, RootFile, Slot};
+use aspis_keys::{Page, PrivateKey, Record, RecoveryKey, RootFile, SealingKey, Slot};
 use common::model::*;
 use common::*;
 
@@ -31,7 +31,9 @@ fn no_type_prints_a_secret() {
     assert!(shows(&to_hex(&wrapping[2]), &secrets));
 
     let slot = emergency_slot(REALM);
-    let record = slot.encode().unwrap();
+    let record = slot.encode(slot_key()).unwrap();
+    let sealing = SealingKey::of(slot_key());
+    secrets.push(&SLOT_KEY);
     let row = tree_row();
     let sealed = golden("row-tree");
     let sealed = &sealed[sealed.len() - 22 - 432..sealed.len() - 22];
@@ -42,13 +44,15 @@ fn no_type_prints_a_secret() {
     let (emergency, _) = emergency_octets();
     secrets.push(&emergency);
     let both = root_secrets("tree");
-    let values: [(&str, &dyn Debug); 11] = [
+    let values: [(&str, &dyn Debug); 13] = [
         ("emergency secret", &both.emergency),
         ("root secrets", &both),
         ("slot", &slot),
         ("wrapping keys", &slot.wrapping_keys),
         ("wrapping key", &wrapping_key(3)),
         ("record", &record),
+        ("sealing key", &sealing),
+        ("where it lies", &slot_key()),
         ("private key", &private),
         ("open key", &open),
         ("row", &row),
@@ -68,18 +72,26 @@ fn no_type_prints_a_secret() {
     assert_eq!(shown, format!("EmergencyKey({}..)", &digest[..16]));
     assert_eq!(format!("{private:?}"), "PrivateKey(..)");
     assert_eq!(format!("{record:?}"), "Record(..)");
+    assert_eq!(format!("{sealing:?}"), "SealingKey(..)");
 }
 
-/// The refusals of changed slots, of which none shows an octet of a key.
+/// The refusals of changed slots, on the disk and before they were sealed, of
+/// which none shows an octet of a key.
 #[test]
 fn no_refusal_shows_a_secret() {
     let good = golden("slot-full");
-    let secrets: [&[u8]; 1] = [&key("genesis").private];
-    for at in 0..good.len() {
-        let mut changed = good.clone();
-        changed[at] ^= 0x80;
-        if let Err(e) = Slot::decode(&changed) {
-            assert!(!shows(&format!("{e:?}"), &secrets), "octet {at}");
+    let inside = opened(&good).unwrap();
+    let secrets: [&[u8]; 2] = [&key("genesis").private, &SLOT_KEY];
+    for (octets, is_sealed) in [(good, true), (inside, false)] {
+        for at in 0..octets.len() {
+            let mut changed = octets.clone();
+            changed[at] ^= 0x80;
+            if !is_sealed {
+                changed = seal_by_hand(&SLOT_KEY, &changed, None);
+            }
+            if let Err(e) = Slot::decode(&changed, slot_key()) {
+                assert!(!shows(&format!("{e:?}"), &secrets), "octet {at}");
+            }
         }
     }
 }
@@ -129,7 +141,9 @@ fn the_emergency_secret_is_in_no_place_but_the_file() {
     };
     assert!(has(&saved.recovery) && !has(&saved.file));
     for disk in &disks {
-        assert!(!disk.slot.iter().any(|copy| has(copy)));
+        for copy in disk.slot.iter().filter(|copy| !copy.is_empty()) {
+            assert!(!has(copy) && !has(&common::model::opened(copy).unwrap()));
+        }
         assert!(!disk.objects.values().flatten().any(|page| has(page)));
     }
     let slot = disks[2].slot().unwrap();

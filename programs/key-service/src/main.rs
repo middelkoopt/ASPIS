@@ -29,9 +29,10 @@
 //! its stack after work with a key, and S after each message too, with its
 //! message buffer. The log gets fixed words and integers alone, which `cargo
 //! xtask lint` checks.
-//! **The genesis slot isn't sealed yet:** whoever has the disk has the genesis
-//! key, without the passphrase (ADR 0086, rule 6). The other keys are in the
-//! volume, which is encrypted.
+//! **The genesis slot is sealed** under a key that comes from the passphrase
+//! ([`slot_key`]; ADR 0086, rule 6), so whoever has the disk alone has no key
+//! of the node. Nobody outside ASPIS has reviewed that seal. The other keys are
+//! in the volume, which is encrypted.
 //!
 //! **When it can't go on,** the process ends and starts again: every key is
 //! on the disk before anybody hears of it, so nothing is lost.
@@ -55,6 +56,7 @@ mod record;
 mod search;
 mod server;
 mod setup;
+mod slot_key;
 #[cfg(aspis_test_build)]
 mod test_keys;
 #[cfg(aspis_test_build)]

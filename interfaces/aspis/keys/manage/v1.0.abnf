@@ -8,12 +8,12 @@
 m-status--req = %x00.00.00.00
 
 ; method 1 "status": the reply
-m-status--rep = t-phase u2--t-sealing t-signs bool u8 u32 u64 bool bool bool m-status--rep---tail
-m-status--rep--waits-for = %x00.09 %x00.00.00.01 u1--t-waits-for
-m-status--rep--problem = %x00.0A %x00.00.00.01 t-problem
-m-status--rep--node = %x00.0B %x00.00.00.10 uuid
-m-status--rep--former = %x00.0C %x00.00.00.10 uuid
-m-status--rep--realm = %x00.0D m-status--rep--realm---len m-status--rep--realm---body
+m-status--rep = t-phase t-signs bool u8 u32 u64 bool bool bool m-status--rep---tail
+m-status--rep--waits-for = %x00.08 %x00.00.00.01 u1--t-waits-for
+m-status--rep--problem = %x00.09 %x00.00.00.01 t-problem
+m-status--rep--node = %x00.0A %x00.00.00.10 uuid
+m-status--rep--former = %x00.0B %x00.00.00.10 uuid
+m-status--rep--realm = %x00.0C m-status--rep--realm---len m-status--rep--realm---body
 m-status--rep--realm---value = m-status--rep--realm---value---len *249text-char
     ; constraint: exactly m-status--rep--realm---value---len octets
 m-status--rep--realm---value---len = len32
@@ -22,11 +22,11 @@ m-status--rep--realm---len = len32
     ; constraint: in 4..253
 m-status--rep--realm---body = m-status--rep--realm---value
     ; constraint: exactly m-status--rep--realm---len octets
-m-status--rep--emergency = %x00.0F %x00.00.00.20 m-status--rep--emergency---value
+m-status--rep--emergency = %x00.0E %x00.00.00.20 m-status--rep--emergency---value
 m-status--rep--emergency---value = 32u8
 m-status--rep---unknown = m-status--rep---unknown-tag octets
-m-status--rep---unknown-tag = %x00 %x11-FF / %x01-FF OCTET
-    ; constraint: at least 17
+m-status--rep---unknown-tag = %x00 %x10-FF / %x01-FF OCTET
+    ; constraint: at least 16
 m-status--rep---tail = tail-count *m-status--rep---opt
     ; constraint: ascending tags
     ; constraint: exactly tail-count m-status--rep---opt elements
@@ -482,4 +482,3 @@ u2--t-algorithm = u16
 u2--t-purpose = u8
 u1--t-key-state = u8
 u1--t-waits-for = u8
-u2--t-sealing = u8

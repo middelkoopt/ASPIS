@@ -362,8 +362,7 @@ impl<W: World, S: Scheme> Keys<W, S> {
     /// The identity's end is stored.
     pub(super) fn renounced(&mut self) {
         self.forget();
-        self.slot = None;
-        self.unsettled = None;
+        self.forget_slot();
         self.problem = Some(Problem::Renounced);
         self.stage = Stage::Over;
         self.world.note(Note::Stopped(Problem::Renounced));

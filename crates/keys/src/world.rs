@@ -157,8 +157,8 @@ pub struct Piece {
 /// counters (`aspis.sequence`), and the key table, which is one stored object
 /// of [`ROWS`](crate::ROWS) pages (`aspis.store`).
 ///
-/// The slot's pieces hold secrets. The implementation clears each message
-/// buffer that one went through.
+/// The slot's pieces are sealed. The implementation clears each message buffer
+/// that one went through all the same.
 pub trait Storage {
     /// `facts`. A serial that can't be asked for is an error, and never
     /// `None`.
@@ -244,6 +244,9 @@ pub enum Note {
     Table(ObjectId),
     /// This search found no key.
     NothingFound,
+    /// The slot isn't sealed: an earlier test build wrote it. It isn't used,
+    /// and stays as it is.
+    NotSealed,
     /// The service has stopped, and why.
     Stopped(crate::service::Problem),
     /// The slot couldn't be marked, so the next start may not know that this

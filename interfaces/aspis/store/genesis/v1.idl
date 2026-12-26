@@ -4,14 +4,14 @@ edition 2026;
 
 //! The genesis slot of the node's volume (ADR 0077, rule 4), which the
 //! storage server serves to the key service alone. The slot holds one record
-//! of at most 8,192 octets, a [aspis.keys.record/1.genesis_record], which the storage
-//! server never reads.
+//! of at most 8,192 octets, a [aspis.keys.record/1.sealed_slot], which the storage
+//! server never reads, and couldn't: it doesn't have the slot's key.
 //!
 //! The record goes through in pieces that fit a message, since the storage
-//! server has no buffers for long ones. **It holds private keys.** So both
-//! sides clear a piece as soon as they have copied it, and the storage server
-//! clears its staging area after `replace` and `renew`, and when a session
-//! begins or ends.
+//! server has no buffers for long ones. **It holds the node's private keys,
+//! encrypted.** Both sides clear a piece all the same as soon as they have
+//! copied it, and the storage server clears its staging area after `replace`
+//! and `renew`, and when a session begins or ends.
 //!
 //! There are two ways to change the slot, so that no authority's counter ever
 //! goes back: `replace` touches no counter, and `renew` begins a new one,

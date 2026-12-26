@@ -23,7 +23,9 @@
 //!
 //! - [`slot`]: the genesis slot (ADR 0086, rule 2). It holds the node's
 //!   genesis key, a wrapping key for each other key, and what tells this
-//!   machine from a copy of its disk.
+//!   machine from a copy of its disk. It is sealed under a key that comes from
+//!   the passphrase (ADR 0086, rule 6; `aspis-seal`), and nothing here writes
+//!   one that isn't.
 //! - [`row`]: a row of the key table (ADR 0086, rule 3). Its private key is encrypted under
 //!   the row's own wrapping key, so taking that key out of the slot ends
 //!   the row's.
@@ -46,14 +48,17 @@
 //! method, an algorithm, a state or a purpose that this version doesn't know
 //! is an [`Unknown`], apart from damage.
 //!
+//! **A slot that doesn't open is never written over either,** and the node gets
+//! no other identity in its place.
+//!
 //! **No secret leaves by accident.** No error carries more than a number
 //! from a record's head, and no type that holds a secret prints it. Every
 //! copy that this crate makes of one is in a buffer that clears itself. What
 //! `rsa` leaves in freed memory only the process's allocator can clear
 //! (`aspis_rt::heap`), and what a function leaves on the stack only the
-//! process can, but in two places that overwrite it themselves: where a root
-//! key's file is encrypted and decrypted, and where the emergency secret
-//! gives its public key.
+//! process can, but in three places that overwrite it themselves: where a root
+//! key's file is encrypted and decrypted, where the emergency secret gives its
+//! public key, and where the slot is sealed and opened.
 
 #![no_std]
 // The records come from a disk that anybody may have written to (ADR 0068,
@@ -92,7 +97,7 @@ pub use purpose::Purpose;
 pub use root::{AboutRoot, FileError, RootFile, RootSecrets};
 pub use row::{About, Page, Row, RowError};
 pub use scheme::{Composite, Scheme};
-pub use secret::{EmergencySecret, PrivateKey, Record, RecoveryKey, WrappingKey};
+pub use secret::{EmergencySecret, PrivateKey, Record, RecoveryKey, SealingKey, WrappingKey};
 pub use service::Keys;
 pub use slot::{Signs, Slot, SlotError, WrappingKeys};
 pub use succession::{EarlierKey, Succession};
@@ -114,5 +119,5 @@ pub const SERVER_HEAP: usize = 1920 << 10;
 /// The octets of the arena of the thread that searches for a key's primes.
 pub const SEARCH_HEAP: usize = 256 << 10;
 
-/// The version of the three records that this crate reads and writes.
+/// The version of the four records that this crate reads and writes.
 pub const FORMAT: u16 = 1;

@@ -19,6 +19,9 @@ autotests = false
 # The composite keys, the cipher that wraps them (ADR 0069, rule 2), and
 # X-Wing, for the emergency key (ADR 0098, rule 3).
 aspis-crypto = { workspace = true, features = ["composite", "aead", "sealed"] }
+# The slot's seal (ADR 0069, rule 2), without its passphrases: the boot stub
+# has those. Never its feature `testing`.
+aspis-seal.workspace = true
 # The records' bindings, and the runtime that decodes them.
 aspis-interfaces.workspace = true
 idl-rt.workspace = true

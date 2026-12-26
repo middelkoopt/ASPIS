@@ -15,6 +15,12 @@
 //! however long that takes, and not after a new machine was noticed. So a
 //! copy of the disk never signs with a key that the original has.
 //!
+//! **The slot is sealed under a key that the program hands over at the start**
+//! ([`SealingKey`]). Without one the service fails before it reads the slot,
+//! and with another one when it has read it. Neither writes anything, and
+//! neither makes a new identity, not even for an empty slot: nobody could
+//! seal it. The service forgets the key wherever it forgets the slot.
+//!
 //! **A change that nobody answered for is read back** before another is
 //! made. Until then the key it is about doesn't sign.
 //!
@@ -50,11 +56,12 @@ pub use root::{Client, ROOT_LIFE, ROOT_PIECE, ROOT_SIGNATURES, RootError, RootPu
 use store::Unsettled;
 
 use crate::{
-    Composite, Purpose, ROWS, Row, Scheme, Slot,
+    Composite, Purpose, ROWS, Row, Scheme, SealingKey, Slot,
     decide::Seen,
     emergency::{EmergencyDigest, EmergencyKey},
     job::Found,
     row::{About, Date},
+    slot::SlotKey,
     world::{
         ENTROPY_LIMIT, EntropyError, Machine, Note, SECOND, STORAGE_LIMIT, Shortage, StoreError,
         TURN_LIMIT, Time, World,
@@ -122,6 +129,9 @@ pub enum Problem {
     AuthoritiesFull,
     /// Somebody gave the node's identity up.
     Renounced,
+    /// The slot can't be opened: there is no key for it, or another one, or
+    /// the slot was changed.
+    Sealed,
 }
 
 impl Problem {
@@ -134,6 +144,7 @@ impl Problem {
             Problem::NoKeyFound => manage::Problem::NO_KEY_FOUND,
             Problem::AuthoritiesFull => manage::Problem::AUTHORITIES_FULL,
             Problem::Renounced => manage::Problem::RENOUNCED,
+            Problem::Sealed => manage::Problem::SEALED,
         }
     }
 }
@@ -205,7 +216,7 @@ impl KeyState {
     }
 }
 
-/// `status`'s answer. The slot is never sealed yet.
+/// `status`'s answer.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Status {
     /// What it is doing.
@@ -340,6 +351,8 @@ pub struct Keys<W, S: Scheme = Composite> {
     /// it the next look asks the entropy service, whatever the eventcount is.
     restores: Option<u64>,
     seen: Seen,
+    /// What the slot is sealed under, until the slot is forgotten.
+    key: Option<SealingKey>,
     /// The slot as the disk has it, but for a change in `unsettled`.
     slot: Option<Slot>,
     /// Whether this run has written the slot. Until then one of the disk's
@@ -403,8 +416,10 @@ const NOBODY: Status = Status {
 
 impl<W: World, S: Scheme> Keys<W, S> {
     /// A service that has done nothing yet. `first_run` is whether it is the
-    /// first in this boot: a start counts once in a boot.
-    pub fn new(world: W, first_run: bool) -> Self {
+    /// first in this boot: a start counts once in a boot. `key` is what the slot
+    /// is sealed under. Without it the service fails at once
+    /// ([`Problem::Sealed`]).
+    pub fn new(world: W, first_run: bool, key: Option<SealingKey>) -> Self {
         Self {
             world,
             first_run,
@@ -413,6 +428,7 @@ impl<W: World, S: Scheme> Keys<W, S> {
             waits_for: None,
             restores: None,
             seen: Seen::default(),
+            key,
             slot: None,
             slot_written: false,
             counted_as: None,
@@ -543,8 +559,7 @@ impl<W: World, S: Scheme> Keys<W, S> {
         {
             self.world.note(Note::MarkNotStored);
         }
-        self.slot = None;
-        self.unsettled = None;
+        self.forget_slot();
         self.stage = Stage::Over;
         self.tell();
     }
@@ -628,8 +643,21 @@ impl<W: World, S: Scheme> Keys<W, S> {
         Ok(slot)
     }
 
-    /// Clears everything that is secret but the slot, with what a root key's
-    /// session left, and gives a search up.
+    /// What the slot is sealed under, if it isn't forgotten yet.
+    fn slot_key(&self) -> Option<SlotKey<'_>> {
+        self.key.as_ref()?.key()
+    }
+
+    /// Clears the slot, a change of it that nobody answered for, and the key
+    /// that opens it. Nothing reads or writes the slot in this run any more.
+    fn forget_slot(&mut self) {
+        self.slot = None;
+        self.unsettled = None;
+        self.key = None;
+    }
+
+    /// Clears everything that is secret but the slot and its key, with what a
+    /// root key's session left, and gives a search up.
     fn forget(&mut self) {
         self.places = [const { Place::Empty }; ROWS];
         self.spare = None;
@@ -659,8 +687,7 @@ impl<W: World, S: Scheme> Keys<W, S> {
     /// The service can't go on in this boot.
     fn fail(&mut self, problem: Problem) {
         self.forget();
-        self.slot = None;
-        self.unsettled = None;
+        self.forget_slot();
         self.problem = Some(problem);
         self.stage = Stage::Failed;
         self.world.note(Note::Stopped(problem));

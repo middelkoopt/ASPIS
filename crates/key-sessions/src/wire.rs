@@ -617,8 +617,6 @@ impl<W: World, S: Scheme> manage::Server for On<'_, W, S> {
         let sign = |there: bool, sign: Signs| if there { sign.0 } else { 0 };
         Ok(manage::methods::status::Reply {
             phase: s.phase.number(),
-            // The slot is in the open on the disk.
-            sealing: of_record::Sealing::NONE,
             detects: Signs(
                 sign(s.disk_serial, Signs::DISK_SERIAL)
                     | sign(s.vm_generation, Signs::VM_GENERATION),

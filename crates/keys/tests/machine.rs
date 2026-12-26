@@ -260,7 +260,7 @@ impl Judge {
                     }
                 } else if let Some(secret) = self.secrets.remove(&row) {
                     for copy in &sim.disk.slot {
-                        let has = copy.windows(32).any(|w| w == secret);
+                        let has = slot_has(copy, &secret);
                         assert!(!has, "row {row} was cleared, and can be opened");
                     }
                 }
@@ -285,7 +285,7 @@ impl Judge {
         let sim = self.world.see();
         for copy in &sim.disk.slot {
             assert_eq!(wrapping_key_in(copy, row), None);
-            let has = secret.is_some_and(|s| copy.windows(32).any(|w| w == s));
+            let has = secret.is_some_and(|s| slot_has(copy, &s));
             assert!(!has, "a copy of the slot has the wrapping key");
         }
         Ok(())
@@ -433,7 +433,7 @@ impl Judge {
         let sim = self.world.see();
         for copy in &sim.disk.slot {
             assert!(
-                !copy.windows(32).any(|w| w == secret),
+                !slot_has(copy, &secret),
                 "a copy of the slot has the wrapping key"
             );
         }

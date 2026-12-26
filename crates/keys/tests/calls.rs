@@ -381,7 +381,7 @@ fn destroy_takes_the_wrapping_key_first() {
     let sim = world.see();
     for copy in &sim.disk.slot {
         assert_eq!(wrapping_key_in(copy, row), None);
-        assert!(!copy.windows(32).any(|w| w == secret));
+        assert!(!slot_has(copy, &secret));
     }
     assert_eq!(sim.disk.table().unwrap()[row], [0; 4096]);
     drop(sim);
@@ -582,7 +582,7 @@ fn an_unknown_outcome_is_read_back_before_the_next_change() {
                 assert_eq!(keys.sign(&tree, &DIGEST).is_ok(), row_write == made);
                 if !row_write && made {
                     for copy in &world.see().disk.slot {
-                        assert!(!copy.windows(32).any(|w| w == secret));
+                        assert!(!slot_has(copy, &secret));
                     }
                 }
             }
@@ -618,7 +618,7 @@ fn a_full_table_and_rows_of_a_later_version() {
         let secret = WrappingKey::new(&[row as u8; 32]).unwrap();
         slot.wrapping_keys.set(row, Some(secret));
     }
-    let record = slot.encode().unwrap().octets().to_vec();
+    let record = sealed(&slot);
     sim.disk.set_slot(record);
     for row in 2..ROWS {
         let mut page = [0; 4096];

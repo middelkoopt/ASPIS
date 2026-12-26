@@ -14,10 +14,10 @@ use super::{
     store::{Made, Otherwise, Then, Unsettled},
 };
 use crate::{
-    Purpose, Scheme, Slot, SlotError,
+    Purpose, Record, Scheme, Slot, SlotError, Unknown,
     decide::{Case, Stored, case},
     job::{Found, Outcome},
-    slot::{MAX_FORMER, MAX_SERIAL, Signs},
+    slot::{MAX_FORMER, MAX_SERIAL, Signs, SlotKey},
     world::{Note, StoreError, Time, World},
 };
 
@@ -109,8 +109,14 @@ impl<W: World, S: Scheme> Keys<W, S> {
 
     // ---- Deciding --------------------------------------------------------
 
-    /// The first look at the machine.
+    /// The first look at the machine. Without a key for the slot there is
+    /// nothing to look for: the service couldn't read an identity, nor store
+    /// one.
     fn ask(&mut self) -> Result<Next, Trouble> {
+        if self.slot_key().is_none() {
+            self.fail(Problem::Sealed);
+            return Ok(Next::Sleep);
+        }
         let machine = self.machine()?;
         self.seen.signs.vm_generation = machine.vm_generation;
         self.seen.new_machine = machine.new_machines > 0;
@@ -138,23 +144,15 @@ impl<W: World, S: Scheme> Keys<W, S> {
 
     pub(super) fn decide(&mut self) -> Result<Next, Trouble> {
         let record = self.read_slot().map_err(|_| Trouble::Offline)?;
-        let slot = match &record {
-            None => Err(Problem::Damaged),
-            Some(r) if r.octets().is_empty() => Ok(None),
-            Some(r) => Slot::decode(r.octets())
-                .map_err(|e| match e {
-                    SlotError::Unknown(_) => Problem::UnknownFormat,
-                    _ => Problem::Damaged,
-                })
-                .and_then(|slot| {
-                    // The genesis key is opened once here, so that damage
-                    // shows, and dropped.
-                    match S::open(slot.private_key(), slot.public_key()) {
-                        Some(_) => Ok(Some(slot)),
-                        None => Err(Problem::Damaged),
-                    }
-                }),
-        };
+        let slot = found::<S>(record.as_ref(), self.slot_key());
+        if matches!(slot, Err(SlotError::Unknown(Unknown::Sealing(0)))) {
+            self.world.note(Note::NotSealed);
+        }
+        let slot = slot.map_err(|e| match e {
+            SlotError::Unknown(_) => Problem::UnknownFormat,
+            SlotError::Sealed => Problem::Sealed,
+            _ => Problem::Damaged,
+        });
         let stored = match &slot {
             Err(_) => Stored::Unusable,
             Ok(None) => Stored::Empty,
@@ -485,8 +483,7 @@ impl<W: World, S: Scheme> Keys<W, S> {
         if marked.is_err() {
             self.world.note(Note::MarkNotStored);
         }
-        self.slot = None;
-        self.unsettled = None;
+        self.forget_slot();
         self.stage = Stage::Over;
         Ok(Next::Now)
     }
@@ -501,5 +498,23 @@ impl<W: World, S: Scheme> Keys<W, S> {
             }
             _ => Ok(()),
         }
+    }
+}
+
+/// What a start finds in the slot: nothing, or an identity whose two halves
+/// belong together. `record` is None if it is longer than a slot can be.
+fn found<S: Scheme>(
+    record: Option<&Record>,
+    key: Option<SlotKey<'_>>,
+) -> Result<Option<Slot>, SlotError> {
+    let octets = record.ok_or(SlotError::Length)?.octets();
+    if octets.is_empty() {
+        return Ok(None);
+    }
+    let slot = Slot::decode(octets, key.ok_or(SlotError::Sealed)?)?;
+    // The genesis key is opened once here, so that damage shows, and dropped.
+    match S::open(slot.private_key(), slot.public_key()) {
+        Some(_) => Ok(Some(slot)),
+        None => Err(SlotError::Key),
     }
 }

@@ -187,7 +187,6 @@ impl manage::Server for False {
         let identity = self.c.identity.get();
         Ok(mm::status::Reply {
             phase: identity.map_or(mt::Phase::DECIDING, |_| mt::Phase::SERVING),
-            sealing: Default::default(),
             detects: mt::Signs(0),
             spare: false,
             locked: 0,

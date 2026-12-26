@@ -31,6 +31,8 @@ aspis-keys = { path = "../../crates/keys" }
 # Its clients, the storage server and the entropy service.
 aspis-key-sessions = { path = "../../crates/key-sessions" }
 aspis-random.workspace = true
+# The page with the slot's key, which it reads. `aspis-keys` has the seal.
+aspis-seal.workspace = true
 # The process, and its session with the root server.
 aspis-driver.workspace = true
 aspis-boot.workspace = true

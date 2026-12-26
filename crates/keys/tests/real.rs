@@ -525,6 +525,7 @@ fn the_service_shows_no_secret() {
     let mut secrets: Vec<Vec<u8>> = names.map(|name| key(name).private.clone()).collect();
     assert_eq!(secrets.len(), 8);
     secrets.extend((0..6).map(|row| wrapping_key_in(&slot, row).unwrap().to_vec()));
+    secrets.push(SLOT_KEY.to_vec());
     let secrets: Vec<&[u8]> = secrets.iter().map(|s| &s[..]).collect();
     // The search finds one that is printed.
     assert!(shows(&format!("{:?}", &secrets[1][100..120]), &secrets));

@@ -163,7 +163,6 @@ fn status(manager: &mut Manager<'_>) -> Option<Status> {
     let r = manager
         .status(&opts(), managing::status::Request { unknown_: u() })
         .ok()?;
-    assert_eq!(r.sealing.0, 0, "the keys aren't sealed, and it says so");
     Some(Status {
         phase: r.phase,
         waits_for: r.waits_for,

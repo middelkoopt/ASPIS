@@ -3,16 +3,14 @@
 
 //! Which page a run got by the route `slot_key`, in a test build alone.
 //!
-//! **The program doesn't use that page yet** (ADR 0097, rule 6), so nothing
-//! else would show that the root server gave a run the storage server's page
-//! instead, or this one to write. The boot test wants [`check`]'s good line
-//! once for each run (`slot_key` in `xtask/src/boot_test.rs`).
+//! The program reads the page itself ([`crate::slot_key`]), and says when it
+//! has no key. **That it can't write there is for this to show,** and which
+//! page it was: nothing else would, if the root server gave a run the storage
+//! server's page instead, or this one to write. The boot test wants [`check`]'s
+//! good line once for each run (`slot_key` in `xtask/src/boot_test.rs`).
 //!
 //! **It reads the page's first 16 octets,** which have no key, and maps the
 //! page only for that.
-//!
-//! Once the slot is sealed, the program itself reads the page, and says what
-//! is wrong with it. That it can't write there is still for this to show.
 
 use aspis_driver::Process;
 use aspis_interfaces::aspis::kernel::memory::v1::errors::Error;

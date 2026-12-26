@@ -23,19 +23,53 @@ t-date = i64 u32
 t-wrapping-key = u8 t-wrapping-key--key
 t-wrapping-key--key = 32u8
 
-; emergency
-t-emergency = t-emergency--realm t-emergency--key
-t-emergency--realm = t-emergency--realm---len *249text-char
-    ; constraint: exactly t-emergency--realm---len octets
-t-emergency--realm---len = len32
-    ; constraint: at most 249
-t-emergency--key = t-emergency--key---len *1216OCTET
-    ; constraint: exactly t-emergency--key---len octets
-t-emergency--key---len = len32
+; sealed_slot
+t-sealed-slot = u16 t-sealing t-sealed-slot--iv t-sealed-slot--body t-sealed-slot---tail
+t-sealed-slot--iv = 32u8
+t-sealed-slot--body = t-sealed-slot--body---len *6600OCTET
+    ; constraint: exactly t-sealed-slot--body---len octets
+t-sealed-slot--body---len = len32
+    ; constraint: at most 6600
+t-sealed-slot--emergency = %x00.05 t-sealed-slot--emergency---len t-sealed-slot--emergency---body
+t-sealed-slot--emergency---value = t-sealed-slot--emergency---value---len *1216OCTET
+    ; constraint: exactly t-sealed-slot--emergency---value---len octets
+t-sealed-slot--emergency---value---len = len32
     ; constraint: at most 1216
+t-sealed-slot--emergency---len = len32
+    ; constraint: in 4..1220
+t-sealed-slot--emergency---body = t-sealed-slot--emergency---value
+    ; constraint: exactly t-sealed-slot--emergency---len octets
+t-sealed-slot---unknown = t-sealed-slot---unknown-tag octets
+t-sealed-slot---unknown-tag = %x00 %x06-FF / %x01-FF OCTET
+    ; constraint: at least 6
+t-sealed-slot---tail = tail-count *t-sealed-slot---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count t-sealed-slot---opt elements
+t-sealed-slot---opt = t-sealed-slot--emergency / t-sealed-slot---unknown
+
+; sealed_slot, strict
+r-sealed-slot = u16 t-sealing r-sealed-slot--iv r-sealed-slot--body r-sealed-slot---tail
+r-sealed-slot--iv = 32u8
+r-sealed-slot--body = r-sealed-slot--body---len *6600OCTET
+    ; constraint: exactly r-sealed-slot--body---len octets
+r-sealed-slot--body---len = len32
+    ; constraint: at most 6600
+r-sealed-slot--emergency = %x00.05 r-sealed-slot--emergency---len r-sealed-slot--emergency---body
+r-sealed-slot--emergency---value = r-sealed-slot--emergency---value---len *1216OCTET
+    ; constraint: exactly r-sealed-slot--emergency---value---len octets
+r-sealed-slot--emergency---value---len = len32
+    ; constraint: at most 1216
+r-sealed-slot--emergency---len = len32
+    ; constraint: in 4..1220
+r-sealed-slot--emergency---body = r-sealed-slot--emergency---value
+    ; constraint: exactly r-sealed-slot--emergency---len octets
+r-sealed-slot---tail = tail-count *1r-sealed-slot---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count r-sealed-slot---opt elements
+r-sealed-slot---opt = r-sealed-slot--emergency
 
 ; genesis_record
-t-genesis-record = u16 t-sealing t-algorithm uuid t-genesis-record--private-key t-genesis-record--public-key t-genesis-record--wrapping-keys t-genesis-record--incarnation u64 bool t-genesis-record--former bool t-genesis-record---tail
+t-genesis-record = u16 t-algorithm uuid t-genesis-record--private-key t-genesis-record--public-key t-genesis-record--wrapping-keys t-genesis-record--incarnation u64 bool t-genesis-record--former bool t-genesis-record---tail
 t-genesis-record--private-key = t-genesis-record--private-key---len *416OCTET
     ; constraint: exactly t-genesis-record--private-key---len octets
 t-genesis-record--private-key---len = len32
@@ -54,7 +88,7 @@ t-genesis-record--former = t-genesis-record--former---count *16uuid
     ; constraint: exactly t-genesis-record--former---count uuid elements
 t-genesis-record--former---count = count32
     ; constraint: at most 16
-t-genesis-record--disk-serial = %x00.0C t-genesis-record--disk-serial---len t-genesis-record--disk-serial---body
+t-genesis-record--disk-serial = %x00.0B t-genesis-record--disk-serial---len t-genesis-record--disk-serial---body
 t-genesis-record--disk-serial---value = t-genesis-record--disk-serial---value---len *20OCTET
     ; constraint: exactly t-genesis-record--disk-serial---value---len octets
 t-genesis-record--disk-serial---value---len = len32
@@ -63,7 +97,7 @@ t-genesis-record--disk-serial---len = len32
     ; constraint: in 4..24
 t-genesis-record--disk-serial---body = t-genesis-record--disk-serial---value
     ; constraint: exactly t-genesis-record--disk-serial---len octets
-t-genesis-record--vm-generation = %x00.0D t-genesis-record--vm-generation---len t-genesis-record--vm-generation---body
+t-genesis-record--vm-generation = %x00.0C t-genesis-record--vm-generation---len t-genesis-record--vm-generation---body
 t-genesis-record--vm-generation---value = t-genesis-record--vm-generation---value---len *16OCTET
     ; constraint: exactly t-genesis-record--vm-generation---value---len octets
 t-genesis-record--vm-generation---value---len = len32
@@ -72,8 +106,8 @@ t-genesis-record--vm-generation---len = len32
     ; constraint: in 4..20
 t-genesis-record--vm-generation---body = t-genesis-record--vm-generation---value
     ; constraint: exactly t-genesis-record--vm-generation---len octets
-t-genesis-record--key-table = %x00.0E %x00.00.00.20 object-id
-t-genesis-record--realm = %x00.0F t-genesis-record--realm---len t-genesis-record--realm---body
+t-genesis-record--key-table = %x00.0D %x00.00.00.20 object-id
+t-genesis-record--realm = %x00.0E t-genesis-record--realm---len t-genesis-record--realm---body
 t-genesis-record--realm---value = t-genesis-record--realm---value---len *249text-char
     ; constraint: exactly t-genesis-record--realm---value---len octets
 t-genesis-record--realm---value---len = len32
@@ -82,22 +116,26 @@ t-genesis-record--realm---len = len32
     ; constraint: in 4..253
 t-genesis-record--realm---body = t-genesis-record--realm---value
     ; constraint: exactly t-genesis-record--realm---len octets
-t-genesis-record--emergency = %x00.10 t-genesis-record--emergency---len t-genesis-record--emergency---body
-t-genesis-record--emergency---len = len32
-    ; constraint: in 8..1473
-t-genesis-record--emergency---body = t-emergency
-    ; constraint: exactly t-genesis-record--emergency---len octets
-t-genesis-record--next = %x00.11 %x00.00.00.01 u8
+t-genesis-record--emergency-realm = %x00.0F t-genesis-record--emergency-realm---len t-genesis-record--emergency-realm---body
+t-genesis-record--emergency-realm---value = t-genesis-record--emergency-realm---value---len *249text-char
+    ; constraint: exactly t-genesis-record--emergency-realm---value---len octets
+t-genesis-record--emergency-realm---value---len = len32
+    ; constraint: at most 249
+t-genesis-record--emergency-realm---len = len32
+    ; constraint: in 4..253
+t-genesis-record--emergency-realm---body = t-genesis-record--emergency-realm---value
+    ; constraint: exactly t-genesis-record--emergency-realm---len octets
+t-genesis-record--next = %x00.10 %x00.00.00.01 u8
 t-genesis-record---unknown = t-genesis-record---unknown-tag octets
-t-genesis-record---unknown-tag = %x00 %x13-FF / %x01-FF OCTET
-    ; constraint: at least 19
+t-genesis-record---unknown-tag = %x00 %x12-FF / %x01-FF OCTET
+    ; constraint: at least 18
 t-genesis-record---tail = tail-count *t-genesis-record---opt
     ; constraint: ascending tags
     ; constraint: exactly tail-count t-genesis-record---opt elements
-t-genesis-record---opt = t-genesis-record--disk-serial / t-genesis-record--vm-generation / t-genesis-record--key-table / t-genesis-record--realm / t-genesis-record--emergency / t-genesis-record--next / t-genesis-record---unknown
+t-genesis-record---opt = t-genesis-record--disk-serial / t-genesis-record--vm-generation / t-genesis-record--key-table / t-genesis-record--realm / t-genesis-record--emergency-realm / t-genesis-record--next / t-genesis-record---unknown
 
 ; genesis_record, strict
-r-genesis-record = u16 t-sealing t-algorithm uuid r-genesis-record--private-key r-genesis-record--public-key r-genesis-record--wrapping-keys r-genesis-record--incarnation u64 bool r-genesis-record--former bool r-genesis-record---tail
+r-genesis-record = u16 t-algorithm uuid r-genesis-record--private-key r-genesis-record--public-key r-genesis-record--wrapping-keys r-genesis-record--incarnation u64 bool r-genesis-record--former bool r-genesis-record---tail
 r-genesis-record--private-key = r-genesis-record--private-key---len *416OCTET
     ; constraint: exactly r-genesis-record--private-key---len octets
 r-genesis-record--private-key---len = len32
@@ -116,7 +154,7 @@ r-genesis-record--former = r-genesis-record--former---count *16uuid
     ; constraint: exactly r-genesis-record--former---count uuid elements
 r-genesis-record--former---count = count32
     ; constraint: at most 16
-r-genesis-record--disk-serial = %x00.0C r-genesis-record--disk-serial---len r-genesis-record--disk-serial---body
+r-genesis-record--disk-serial = %x00.0B r-genesis-record--disk-serial---len r-genesis-record--disk-serial---body
 r-genesis-record--disk-serial---value = r-genesis-record--disk-serial---value---len *20OCTET
     ; constraint: exactly r-genesis-record--disk-serial---value---len octets
 r-genesis-record--disk-serial---value---len = len32
@@ -125,7 +163,7 @@ r-genesis-record--disk-serial---len = len32
     ; constraint: in 4..24
 r-genesis-record--disk-serial---body = r-genesis-record--disk-serial---value
     ; constraint: exactly r-genesis-record--disk-serial---len octets
-r-genesis-record--vm-generation = %x00.0D r-genesis-record--vm-generation---len r-genesis-record--vm-generation---body
+r-genesis-record--vm-generation = %x00.0C r-genesis-record--vm-generation---len r-genesis-record--vm-generation---body
 r-genesis-record--vm-generation---value = r-genesis-record--vm-generation---value---len *16OCTET
     ; constraint: exactly r-genesis-record--vm-generation---value---len octets
 r-genesis-record--vm-generation---value---len = len32
@@ -134,8 +172,8 @@ r-genesis-record--vm-generation---len = len32
     ; constraint: in 4..20
 r-genesis-record--vm-generation---body = r-genesis-record--vm-generation---value
     ; constraint: exactly r-genesis-record--vm-generation---len octets
-r-genesis-record--key-table = %x00.0E %x00.00.00.20 object-id
-r-genesis-record--realm = %x00.0F r-genesis-record--realm---len r-genesis-record--realm---body
+r-genesis-record--key-table = %x00.0D %x00.00.00.20 object-id
+r-genesis-record--realm = %x00.0E r-genesis-record--realm---len r-genesis-record--realm---body
 r-genesis-record--realm---value = r-genesis-record--realm---value---len *249text-char
     ; constraint: exactly r-genesis-record--realm---value---len octets
 r-genesis-record--realm---value---len = len32
@@ -144,16 +182,20 @@ r-genesis-record--realm---len = len32
     ; constraint: in 4..253
 r-genesis-record--realm---body = r-genesis-record--realm---value
     ; constraint: exactly r-genesis-record--realm---len octets
-r-genesis-record--emergency = %x00.10 r-genesis-record--emergency---len r-genesis-record--emergency---body
-r-genesis-record--emergency---len = len32
-    ; constraint: in 8..1473
-r-genesis-record--emergency---body = t-emergency
-    ; constraint: exactly r-genesis-record--emergency---len octets
-r-genesis-record--next = %x00.11 %x00.00.00.01 u8
+r-genesis-record--emergency-realm = %x00.0F r-genesis-record--emergency-realm---len r-genesis-record--emergency-realm---body
+r-genesis-record--emergency-realm---value = r-genesis-record--emergency-realm---value---len *249text-char
+    ; constraint: exactly r-genesis-record--emergency-realm---value---len octets
+r-genesis-record--emergency-realm---value---len = len32
+    ; constraint: at most 249
+r-genesis-record--emergency-realm---len = len32
+    ; constraint: in 4..253
+r-genesis-record--emergency-realm---body = r-genesis-record--emergency-realm---value
+    ; constraint: exactly r-genesis-record--emergency-realm---len octets
+r-genesis-record--next = %x00.10 %x00.00.00.01 u8
 r-genesis-record---tail = tail-count *6r-genesis-record---opt
     ; constraint: ascending tags
     ; constraint: exactly tail-count r-genesis-record---opt elements
-r-genesis-record---opt = r-genesis-record--disk-serial / r-genesis-record--vm-generation / r-genesis-record--key-table / r-genesis-record--realm / r-genesis-record--emergency / r-genesis-record--next
+r-genesis-record---opt = r-genesis-record--disk-serial / r-genesis-record--vm-generation / r-genesis-record--key-table / r-genesis-record--realm / r-genesis-record--emergency-realm / r-genesis-record--next
 
 ; row
 t-row = u16 t-row-state t-algorithm t-purpose t-row--incarnation object-id t-row--public-key t-row--nonce t-row--wrapped t-row---tail

@@ -174,6 +174,11 @@ impl Watcher for Outside<'_> {
                 "the key table is this node's object {}",
                 id.sequence()
             ),
+            Note::NotSealed => fixed!(
+                LOG,
+                ERROR,
+                "the stored identity isn't encrypted: an old test build wrote it, and only a new disk helps (erase-node)"
+            ),
             Note::NothingFound => fixed!(LOG, NOTICE, "a search found no key"),
             Note::Stopped(problem) => stopped(problem),
             Note::MarkNotStored => fixed!(
@@ -204,6 +209,18 @@ fn stopped(problem: Problem) {
                 LOG,
                 ERROR,
                 "the stored identity has a format of another version"
+            )
+        }
+        Problem::Sealed => {
+            fixed!(
+                LOG,
+                ERROR,
+                "the stored identity can't be opened, and stays as it is: it needs the passphrase of this disk"
+            );
+            fixed!(
+                LOG,
+                ERROR,
+                "if that is lost, erase-node gives the disk a new start, without this identity"
             )
         }
         Problem::NoKeyFound => fixed!(LOG, ERROR, "the searches find no key"),

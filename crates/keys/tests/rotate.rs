@@ -135,7 +135,7 @@ fn one_signs(world: &World, keys: &mut Service, known: &[ObjectId], at: &str) ->
 /// Nobody can sign with this key again: neither copy of the slot opens it.
 fn is_gone(world: &World, secret: &[u8; 32], at: &str) {
     for copy in &world.see().disk.slot {
-        assert!(!copy.windows(32).any(|w| w == secret), "{at}");
+        assert!(!slot_has(copy, secret), "{at}");
     }
 }
 
@@ -801,7 +801,7 @@ fn a_name_without_a_key() {
             let secret = WrappingKey::new(&[9; 32]).unwrap();
             slot.wrapping_keys.set(row, Some(secret));
         }
-        let record = slot.encode().unwrap().octets().to_vec();
+        let record = sealed(&slot);
         sim.disk.set_slot(record);
     };
     for wraps in [false, true] {
@@ -1138,7 +1138,7 @@ fn a_disk_that_fails_in_the_middle_of_a_switch() {
         assert!(keys.sign(key, &DIGEST).is_err(), "nobody knows which signs");
     }
     let copies = world.see().disk.slot.clone();
-    let has = |copy: &Vec<u8>| copy.windows(32).any(|w| w == secret);
+    let has = |copy: &Vec<u8>| slot_has(copy, &secret);
     assert_eq!(copies.each_ref().map(has), [false, true]);
     world.sim().now += 11 * STORAGE_LIMIT;
     assert_eq!(keys.switch_key(&next), Ok(()));

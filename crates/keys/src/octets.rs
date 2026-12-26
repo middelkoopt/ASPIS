@@ -5,6 +5,7 @@
 
 use aspis_crypto::{composite, xwing};
 use aspis_interfaces::aspis::keys::record::v1::{MINOR, consts, types};
+use aspis_seal::slot;
 use idl_rt::{
     view::{Array, Elem, Seq},
     wire::{DecodeCx, DecodeError, EncodeError, Mode, Reader, Writer, decode_all},
@@ -27,6 +28,7 @@ const _: () = {
             == composite::PRIVATE_KEY_LEN + xwing::SECRET_KEY_LEN + aspis_crypto::aead::TAG_LEN
     );
     assert!(consts::EMERGENCY_KEY_LEN as usize == xwing::PUBLIC_KEY_LEN);
+    assert!(consts::MAX_BODY as usize == slot::MOST_BODY);
     assert!(consts::MAX_ROWS as usize == crate::ROWS);
     assert!(consts::MAX_REALM as usize == aspis_x509::RealmDomain::MAX_LEN);
 };
@@ -37,7 +39,8 @@ const _: () = {
 pub enum Unknown {
     /// The format's version.
     Format(u16),
-    /// How the slot is sealed.
+    /// How the slot is sealed. 0 is a slot that isn't, as earlier test builds
+    /// wrote it.
     Sealing(u8),
     /// A key's algorithm.
     Algorithm(u16),
@@ -49,12 +52,12 @@ pub enum Unknown {
     Protection(u8),
 }
 
-/// The first octets of a record, which every version has in the same place
-/// up to the version.
+/// The first octets of a row, which every version has in the same place up to
+/// the version.
 pub(crate) struct Head {
     pub format: u16,
-    /// The slot's sealing method, or a row's state.
-    pub octet: u8,
+    /// The row's state.
+    pub state: u8,
     pub algorithm: u16,
 }
 
@@ -64,7 +67,7 @@ impl Head {
         let mut r = Reader::new(octets);
         Some(Self {
             format: r.u16().ok()?,
-            octet: r.u8().ok()?,
+            state: r.u8().ok()?,
             algorithm: r.u16().ok()?,
         })
     }
@@ -77,6 +80,15 @@ pub(crate) fn decode<'a, T>(
     f: impl FnOnce(&mut Reader<'a>, &mut DecodeCx) -> Result<T, DecodeError>,
 ) -> Option<T> {
     decode_all(octets, &mut DecodeCx::new(MINOR, Mode::Strict, 0), f).ok()
+}
+
+/// The octets that `f` writes, or None if a value is out of its bounds.
+pub(crate) fn encode(
+    f: impl Fn(&mut Writer<'_>) -> Result<(), EncodeError>,
+) -> Option<crate::Record> {
+    let mut out = crate::Record::zeros(measure(&f)?);
+    f(&mut Writer::new(out.octets_mut())).ok()?;
+    Some(out)
 }
 
 /// How many octets `f` writes, or None if a value is out of its bounds.

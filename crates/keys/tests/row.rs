@@ -11,6 +11,7 @@ use aspis_keys::{
     row::{Date, PAGE},
 };
 use aspis_object_id::ObjectId;
+use common::model::{sealed, slot_key};
 use common::*;
 
 /// The golden row of the tree's key, field by field.
@@ -164,9 +165,9 @@ fn a_row_without_a_wrapping_key_is_destroyed() {
 
     // With the slot: the key is gone from it, and the row's page still has
     // all it had.
-    let mut slot = Slot::decode(&golden("slot-full")).unwrap();
+    let mut slot = Slot::decode(&golden("slot-full"), slot_key()).unwrap();
     assert!(slot.wrapping_keys.set(3, None));
-    let slot = Slot::decode(slot.encode().unwrap().octets()).unwrap();
+    let slot = Slot::decode(&sealed(&slot), slot_key()).unwrap();
     let has = slot.wrapping_keys.get(3).is_some();
     assert_eq!(Page::read(&good, has), Ok(Page::Destroyed));
 }
