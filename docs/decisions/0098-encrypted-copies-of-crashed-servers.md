@@ -4,7 +4,7 @@
 # 0098. Encrypted copies of crashed servers' memory
 
 - **Status:** Proposed
-- **Date:** 2026-12-23, updated 2026-12-24
+- **Date:** 2026-12-23, updated 2026-12-26
 
 ## Context
 
@@ -42,7 +42,7 @@ When a server of the node crashes, its memory is the best evidence of why. [0061
      - *Its way to the node.* The key service puts the public key into the node's genesis slot, in the same write as the realm, when the ceremony has it certify the node ([0086](0086-key-records-and-the-key-service.md), rule 10). Before the realm's first write, the ceremony compares the SHA3-256 of the key in the slot with that of the key that it saved. If they differ, there is no realm. A new identity keeps the key ([0087](0087-restores-copies-and-a-nodes-new-authority.md), rule 5), but not in another realm: that realm's crash copies must not open for the first one's founder.
      - *A node that joins a realm* takes the key from the realm's record in the authorization tree, after it has checked the proof of that record, and compares the two at each start ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 13, proposed). Both sides are built, on the host: the ceremony writes the key into the record, after it has compared it with the digest that the key service gave.
      - *Planned:* the boot stub hands it to the copier at each start. So it counts from the node's next start, and the ceremony's last line says so. A node that is never started again after its founding has copies for the passphrase alone.
-     - **What protects the key in the slot is the tag of the store's root record,** which covers the slot under the disk's key ([object store, The root record](../design/object-store.md#the-root-record)). So somebody who writes the raw disk can't put a public key of their own there and read later copies. Everybody who has the disk can read the key, and it is public. *Planned:* the stub reads it only from a root record whose tag it has checked with the disk's key. That must come before a node hands the key to a copier.
+     - **What protects the key in the slot is the tag of the store's root record,** which covers the slot under the disk's key ([object store, The root record](../design/object-store.md#the-root-record)). So somebody who writes the raw disk can't put a public key of their own there and read later copies. The slot's own seal covers the key too ([0086](0086-key-records-and-the-key-service.md), rule 6, proposed), but the stub never opens the slot, so it can't go by that. Everybody who has the disk can read the key, and it is public. *Planned:* the stub reads it only from a root record whose tag it has checked with the disk's key. That must come before a node hands the key to a copier.
    - **A copy opens with the passphrase that was in force when it was made.** A new passphrase doesn't protect an old copy.
 4. **How a copy is encrypted.** *Built.*
    - Each public key gets the copy's key by X-Wing, a KEM of ML-KEM-768 and X25519 ([0003](0003-hybrid-post-quantum-cryptography.md), rule 1; [0069](0069-cryptography-libraries.md), rule 2). **X-Wing isn't a standard.** It is an Internet-Draft, `draft-connolly-cfrg-xwing-kem-11` of 23 September 2026. The head names the method, so another can come beside it.
@@ -85,8 +85,8 @@ When a server of the node crashes, its memory is the best evidence of why. [0061
 
     | Copy of | Whoever opens it can |
     |---|---|
-    | Key service | Pose as this node for good. On the founding node, also issue certificates and sign the authorization tree, until those keys are replaced |
-    | Storage server | **Read and change the whole disk, if they have it, until that disk is erased.** The disk's key never changes ([0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), Consequences). They also see the pages that were in memory |
+    | Key service | Pose as this node for good. **And open each later genesis slot of this disk, if they have it, until its passphrase is changed,** so a new identity's too ([0086](0086-key-records-and-the-key-service.md), rule 6, proposed). On the founding node, also issue certificates and sign the authorization tree, until those keys are replaced |
+    | Storage server | **Read and change the whole disk, if they have it, until that disk is erased.** The disk's key never changes ([0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), Consequences). They also see the pages that were in memory. **But they don't get the node's identity:** the genesis slot is sealed under another key, which this server never has |
     | Network server | Read the traffic of the sessions that were open, and use tokens that hadn't run out |
     | Policy decision point, authorization service | See who may do what in the realm |
     | Entropy service | Do little. Its last answer may still be in its message buffer, and could be the seed of a key |
@@ -94,7 +94,7 @@ When a server of the node crashes, its memory is the best evidence of why. [0061
 
     If an opened copy, or a copy and what opens it, got into the wrong hands:
 
-    - **Key service:** replace the node's identity and, on the founding node, the realm's working keys.
+    - **Key service:** first a new passphrase, and only then a new identity for the node and, on the founding node, new working keys for the realm. The other way around, the copy opens the new identity's slot. **Nothing can change a passphrase yet** ([0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), "What isn't built"). Until then, erase the disk and join again. On the founding node that ends the realm's records until M5.
     - **Storage server:** erase the whole disk and join again. Nothing less helps, a new passphrase least of all. On the founding node that ends the realm's records until M5.
 
 12. **The root key's file and its recovery key also protect the disk's contents, and must be kept apart.** *This follows from the project owner's decision that the emergency way opens every copy.* Whoever has both, and a node's disk with a copy of its storage server, can read that disk without the passphrase.
