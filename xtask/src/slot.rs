@@ -137,17 +137,6 @@ pub const WRAPPING_KEY: &str = "a row's wrapping key";
 pub const TEST_KEY: &str = "a private key of the tests' stock";
 
 impl Inside {
-    /// Adds the keys that no disk may have in the open, and those of the stock,
-    /// from which a test build takes every other key too: `stock` has their
-    /// private halves.
-    fn keys(&self, stock: &[Vec<u8>], secrets: &mut Secrets) {
-        private_key(secrets, GENESIS_KEY, &self.private_key);
-        self.wrapping_keys(secrets);
-        for key in stock {
-            private_key(secrets, TEST_KEY, key);
-        }
-    }
-
     /// Adds the wrapping keys alone.
     pub fn wrapping_keys(&self, secrets: &mut Secrets) {
         for key in &self.wrapping_keys {
@@ -156,9 +145,10 @@ impl Inside {
     }
 }
 
-/// Opens the slot in both root records on `disk`, and looks for its keys, and
-/// for those that opened it, in every octet of the store's partition. Gives
-/// what the newer one has inside.
+/// Opens the slot in both root records on `disk`, and looks in every octet of
+/// the store's partition for the keys inside, for those that opened it, and for
+/// the private keys of the stock, from which a test build takes every key. It
+/// looks for the last two also if the slot doesn't open. Gives what is inside.
 pub fn sealed(disk: &Path, keys: &Unlocked) -> Result<Inside, String> {
     sealed_in(&store_disk::partition(disk)?, keys)
 }
@@ -193,11 +183,16 @@ fn none_in_the_open(
     keys: &Unlocked,
     slots: &[Vec<u8>],
 ) -> Result<Inside, String> {
-    let opened: Result<Vec<_>, _> = slots.iter().map(|s| inside(s, &keys.slot_key)).collect();
-    let opened = opened?;
+    let opened = slots.iter().map(|s| inside(s, &keys.slot_key));
+    let opened: Vec<_> = opened.collect();
     let mut secrets = Secrets::new();
-    for inside in &opened {
-        inside.keys(&stock(), &mut secrets);
+    // The first name of what is found counts.
+    for inside in opened.iter().flatten() {
+        private_key(&mut secrets, GENESIS_KEY, &inside.private_key);
+        inside.wrapping_keys(&mut secrets);
+    }
+    for key in stock() {
+        private_key(&mut secrets, TEST_KEY, &key);
     }
     for (what, key) in keys.each() {
         secrets.octets(what, key);
@@ -205,7 +200,10 @@ fn none_in_the_open(
     let found = secrets.find(partition).map_err(|e| e.to_string())?;
     match found.first() {
         Some((what, at)) => Err(format!("{what} can be read on the disk, at {at:#x}")),
-        None => opened.into_iter().next().ok_or("no slot is left".into()),
+        None => {
+            let all: Result<Vec<_>, _> = opened.into_iter().collect();
+            all?.into_iter().next().ok_or("no slot is left".into())
+        }
     }
 }
 
@@ -371,7 +369,7 @@ mod tests {
         assert!(e.starts_with(GENESIS_KEY), "{e}");
         // And as the slot.
         let e = sealed_in(&put(&open), &unlocked()).unwrap_err();
-        assert_eq!(e, "the slot isn't sealed");
+        assert!(e.starts_with(TEST_KEY), "{e}");
     }
 
     /// After a hard stop a torn root record is passed over, and the slot of the
@@ -428,14 +426,17 @@ mod tests {
         let partition = crate::power::with_genesis(partition, &KEY, &own).unwrap();
         store_disk::put(&disk.0, &partition).unwrap();
         for (other, why) in [
-            (Other::InTheOpen, "the slot isn't sealed"),
+            (
+                Other::InTheOpen,
+                "a private key of the tests' stock can be read",
+            ),
             (Other::Changed, "the slot doesn't open: Refused"),
         ] {
             let [a, b] = other.put(&disk.0, &KEY, &own).unwrap();
             assert_eq!(a, b);
             assert_eq!(a, other.slot(&own));
             let e = sealed(&disk.0, &unlocked()).unwrap_err();
-            assert_eq!(e, why);
+            assert!(e.starts_with(why), "{e}");
         }
     }
 }
