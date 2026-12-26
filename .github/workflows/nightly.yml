@@ -43,16 +43,18 @@
 # about 11 minutes together, and with the policy decision point (C26a, C32),
 # its two boots on 1 and 8 cores, its production build, the worst inputs and
 # the slowest questions known, and all of its limits at once on 1, 4 and 8
-# cores, ten boots of 28 to 85 s each and about 9 minutes together, and with
-# the IP server (C75), on QEMU's network on 1 core, against a peer that lies
-# and one with a DHCPv6 server on 1 and 8 cores each, and on 4 cores with what
-# takes longer of both, two floods, and its driver started again five times
-# while datagrams flow, and on 1, 4 and 8 cores with everything under it
-# started again, thirteen boots of 55 to 170 s each and about 16 minutes
-# together, and with the time service (C34a), its clients on 1 core with a
-# clock that falls silent, a clock that was set back, and a disk that is booted
-# three times to find the time that it was given, five boots of 25 to 65 s each
-# and about 3 minutes together, and with a node that gets its date from time
+# cores, ten boots of 28 to 85 s each and about 9 minutes together, and with a
+# manager that checks tokens (C39a), on 1 and 8 cores, two boots of 46 to 56 s
+# each, and with the IP server (C75), on QEMU's network on 1 core, against a
+# peer that lies and one with a DHCPv6 server on 1 and 8 cores each, and on 4
+# cores with what takes longer of both, two floods, and its driver started
+# again five times while datagrams flow, and on 1, 4 and 8 cores with
+# everything under it started again, thirteen boots of 55 to 170 s each and
+# about 16 minutes together, and with the time service (C34a), its clients on
+# 1 core with a clock that falls silent, a clock that was set back, and a disk
+# that is booted three times to find the time that it was given, five boots of
+# 25 to 65 s each and about 3 minutes together, and with a node that gets its
+# date from time
 # servers (C34c), beside fuzz/nts-peer: on 1 and 8 cores what runs on 4 with
 # each change, and on 1, 4 and 8 servers that are refused, a network that comes
 # late, a second boot with a clock that is wrong, and the servers in between

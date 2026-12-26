@@ -198,7 +198,7 @@ jobs:
   # ends in a panic, both while the driver copies, one that starts the driver
   # and its client again, and one that draws an SVG document and its changes
   # (C44a; 15 to 18 s). The policy decision point's three take 22 to 45 s each,
-  # and the one with a manager that checks tokens with it (C39a) 39 to 49 s.
+  # and the one with a manager that checks tokens with it (C39a) 39 to 54 s.
   # The two that show restarts (C73) take 16 to 33 s each, and the three with a
   # node that resets itself 14 to 50 s. The IP server's six take 30 to 75 s
   # each, with limits of 120 to 300 s. Two of
