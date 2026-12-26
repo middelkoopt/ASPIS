@@ -873,14 +873,27 @@ impl Run {
     }
 
     /// The program writes what the glass lacks, if the driver doesn't read it.
-    /// A frame that is whole goes with it.
+    /// A frame that is whole goes with it, or is let go of if it may not go any
+    /// more.
     fn put(&mut self) -> bool {
+        if !self.s.studio.may_put() {
+            if !self.s.whole || self.busy == Some(true) {
+                return false;
+            }
+            self.s.studio.drop_frame();
+            self.s.whole = false;
+            self.saw("a frame that is dropped");
+            return true;
+        }
         let arrow = self.s.studio.arrow();
         let wants = self.s.whole || self.s.easel.real.wants_put(arrow);
         if self.busy.is_some() || !wants {
             return false;
         }
         self.s.easel.put(arrow, &mut self.glass);
+        if !self.open {
+            self.nobodys_but_the_managers();
+        }
         if arrow.is_some() {
             assert!(!self.s.easel.blocked.contains(&true), "never both");
             self.saw("an arrow on the glass");
@@ -909,7 +922,8 @@ impl Run {
         self.point();
         self.talk();
         self.time(0);
-        if self.s.studio.front_has_block() || self.person.moved.is_none() {
+        let studio = &self.s.studio;
+        if studio.front_has_block() || !studio.may_put() || self.person.moved.is_none() {
             return;
         }
         let rounds = self.s.studio.rounds();
@@ -1034,6 +1048,7 @@ fn every_pixel_is_whose_it_should_be() {
         "a bad batch",
         "a batch",
         "a batch past a limit",
+        "a frame that is dropped",
         "a frame while clients are hidden",
         "a frame with surfaces",
         "a move",
@@ -1049,6 +1064,66 @@ fn every_pixel_is_whose_it_should_be() {
         "shown",
     ] {
         assert!(seen.get(what).is_some_and(|n| *n > 50), "{what}: {seen:?}");
+    }
+}
+
+/// A client's picture that is whole when the attention key goes down, and that
+/// nobody has seen, never comes to the glass. Nor do those that were there, if the
+/// display's driver was away and the whole screen is to be written again. The
+/// next frame waits for neither.
+#[test]
+fn nothing_from_before_the_attention_key_is_put_after_it() {
+    const PAPER: [u8; 4] = [0x77; 4];
+    for was_seen in [false, true] {
+        let mut s: Stage<Watched> = Stage::new(Wall::new(), SCREEN);
+        s.open();
+        let all = PixelRect::new(0, 0, 160, 120);
+        let is_its = |p: &[u8; 4]| *p != [0; 4] && is_of(*p, hue(3));
+        let root = s.make(MANAGER, Kind::Root, SCREEN).unwrap();
+        let client = s.make(1, Kind::Window, SCREEN).unwrap();
+        s.change(root, &shows(1, client, all)).unwrap();
+        s.rest();
+        let ops = rect(1, all, color(hue(3), 200));
+        assert_eq!(s.send(client, &octets(&ops)), Err(Refusal::Checking));
+        for i in 0.. {
+            assert!(i < stage::PATIENCE, "no frame has the client's picture");
+            s.talk();
+            s.step();
+            if s.easel.front.all.iter().all(is_its) {
+                break;
+            }
+            s.present();
+        }
+        assert!(s.whole && s.studio.may_put());
+        let mut glass = Paper::new(SCREEN);
+        if was_seen {
+            s.easel.put(None, &mut glass);
+            s.present();
+            // The driver is another one, which knows nothing of it.
+            s.easel.real.again();
+            glass = Paper::new(SCREEN);
+        }
+        s.press();
+        s.talk();
+        for i in 0.. {
+            assert!(i < stage::PATIENCE, "no frame comes");
+            if s.studio.may_put() {
+                break;
+            }
+            assert!(s.easel.real.wants_put(None), "the glass lacks all of it");
+            if s.whole {
+                s.studio.drop_frame();
+                s.whole = false;
+            }
+            assert_ne!(s.step(), Turn::Idle, "it waits for nobody");
+        }
+        s.easel.put(None, &mut glass);
+        let there = |p: &[u8; 4]| *p != PAPER && !is_its(p);
+        assert!(glass.pixels.all.iter().all(there), "{was_seen}");
+        // Dropped once it may be put, a frame stays.
+        s.studio.drop_frame();
+        assert!(s.present());
+        assert_eq!(s.studio.placed().collect::<Vec<_>>(), [client]);
     }
 }
 

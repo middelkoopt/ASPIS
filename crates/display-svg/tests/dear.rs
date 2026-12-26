@@ -617,7 +617,10 @@ impl Loop {
                 s.studio.presented();
             }
             let arrow = s.studio.arrow();
-            if self.waits || s.easel.wants_put(arrow) {
+            if !s.studio.may_put() {
+                s.studio.drop_frame();
+                self.waits = false;
+            } else if self.waits || s.easel.wants_put(arrow) {
                 let changed = s.easel.put(arrow, &mut self.buffer);
                 self.arrow = arrow;
                 self.frame = std::mem::take(&mut self.waits);

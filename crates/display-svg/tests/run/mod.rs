@@ -1824,10 +1824,20 @@ impl Run {
         turn
     }
 
-    /// The program puts the frame that it has on the screen, if it has one.
+    /// The program puts the frame that it has on the screen, if it has one. One
+    /// from before the last word of who may be seen is on its way already, or is
+    /// let go of.
     fn present(&mut self) -> bool {
-        if self.truth.front.is_none() {
+        let Some(front) = &self.truth.front else {
             return false;
+        };
+        let epoch = self.truth.show.0;
+        let is_old = front.epoch.is_some_and(|e| e != epoch);
+        assert!(!is_old || !self.studio.may_put());
+        if !self.studio.may_put() && epoch.is_multiple_of(2) {
+            self.truth.front = None;
+            self.studio.drop_frame();
+            return true;
         }
         self.truth.presented();
         self.studio.presented();

@@ -247,6 +247,8 @@ pub struct Studio<D> {
     glass: Seen,
     /// The program has a frame that it hasn't put on the screen yet.
     presenting: bool,
+    /// The front is from before the last [`ToStudio::Show`].
+    outdated: bool,
     /// What the desk said last ([`ToStudio::Show`]).
     epoch: u64,
     clients: bool,
@@ -290,6 +292,7 @@ impl<D: Document> Studio<D> {
             front: seen(),
             glass: seen(),
             presenting: false,
+            outdated: false,
             epoch: 0,
             clients: false,
             pad_told: false,
@@ -547,6 +550,7 @@ impl<D: Document> Studio<D> {
                     }
                 }
                 self.owed = true;
+                self.outdated = true;
             }
             ToStudio::Cursor(cursor) => {
                 self.cursor = cursor;
@@ -601,6 +605,23 @@ impl<D: Document> Studio<D> {
         for part in damage.rects() {
             root.document.redraw(*part);
         }
+    }
+
+    /// Whether the front may go to the glass. It may not between a
+    /// [`ToStudio::Show`] and the next whole frame. What the glass lacks of the
+    /// front may be a client's picture then that nobody has seen, or all of
+    /// them, after the display's driver was away. The arrow waits as well, since
+    /// it lies over the front.
+    pub const fn may_put(&self) -> bool {
+        !self.outdated
+    }
+
+    /// The program lets go of a whole frame that it hasn't begun to put and may
+    /// not put any more ([`Studio::may_put`]). So the drawing of the next one
+    /// begins at once. What the frame changed is in the front, and goes to the
+    /// glass with the next one, as far as that still has it.
+    pub fn drop_frame(&mut self) {
+        self.presenting &= !self.outdated;
     }
 
     /// The program has put the last frame on the screen.
@@ -1136,6 +1157,7 @@ impl<D: Document> Studio<D> {
         self.frames = self.frames.saturating_add(1);
         self.owed = false;
         self.presenting = true;
+        self.outdated = false;
         self.front.epoch = Some(self.epoch);
         self.front.placed.clone_from(&self.named);
         self.front_has_block = self.block.is_some();

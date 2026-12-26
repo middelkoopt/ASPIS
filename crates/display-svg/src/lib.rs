@@ -31,9 +31,10 @@
 //! 1. [`Studio::take`] for every message that waits.
 //! 2. [`Studio::time`] with the time as it is now.
 //! 3. If the driver has given its buffer back: [`Studio::presented`], if there
-//!    was a whole frame in it. Then, if a frame waits or
-//!    [`Pictures::wants_put`]: [`Pictures::put`] with [`Studio::arrow`], and the
-//!    driver gets the buffer.
+//!    was a whole frame in it. Then, if [`Studio::may_put`], and a frame waits
+//!    or [`Pictures::wants_put`]: [`Pictures::put`] with [`Studio::arrow`], and
+//!    the driver gets the buffer. If a frame waits and it may not go any more:
+//!    [`Studio::drop_frame`].
 //! 4. **One** [`Studio::turn`]. After [`Turn::Frame`] a frame waits.
 //! 5. [`Studio::next_message`] until there is none.
 //!
@@ -93,7 +94,6 @@ pub mod serve;
 pub mod shares;
 mod studio;
 mod svg;
-mod watch;
 #[cfg(feature = "testing")]
 #[allow(
     clippy::indexing_slicing,
@@ -103,6 +103,7 @@ mod watch;
     reason = "it is for tests alone"
 )]
 pub mod testing;
+mod watch;
 
 pub use console::{Cell, ConsoleText, Next, cell_height};
 pub use desk::{Bell, Described, Desk, Listening, Mode, Owner, Point, Whose};
