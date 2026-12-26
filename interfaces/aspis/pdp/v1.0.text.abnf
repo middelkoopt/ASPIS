@@ -98,18 +98,23 @@ m-newest--results--age = %x22 %s"age" %x22 ":" m-newest--results--age---value
 m-newest--results--age---value = %x22 m-newest--results--age---value---digits %x22
 m-newest--results--age---value---digits = json-uint
     ; constraint: at most 18446744073709551615
+m-newest--results--staleness = %x22 %s"staleness" %x22 ":" m-newest--results--staleness---value
+m-newest--results--staleness---value = %x22 m-newest--results--staleness---value---digits %x22
+m-newest--results--staleness---value---digits = json-uint
+    ; constraint: at most 18446744073709551615
 m-newest--results--moves = %x22 %s"moves" %x22 ":" m-newest--results--moves---value
 m-newest--results--moves---value = %x22 m-newest--results--moves---value---digits %x22
 m-newest--results--moves---value---digits = json-uint
     ; constraint: at most 18446744073709551615
 m-newest--results---unknown = %x22 "@" m-newest--results---unknown-tag %x22 ":" json-bytes
 m-newest--results---unknown-tag = json-uint
-    ; constraint: in 5..65535
+    ; constraint: in 6..65535
 m-newest--results---unknowns = m-newest--results---unknown *( "," m-newest--results---unknown )
 m-newest--results---a1 = "," m-newest--results--root m-newest--results---a2
 m-newest--results---a2 = "," m-newest--results--age m-newest--results---a3
-m-newest--results---a3 = "," m-newest--results--moves m-newest--results---a4
-m-newest--results---a4 = *1( "," m-newest--results---unknowns )
+m-newest--results---a3 = "," m-newest--results--staleness m-newest--results---a4
+m-newest--results---a4 = "," m-newest--results--moves m-newest--results---a5
+m-newest--results---a5 = *1( "," m-newest--results---unknowns )
     ; constraint: ascending m-newest--results---unknown-tag
 m-newest--reply = %s"ok" [ SP m-newest--results ] / outcome-word SP error-ref
 

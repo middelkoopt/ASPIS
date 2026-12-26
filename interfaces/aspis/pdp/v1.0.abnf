@@ -105,10 +105,10 @@ m-wait-points--rep---opt = m-wait-points--rep---unknown
 m-newest--req = %x00.00.00.00
 
 ; method 6 "newest": the reply
-m-newest--rep = u64 t-hash u64 u64 m-newest--rep---tail
+m-newest--rep = u64 t-hash u64 u64 u64 m-newest--rep---tail
 m-newest--rep---unknown = m-newest--rep---unknown-tag octets
-m-newest--rep---unknown-tag = %x00 %x05-FF / %x01-FF OCTET
-    ; constraint: at least 5
+m-newest--rep---unknown-tag = %x00 %x06-FF / %x01-FF OCTET
+    ; constraint: at least 6
 m-newest--rep---tail = tail-count *m-newest--rep---opt
     ; constraint: ascending tags
     ; constraint: exactly tail-count m-newest--rep---opt elements

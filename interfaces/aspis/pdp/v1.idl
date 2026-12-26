@@ -169,10 +169,14 @@ interface pdp {
     ///   have one epoch, but never one root.
     /// - `age` is how long ago it was confirmed that there is no newer one,
     ///   in nanoseconds.
+    /// - `staleness` is how long after that the realm lets a node decide from
+    ///   a tree, in nanoseconds. It is the realm's choice, 2 minutes to 24
+    ///   hours. So a tree with an `age` of that is too old, and a manager
+    ///   that hears no more ends its sessions then.
     /// - `moves` is how often a directory was moved or taken away since the
     ///   PDP started.
     [group(follow), readonly, idempotent]
-    @6 newest() -> (epoch: u64, root: hash, age: u64, moves: u64);
+    @6 newest() -> (epoch: u64, root: hash, age: u64, staleness: u64, moves: u64);
 
     /// What became of these paths since an epoch, in the order asked. `epoch`
     /// in the answer is that of the tree they were looked up in, and the next

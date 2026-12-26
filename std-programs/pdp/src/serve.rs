@@ -165,6 +165,8 @@ pub struct Newest<'t> {
     /// When it was last confirmed that no epoch is newer: the time from before
     /// that was asked for.
     pub confirmed: Time,
+    /// For how many seconds after that the realm lets a node decide from it.
+    pub staleness_s: u32,
     /// What changed until this tree.
     pub history: &'t History,
 }
@@ -190,6 +192,7 @@ impl<W: World> Trees for Replica<W> {
             root: *tree.root().hash(),
             // One that never was isn't given out.
             confirmed: tree.confirmed().unwrap_or(Time(0)),
+            staleness_s: tree.staleness_s(),
             history: self.history(),
         })
     }
@@ -894,11 +897,13 @@ impl<K: Kernel, N: Node, T: Trees> Rest<'_, K, N, T> {
 
     // ---- What a manager follows --------------------------------------------
 
-    /// The tree that is decided from: its epoch, its root and its age.
-    fn now_newest(&self) -> Result<(NonZeroU64, Hash, u64), Failed> {
+    /// The tree that is decided from: its epoch, its root, its age, and the age
+    /// from which on it is too old.
+    fn now_newest(&self) -> Result<(NonZeroU64, Hash, u64, u64), Failed> {
         let now = self.watch.time();
         let tree = self.trees.newest(now).map_err(Failed::Stale)?;
-        Ok((tree.epoch, tree.root, now.since(tree.confirmed)))
+        let staleness = nanos(Duration::from_secs(tree.staleness_s.into()));
+        Ok((tree.epoch, tree.root, now.since(tree.confirmed), staleness))
     }
 
     fn fates(&mut self, payer: u16, asked: &fates::Request<'_>) -> Result<Fates, Failed> {
@@ -1109,11 +1114,12 @@ macro_rules! methods {
                 _: &Ctx<'a, CSlot>,
                 _: newest::Request<'a>,
             ) -> Result<newest::Reply<'a>, Fail<'a, Error<'a>>> {
-                let (epoch, root, age) = self.does(|rest, _| rest.now_newest())?;
+                let (epoch, root, age, staleness) = self.does(|rest, _| rest.now_newest())?;
                 Ok(newest::Reply {
                     epoch: epoch.get(),
                     root: Array(Seq::Owned(root.octets().to_vec())),
                     age,
+                    staleness,
                     moves: self.pdp.rest.parents.moves(),
                     unknown_: Unknown::default(),
                 })

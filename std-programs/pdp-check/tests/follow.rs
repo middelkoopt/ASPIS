@@ -68,6 +68,7 @@ impl Client {
             epoch: r.epoch,
             root: r.root.iter().collect(),
             age: r.age,
+            staleness: r.staleness,
             moves: r.moves,
         })
     }
@@ -153,6 +154,7 @@ struct Newest {
     epoch: u64,
     root: Vec<u8>,
     age: u64,
+    staleness: u64,
     moves: u64,
 }
 
@@ -214,6 +216,10 @@ fn the_newest_tree_and_its_age() {
     comes(&site, &copied, &tree(), 7);
     let fork = client.newest().unwrap();
     assert!(fork.epoch == 7 && fork.root != first.root && fork.age < later.age);
+    // How old it may get is the realm's choice.
+    assert_eq!(fork.staleness, 600_000_000_000);
+    copied.borrow_mut().staleness_s = Some(86_400);
+    assert_eq!(client.newest().unwrap().staleness, 86_400_000_000_000);
     // Too old: no answer that reads it.
     copied.borrow_mut().stale = Some(300);
     let no = Heard {
@@ -680,7 +686,8 @@ fn with_a_replica() {
     rounds();
     assert_eq!(k.count(points), Some(1));
     let first = client.newest().unwrap();
-    assert_eq!(first.epoch, epoch);
+    // The realm's record says 600 seconds.
+    assert_eq!((first.epoch, first.staleness), (epoch, 600_000_000_000));
     assert_eq!(client.realm().unwrap().1, DOMAIN);
     assert_eq!(client.fate(epoch, &ada.0), Fate::SAME);
 

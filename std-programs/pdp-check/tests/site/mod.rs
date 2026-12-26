@@ -206,6 +206,8 @@ pub struct Copied {
     pub coming: Option<(Flat, u64)>,
     /// Nothing may be decided, for so many milliseconds more.
     pub stale: Option<u32>,
+    /// For how many seconds the realm lets a tree stand, if not for 600.
+    pub staleness_s: Option<u32>,
     /// The memory of the tree isn't what it was.
     pub is_broken: bool,
     /// When it wants to step again, if nothing comes.
@@ -235,6 +237,7 @@ impl Trees for Tree {
             epoch: NonZeroU64::new(*epoch).unwrap(),
             root: *root,
             confirmed: self.confirmed,
+            staleness_s: copied.staleness_s.unwrap_or(600),
             history: &self.history,
         })
     }
@@ -368,6 +371,7 @@ fn run_after(before: Option<&Site>, tree: Flat, epoch: u64) -> (Site, Rc<RefCell
     let copied = Rc::new(RefCell::new(Copied {
         coming: Some((tree, epoch)),
         stale: None,
+        staleness_s: None,
         is_broken: false,
         at: Time(0),
         hurried: false,

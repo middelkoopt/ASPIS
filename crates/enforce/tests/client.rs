@@ -239,6 +239,7 @@ impl pdp::Server for Desk {
             epoch: 7,
             root: Array(Seq::from(&[9; 32][..])),
             age: 12,
+            staleness: 600,
             moves: 3,
             unknown_: u(),
         })
