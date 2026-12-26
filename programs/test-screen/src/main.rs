@@ -19,6 +19,8 @@
 //! | `log` | The same picture, and once nothing happens any more the kernel writes a record |
 //! | `wait` | Opens the screen and makes a window, but no root document |
 //! | `busy` | The picture, then the whole screen in one color after the other without a pause, and then the kernel panics |
+//! | `type` | The picture for a person with a keyboard and a mouse ([`typing`]) |
+//! | `trick` | A window with the text `Passphrase:`, and nothing at all after F12 ([`trick`]) |
 //! | `keys` | The picture, and then letters for the window and the pad ([`keys`]) |
 //! | `flood` | The attention key 20 times, while three clients ask for as much as they can ([`flood`]) |
 //! | `fill` | Every limit reached: all surfaces, pixels and memory ([`full`]) |
@@ -26,7 +28,7 @@
 //! | `hold` | The picture, which it goes on changing, and draws again after its server's restart ([`hold`]) |
 //! | `large` | The same picture, with a batch of exactly 64 KiB for the first window, and then one that is 64 octets longer |
 //!
-//! **It presses the attention key itself,** through the endpoint that only a
+//! **It presses the attention key itself,** but for `type` and `trick`, through the endpoint that only a
 //! test build of Display SVG has: the screen starts locked, and shows no
 //! client's window and no console until a person has pressed that key.
 
@@ -41,6 +43,7 @@ compile_error!("test-screen is a test program: `cargo xtask boot-test` builds it
 
 extern crate alloc;
 
+mod ears;
 mod flood;
 mod full;
 mod hold;
@@ -52,6 +55,8 @@ mod screen;
 mod surface;
 mod threads;
 mod times;
+mod trick;
+mod typing;
 
 use alloc::vec;
 
@@ -122,6 +127,8 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
         "busy" => busy(p),
         "flood" => flood::flood(p),
         "keys" => keys::keys(p),
+        "type" => typing::typing(p),
+        "trick" => trick::trick(p),
         "fill" => full::full(p),
         "times" => times::times(p),
         "hold" => hold::hold(p),

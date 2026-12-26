@@ -238,6 +238,8 @@ enum Images {
     Screen,
     /// The same with the memory server.
     ScreenMemory,
+    /// That with the drivers of a keyboard and of a tablet.
+    ScreenInput,
     /// The authorization service and the policy decision point, which reads the
     /// tree from it, with a manager that checks tokens.
     Chain,
@@ -306,7 +308,11 @@ impl Images {
             {
                 4
             }
-            Images::Input | Images::InputShow | Images::Clock if when == When::Change => 2,
+            Images::Input | Images::InputShow | Images::ScreenInput | Images::Clock
+                if when == When::Change =>
+            {
+                2
+            }
             Images::Servers
             | Images::Key
             | Images::Net
@@ -439,6 +445,7 @@ impl Images {
             Images::ScreenMemory => "screen-memory",
             Images::Chain => "chain",
             Images::Shell => "shell",
+            Images::ScreenInput => "screen-input",
         }
     }
 
@@ -492,6 +499,7 @@ impl Images {
             Images::ScreenMemory => programs::SCREEN_TEST_MEMORY,
             Images::Chain => programs::CHAIN_TEST,
             Images::Shell => programs::SHELL_TEST,
+            Images::ScreenInput => programs::SCREEN_INPUT_TEST,
             _ => programs::BOOT_TEST,
         }
     }
@@ -5539,6 +5547,8 @@ const RUNS: &[Run] = &[
     SCREEN,
     SCREEN_NOBODY,
     SCREEN_LARGE,
+    SCREEN_TYPING,
+    SCREEN_TRICK,
     SCREEN_ONE_CORE,
     SCREEN_RESTARTS,
     SCREEN_PANIC,
@@ -7141,6 +7151,162 @@ const SCREEN_KEYS: Run = Run {
     script: &[],
     look: None,
     end: End::Line("test-screen: each letter reached its reader, and no other"),
+    off_within_s: 0,
+    qemu: &[],
+    ..SCREEN
+};
+
+/// Keys and clicks from the machine's own devices reach whom they are for, and
+/// nobody else (C45a, step D4).
+///
+/// - Letters go to the window with the focus. A click gives the other one the
+///   focus, and each surface is told which of its elements was hit.
+/// - A letter is held while the focus moves. The old window is told of its up,
+///   and the new one of neither a repeat nor the up.
+/// - F1 to F11 reach the window manager alone, whatever is held beside them.
+/// - F12 leads to the pad with a Control key that stays down. The 20 letters
+///   right behind it reach nobody.
+/// - A passphrase in the pad is as many dots on the screen, and nowhere in the
+///   log.
+///
+/// QEMU makes one group of all events of a command, and no real keyboard has one
+/// as long as 20 letters. So each letter has two commands of its own, without a
+/// pause.
+const SCREEN_TYPING: Run = Run {
+    name: "screen-typing",
+    images: Images::ScreenInput,
+    keyboards: true,
+    args: "root.test-screen.late-ms=2500",
+    require: &[
+        "display-svg: it has the display, 1024x768, with the kernel's console: 1",
+        "ready test-screen run 1",
+    ],
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:test-screen: it waits for F12", "keys:20 f12"),
+        ("test-screen: the pad is ready", "keys:20 ret"),
+        ("test-screen: the pad had 0 letters", ""),
+        (FIRST_HAS_IT, "keys:0 a s p e n"),
+        (
+            "test-screen: the first window: 5 down, 5 up, 0 lost, ",
+            "keys:20 place:25616,27328 button:left",
+        ),
+        (
+            "test-screen: a click in the second window, on element 1",
+            "",
+        ),
+        (SECOND_HAS_IT, "keys:0 b i r c h"),
+        (
+            "test-screen: the second window: 5 down, 5 up, 0 lost, ",
+            dump!("two"),
+        ),
+        // The title of the first window. `q` is held for some 4 s.
+        (IS_UP, "keys:1200 +q place:22416,8341 button:left"),
+        (
+            "ever:test-screen: a click in the first window, on element 2",
+            "",
+        ),
+        (
+            "ever:test-screen: the second window: 6 down, 6 up, 0 lost, ",
+            "keys:0 -q x",
+        ),
+        (
+            "test-screen: the first window: 6 down, 6 up, 0 lost, 0 repeated",
+            // The bar, a frame and the ground of the root document.
+            "keys:20 place:22416,704 button:left",
+        ),
+        (
+            "test-screen: a click in the root document, on element 2",
+            "keys:20 place:20432,10688 button:left",
+        ),
+        (
+            "test-screen: a click in the root document, on element 10",
+            "keys:20 place:32016,2581 button:left",
+        ),
+        (
+            "test-screen: a click in the root document, on element 1",
+            FUNCTION_KEYS,
+        ),
+        ("test-screen: its own keys: 44 down, 44 up", ""),
+        (
+            // The three modifiers.
+            "ever:test-screen: the first window: 9 down, 9 up, 0 lost, 0 repeated",
+            "keys:0 +ctrl f12 a b c d e f g h i j k l m n o p q r s t",
+        ),
+        // Of the Control key alone.
+        ("test-screen: the first window: 10 down, 10 up, ", ""),
+        ("test-screen: the pad is ready", "keys:0 -ctrl"),
+        (IS_UP, "type-letters:0"),
+        (
+            "test-screen: the pad: 34 down, 34 up, 0 lost, ",
+            dump!("dots"),
+        ),
+        (IS_UP, "keys:20 ret"),
+        ("test-screen: the pad had 34 letters", ""),
+        (FIRST_HAS_IT, "keys:0 y"),
+        (
+            "test-screen: the first window: 11 down, 11 up, 0 lost, ",
+            dump!("after"),
+        ),
+        (IS_UP, "poweroff"),
+    ],
+    look: Some(|seen| {
+        typed::keys_and_letters(seen, FIXED)?;
+        screens::the_letters(&out().join("run-screen-typing"), FIXED.len() as u32)
+    }),
+    qemu: &[],
+    ..SCREEN
+};
+const BOTH_DRIVERS: (&str, &str) = ("virtio-input: the input server has the device", "");
+const FIRST_HAS_IT: &str = "test-screen: the first window has the focus";
+const SECOND_HAS_IT: &str = "test-screen: the second window has the focus";
+/// F1 to F11, alone and with each modifier.
+const FUNCTION_KEYS: &str = "keys:10 f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 \
+    +shift f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 -shift \
+    +ctrl f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 -ctrl \
+    +alt f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 -alt";
+
+/// A program's window asks for a passphrase, and its window manager does nothing
+/// at all after F12. The picture has neither window all the same, and what is
+/// typed then reaches nobody.
+const SCREEN_TRICK: Run = Run {
+    name: "screen-trick",
+    images: Images::ScreenInput,
+    keyboards: true,
+    args: "root.test-screen.does=trick",
+    require: &["ready test-screen run 1"],
+    reject: &[
+        "display-svg: the thread that takes keys is held up",
+        " panicked: ",
+        ": fault ",
+        "ended bootfb ",
+        "late ",
+        "display-svg: the display's driver",
+        "test-screen: the first window: ",
+        "test-screen: the second window: ",
+        "test-screen: the pad: ",
+        "test-screen: the root document: ",
+        "test-screen: its own keys: ",
+    ],
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:test-screen: it waits for F12", "keys:20 f12"),
+        (FIRST_HAS_IT, dump!("before")),
+        (IS_UP, "keys:0 f12"),
+        (
+            "test-screen: F12 was pressed 2 times, and it does nothing",
+            dump!("pressed"),
+        ),
+        (IS_UP, "keys:10 a s p e n f1 ret button:left"),
+        (IS_UP, dump!("typed")),
+        (IS_UP, "keys:0 f12"),
+    ],
+    look: Some(|_| screens::the_trick(&out().join("run-screen-trick"))),
+    end: End::Line("test-screen: F12 was pressed 3 times, and it does nothing"),
+    // The counts would come after that.
+    linger_ms: 2_000,
     off_within_s: 0,
     qemu: &[],
     ..SCREEN
@@ -9606,11 +9772,21 @@ pub fn show_keys(o: &mut qemu::Options) {
     show(o, Images::InputShow);
 }
 
-/// The same with the picture that the run `screen` judges, on the screen that it
-/// is made for.
+/// What a person at the window has to know.
+const SCREEN_SAYS: &str = "\
+xtask: click into QEMU's window first. Only then all keys reach ASPIS, on a Mac too, which
+xtask: keeps some of them otherwise. Control-Option-G lets the mouse go again.
+xtask: once the bar says so, press F12, and Enter when the pad is ready. Then click a window
+xtask: and type. F1 to F11 are the window manager's, and F12 leads to the pad again.
+xtask: this is a test image: type no real passphrase.";
+
+/// The same with the image of the runs `screen-typing` and `screen-pointer`, whose
+/// window manager does what a person tries. It has the screen's size that its
+/// picture is made for.
 pub fn show_screen(o: &mut qemu::Options) {
-    show(o, Images::Screen);
+    show(o, Images::ScreenInput);
     o.resolution = Some("1024x768".into());
+    eprintln!("{SCREEN_SAYS}");
 }
 
 fn show(o: &mut qemu::Options, images: Images) {
@@ -9729,7 +9905,8 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::Screen
         | Images::ScreenMemory
         | Images::Chain
-        | Images::Shell => tool_manifest(&dir, &["--table", images.name()], &built),
+        | Images::Shell
+        | Images::ScreenInput => tool_manifest(&dir, &["--table", images.name()], &built),
     };
     let mut img = initfs(&dir, Flavor::Test, manifest, &built, None);
     let flipped = match images {

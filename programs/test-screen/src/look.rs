@@ -47,6 +47,43 @@ pub const fn cell(at: u32) -> Rect {
     [x + at * (width / CELLS), y, width / CELLS, height]
 }
 
+/// What a window has that would like to be a login.
+pub const TRICK: &str = "Passphrase:";
+
 /// The pad, for the moment in which it is there.
 pub const PAD: Rect = [362, 300, 300, 100];
 pub const PAD_COLOR: Rgb = [0xd0, 0xd0, 0x20];
+
+/// Where the bar says what happened, for whoever types: the letters stand on the
+/// line of [`BAR_TEXT`].
+pub const BAR_SAYS: (u32, u32) = (312, 22);
+
+/// What is typed into a window: how many lines there are, how many letters each
+/// has, and where the first one's stand. Each next one is so much lower.
+pub const LINES: usize = 7;
+pub const LINE_LETTERS: usize = 42;
+pub const LINES_AT: (u32, u32) = (16, 80);
+pub const LINE_STEP: u32 = 20;
+/// The text cursor, from the corner at the top left. The letters stand so far
+/// below that corner.
+pub const CURSOR: (u32, u32) = (7, 16);
+pub const ABOVE: u32 = 13;
+
+/// The mark at the left of what was clicked: how wide it is.
+pub const MARK: u32 = 6;
+pub const MARK_COLOR: Rgb = [0xff, 0xe0, 0x40];
+/// A window's title, as a rectangle for whoever clicks it.
+pub const TITLE: Rect = [16, 27, 119, 16];
+
+/// The text of the pad, and the dots below it, one for each letter.
+pub const PAD_SAYS: (u32, u32) = (16, 30);
+pub const PAD_TEXT_COLOR: Rgb = [0x20, 0x10, 0x28];
+pub const DOT: u32 = 8;
+pub const DOTS_IN_ROW: u32 = 19;
+pub const DOTS_MOST: u32 = 2 * DOTS_IN_ROW;
+
+/// The place of a dot in the pad.
+pub const fn dot(at: u32) -> Rect {
+    let (column, row) = (at % DOTS_IN_ROW, at / DOTS_IN_ROW);
+    [16 + 14 * column, 50 + 20 * row, DOT, DOT]
+}

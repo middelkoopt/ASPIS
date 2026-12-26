@@ -378,7 +378,7 @@ impl Options {
         }
         for (shows, what, run) in [
             (o.show_keys, "--show-keys", "show-keys"),
-            (o.show_screen, "--show-screen", "screen"),
+            (o.show_screen, "--show-screen", "screen-typing"),
         ] {
             if !shows {
                 continue;
@@ -400,8 +400,8 @@ impl Options {
                     ));
                 }
             }
-            // The first logs what is typed, and the second takes keys from a
-            // stand-in, so both are test builds.
+            // The first logs what is typed, and the second has a stand-in for the
+            // window manager, so both are test builds.
             o.flavor = Flavor::Test;
         }
         if o.gdb.is_some() {
@@ -1753,7 +1753,7 @@ mod tests {
         assert!(!parse("--window").unwrap().show_screen);
         for (args, why) in [
             ("--show-screen", "needs --window"),
-            ("--show-screen", "boot-test screen`"),
+            ("--show-screen", "boot-test screen-typing`"),
             ("--show-screen --window --disk a.img", "can't take --disk"),
             ("--images a --window --show-screen", "can't take --images"),
             (

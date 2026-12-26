@@ -89,8 +89,9 @@
 //!   server in Display SVG's place (`crate::test_input`; C86).
 //!   [`Table::InputShow`] shows a person which keys arrive.
 //! - [`Table::Screen`]: Display SVG with a stand-in for the window manager and
-//!   its clients (`crate::test_screen`; C45a), and [`Table::ScreenMemory`], the
-//!   same with the memory server.
+//!   its clients (`crate::test_screen`; C45a), [`Table::ScreenMemory`], the
+//!   same with the memory server, and [`Table::ScreenInput`], that with the
+//!   drivers of a keyboard and of a tablet.
 //! - [`Table::Shell`]: the shell with stand-ins for dm and for the node manager,
 //!   and the name service (`crate::test_shell`; C87).
 //! - [`Table::Net`]: the IP server and its clients (`crate::test_net`).
@@ -225,6 +226,7 @@ pub enum Table {
     ScreenMemory,
     Chain,
     Shell,
+    ScreenInput,
 }
 
 /// The phases of a shutdown of 14 s: 3 s for the servers, 2 s for the
@@ -234,7 +236,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 70] = [
+    pub const ALL: [Table; 71] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -305,6 +307,7 @@ impl Table {
         Table::ScreenMemory,
         Table::Chain,
         Table::Shell,
+        Table::ScreenInput,
     ];
 
     pub fn name(self) -> &'static str {
@@ -379,6 +382,7 @@ impl Table {
             Table::ScreenMemory => "screen-memory",
             Table::Chain => "chain",
             Table::Shell => "shell",
+            Table::ScreenInput => "screen-input",
         }
     }
 
@@ -451,6 +455,7 @@ impl Table {
             Table::Screen | Table::ScreenMemory => test_screen::stand_in(),
             Table::Chain => test_chain::clients(),
             Table::Shell => test_shell::clients(),
+            Table::ScreenInput => test_screen::for_a_person(),
         }
     }
 
@@ -585,6 +590,7 @@ impl Table {
             Table::ScreenMemory => test_screen::with_memory(),
             Table::Chain => test_chain::table(self.whole()),
             Table::Shell => test_shell::table(),
+            Table::ScreenInput => test_screen::with_input(),
             _ => self.whole().into_iter().map(|(_, e)| e).collect(),
         }
     }
@@ -658,7 +664,8 @@ impl Table {
             | Table::Screen
             | Table::ScreenMemory
             | Table::Chain
-            | Table::Shell => PHASES_MS,
+            | Table::Shell
+            | Table::ScreenInput => PHASES_MS,
             Table::Power => servers(4_500),
             Table::Hang => servers(LONG_FAULTY_MS + 3_000),
             Table::Press | Table::KeyTwice => servers(DEAF_MS),

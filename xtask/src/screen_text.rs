@@ -17,6 +17,9 @@ const INKS: [[u8; 3]; 3] = [[0xd8, 0xde, 0xe9], [0xe8, 0xa8, 0x38], [0x8a, 0x94,
 /// What stands for a cell that shows no letter.
 pub const UNREADABLE: char = '\u{fffd}';
 
+/// The pixels of a cell, and its letter.
+type Looks = HashMap<Vec<[u8; 3]>, char>;
+
 /// The letters of one size.
 pub struct Reader {
     /// A cell's width and height in pixels.
@@ -48,25 +51,46 @@ impl Reader {
     /// which starts at the pixel row `top`, without the spaces at its end.
     pub fn rows(&self, p: &Ppm, on: [u8; 3], top: usize) -> Vec<String> {
         let (w, h) = self.cell;
-        // What each letter looks like. Two may look the same, as a space and a
-        // no-break space do: the one with the lower number counts.
+        let looks = self.looks(on, &INKS);
+        let row = |i: usize| self.read(p, &looks, (0, top + i * h), p.width / w);
+        (0..p.height.saturating_sub(top) / h).map(row).collect()
+    }
+
+    /// The text of one row in this color, whose first letter's cell has its
+    /// corner at `at`, up to so many letters.
+    pub fn row(
+        &self,
+        p: &Ppm,
+        (on, ink): ([u8; 3], [u8; 3]),
+        at: (usize, usize),
+        letters: usize,
+    ) -> String {
+        self.read(p, &self.looks(on, &[ink]), at, letters)
+    }
+
+    /// What each letter looks like. Two may look the same, as a space and a
+    /// no-break space do: the one with the lower number counts.
+    fn looks(&self, on: [u8; 3], inks: &[[u8; 3]]) -> Looks {
         let mut looks = HashMap::new();
         for (c, ink) in &self.glyphs {
-            for color in INKS {
-                let cell: Vec<_> = ink.iter().map(|&t| blend(on, color, t)).collect();
+            for color in inks {
+                let cell: Vec<_> = ink.iter().map(|&t| blend(on, *color, t)).collect();
                 looks.entry(cell).or_insert(*c);
             }
         }
-        let read = |x: usize, y: usize| {
+        looks
+    }
+
+    fn read(&self, p: &Ppm, looks: &Looks, (x, y): (usize, usize), letters: usize) -> String {
+        let (w, h) = self.cell;
+        let letter = |n: usize| {
+            let x = x + n * w;
             let pixels = (y..y + h).flat_map(|y| &p.row(y)[x..x + w]);
             let cell: Vec<_> = pixels.copied().collect();
             looks.get(&cell).copied().unwrap_or(UNREADABLE)
         };
-        let row = |i: usize| {
-            let text: String = (0..p.width / w).map(|c| read(c * w, top + i * h)).collect();
-            text.trim_end().to_string()
-        };
-        (0..p.height.saturating_sub(top) / h).map(row).collect()
+        let text: String = (0..letters).map(letter).collect();
+        text.trim_end().to_string()
     }
 }
 

@@ -53,6 +53,9 @@ impl std::fmt::Display for Typed {
 /// for them from a timer.
 const FOR_FIRMWARE: Duration = Duration::from_millis(40);
 
+/// The same for ASPIS's driver, which has room for more.
+const FOR_ASPIS: Duration = Duration::from_millis(10);
+
 impl Typed {
     /// The pause in milliseconds, and then what is typed, each after a space:
     /// `a` presses a key and lifts it, `+a` presses it, `-a` lifts it, and
@@ -105,6 +108,14 @@ impl Typed {
             pause: FOR_FIRMWARE,
             says: "a passphrase".into(),
         }
+    }
+
+    /// The same without the Enter key, for ASPIS's own driver.
+    pub fn letters(phrase: &str) -> Typed {
+        let mut typed = Typed::phrase(phrase);
+        typed.acts.truncate(typed.acts.len() - 2);
+        typed.pause = FOR_ASPIS;
+        typed
     }
 
     /// Each command, as [`crate::lines::Send::Qemu`] has one.
@@ -247,5 +258,11 @@ mod tests {
         assert_eq!(t.acts, expect.collect::<Vec<_>>());
         assert_eq!(format!("{t} {t:?}"), "a passphrase a passphrase");
         assert!(!t.pause.is_zero());
+        let letters = Typed::letters("ab 1");
+        assert_eq!(letters.acts, t.acts[..8]);
+        assert_eq!(
+            format!("{letters} {letters:?}"),
+            "a passphrase a passphrase"
+        );
     }
 }

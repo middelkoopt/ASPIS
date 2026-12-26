@@ -196,7 +196,7 @@ impl Send {
     /// What a step says to send: a line, whose end is added, after [`QEMU`] a
     /// command for QEMU, after [`DISK`] the name of a file for the disk, after
     /// [`TYPE`] one of `phrases`, after [`PEER`] a scene's name, after
-    /// [`KEYS`] or [`TYPE_KEYS`] what is typed on the machine's keyboard, or
+    /// [`KEYS`], [`TYPE_KEYS`] or [`TYPE_LETTERS`] what is typed on the machine's keyboard, or
     /// after [`ASKS`] what QEMU is asked.
     fn of(what: &str, phrases: &[Phrase]) -> Send {
         if let Some(command) = what.strip_prefix(QEMU) {
@@ -224,6 +224,9 @@ impl Send {
         };
         if let Some(which) = what.strip_prefix(TYPE_KEYS) {
             return Send::Keys(Typed::phrase(&phrase(which).0));
+        }
+        if let Some(which) = what.strip_prefix(TYPE_LETTERS) {
+            return Send::Keys(Typed::letters(&phrase(which).0));
         }
         let Some(which) = what.strip_prefix(TYPE) else {
             return Send::Line(format!("{what}\n"));
@@ -258,6 +261,9 @@ pub const ANSWERED: &str = "qemu says: ";
 /// What a step begins with that types one of the passphrases on the machine's
 /// keyboard: its number follows.
 pub const TYPE_KEYS: &str = "type-keys:";
+
+/// The same without the Enter key.
+pub const TYPE_LETTERS: &str = "type-letters:";
 
 /// What a step's text begins with that is a prompt: the text must be at the
 /// end of a line that has no end yet, since whoever wrote it waits there. No

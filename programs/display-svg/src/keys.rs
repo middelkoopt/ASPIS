@@ -69,9 +69,11 @@ pub const STACK: u64 = 1_536 << 10;
 /// How much of the stack is overwritten after a turn that had a key.
 const WIPED: usize = 64 << 10;
 
-/// The grants of input devices' drivers. A test build has one, for the boot
-/// tests' stand-in. The drivers' entries come with step D4.
-const INPUTS: u8 = if cfg!(aspis_test_build) { 1 } else { 0 };
+/// The grants of input devices' drivers, which a test build alone has: the two of
+/// the table `screen-input`. In the other tables the boot tests' stand-in has one
+/// of them. A driver's next run gets its grant once the last one's is given back,
+/// so two are enough for a driver that is started again too.
+const INPUTS: u8 = if cfg!(aspis_test_build) { 2 } else { 0 };
 
 const LIMITS: Limits = serve::limits(INPUTS);
 const GRANTS: usize = LIMITS.grants as usize;
@@ -464,7 +466,7 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
     fixed!(
         log,
         INFO,
-        "ASPIS-TEST-SEAM!: it takes keys from a test's stand-in"
+        "ASPIS-TEST-SEAM!: it takes keys, as a test build alone does"
     );
 
     #[cfg(aspis_test_build)]

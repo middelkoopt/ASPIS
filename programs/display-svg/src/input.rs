@@ -5,8 +5,9 @@
 //! each driver, and the one function through which every key and every movement
 //! gets to the desk ([`give`]).
 //!
-//! **Only a test build has it.** The boot tests' stand-in sends what a driver
-//! would.
+//! **Only a test build has it.** In the table `screen-input` the drivers of a
+//! keyboard and of a tablet call it, and in the others the boot tests' stand-in,
+//! which sends what a driver would.
 //!
 //! **When the keys go to somebody else, every key goes up first**
 //! ([`Inputs::follow`]). A letter that is held over a click would be repeated

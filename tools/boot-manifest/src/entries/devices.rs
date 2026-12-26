@@ -11,8 +11,8 @@
 //!
 //! **A shutdown** stops the drivers of the watchdog and of the power key last
 //! of all: the watchdog guards the shutdown too, and a second press of the key
-//! turns the power off while the shutdown runs. The others stop with the
-//! devices.
+//! turns the power off while the shutdown runs. A keyboard's stops with the
+//! servers ([`virtio_input`]), and the others with the devices.
 
 use aspis_devices::entries::{PCIE, POWER_KEY, WATCHDOG};
 use aspis_devices::roles::role;
@@ -264,8 +264,12 @@ pub fn virtio_rng(name: &str, role: u32, service: &str, endpoint: &str) -> Entry
 /// that a key waits for some milliseconds at most.
 ///
 /// What is typed goes through it, passphrases too, so nobody may read its
-/// memory. The server comes before it in the table: of one phase, the later
-/// entry is stopped first.
+/// memory.
+///
+/// **It stops with the servers,** not with the devices as other drivers do: its
+/// server is one, and a client stops before its server. The server comes before
+/// it in the table, and of one phase the later entry is stopped first. It has
+/// nothing to do for that. The PCIe driver stops later.
 ///
 /// **No production table has it yet.** A grant needs its server in the same
 /// table, and nothing in production serves the interface before Display SVG
@@ -281,6 +285,7 @@ pub fn virtio_input(name: &str, role: u32, service: &str, endpoint: &str) -> Ent
             None,
             vec![allows(input::ID, input::META.major, None)],
         )
+        .stops(StopPhase::Server)
         .never_debug()
 }
 

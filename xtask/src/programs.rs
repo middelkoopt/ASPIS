@@ -766,6 +766,19 @@ const TEST_DM: Program = program("aspis-test-dm", "test-dm");
 /// The programs of those runs.
 pub const SHELL_TEST: &[Program] = &[ROOT_SERVER, NAME_SERVICE, SHELL, TEST_DM];
 
+/// That with the drivers of a keyboard and of a tablet, for the runs that type
+/// and point, and for a person (`cargo xtask run --window --show-screen`).
+pub const SCREEN_INPUT_TEST: &[Program] = &[
+    ROOT_SERVER,
+    MEMORY_SERVER,
+    BOOTFB,
+    DISPLAY_SVG,
+    TEST_SCREEN,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_INPUT,
+];
+
 /// The programs of the boot test's runs with the name service (C23).
 pub const NAMES_TEST: &[Program] = &[ROOT_SERVER, TEST_ENTRY, NAME_SERVICE];
 
@@ -874,6 +887,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(SCREEN_TEST)
         .chain(SCREEN_TEST_MEMORY)
         .chain(SHELL_TEST)
+        .chain(SCREEN_INPUT_TEST)
         .chain(NAMES_TEST)
         .chain(NAMES_KEPT_TEST)
         .chain(SERVERS_TEST)

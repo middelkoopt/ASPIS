@@ -3,16 +3,20 @@
 
 //! The window manager's calls, and a keyboard's.
 
+use aspis_call::stream::StreamEntry;
 use aspis_driver::{Process, limit, opts};
-use aspis_interfaces::aspis::input::source::v1::{self as source, types::Event, types::Lights};
+use aspis_interfaces::aspis::input::source::v1::{
+    self as source, types::Event as Input, types::Lights,
+};
 use aspis_interfaces::aspis::screen::v1::{self as screen, errors::Error, methods, types};
 use aspis_rt::time;
 use aspis_session::{Binder, NotBound, Rt, Session, Want};
 use idl_rt::error::CallError;
 use idl_rt::view::{Seq, Unknown};
+use idl_rt::wire::{DecodeCx, Mode, decode_all};
 
 use crate::look::Rect;
-use crate::surface::{Ends, Got, Lost, Patience, Surface, is_over};
+use crate::surface::{Ends, Got, Listening, Lost, Patience, Surface, is_over};
 
 use types::LimitKind;
 pub use types::SurfaceKind as Kind;
@@ -23,6 +27,13 @@ const F12: u16 = 0x45;
 /// F24, with which this program asks a test build of Display SVG for what it
 /// measured.
 pub const ASKS: u16 = 0x73;
+
+/// What the window manager is told.
+pub enum Event<'a> {
+    Is(types::Happening<'a>),
+    /// Events are missing.
+    Lost,
+}
 
 pub struct Screen<'p> {
     client: screen::Client<Session<'p, Rt>>,
@@ -148,22 +159,61 @@ impl<'p> Screen<'p> {
         }
     }
 
+    /// Has the server keep its events for this window manager from now on.
+    pub fn listens(&mut self) -> Got<Listening> {
+        let req = methods::events::Request {
+            after: None,
+            unknown_: Unknown::default(),
+        };
+        match self.client.events(&opts(), req) {
+            Ok(o) => Ok(Listening::new(o.id, o.start)),
+            Err(e) if is_over(e.rpc()) => Err(Lost),
+            Err(e) => panic!("no events: {}", name(&e)),
+        }
+    }
+
+    /// Reads what has come, without waiting. Whether there was anything.
+    pub fn reads(&mut self, l: &mut Listening, mut hears: impl FnMut(Event<'_>)) -> Got<bool> {
+        l.pull(&mut self.client.channel, |entry| match entry {
+            StreamEntry::Item { item, .. } => {
+                let mut cx = DecodeCx::new(screen::MINOR, Mode::Tolerant, 0);
+                match decode_all(item, &mut cx, types::Event::decode) {
+                    Ok(e) => hears(Event::Is(e.what)),
+                    Err(_) => panic!("an event that can't be read"),
+                }
+            }
+            StreamEntry::Lost { .. } => hears(Event::Lost),
+            StreamEntry::Progress { .. } => {}
+        })
+    }
+
+    /// Overwrites what was read or sent last.
+    pub fn forgets(&mut self) {
+        self.client.channel.clear_messages();
+    }
+
     /// Gives a surface the focus, once the server knows that the attention key
     /// was pressed.
     pub fn focus(&mut self, surface: u64) -> Got<()> {
         let patience = Patience::new();
-        loop {
-            let req = methods::focus::Request {
-                surface: Some(surface),
-                unknown_: Unknown::default(),
-            };
-            match self.client.focus(&opts(), req) {
-                Ok(_) => return Ok(()),
-                Err(e) if is_over(e.rpc()) => return Err(Lost),
-                Err(e) if matches!(e.app(), Some(Error::AttentionFirst(_))) => {}
-                Err(e) => panic!("focus: {e:?}"),
-            }
+        while !self.tries_focus(surface)? {
             patience.wait("the attention key");
+        }
+        Ok(())
+    }
+
+    /// The same, asked once. False if the attention key has to be pressed
+    /// first, or was pressed since.
+    pub fn tries_focus(&mut self, surface: u64) -> Got<bool> {
+        let req = methods::focus::Request {
+            surface: Some(surface),
+            unknown_: Unknown::default(),
+        };
+        match self.client.focus(&opts(), req) {
+            Ok(_) => Ok(true),
+            Err(e) if is_over(e.rpc()) => Err(Lost),
+            Err(e) if matches!(e.app(), Some(Error::AttentionFirst(_))) => Ok(false),
+            Err(e) => panic!("focus: {e:?}"),
         }
     }
 }
@@ -178,15 +228,22 @@ fn name(e: &CallError<'_, Error<'_>>) -> &'static str {
     }
 }
 
-/// A keyboard, as its driver would hand it in.
+/// A keyboard, as its driver would hand it in. A table with real drivers gives
+/// this program no grant for one, and then it can press nothing.
 pub struct Keyboard<'p> {
-    client: source::Client<Session<'p, Rt>>,
+    client: Option<source::Client<Session<'p, Rt>>>,
     sequence: u64,
 }
 
 impl<'p> Keyboard<'p> {
     /// As [`Screen::open`], since both grants are on the same server.
     pub fn new(p: &Process<'p, '_>) -> Self {
+        if p.start.cap("input").is_none() {
+            return Keyboard {
+                client: None,
+                sequence: 0,
+            };
+        }
         let mut binder = Binder::new(p.caller, p.named("input"));
         let patience = Patience::new();
         loop {
@@ -217,7 +274,7 @@ impl<'p> Keyboard<'p> {
             Err(e) => panic!("describe: {e:?}"),
         }
         Ok(Keyboard {
-            client,
+            client: Some(client),
             sequence: 0,
         })
     }
@@ -229,13 +286,16 @@ impl<'p> Keyboard<'p> {
 
     /// Presses this key and lets it go.
     pub fn press(&mut self, usage: u16) -> Got<()> {
+        let Some(client) = &mut self.client else {
+            panic!("it has no keyboard of its own");
+        };
         for value in [1, 0] {
             let at = match time::now().and_then(time::to_nanos) {
                 Ok(ns) => ns,
                 Err(e) => panic!("no clock: {e:?}"),
             };
             self.sequence += 1;
-            let events = [Event {
+            let events = [Input {
                 page: KEYBOARD,
                 usage,
                 value,
@@ -246,7 +306,7 @@ impl<'p> Keyboard<'p> {
                 events: Seq::Slice(&events),
                 unknown_: Unknown::default(),
             };
-            match self.client.submit(&opts(), req) {
+            match client.submit(&opts(), req) {
                 Ok(_) => {}
                 Err(e) if is_over(e.rpc()) => return Err(Lost),
                 Err(e) => panic!("submit: {e:?}"),

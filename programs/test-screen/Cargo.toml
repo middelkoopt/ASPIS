@@ -31,6 +31,8 @@ bench = false
 aspis-driver.workspace = true
 # How a batch is written, and the attention key.
 aspis-display-svg = { path = "../../crates/display-svg" }
+# What overwrites the stack that had a key.
+aspis-crypto.workspace = true
 aspis-svg.workspace = true
 aspis-raster.workspace = true
 # The calls to Display SVG.
@@ -39,6 +41,7 @@ aspis-session.workspace = true
 aspis-interfaces.workspace = true
 idl-rt = { workspace = true, features = ["rpc"] }
 aspis-rt = { workspace = true, features = ["heap"] }
+zeroize.workspace = true
 
 [lints]
 workspace = true

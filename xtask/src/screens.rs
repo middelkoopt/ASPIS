@@ -8,7 +8,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::ppm::Ppm;
-use crate::screen_text::Reader;
+use crate::screen_text::{Reader, UNREADABLE};
 
 #[allow(dead_code, reason = "the program uses the rest")]
 #[path = "../../programs/test-screen/src/look.rs"]
@@ -63,31 +63,10 @@ const LEFT: Rect = [
 /// The bar, the frames, the windows and the ground between the bar and the
 /// console. The first window has the rectangle of a long batch or not.
 fn stand_ins(p: &Ppm, large: bool) -> Judged {
-    if (p.width, p.height) != (1024, 768) {
-        return Err(format!("a screen of {}x{}", p.width, p.height));
-    }
-    let [_, _, width, bar] = look::BAR;
-    has(
-        p,
-        "the bar's end",
-        [600, 0, width - 600, bar],
-        look::BAR_COLOR,
-    )?;
-    has_text(p, "the bar's text", [0, 0, 400, bar], look::BAR_COLOR)?;
-    let between = [0, bar, width, look::CONSOLE_TOP - bar];
-    has(p, "the ground", between, look::GROUND)?;
+    root_document(p)?;
     for (i, ([x, y, w, h], color)) in
         (look::WINDOWS.into_iter().zip(look::WINDOW_COLORS)).enumerate()
     {
-        let edge = look::EDGE;
-        for [x, y, w, h] in [
-            [x - edge, y - edge, w + 2 * edge, edge],
-            [x - edge, y + h, w + 2 * edge, edge],
-            [x - edge, y, edge, h],
-            [x + w, y, edge, h],
-        ] {
-            has(p, "a frame", [x, y, w, h], look::FRAME)?;
-        }
         has_text(p, "a window's text", [x, y, w, 60], color)?;
         let below = [x, y + 60, w, h - 60];
         if i == 0 && large {
@@ -99,6 +78,41 @@ fn stand_ins(p: &Ppm, large: bool) -> Judged {
         }
     }
     Ok(())
+}
+
+/// The root document but for the windows: the bar, the frames, and the ground
+/// between the bar and the console.
+fn root_document(p: &Ppm) -> Judged {
+    right_size(p)?;
+    let [_, _, width, bar] = look::BAR;
+    has(
+        p,
+        "the bar's end",
+        [600, 0, width - 600, bar],
+        look::BAR_COLOR,
+    )?;
+    has_text(p, "the bar's text", [0, 0, 400, bar], look::BAR_COLOR)?;
+    let between = [0, bar, width, look::CONSOLE_TOP - bar];
+    has(p, "the ground", between, look::GROUND)?;
+    for [x, y, w, h] in look::WINDOWS {
+        let edge = look::EDGE;
+        for [x, y, w, h] in [
+            [x - edge, y - edge, w + 2 * edge, edge],
+            [x - edge, y + h, w + 2 * edge, edge],
+            [x - edge, y, edge, h],
+            [x + w, y, edge, h],
+        ] {
+            has(p, "a frame", [x, y, w, h], look::FRAME)?;
+        }
+    }
+    Ok(())
+}
+
+fn right_size(p: &Ppm) -> Judged {
+    match (p.width, p.height) {
+        (1024, 768) => Ok(()),
+        (w, h) => Err(format!("a screen of {w}x{h}")),
+    }
 }
 
 /// The text rows of the console, whose cells are where the kernel had them. The
@@ -188,15 +202,19 @@ pub fn large(p: &Ppm) -> Judged {
 /// The picture while the pad is up: the root document with nothing of any
 /// client's, nor the console.
 pub fn the_pad(p: &Ppm) -> Judged {
-    let mut want = vec![(look::BAR, None), (look::PAD, Some(look::PAD_COLOR))];
+    alone(p, Some((look::PAD, Some(look::PAD_COLOR))))
+}
+
+/// The root document with this over it, and nothing of any client's.
+fn alone(p: &Ppm, over: Option<(Rect, Option<Rgb>)>) -> Judged {
+    let mut want = vec![(look::BAR, None)];
+    want.extend(over);
     for [x, y, w, h] in look::WINDOWS {
         let edge = look::EDGE;
         let frame = [x - edge, y - edge, w + 2 * edge, h + 2 * edge];
         want.push((frame, Some(look::FRAME)));
     }
-    if (p.width, p.height) != (1024, 768) {
-        return Err(format!("a screen of {}x{}", p.width, p.height));
-    }
+    right_size(p)?;
     has_text(
         p,
         "the bar's text",
@@ -217,6 +235,108 @@ pub fn the_pad(p: &Ppm) -> Judged {
         }
     }
     Ok(())
+}
+
+/// The text of a row in this color whose letters stand on a line, in a surface
+/// with its corner at `corner`.
+fn row(
+    p: &Ppm,
+    colors: (Rgb, Rgb),
+    corner: Rect,
+    (x, y): (u32, u32),
+    letters: usize,
+) -> Result<String, String> {
+    let at = (corner[0] + x, corner[1] + y - look::ABOVE);
+    Ok(Reader::built()?.row(p, colors, (at.0 as usize, at.1 as usize), letters))
+}
+
+/// What is typed in each of the windows, which must have these titles.
+fn windows(p: &Ppm, titles: [&str; 2]) -> Result<[String; 2], String> {
+    root_document(p)?;
+    let window = |n: usize| {
+        let (corner, colors) = (look::WINDOWS[n], (look::WINDOW_COLORS[n], look::TEXT));
+        let read = |at| row(p, colors, corner, at, look::LINE_LETTERS);
+        let title = read((16, 40))?;
+        if title != titles[n] {
+            return Err(format!("the title \"{title}\", not \"{}\"", titles[n]));
+        }
+        let (x, y) = look::LINES_AT;
+        let lines = (0..look::LINES as u32).map(|line| read((x, y + line * look::LINE_STEP)));
+        let lines = lines.collect::<Result<Vec<_>, _>>()?.concat();
+        // The text cursor may be behind the letters.
+        Ok(lines.strip_suffix(UNREADABLE).unwrap_or(&lines).to_string())
+    };
+    Ok([window(0)?, window(1)?])
+}
+
+/// The pad with so many letters: as many dots, and nothing else but what it says.
+fn dots(p: &Ppm, letters: u32) -> Judged {
+    alone(p, Some((look::PAD, None)))?;
+    let [left, top, width, height] = look::PAD;
+    let colors = (look::PAD_COLOR, look::PAD_TEXT_COLOR);
+    let says = row(p, colors, look::PAD, look::PAD_SAYS, 40)?;
+    if says != "Ready: type, then press Enter." {
+        return Err(format!("the pad says \"{says}\""));
+    }
+    let count = (0..look::DOTS_MOST).take_while(|n| {
+        let [x, y, w, h] = look::dot(*n);
+        let middle = (left + x + w / 2, top + y + h / 2);
+        p.row(middle.1 as usize)[middle.0 as usize] == look::PAD_TEXT_COLOR
+    });
+    let count = count.count() as u32;
+    if count != letters {
+        return Err(format!("{count} dots, not {letters}"));
+    }
+    let is_dot = |x: u32, y: u32| {
+        (0..letters)
+            .map(look::dot)
+            .any(|[dx, dy, w, h]| (dx..dx + w).contains(&x) && (dy..dy + h).contains(&y))
+    };
+    let below = look::PAD_SAYS.1 + 8;
+    for (x, y) in (below..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
+        let is = p.row((top + y) as usize)[(left + x) as usize];
+        if is != look::PAD_COLOR && !is_dot(x, y) {
+            return Err(format!("{is:02x?} in the pad, at {x},{y}"));
+        }
+    }
+    Ok(())
+}
+
+/// What the run `screen-typing` types into the two windows.
+pub const TYPED: [&str; 2] = ["aspen", "birch"];
+
+/// The pictures of `screen-typing`: letters in both windows, a passphrase of so
+/// many letters in the pad, and the windows after it.
+pub fn the_letters(run: &Path, letters: u32) -> Judged {
+    let read = |name: &str| read(run, &format!("{name}.ppm"));
+    let two = windows(&read("two")?, look::WINDOW_TEXTS)?;
+    if two != TYPED {
+        return Err(format!("two.ppm: the windows have {two:?}"));
+    }
+    dots(&read("dots")?, letters).map_err(|e| format!("dots.ppm: {e}"))?;
+    let after = windows(&read("after")?, look::WINDOW_TEXTS)?;
+    match right_after(&after) {
+        true => Ok(()),
+        false => Err(format!("after.ppm: the windows have {after:?}")),
+    }
+}
+
+/// `q` was held while the focus went from the second window to the first, and
+/// then `x` and `y` were typed there.
+fn right_after([first, second]: &[String; 2]) -> bool {
+    let held = second.strip_prefix(TYPED[1]).unwrap_or_default();
+    held.len() > 1 && held.chars().all(|c| c == 'q') && *first == format!("{}xy", TYPED[0])
+}
+
+/// Those of `screen-trick`: the window with `Passphrase:`, and after F12 the root
+/// document alone.
+pub fn the_trick(run: &Path) -> Judged {
+    windows(
+        &read(run, "before.ppm")?,
+        [look::TRICK, look::WINDOW_TEXTS[1]],
+    )?;
+    alone(&read(run, "pressed.ppm")?, None)?;
+    alone(&read(run, "typed.ppm")?, None)
 }
 
 /// The strip of `hold`: the cells that this lap has painted, and then those of
@@ -368,6 +488,20 @@ mod tests {
             assert!(the_pad(&p.picture()).is_err(), "{x} {y}");
         }
         assert!(the_pad(&right().picture()).is_err());
+    }
+
+    #[test]
+    fn a_letter_too_many_is_seen_and_a_dot_too_few() {
+        let of = |a: &str, b: &str| right_after(&[a.into(), b.into()]);
+        assert!(of("aspenxy", "birchqqq"));
+        for (a, b) in [
+            ("aspenqxy", "birchqqq"),
+            ("aspenxy", "birch"),
+            ("aspenxy", "birchqqx"),
+            ("aspenx", "birchqqq"),
+        ] {
+            assert!(!of(a, b), "{a} {b}");
+        }
     }
 
     #[test]

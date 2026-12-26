@@ -22,6 +22,8 @@ use idl_rt::kernel::Slot;
 use idl_rt::view::{Bytes, Str, Unknown};
 use idl_rt::wire::{DecodeCx, Mode, decode_all};
 
+use crate::look::Rect;
+
 const PAGE: usize = 4096;
 
 /// How soon the holder asks again for what isn't done yet.
@@ -30,6 +32,8 @@ pub const AGAIN_MS: u64 = 10;
 /// four times slower than a laptop.
 const PATIENCE_MS: u64 = 120_000;
 
+/// A pixel, in the interface's units.
+const PIXEL: u32 = 4096;
 /// The size of the console's letters, in 1/4096 of a pixel, and their weight.
 const FONT_SIZE: i32 = 16 << 12;
 const FONT_WEIGHT: u16 = 400;
@@ -53,7 +57,14 @@ pub fn is_over(e: Option<&RpcError<'_>>) -> bool {
     )
 }
 
-/// What a surface was told.
+/// What a surface is told, for a holder that goes by all of it.
+pub enum Event<'a> {
+    Is(types::Happening<'a>),
+    /// So many keys and movements are missing.
+    Lost(u64),
+}
+
+/// What a surface was told, as far as most here care.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Told {
     /// A frame that shows this change is on the screen, with all before it.
@@ -321,12 +332,48 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
             unknown_: Unknown::default(),
         };
         match self.client.events(&opts(), req) {
-            Ok(o) => Ok(Listening {
-                id: o.id,
-                start: o.start,
-            }),
+            Ok(o) => Ok(Listening::new(o.id, o.start)),
             Err(e) if is_over(e.rpc()) => Err(Lost),
             Err(e) => panic!("no events: {}", name(&e)),
+        }
+    }
+
+    /// Reads what has come, without waiting. Whether there was anything.
+    pub fn reads(&mut self, l: &mut Listening, mut hears: impl FnMut(Event<'_>)) -> Got<bool> {
+        l.pull(&mut self.client.channel, |entry| match entry {
+            StreamEntry::Item { item, .. } => hears(Event::Is(happening(item))),
+            StreamEntry::Lost { count, .. } => hears(Event::Lost(count)),
+            StreamEntry::Progress { .. } => {}
+        })
+    }
+
+    /// Overwrites what was read or sent last.
+    pub fn forgets(&mut self) {
+        self.client.channel.clear_messages();
+    }
+
+    /// Says where the text cursor is, or that there is none.
+    pub fn puts_cursor(&mut self, at: Option<Rect>) -> Got<()> {
+        let patience = Patience::new();
+        loop {
+            let place = |n: u32| i32::try_from(n * PIXEL).unwrap_or(i32::MAX);
+            let cursor = at.map(|[x, y, width, height]| types::Cursor {
+                x: place(x),
+                y: place(y),
+                width: width * PIXEL,
+                height: height * PIXEL,
+            });
+            let req = methods::set_cursor::Request {
+                cursor,
+                unknown_: Unknown::default(),
+            };
+            match self.client.set_cursor(&opts(), req) {
+                Ok(_) => return Ok(()),
+                Err(e) if is_over(e.rpc()) => return Err(Lost),
+                Err(e) if matches!(e.app(), Some(Error::Later(_))) => {}
+                Err(e) => panic!("no text cursor: {}", name(&e)),
+            }
+            patience.wait("the text cursor");
         }
     }
 
@@ -362,11 +409,42 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
     }
 }
 
-/// The events of a surface, opened ([`Surface::listens`]).
+/// Events, opened ([`Surface::listens`]).
 #[derive(Clone, Copy, Debug)]
 pub struct Listening {
     id: u32,
+    /// The position that was read last.
     start: u64,
+}
+
+/// How many events a holder that doesn't wait reads at a time.
+const AT_ONCE: u32 = 16;
+
+impl Listening {
+    pub fn new(id: u32, start: u64) -> Self {
+        Listening { id, start }
+    }
+
+    /// Asks once what has come, and hands on each entry. Whether there was one.
+    /// The session may make other calls in between.
+    pub fn pull<const BUF: usize>(
+        &mut self,
+        session: &mut Session<'_, Rt, BUF>,
+        mut takes: impl FnMut(StreamEntry<'_>),
+    ) -> Got<bool> {
+        match session.stream_next(self.id, self.start, AT_ONCE, limit().deadline()) {
+            Ok(Pulled::Batch(b)) => {
+                for entry in b.iter() {
+                    self.start = entry.position();
+                    takes(entry);
+                }
+                Ok(!b.is_empty())
+            }
+            Ok(Pulled::End(e)) => panic!("the events end: {:?}", e.reason),
+            Err(e) if is_over(Some(&e.error)) => Err(Lost),
+            Err(e) => panic!("no events: {:?}", e.error),
+        }
+    }
 }
 
 fn written(ops: &[Op<'_>]) -> Vec<u8> {
@@ -376,12 +454,16 @@ fn written(ops: &[Op<'_>]) -> Vec<u8> {
     }
 }
 
-fn told(octets: &[u8]) -> Told {
+fn happening(octets: &[u8]) -> types::Happening<'_> {
     let mut cx = DecodeCx::new(surface::MINOR, Mode::Tolerant, 0);
-    let Ok(e) = decode_all(octets, &mut cx, types::Event::decode) else {
-        panic!("an event that can't be read");
-    };
-    match e.what {
+    match decode_all(octets, &mut cx, types::Event::decode) {
+        Ok(e) => e.what,
+        Err(_) => panic!("an event that can't be read"),
+    }
+}
+
+fn told(octets: &[u8]) -> Told {
+    match happening(octets) {
         types::Happening::Shown(s) => Told::Shown(s.change),
         types::Happening::Focus(f) => Told::Focus(f.held),
         types::Happening::Key(k) if k.action == types::KeyAction::DOWN => {

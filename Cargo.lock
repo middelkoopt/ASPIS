@@ -1553,6 +1553,7 @@ name = "aspis-test-screen"
 version = "1.0.0-beta.1"
 dependencies = [
  "aspis-call",
+ "aspis-crypto",
  "aspis-display-svg",
  "aspis-driver",
  "aspis-interfaces",
@@ -1561,6 +1562,7 @@ dependencies = [
  "aspis-session",
  "aspis-svg",
  "idl-rt",
+ "zeroize",
 ]
 
 [[package]]

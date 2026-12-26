@@ -38,6 +38,39 @@ const DRIVER_SAYS: [&str; 8] = [
 /// for, and of itself.
 const NO_EVENT: [&str; 2] = ["ready: ", "a session of "];
 
+/// What the picture's program says, `programs/test-screen`.
+const SCREEN: &str = "test-screen: ";
+
+/// The log of `screen-typing`: each function key reached the window manager, in
+/// the order in which it was pressed, alone and with Shift, Control and Alt. The
+/// letter that was held repeated in the window that it was pressed in. The driver
+/// says nothing of a key, and nobody says anything of the passphrase.
+pub fn keys_and_letters(seen: &str, phrase: &str) -> Result<(), String> {
+    driver_says_little(seen)?;
+    is_said_nowhere(seen, phrase)?;
+    let own = lines(seen, SCREEN).filter(|l| l.contains(" is its own, "));
+    let own: Vec<&str> = own.collect();
+    let want: Vec<String> = [0, 1, 2, 4]
+        .into_iter()
+        .flat_map(|held| {
+            (1..=11).map(move |n| {
+                // Num Lock is on.
+                let held = held | 32;
+                format!("F{n} is its own, with the modifiers {held}")
+            })
+        })
+        .collect();
+    if own != want {
+        return Err(format!("the window manager's keys: {own:#?}"));
+    }
+    let of_held = "the second window: 6 down, 6 up, 0 lost, # repeated";
+    let repeats = lines(seen, SCREEN).find_map(|l| numbers(l, of_held));
+    match repeats.as_deref() {
+        Some([n]) if *n > 0 => Ok(()),
+        other => Err(format!("the held letter repeated: {other:?}")),
+    }
+}
+
 /// What a program says in each of its lines, `user:<number>: <of><words>`.
 fn lines<'s>(seen: &'s str, of: &'s str) -> impl Iterator<Item = &'s str> {
     let after = move |l: &'s str| {
@@ -125,6 +158,48 @@ pub fn shown(seen: &str, expect: &[&str]) -> Result<(), String> {
         Some(more) => Err(format!("\"{more}\" after the last line")),
         None => Ok(()),
     }
+}
+
+/// Whether a passphrase that was typed is nowhere in what a run showed: not as
+/// text in any case, none of its longer words, and no four of its keys in a row
+/// by the numbers that USB HID or a device gives them.
+pub fn is_said_nowhere(seen: &str, phrase: &str) -> Result<(), String> {
+    let small = seen.to_lowercase();
+    if phrase
+        .split(' ')
+        .any(|word| word.len() > 4 && small.contains(word))
+    {
+        return Err("a word of the passphrase is in the log".into());
+    }
+    let usage = |c: char| match c {
+        ' ' => 0x2c,
+        'a'..='z' => c as u64 - 'a' as u64 + 4,
+        _ => panic!("a character of the passphrase has no number here"),
+    };
+    let keys: Vec<u64> = phrase.chars().map(usage).collect();
+    // What a program says, without its own name and number.
+    let says = seen
+        .lines()
+        .filter_map(|l| Some(l.strip_prefix("user:")?.split_once(": ")?.1));
+    let words: Vec<&str> = says
+        .flat_map(|l| l.split(|c: char| !c.is_ascii_alphanumeric()))
+        .collect();
+    // One letter is a word, such as "a".
+    let hex = |w: &str| match w.len() {
+        ..2 => None,
+        _ => u64::from_str_radix(w.strip_prefix("0x").unwrap_or(w), 16).ok(),
+    };
+    let decimal = |w: &str| w.parse().ok();
+    for read in [&hex as &dyn Fn(&str) -> Option<u64>, &decimal] {
+        // Without a usage's page.
+        let numbers = words.iter().filter_map(|w| read(w)).map(|n| n & 0xffff);
+        let numbers: Vec<u64> = numbers.collect();
+        let is_there = |part| numbers.windows(4).any(|n| n == part);
+        if keys.windows(4).any(is_there) {
+            return Err("keys of the passphrase are in the log".into());
+        }
+    }
+    Ok(())
 }
 
 /// The ground that `programs/test-input` draws on, the kernel console's.
@@ -375,6 +450,24 @@ mod tests {
         let source = include_str!("../../programs/virtio-input/src/main.rs");
         for says in DRIVER_SAYS {
             assert!(source.contains(&format!("\"{says}\"")), "{says}");
+        }
+    }
+
+    #[test]
+    fn a_passphrase_in_the_log_is_found() {
+        let phrase = "quince harbor otter";
+        let good = "user:4: a: the pad had 19 letters\nboot 20 24 12 17\n";
+        assert_eq!(is_said_nowhere(good, phrase), Ok(()));
+        for bad in [
+            "user:4: a: quince",
+            "x HARBOR",
+            "user:4: a: 20 24 12 17",
+            "user:4: a: 0x14, 0x18, 0x0c, 0x11",
+            "user:4: a: 14 18 0c 11",
+            "user:4: a: down 0x00070014\nuser:4: a: down 0x00070018\n\
+             user:4: a: down 0x0007000c\nuser:4: a: down 0x00070011",
+        ] {
+            assert!(is_said_nowhere(bad, phrase).is_err(), "{bad}");
         }
     }
 

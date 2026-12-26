@@ -120,8 +120,9 @@
 //!                         press. No time limit unless --timeout gives one
 //! --show-screen           with --window: boot a test image with Display SVG,
 //!                         whose window manager is a stand-in: a bar, two
-//!                         windows and the kernel's log. It takes no keys. No
-//!                         time limit unless --timeout gives one
+//!                         windows and the kernel's log, which take keys and
+//!                         clicks. It says what to press. No time limit unless
+//!                         --timeout gives one
 //! --ask-passphrase        the terminal is the node's serial line, so that you
 //!                         can type the disk's passphrase; Ctrl-C ends the
 //!                         run, and there is no time limit unless --timeout

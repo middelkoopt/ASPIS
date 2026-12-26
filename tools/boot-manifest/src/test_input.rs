@@ -47,7 +47,8 @@ pub fn shows() -> Vec<(&'static str, Entry)> {
 
 /// The whole table. A machine without the devices never starts their drivers.
 pub fn table() -> Vec<Entry> {
-    with_drivers(server().into_iter().map(|(_, e)| e).collect())
+    let server = server().into_iter().map(|(_, e)| e).collect();
+    with_drivers(server, PROGRAM, MAIN)
 }
 
 /// The table of [`shows`]. The display driver stops as late as the server that
@@ -58,14 +59,15 @@ pub fn show() -> Vec<Entry> {
     let mut entries = test_display::quick(shows());
     let screen = entries.remove(0).stops(StopPhase::Device);
     entries.insert(0, screen.stop_within_ms(1_000));
-    with_drivers(entries)
+    with_drivers(entries, PROGRAM, MAIN)
 }
 
-/// These entries, and then the drivers and what they need.
-fn with_drivers(first: Vec<Entry>) -> Vec<Entry> {
+/// These entries, and then what the drivers need and the drivers, whose server is
+/// `service` with this endpoint.
+pub fn with_drivers(first: Vec<Entry>, service: &str, endpoint: &str) -> Vec<Entry> {
     let drivers = [
-        virtio_input("virtio-input-0", role::INPUT, PROGRAM, MAIN),
-        virtio_input("virtio-input-1", role::INPUT_1, PROGRAM, MAIN),
+        virtio_input("virtio-input-0", role::INPUT, service, endpoint),
+        virtio_input("virtio-input-1", role::INPUT_1, service, endpoint),
     ];
     let first = first.into_iter();
     first

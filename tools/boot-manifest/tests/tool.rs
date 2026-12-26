@@ -137,23 +137,23 @@ fn who_holds_secrets_is_never_debugged() {
         assert!(secret_packages::PACKAGES.contains(&&*folder));
         let has =
             |(_, m): &&(_, Manifest<'_>)| m.entries.iter().any(|e| &*e.executable == *program);
-        let count = all.iter().filter(has).count();
+        let tables: Vec<_> = all.iter().filter(has).map(|(name, _)| *name).collect();
         if *program == entries::devices::VIRTIO_INPUT {
-            // The boot test's two alone, until production serves what it calls.
-            assert_eq!(count, 2);
+            // The boot test's alone, until production serves what it calls.
+            assert_eq!(tables, ["input", "input-show", "screen-input"]);
             continue;
         }
         if *program == entries::display_svg::DISPLAY_SVG {
             // The boot test's alone, until there is a window manager.
-            assert_eq!(count, 2);
+            assert_eq!(tables, ["screen", "screen-memory", "screen-input"]);
             continue;
         }
         if *program == entries::shell::SHELL {
             // The boot test's one alone, until dm serves it and there is a login.
-            assert_eq!(count, 1);
+            assert_eq!(tables.len(), 1);
             continue;
         }
-        assert!(count > 1, "{program} is in no table");
+        assert!(tables.len() > 1, "{program} is in no table");
     }
     for file in secret_packages::FILES {
         let (package, _) = file.split_once("/src/").expect("a package's source");
@@ -492,7 +492,8 @@ fn a_driver_has_time_to_get_ready_under_load() {
         Table::DisplaySpeed.entries(),
         Table::InputShow.entries(),
     ];
-    for m in [Table::Input, Table::InputShow].map(|t| manifest(t.entries())) {
+    let of_keys = [Table::Input, Table::InputShow, Table::ScreenInput];
+    for m in of_keys.map(|t| manifest(t.entries())) {
         for name in ["virtio-input-0", "virtio-input-1"] {
             assert_eq!(find(&m, name).ready_within_ms, 20_000, "{name}");
         }
@@ -571,10 +572,18 @@ fn each_entry_has_a_behavior() {
     // So is the stand-in for the window manager.
     let screen = programs_dir().join("test-screen/src/main.rs");
     let screen = std::fs::read_to_string(screen).expect("read");
-    assert!(screen.contains("\"draw\" =>"));
-    let m = Table::Screen.manifest();
-    let e = find(&m, test_screen::PROGRAM);
-    assert_eq!(env::get(&e.environment, "does"), Some(&b"draw"[..]));
+    let screens = [
+        (Table::Screen, "draw"),
+        (Table::ScreenMemory, "draw"),
+        (Table::ScreenInput, "type"),
+    ];
+    for (table, does) in screens {
+        let m = table.manifest();
+        let e = find(&m, test_screen::PROGRAM);
+        let is = env::get(&e.environment, "does");
+        assert_eq!(is, Some(does.as_bytes()));
+        assert!(screen.contains(&format!("\"{does}\" =>")));
+    }
     for (table, want) in inputs {
         let m = table.manifest();
         let e = find(&m, test_input::PROGRAM);
@@ -583,7 +592,8 @@ fn each_entry_has_a_behavior() {
         assert!(input.contains(&format!("Some(\"{want}\")")), "{want}");
     }
     let is_other = |t: &Table| {
-        matches!(t, Table::Screen | Table::ScreenMemory) || inputs.iter().any(|(i, _)| i == t)
+        let its = [screens.as_slice(), &inputs].concat();
+        its.iter().any(|(i, _)| i == t)
     };
     let tables = Table::ALL
         .into_iter()
@@ -1411,6 +1421,7 @@ fn a_display_client_needs_a_driver_with_a_share_for_it() {
         Table::DisplaySpeed,
         Table::Screen,
         Table::ScreenMemory,
+        Table::ScreenInput,
     ] {
         assert!(!draws_too_slowly(&manifest(t.entries())), "{}", t.name());
     }
@@ -1418,6 +1429,38 @@ fn a_display_client_needs_a_driver_with_a_share_for_it() {
     let client = test_display::none().into_iter().map(|(_, e)| e);
     let with = entries::production().into_iter().chain(client);
     assert!(draws_too_slowly(&manifest(with.collect())));
+}
+
+/// Where Display SVG is the server of the keyboards' drivers, they stop before
+/// it, and it before the display's. No other entry has a grant for keys there,
+/// so each comes from a device.
+#[test]
+fn the_keyboards_drivers_are_display_svgs_clients() {
+    let m = Table::ScreenInput.manifest();
+    let id = aspis_interfaces::aspis::input::source::v1::ID;
+    let gives = |e: &types::Entry<'_>| {
+        let mut grants = e.grants.iter();
+        grants.any(|g| g.allows.iter().any(|a| a.interface == id))
+    };
+    let drivers = m.entries.iter().filter(|e| gives(e));
+    let drivers: Vec<_> = drivers.map(|e| e.name.to_string()).collect();
+    assert_eq!(drivers, ["virtio-input-0", "virtio-input-1"]);
+    let names: Vec<_> = m.entries.iter().map(|e| e.name.to_string()).collect();
+    let at = |name: &str| names.iter().position(|n| n == name).expect("an entry");
+    let server = find(&m, "display-svg");
+    for name in &drivers {
+        let e = find(&m, name);
+        assert_eq!(
+            (e.stops, server.stops),
+            (StopPhase::Server, StopPhase::Server)
+        );
+        assert!(
+            at(name) > at("display-svg"),
+            "of one phase, the later first"
+        );
+        let of = e.grants.iter().find(|g| &*g.name == "source").expect("one");
+        assert_eq!(&*of.manager, "display-svg");
+    }
 }
 
 /// Display SVG looks for what its row gives by the row's names, has the share
