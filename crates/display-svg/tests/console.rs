@@ -545,5 +545,5 @@ fn the_shares_are_the_entrys() {
     let whole = f64::from(WHOLE_US) / f64::from(PERIOD_US);
     let sum = part(KEYS) + part(DRAWING) + part(WAKER);
     assert!((whole - sum).abs() < 1e-9 && whole < 0.5, "{whole}");
-    assert!(KEYS.priority > DRAWING.priority && WAKER.priority >= KEYS.priority);
+    const { assert!(KEYS.priority > DRAWING.priority && WAKER.priority >= KEYS.priority) };
 }
