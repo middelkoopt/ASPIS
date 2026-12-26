@@ -20,7 +20,7 @@ use aspis_call::{
     grants::Groups,
     limits::Served,
     server::{Host, Issue, Service},
-    session::Object,
+    session::{NotMade, Object},
 };
 use aspis_interfaces::aspis::{
     page_error::v1::{self as page_error, errors as pe},
@@ -267,6 +267,17 @@ impl False {
 
 impl On<'_> {
     fn hand_out<'a>(&mut self, id: Id, octets: &Octets, maximum: u64) -> Answer<'a, ()> {
+        // First, as the real server does: a refusal changes nothing.
+        let issue = Issue {
+            served: PAGE_ERROR,
+            groups: Groups::All,
+            object: Object::Id(id),
+            label: "page errors",
+        };
+        self.errors = Some(self.host.issue(issue).map_err(|e| match e {
+            NotMade::Limit(l) => Fail::rpc(l.error()),
+            e => panic!("no session: {e:?}"),
+        })?);
         let pages = maximum.max(octets.size).div_ceil(PAGE as u64);
         let open = self.s.c.open.borrow().get(&id).copied();
         let open = match open {
@@ -279,7 +290,8 @@ impl On<'_> {
                 let k = &self.s.k;
                 let at = loop {
                     self.s.next += 1;
-                    let at = k.slot(100 + self.s.next % 30);
+                    // The slots of a fake process end at 127.
+                    let at = k.slot(100 + self.s.next % 28);
                     if k.holds(at).is_none() {
                         break at;
                     }
@@ -295,13 +307,6 @@ impl On<'_> {
                 open
             }
         };
-        let issue = Issue {
-            served: PAGE_ERROR,
-            groups: Groups::All,
-            object: Object::Id(id),
-            label: "page errors",
-        };
-        self.errors = Some(self.host.issue(issue).unwrap());
         self.memory = Some(open.at);
         Ok(())
     }
@@ -333,10 +338,10 @@ impl store::Server for On<'_> {
             size: req.size,
             pages: BTreeMap::new(),
         };
-        let mut changed = self.s.c.changed.borrow_mut();
-        changed.insert(req.object, Some(new.clone()));
-        drop(changed);
         self.hand_out(req.object, &new, req.maximum)?;
+        let mut changed = self.s.c.changed.borrow_mut();
+        changed.insert(req.object, Some(new));
+        drop(changed);
         Ok(m::create::Reply {
             memory: CapArg::Share(self.memory.as_ref().unwrap()),
             errors: CapArg::Move(self.errors.take().unwrap()),

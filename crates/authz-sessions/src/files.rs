@@ -111,7 +111,8 @@ pub struct Stored<'a, K: Kernel, M: Maps> {
     node: Option<Uuid>,
     block: Option<Block>,
     files: Vec<Entry<M::Window>>,
-    /// Something may have changed since the last commit or revert.
+    /// Something may have changed since the last commit, or the last revert
+    /// that was done. A revert that is under way changes nothing.
     touched: bool,
     going: Option<Going>,
     /// What the last revert went through, if the list of objects is damaged.
@@ -237,7 +238,9 @@ impl<'a, K: Kernel, M: Maps> Stored<'a, K, M> {
 
     /// Whether a session is there that nothing is unsure on. If the last one
     /// is over and nothing was changed on it, a revert makes a new one, and
-    /// maps the files anew.
+    /// maps the files anew. **If that isn't done yet, no file may be mapped,**
+    /// and so the service hears that nobody knows. It goes on here or in
+    /// [`revert`](aspis_authz::world::Files::revert).
     fn ready(&mut self, until: Time) -> Result<(), StoreError> {
         if self.objects.is_bound() && self.going.is_none() {
             return Ok(());
@@ -245,7 +248,7 @@ impl<'a, K: Kernel, M: Maps> Stored<'a, K, M> {
         if self.touched {
             return Err(StoreError::Refused);
         }
-        self.revert_all(until)
+        self.revert_all(until).map_err(|_| StoreError::Unknown)
     }
 
     fn place_of(&self, file: File) -> Option<usize> {
@@ -401,7 +404,6 @@ impl<'a, K: Kernel, M: Maps> Stored<'a, K, M> {
         let mut going = match going {
             Some(going) => going,
             None => {
-                self.touched = true;
                 let open: Vec<_> = self
                     .files
                     .iter_mut()
@@ -530,8 +532,9 @@ impl<K: Kernel, M: Maps> aspis_authz::world::Files for Stored<'_, K, M> {
         }))
     }
 
-    /// The object is closed at the storage server first. If that fails, the
-    /// file stays open.
+    /// The object is closed at the storage server first. If that is refused,
+    /// the file stays open. **If nobody knows, the memory may be gone,** and so
+    /// nothing stays mapped.
     fn close(&mut self, file: File, until: Time) -> Result<(), StoreError> {
         self.ready(until)?;
         let Some(id) = self.place_of(file).and_then(|at| self.files.get(at)) else {
@@ -549,7 +552,12 @@ impl<K: Kernel, M: Maps> aspis_authz::world::Files for Stored<'_, K, M> {
                 self.drop_entry(file);
                 Ok(())
             }
-            Err(undone) => Err(told(undone)),
+            Err(undone) => {
+                if undone.why == Why::Unknown {
+                    self.drop_entry(file);
+                }
+                Err(told(undone))
+            }
         }
     }
 

@@ -14,6 +14,7 @@ use aspis_authz::{
 };
 use aspis_authz_sessions::SEGMENTS_OPEN;
 use aspis_object_id::{Class, ObjectId, Uuid, well_known};
+use aspis_session::testing::Fault;
 use common::store::{Files, World, node};
 
 const P: u64 = PAGE as u64;
@@ -435,4 +436,69 @@ fn there_is_room_for_the_segments_that_are_open_at_once() {
     assert_eq!(none, Err(StoreError::Unknown));
     files.write(File::Segment(most), 0, b"mine");
     assert_eq!(read(&mut files, File::Segment(1), 0, 4), [0; 4]);
+}
+
+/// Whether the object was closed isn't known, so its memory may be gone. It is
+/// opened anew then, and a revert doesn't bring it back by itself.
+#[test]
+fn a_close_that_is_lost_leaves_nothing_mapped() {
+    let w = World::new();
+    let mut files = begun(&w);
+    let until = w.until();
+    made(&w, &mut files);
+    let log = files.create(LOG, [1; 5], P, until).unwrap();
+    files.write(LOG, 0, b"log");
+    files.commit(&[LOG], until).unwrap();
+    for reverts in [false, true] {
+        w.client.k.fault([Some(Fault::TimeOutAfter)]);
+        assert_eq!(files.close(LOG, w.until()), Err(StoreError::Unknown));
+        if reverts {
+            files.revert(w.until()).unwrap();
+        }
+        assert_eq!(w.client.k.mappings(), 2);
+        w.asked();
+        assert_eq!(files.open(LOG, &log, w.until()), Ok(Some(P)));
+        assert_eq!(w.asked(), ["open"]);
+        assert_eq!(read(&mut files, LOG, 0, 3), b"log");
+    }
+    drop(files);
+    w.check_after_faults();
+}
+
+/// The session is over, though nothing was changed on it. The next call makes a
+/// new one and maps every file again, and that goes wrong in the middle. The
+/// service hears that nobody knows what is mapped, and the call after goes on.
+#[test]
+fn a_new_session_that_is_half_made_is_finished_later() {
+    for fault in Fault::ALL {
+        for n in 0.. {
+            assert!(n < 50, "there is no end");
+            let w = World::new();
+            let mut files = begun(&w);
+            let (state, nodes) = made(&w, &mut files);
+            w.client.k.fault([Some(Fault::Exit)]);
+            assert_eq!(
+                files.close(File::Nodes, w.until()),
+                Err(StoreError::Unknown)
+            );
+            // It has no session now. The close was the last call on it.
+            let well = (0..n).map(|_| None);
+            w.client.k.fault(well.chain([Some(fault); 3]));
+            let first = files.open(File::Nodes, &nodes, w.until());
+            let half = w.client.k.mappings() == 0;
+            assert!(!half || first == Err(StoreError::Unknown), "{n}: {fault:?}");
+            w.client.k.no_faults();
+            let mut tries = 0;
+            while files.open(File::Nodes, &nodes, w.until()) != Ok(Some(2 * P)) {
+                tries += 1;
+                assert!(tries < 3, "{n}: {fault:?} for good");
+            }
+            assert_eq!(files.open(File::State, &state, w.until()), Ok(Some(32 * P)));
+            assert_eq!(read(&mut files, File::State, 7, 5), b"state");
+            assert_eq!(read(&mut files, File::Nodes, P + 1, 5), b"nodes");
+            if first == Ok(Some(2 * P)) {
+                break;
+            }
+        }
+    }
 }

@@ -89,6 +89,11 @@ impl<W: World, S: Scheme> Authz<W, S> {
                 Next::Now
             }
             Err(Failed::Again) => {
+                // Only a revert says again what is in the files.
+                if self.dirty {
+                    self.loading = None;
+                    self.stage = Stage::Revert;
+                }
                 let at = self.w.now().after(START_AGAIN);
                 self.retry.at = at;
                 Next::At(at)
@@ -129,7 +134,8 @@ impl<W: World, S: Scheme> Authz<W, S> {
             Stage::Open(identity) => {
                 let id = state_id(identity.node).ok_or(Failed::Again)?;
                 let until = self.alone();
-                match (self.w.open(File::State, &id, until)?, identity.former) {
+                let state = self.w.open(File::State, &id, until);
+                match (self.disk(turn).known(state)?, identity.former) {
                     (Some(state::LEN), _) => Some(Stage::Load),
                     (Some(_), _) => return Err(Failed::Damaged("the state's length")),
                     (None, Some(former)) => Some(Stage::Former(identity, former)),
@@ -150,7 +156,7 @@ impl<W: World, S: Scheme> Authz<W, S> {
             },
             Stage::Load => {
                 let state = self.load(turn, File::State)?;
-                self.sizes = Sizes::default();
+                self.sizes.start_over();
                 self.loading = Some(Box::new(state));
                 Some(Stage::Files(0))
             }
@@ -198,7 +204,8 @@ impl<W: World, S: Scheme> Authz<W, S> {
         self.revert(turn)?;
         let id = state_id(from).ok_or(Failed::Again)?;
         let until = self.disk(turn).until()?;
-        let Some(size) = self.w.open(File::Former, &id, until)? else {
+        let size = self.w.open(File::Former, &id, until);
+        let Some(size) = self.disk(turn).known(size)? else {
             return Ok(false);
         };
         if size != state::LEN {
@@ -234,7 +241,7 @@ impl<W: World, S: Scheme> Authz<W, S> {
         state: &State,
     ) -> Result<Option<Stage>, Failed> {
         if let Stage::Files(n) = stage {
-            let more = self.open_file(state, n)?;
+            let more = self.open_file(turn, state, n)?;
             return Ok(Some(if more {
                 Stage::Files(n + 1)
             } else {
@@ -279,7 +286,7 @@ impl<W: World, S: Scheme> Authz<W, S> {
     }
 
     /// Opens the `n`th file beside the state, and says whether there was one.
-    fn open_file(&mut self, state: &State, n: u8) -> Result<bool, Failed> {
+    fn open_file(&mut self, turn: Turn, state: &State, n: u8) -> Result<bool, Failed> {
         let ids = &state.ids;
         let current = state.current();
         let (file, id, least) = match n {
@@ -304,9 +311,10 @@ impl<W: World, S: Scheme> Authz<W, S> {
             _ => return Ok(false),
         };
         let until = self.alone();
+        let size = self.w.open(file, &id, until);
         let size = self
-            .w
-            .open(file, &id, until)?
+            .disk(turn)
+            .known(size)?
             .filter(|size| *size >= least)
             .ok_or(Failed::Damaged("a file's length"))?;
         match file {
@@ -314,7 +322,7 @@ impl<W: World, S: Scheme> Authz<W, S> {
             File::Records => self.sizes.records = size,
             File::Links => self.sizes.links = size,
             File::Public => self.sizes.public = size,
-            File::Segment(row) => self.sizes.current = Some((row, size)),
+            File::Segment(row) => self.sizes.is_current(row, size),
             File::State | File::Former => {}
         }
         Ok(true)

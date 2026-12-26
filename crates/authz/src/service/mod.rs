@@ -33,7 +33,7 @@ use crate::{
     scheme::{Composite, Scheme},
     state::State,
     trust::{Dates, Ends, Tried},
-    world::{Note, SECOND, Time, World},
+    world::{Note, SECOND, StoreError, Time, World},
 };
 use start::Stage;
 use upkeep::Upkeep;
@@ -140,8 +140,9 @@ pub struct Authz<W: World, S: Scheme = Composite> {
     /// The state as it was last committed, once it was read.
     state: Option<Box<State>>,
     sizes: Sizes,
-    /// Whether a file has something in it that wasn't committed. The next turn
-    /// puts the files back before anything else.
+    /// Whether a file has something in it that wasn't committed, or nobody
+    /// knows which files are open. The next turn puts the files back before
+    /// anything else.
     dirty: bool,
     /// The key that signed the newest root, or that the key service was last
     /// seen to hold.
@@ -402,11 +403,12 @@ impl<W: World, S: Scheme> Authz<W, S> {
         };
         let file = crate::world::File::Segment(row);
         let until = turn.call(self.w.now(), STORAGE_LIMIT);
-        match self.w.close(file, until) {
-            Ok(()) => {
-                self.sizes.leaving.pop();
-                Next::Now
-            }
+        let closed = self.w.close(file, until);
+        if !matches!(closed, Err(StoreError::Refused | StoreError::Full)) {
+            self.sizes.leaving.pop();
+        }
+        match self.disk(turn).known(closed) {
+            Ok(()) => Next::Now,
             Err(_) => self.in_a_while(),
         }
     }

@@ -331,3 +331,43 @@ fn old_segments_are_opened_one_at_a_time() {
     life.recover();
     assert!(life.turn(|s| s.entry(1, false, 0)).well().is_ok());
 }
+
+/// The storage server takes too long to close one segment, or to open the
+/// other. Nobody reads what may be gone, and the service has every entry again.
+#[test]
+fn a_lost_answer_about_a_segment_costs_one_reader_one_try() {
+    let slow = [Fate::Silent { done: true }, Fate::Silent { done: false }];
+    for closes in [true, false] {
+        for fate in slow.into_iter().chain([Fate::Refused]) {
+            let mut life = founded();
+            for n in 0..12 {
+                let name = |i| format!("{n}-{i}");
+                let put = |i| Ask::put(policy_path(&name(i)), policy(&name(i), 7_800), None);
+                life.make(&POLICY, &Asks::new((0..16).map(put)));
+                life.idle();
+            }
+            let state = life.machine.look().durable_state().unwrap();
+            let firsts: Vec<_> = state.segments.iter().flatten().map(|s| s.first).collect();
+            assert!(firsts.len() >= 3 && firsts[0] == 1);
+            assert!(life.turn(|s| s.entry(1, true, 0)).well().is_ok());
+            let mut left = Some(fate);
+            life.machine.sim().reset(move |_, op| {
+                let is = match op {
+                    Op::Close(_) => closes,
+                    Op::Open(_) => !closes,
+                    _ => false,
+                };
+                let once = if is { left.take() } else { None };
+                once.unwrap_or(Fate::Well(SECOND / 1000))
+            });
+            let done = life.turn(|s| s.entry(firsts[1], true, 0)).well();
+            assert_eq!(done, Err(ReadError::NotNow), "{closes}, {fate:?}");
+            // Before the service has done anything of its own.
+            for number in [1, firsts[1], firsts[2], 1] {
+                let done = life.turn(|s| s.entry(number, true, 0)).well();
+                assert!(done.is_ok(), "{closes}, {fate:?}, {number}: {done:?}");
+            }
+            life.check();
+        }
+    }
+}

@@ -254,6 +254,9 @@ pub struct Sim {
     // The turn.
     began: u64,
     committed: bool,
+    /// A call to the storage server ended without an answer, and nothing was
+    /// put back since.
+    unsure: bool,
     pub longest: u64,
 
     // What there was, ever.
@@ -293,6 +296,7 @@ impl Sim {
             trace: Vec::new(),
             began: 0,
             committed: false,
+            unsure: false,
             longest: 0,
             bodies: BTreeMap::new(),
             commits: Vec::new(),
@@ -337,6 +341,7 @@ impl Sim {
     /// The program ended. Another one finds what the storage server has.
     pub fn crash(&mut self, power: bool) {
         self.open.clear();
+        self.unsure = false;
         if power {
             self.files = self.durable.clone();
         }
@@ -364,6 +369,7 @@ impl Sim {
         act: impl FnOnce(&mut Self) -> T,
     ) -> Result<T, E> {
         assert!(until.0 > self.now, "{op:?} gets no time");
+        let storage = op.is_storage();
         assert!(until.0 - self.now <= limit, "{op:?} gets too long");
         let crash = |power| resume_unwind(Box::new(Crash { power }));
         match fate {
@@ -375,6 +381,7 @@ impl Sim {
                 // It is done, but the answer comes too late.
                 act(self);
                 self.now = until.0;
+                self.unsure |= storage;
                 Err(silent)
             }
             Fate::Refused => Err(refused),
@@ -384,6 +391,7 @@ impl Sim {
                     act(self);
                 }
                 self.now = until.0;
+                self.unsure |= storage;
                 Err(silent)
             }
             Fate::Crash { done, power } => {
@@ -400,6 +408,8 @@ impl Sim {
         assert!(self.ops < 1_000_000, "the service never stops asking");
         let after = self.committed && (op.is_storage() || op.is_page());
         assert!(!after, "{op:?} after a commit");
+        let unsure = self.unsure && (op == Op::Commit || op.is_page());
+        assert!(!unsure, "{op:?} before a revert");
         let fate = (self.fates)(self.ops, op);
         self.ops += 1;
         self.trace.push(op);
@@ -591,6 +601,7 @@ impl aspis_authz::world::Files for Machine {
             sim.files = sim.durable.clone();
             let files = &sim.files;
             sim.open.retain(|_, id| files.contains_key(id));
+            sim.unsure = false;
         })
     }
 
@@ -598,6 +609,7 @@ impl aspis_authz::world::Files for Machine {
         self.sim().call(Op::Open(file), until, STORAGE, |sim| {
             let size = sim.files.get(id)?.size();
             sim.open.insert(file, *id);
+            assert!(sim.open.len() <= 5 + 4, "too many files are open");
             Some(size)
         })
     }

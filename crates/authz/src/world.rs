@@ -94,7 +94,9 @@ pub enum StoreError {
     /// The volume has no room. Nothing changed.
     Full,
     /// It didn't answer in time, or its disk failed in the middle. What was
-    /// asked for may have happened or not.
+    /// asked for may have happened or not. **Nothing is read or written after
+    /// it before a [`revert`](Files::revert),** since a file that was open may
+    /// not be there any more.
     Unknown,
 }
 
@@ -119,7 +121,9 @@ pub trait Files {
     /// object with this ID. Opening one that is open is allowed.
     fn open(&mut self, file: File, id: &ObjectId, until: Time) -> Result<Option<u64>, StoreError>;
 
-    /// Closes a segment, so that not too many are open.
+    /// Closes a segment, so that not too many are open. One that isn't open is
+    /// closed already. After [`StoreError::Unknown`] it counts as closed too,
+    /// and a revert doesn't open it again.
     fn close(&mut self, file: File, until: Time) -> Result<(), StoreError>;
 
     /// Makes a file of zeros and opens it. The implementation takes the ID's

@@ -87,6 +87,28 @@ impl Sizes {
         }
     }
 
+    /// A start begins anew. The segments that were open may still be, since a
+    /// revert keeps what is there. So each of them leaves, until the start opens
+    /// the one that it needs.
+    pub fn start_over(&mut self) {
+        let mut leaving = core::mem::take(&mut self.leaving);
+        for (row, _) in self.current.into_iter().chain(self.older) {
+            if !leaving.contains(&row) {
+                leaving.push(row);
+            }
+        }
+        *self = Self {
+            leaving,
+            ..Self::default()
+        };
+    }
+
+    /// The segment that takes the next entry.
+    pub fn is_current(&mut self, row: u8, size: u64) {
+        self.current = Some((row, size));
+        self.leaving.retain(|leaving| *leaving != row);
+    }
+
     /// A segment that is deleted, and so closed.
     pub fn forget(&mut self, row: u8) {
         self.older = self.older.filter(|(older, _)| *older != row);
@@ -422,10 +444,18 @@ impl<W: World> Disk<'_, W> {
         *self.dirty = true;
         let id = self.w.create(File::Segment(row), new.random, size, until)?;
         // The one before stays open, since a revert may bring it back.
-        let before = self.sizes.current.replace((row, size));
+        let before = self.sizes.current;
+        self.sizes.is_current(row, size);
         let older = core::mem::replace(&mut self.sizes.older, before);
         self.sizes.leaving.extend(older.map(|(row, _)| row));
         Ok((row, 0, id))
+    }
+
+    /// What a call to open or close a file came to. If nobody knows, the next
+    /// turn puts the files back before it reads anything.
+    pub fn known<T>(&mut self, done: Result<T, StoreError>) -> Result<T, StoreError> {
+        *self.dirty |= matches!(done, Err(StoreError::Unknown));
+        done
     }
 
     /// Opens the segment in a row, if it isn't open, and closes the older one
@@ -437,11 +467,15 @@ impl<W: World> Disk<'_, W> {
         }
         if let Some((older, _)) = self.sizes.older {
             let until = self.until()?;
-            self.w.close(File::Segment(older), until)?;
-            self.sizes.older = None;
+            let closed = self.w.close(File::Segment(older), until);
+            if !matches!(closed, Err(StoreError::Refused | StoreError::Full)) {
+                self.sizes.older = None;
+            }
+            self.known(closed)?;
         }
         let until = self.until()?;
-        let size = self.w.open(file, &segment.id, until)?;
+        let size = self.w.open(file, &segment.id, until);
+        let size = self.known(size)?;
         let size = size
             .filter(|size| *size >= segment.octets.into())
             .ok_or(Trouble::Damaged("a segment"))?;

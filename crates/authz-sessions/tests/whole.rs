@@ -12,10 +12,11 @@ mod common;
 
 use aspis_authz::{
     Authz, SetError,
+    error::WaitsFor,
     service::{Next, Phase},
     world::*,
 };
-use aspis_authz_sessions::now;
+use aspis_authz_sessions::{SEGMENTS_OPEN, now};
 use aspis_crypto::composite::{PREHASH_LEN, PUBLIC_KEY_LEN, SIGNATURE_LEN};
 use aspis_object_id::ObjectId;
 use aspis_session::{
@@ -184,6 +185,64 @@ fn has_person(service: &mut Service, n: u64) -> bool {
     }
 }
 
+/// A set whose entry in the log takes a quarter of a segment.
+fn long_set(n: usize) -> Asks {
+    let name = |i: u32| format!("{n}-{i}");
+    let put = |i| Ask::put(policy_path(&name(i)), policy(&name(i), 7_800), None);
+    Asks::new((0..16).map(put))
+}
+
+/// Sends a set until it is taken, and says after how many tries.
+fn takes(w: &World, service: &mut Service, set: &Asks, by: &aspis_authz::Caller<'_>) -> usize {
+    for tries in 1..100 {
+        match set.submit(service, by) {
+            Ok(_) => {
+                idle(w, service);
+                return tries;
+            }
+            // The rate gives a writer a long set an hour.
+            Err(SetError::NotNow(WaitsFor::RATE)) => w.node.pass(4_000_000),
+            Err(SetError::NotNow(_)) => w.node.pass(30_000),
+            Err(e) => panic!("{e:?}"),
+        }
+        idle(w, service);
+    }
+    panic!("the set is never taken: {:?}", service.phase());
+}
+
+/// A node whose log has at least so many segments. Gives the number of the
+/// first entry of each but the newest.
+fn with_segments(least: usize) -> (World, Service, Vec<u64>) {
+    let w = old();
+    let mut service = start(&w);
+    idle(&w, &mut service);
+    let segments = |s: &Service| {
+        let state = s.state().unwrap();
+        let mut firsts: Vec<_> = state.segments.iter().flatten().map(|s| s.first).collect();
+        firsts.sort_unstable();
+        firsts
+    };
+    let mut bound = Bound::new(100, 60);
+    let mut n = 0;
+    while segments(&service).len() < least {
+        bound.step();
+        takes(&w, &mut service, &long_set(n), &POLICY);
+        n += 1;
+    }
+    let mut firsts = segments(&service);
+    firsts.pop();
+    (w, service, firsts)
+}
+
+/// The call that ends a set.
+fn is_commit(op: &Op) -> bool {
+    matches!(op, Op::Call(sent) if sent.method() == 5)
+}
+
+fn is_close(op: &Op) -> bool {
+    matches!(op, Op::Call(sent) if sent.method() == 10)
+}
+
 /// A node with a realm at epoch 2.
 fn old() -> World {
     let w = World::new();
@@ -278,4 +337,116 @@ fn one_life(n: usize, restarts: bool, fault: Option<Fault>, made: &mut [u32; 2])
     assert_eq!(has_person(&mut service, 2), there);
     assert!(has_person(&mut service, 3));
     true
+}
+
+/// Each lost answer brings the service back to its start, and a reader had an
+/// older segment open each time. None of them stays mapped, or soon no new one
+/// would have a place, and nothing could be revoked any more.
+#[test]
+fn lost_answers_leave_no_segment_open() {
+    let (w, mut service, firsts) = with_segments(SEGMENTS_OPEN + 1);
+    let mut most = 0;
+    for (n, first) in firsts.iter().enumerate() {
+        assert!(service.entry(*first, true, 0).is_ok(), "entry {first}");
+        let k = w.client.k.clone();
+        common::store::at_the(0, k, is_commit, || Some(Fault::TimeOutAfter));
+        let person = 100 + n as u64;
+        let lost = new_person(person).submit(&mut service, &REGISTRY);
+        assert_eq!(lost, Err(SetError::Unfinished));
+        idle(&w, &mut service);
+        assert_eq!(service.phase(), Phase::Serving);
+        assert!(has_person(&mut service, person));
+        most = most.max(w.client.k.mappings());
+    }
+    // The five files, the state, and the newest segment.
+    assert!(most <= 6, "{most} files are mapped");
+    // Two more segments, which is all that usual sets have left.
+    for n in 0..8 {
+        let tries = takes(&w, &mut service, &long_set(1_000 + n), &POLICY);
+        assert!(tries < 20, "set {n} took {tries} tries");
+    }
+    assert!(firsts.iter().all(|n| service.entry(*n, true, 0).is_ok()));
+    drop(service);
+    w.check_after_faults();
+}
+
+/// The storage server closes a segment, and its answer comes too late. The
+/// memory is gone then, and the next reader of the segment gets it anew.
+#[test]
+fn a_late_close_leaves_no_dead_window() {
+    for (fault, late) in [
+        (Some(Fault::TimeOutAfter), false),
+        (Some(Fault::TimeOutBefore), false),
+        (Some(Fault::Exit), false),
+        (None, true),
+    ] {
+        let (w, mut service, firsts) = with_segments(4);
+        assert!(service.entry(firsts[0], true, 0).is_ok());
+        let k = w.client.k.clone();
+        if late {
+            w.c.takes.set(16_000);
+        } else {
+            common::store::at_the(0, k.clone(), is_close, move || fault);
+        }
+        k.take_ops();
+        let refused = service.entry(firsts[1], true, 0);
+        assert_eq!(refused, Err(aspis_authz::ReadError::NotNow), "{fault:?}");
+        assert!(k.take_ops().iter().any(is_close));
+        w.c.takes.set(0);
+        // Before the service has done anything of its own.
+        for first in &firsts {
+            let mut tries = 0;
+            while service.entry(*first, true, 0).is_err() {
+                idle(&w, &mut service);
+                tries += 1;
+                assert!(tries < 5, "{fault:?}: entry {first}");
+            }
+        }
+        assert_eq!(service.phase(), Phase::Serving);
+        takes(&w, &mut service, &new_person(7), &REGISTRY);
+        drop(service);
+        w.check_after_faults();
+    }
+}
+
+/// Some calls one after another go wrong, from any one on, while the service
+/// starts or serves. Once they go well again, so does the service.
+#[test]
+fn it_goes_on_after_some_faults_in_a_row() {
+    for fault in Fault::ALL {
+        for (in_a_row, serving) in [(2, false), (3, false), (6, false), (3, true)] {
+            for n in 0.. {
+                assert!(n < 100, "there is no end");
+                let w = old();
+                let mut service = start(&w);
+                if serving {
+                    idle(&w, &mut service);
+                }
+                let k = w.client.k.clone();
+                k.take_ops();
+                let well = (0..n).map(|_| None);
+                k.fault(well.chain((0..in_a_row).map(|_| Some(fault))));
+                let name = format!("{in_a_row} of {fault:?} from {n} on, serving: {serving}");
+                if serving {
+                    let _ = new_person(2).submit(&mut service, &REGISTRY);
+                    let _ = service.entry(1, true, 0);
+                }
+                let mut bound = Bound::new(500, 60);
+                while service.phase() != Phase::Serving {
+                    bound.step();
+                    idle(&w, &mut service);
+                    w.node.pass(5_000);
+                }
+                k.no_faults();
+                idle(&w, &mut service);
+                assert_eq!(service.phase(), Phase::Serving, "{name}");
+                assert!(service.entry(1, true, 0).is_ok(), "{name}");
+                assert!(has_person(&mut service, 1), "{name}");
+                let calls = k.take_ops();
+                if calls.iter().filter(|op| matches!(op, Op::Call(_))).count() <= n {
+                    break;
+                }
+            }
+        }
+    }
 }
