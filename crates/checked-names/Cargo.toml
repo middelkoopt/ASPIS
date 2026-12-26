@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: 2026 Nicole Roy
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "aspis-checked-names"
+description = "The name service as a manager that checks people: tokens, the policy decision point, and what that is told of the directories (ADR 0078, rule 6)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+# Tests are declared below, not discovered: iCloud's conflict copies, such
+# as "tests/server 2.rs", would otherwise be built as test targets. Declare
+# each new file in tests/ here.
+autotests = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The directories, their server, and what each grant's role means.
+aspis-names = { workspace = true, features = ["server"] }
+# The check of tokens, and the policy decision point's client.
+aspis-enforce = { path = "../enforce" }
+# What the policy decision point hears of a directory.
+aspis-authzen = { path = "../authzen" }
+aspis-call.workspace = true
+aspis-session.workspace = true
+aspis-interfaces = { workspace = true, features = ["alloc"] }
+aspis-object-id.workspace = true
+idl-rt = { workspace = true, features = ["alloc", "rpc"] }
+
+[dev-dependencies]
+# The fake kernel, whose clock tests/told.rs has.
+aspis-session = { workspace = true, features = ["testing"] }
+# The table that the policy decision point has of the directories.
+aspis-policy = { path = "../policy" }
+
+[[test]]
+name = "told"
+path = "tests/told.rs"

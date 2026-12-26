@@ -70,6 +70,7 @@ members = [
     "crates/keys",
     "crates/key-sessions",
     "crates/ceremony",
+    "crates/checked-names",
     "crates/registry",
     "crates/provider",
     "crates/node-identity",

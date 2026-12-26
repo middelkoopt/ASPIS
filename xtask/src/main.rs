@@ -2065,6 +2065,8 @@ fn services_tests() {
                 "-p",
                 "aspis-enforce",
                 "-p",
+                "aspis-checked-names",
+                "-p",
                 "aspis-node-manager",
                 "-p",
                 "aspis-time",
@@ -3972,6 +3974,8 @@ fn lint() {
         "-p",
         "aspis-enforce",
         "-p",
+        "aspis-checked-names",
+        "-p",
         "aspis-node-manager",
         "-p",
         "aspis-time",
@@ -4285,7 +4289,8 @@ fn lint() {
     // aspis-network-server, what the network server is beside its engine
     // (C29a), aspis-token, the realm's signed tokens, without its own (C37),
     // aspis-enforce, what a manager does with them, aspis-node-manager, what
-    // the node manager does (C39a), and aspis-version, the version's name, which
+    // the node manager does, and aspis-checked-names, the name service's check
+    // of people (C39a), and aspis-version, the version's name, which
     // the kernel shows (ADR 0101).
     run_cmd(
         cargo()
@@ -4319,7 +4324,7 @@ fn lint() {
             .args(["-p", "aspis-authzen", "-p", "aspis-authz"])
             .args(["-p", "aspis-authz-sessions"])
             .args(["-p", "aspis-token", "-p", "aspis-enforce"])
-            .args(["-p", "aspis-node-manager"])
+            .args(["-p", "aspis-node-manager", "-p", "aspis-checked-names"])
             .args(["-p", "aspis-ceremony", "-p", "aspis-registry"])
             .args(["-p", "aspis-provider"])
             .args(["-p", "aspis-node-identity"])
