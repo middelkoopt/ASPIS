@@ -4,7 +4,7 @@
 # 0096. Logs, crash records and health on one node
 
 - **Status:** Proposed
-- **Date:** 2026-12-23, updated 2026-12-24
+- **Date:** 2026-12-23, updated 2026-12-26
 
 ## Context
 
@@ -65,7 +65,10 @@ An administrator needs, on one node: what each server said, how the last boot en
    - A reply has at most 8 KiB, and no call looks at more than 16 pages.
    - *Planned:* in M4 only a test client has a grant. Nobody can sign in on a node before M6. *Open:* a command that reads the logs of a node's disk on another computer, with the passphrase.
 10. **Each server has 16 counters** on a page beside its ring. *Built.* Once an hour, and in its `stop`, the log service writes those that changed as one line.
-11. **The root server says how the node is.** *Planned.* `aspis.status/1` (`0x0223`) and one line on the serial port say which servers run, which failed, and what the node waits for. They work without the log service, storage or a network. The screen shows none of it before M6 (0042, rule 4).
+11. **The root server says how the node is.** *Built in part, by C39a. The rest is C74a's third step.* It works without the log service, storage or a network. The screen shows none of it before M6 (0042, rule 4).
+    - **Built:** `aspis.status/1` (`0x0223`), unpublished, with one method, `entries`. It says of each entry of the boot manifest its name, its state, since when, what it waits for or why it ended, which run it is, how often it was started again, and how its last run ended. An answer has at most 3 entries, as many as fit a message. It waits for no server: it is what the root server wrote down last.
+    - **One entry of a manifest may have a session,** by the route `status` ([0073](0073-the-root-server-and-the-boot-manifest.md), rule 6). In test images that is the node manager, through which a person sees it with `pst` ([0107](0107-the-node-manager.md), proposed). No production image gives the route to anybody.
+    - **Still to come:** a summary that says at once whether the node is well, something to wait on for a change, counters, and the line on the serial port. A second holder needs an edit of that rule, and perhaps a limit on how often it may ask.
 12. **The log service trusts neither its rings nor its disk.** *Built.*
     - A page that can't be read costs its own lines. A first page that is damaged, or can't be read twice, 10 seconds apart, costs the log, which is made anew, and the log service says so. It never ends its own run over that.
     - While storage gives no page at all, lines stay in the rings and are read later. Only what the rings can't hold is lost, and counted.
