@@ -614,6 +614,8 @@ Options
 
 What it says when it can't
   This session isn't the program's current one: it never called open, or a newer one has.
+  The program has no pad yet. The eventcount says when it has.
+  The pad is closed.
   Nobody is logged in.
   It isn't there, or you may not see it.
   You may not do this.

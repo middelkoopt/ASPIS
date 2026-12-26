@@ -498,8 +498,8 @@ impl<C: Clone + PartialEq + 'static, Q, A: Around<C>> pad::Server for On<'_, '_,
         Ok(methods::state::Reply {
             pad: state.map(|s| types::PadState {
                 number: s.number,
-                columns: s.size.columns as u32,
-                rows: s.size.rows as u32,
+                columns: s.columns as u32,
+                rows: s.rows as u32,
                 closed: s.closed,
                 mode: match s.mode {
                     Mode::Line => types::Mode::LINE,
@@ -754,7 +754,9 @@ impl<C: Clone + PartialEq + 'static, Q, A: Around<C>> pad::Server for On<'_, '_,
         _: &Ctx<'a, C>,
         _: methods::log_out::Request<'a>,
     ) -> Answer<'a, methods::log_out::Reply<'a>> {
-        self.server.pads.is_current(self.by()).map_err(refused)?;
+        // A shell without a pad has no part in the login that there is now. It
+        // may be left from an earlier one.
+        self.server.pads.has_pad(self.by()).map_err(refused)?;
         if !self.server.errands.is_logged_in() {
             return Err(not_yet(NotYet::NobodyIsLoggedIn));
         }

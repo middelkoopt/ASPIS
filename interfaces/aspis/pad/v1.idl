@@ -143,11 +143,13 @@ interface pad {
         /// dm's number for the pad, which its frame shows. No program can
         /// change it.
         number: u32,
-        /// Letters side by side, and rows of the whole pad with its input line.
+        /// Letters side by side.
         columns: u32,
+        /// Rows of the whole pad: those of the transcript, and one for the input
+        /// line. What is typed can take more of them from the transcript.
         rows: u32,
-        /// The pad is gone, with its transcript. Only this method and `open`
-        /// answer still. A shell ends then.
+        /// The pad is gone, with its transcript. Only this method, `open` and
+        /// `wait_points` answer still. A shell ends then.
         closed: bool,
         mode: mode,
         /// The modes that dm has.
@@ -259,7 +261,8 @@ interface pad {
     error manager_failed = 15;
 
     /// The input line has changed since the program asked for it, or its cursor
-    /// has moved.
+    /// has moved. Or nobody has pressed Tab there, or that Tab has had its
+    /// completion.
     [refused]
     error input_changed = 16;
 
@@ -400,6 +403,9 @@ interface pad {
     /// The text in the input line, and where its cursor is, in octets. For a
     /// completion, after `tabs` has grown. `number` is another one once the text
     /// changes or the cursor moves.
+    ///
+    /// A shell can always ask, so it sees what the person hasn't entered, and
+    /// may still take back.
     [group(shell), readonly]
     @15 input() -> (number: u64, [sensitive] text: string<max_line>, cursor: u32)
         error(not_current, no_pad, closed);
@@ -407,12 +413,19 @@ interface pad {
     /// Puts `text` in the place of the octets from `from` up to `to` of the text
     /// that `input` gave with this number. The cursor is then at `cursor`, in
     /// octets of `text`. A person can undo it as one change.
+    ///
+    /// Each Tab allows one completion, of the line as it was when Tab was
+    /// pressed. Without one, or for another line, it is `input_changed`.
     [group(shell)]
     @16 complete(number: u64, from: u32, to: u32, [sensitive] text: string<max_completion>, cursor: u32)
         error(not_current, no_pad, closed, input_changed, bad_completion);
 
     /// Ends the login: dm closes the person's sessions and all pads, and shows
-    /// the login. The answer comes first.
+    /// the login. The answer comes first. If that was lost, the same call again
+    /// says `closed`.
+    ///
+    /// Only a shell with a pad can do this. One whose pad is closed may be left
+    /// from an earlier login, and would end somebody else's.
     [group(shell), idempotent]
-    @17 log_out() error(not_current, nobody_is_logged_in);
+    @17 log_out() error(not_current, no_pad, closed, nobody_is_logged_in);
 }

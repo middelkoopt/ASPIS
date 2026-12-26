@@ -682,6 +682,8 @@ ok@m-log-out--results	{}
 ok@m-log-out--reply	ok {}
 ok@m-log-out--reply	ok
 ok@m-log-out--reply	failed aspis.pad/1!not_current
+ok@m-log-out--reply	failed aspis.pad/1!no_pad
+ok@m-log-out--reply	failed aspis.pad/1!closed
 ok@m-log-out--reply	failed aspis.pad/1!nobody_is_logged_in
 ok@m-log-out--reply	refused aspis.rpc/1!malformed
 ok@m-log-out--reply	indeterminate ffffffff-ffff-ffff-ffff-ffffffffffff-0000000000000001-01-0006-0000000000/1!#17

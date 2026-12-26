@@ -132,7 +132,10 @@ pub enum NotMade {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct State {
     pub number: u32,
-    pub size: Size,
+    pub columns: usize,
+    /// With that of the input line, if there is one. An input of more rows takes
+    /// them from the transcript, so this stays.
+    pub rows: usize,
     pub closed: bool,
     pub mode: Mode,
     pub stops: u64,
@@ -160,6 +163,9 @@ struct Talk {
     /// How many of them the shell has dealt with.
     stopped: u64,
     tabs: u64,
+    /// Tab was pressed, and the input line had this number then. The shell may
+    /// complete that line, once.
+    tab: Option<u64>,
     /// The number of the input line's text and cursor, and what they were then.
     input: u64,
     seen: Option<(u64, usize)>,
@@ -519,6 +525,7 @@ impl Pads {
             }
             Ok(Done::Complete) if run.is_some() => {
                 pad.talk.tabs += 1;
+                pad.talk.tab = Some(pad.input().0);
                 true
             }
             _ => false,
@@ -878,7 +885,8 @@ impl Pads {
         Ok(self.pad(by)?.input())
     }
 
-    /// Puts a completion into the input line that had this number.
+    /// Puts a completion into the input line that had this number. Only the line
+    /// in which somebody pressed Tab can have one, and only one.
     pub fn complete(
         &mut self,
         by: By,
@@ -890,12 +898,13 @@ impl Pads {
         let pad = self.pad(by)?;
         let reads = matches!(pad.text.view().at(), At::Transcript(_));
         // A number that was never given says nothing either.
-        if pad.input().0 != number || reads {
+        if pad.input().0 != number || pad.talk.tab != Some(number) || reads {
             return Err(Refusal::InputChanged);
         }
         match pad.text.complete(range, text, cursor) {
             Ok(true) => {
                 pad.changed = true;
+                pad.talk.tab = None;
                 Ok(())
             }
             Ok(false) => Err(Refusal::BadCompletion),
@@ -922,14 +931,16 @@ fn page(size: Size) -> Result<Pad, NoMemory> {
 }
 
 fn state(pad: &OnePad, closed: bool) -> State {
+    let (size, input) = (pad.text.view().size(), pad.text.input());
     State {
         number: pad.number,
-        size: pad.text.view().size(),
+        columns: size.columns,
+        rows: size.rows + usize::from(input.is_some()),
         closed,
         mode: pad.talk.mode,
         stops: pad.talk.stops,
         tabs: pad.talk.tabs,
-        waiting: pad.text.input().map_or(0, |i| i.waiting().len()),
+        waiting: input.map_or(0, |i| i.waiting().len()),
     }
 }
 

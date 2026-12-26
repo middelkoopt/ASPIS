@@ -107,8 +107,9 @@ fn a_shell_waits_for_its_first_pad() {
     assert_eq!(pads.next_wake(), None);
     let state = pads.state(SHELL).unwrap().unwrap();
     assert_eq!(
-        (state.number, state.size, state.closed),
-        (number, SIZE, false)
+        (state.number, state.columns, state.rows, state.closed),
+        // The input line has a row of its own.
+        (number, SIZE.columns, SIZE.rows + 1, false)
     );
     // A pad for one program isn't any shell's.
     pads.open(by(2, 2), true).unwrap();
@@ -441,7 +442,8 @@ fn stop_and_tab_are_counted() {
     };
     pads.resize(number, size);
     assert_eq!(pads.next_wake(), Some(0));
-    assert_eq!(pads.state(SHELL).unwrap().unwrap().size, size);
+    let state = pads.state(SHELL).unwrap().unwrap();
+    assert_eq!((state.columns, state.rows), (size.columns, size.rows + 1));
 }
 
 #[test]
@@ -463,12 +465,57 @@ fn one_change_at_a_time() {
     );
 }
 
+/// A shell changes nothing that a person types until they press Tab, and then
+/// once.
+#[test]
+fn only_tab_lets_a_shell_change_the_input_line() {
+    let (mut pads, number) = one();
+    let types = |pads: &mut Pads, text| {
+        let typed = pads.with(number, |p| p.type_text(text));
+        typed.unwrap().unwrap();
+    };
+    let act = |pads: &mut Pads, action| {
+        let done = pads.act(number, action, &mut Copied::new());
+        done.unwrap().unwrap();
+    };
+    let put = |pads: &mut Pads| {
+        let seen = pads.input(SHELL).unwrap().0;
+        pads.complete(SHELL, seen, 0..2, "dlt all", 7)
+    };
+    let changed = Err(Refusal::InputChanged);
+    types(&mut pads, "ld");
+    assert_eq!(put(&mut pads), changed);
+    act(&mut pads, Action::Complete);
+    assert_eq!(put(&mut pads), Ok(()));
+    assert_eq!(put(&mut pads), changed, "once");
+    // A Tab is for the line as it was then, and not for a later one.
+    act(&mut pads, Action::Complete);
+    types(&mut pads, "!");
+    assert_eq!(put(&mut pads), changed);
+    act(&mut pads, Action::Complete);
+    act(&mut pads, Action::Enter);
+    types(&mut pads, "ld");
+    assert_eq!(put(&mut pads), changed);
+    assert_eq!(pads.input(SHELL).unwrap().1, "ld");
+    // What can't be put in leaves the Tab open.
+    act(&mut pads, Action::Complete);
+    let seen = pads.input(SHELL).unwrap().0;
+    assert_eq!(
+        pads.complete(SHELL, seen, 0..99, "x", 0),
+        Err(Refusal::BadCompletion)
+    );
+    assert_eq!(put(&mut pads), Ok(()));
+}
+
 #[test]
 fn a_completion_is_for_the_line_that_was_seen() {
     let (mut pads, number) = one();
     pads.with(number, |p| p.type_text("ld /re"))
         .unwrap()
         .unwrap();
+    // Tab is pressed before each, so that nothing is refused for want of it.
+    let act = |pads: &mut Pads, action| pads.act(number, action, &mut Copied::new());
+    act(&mut pads, Action::Complete);
     let (seen, line, cursor) = pads.input(SHELL).unwrap();
     assert_eq!((line, cursor), ("ld /re", 6));
     assert_eq!(pads.input(SHELL).unwrap().0, seen);
@@ -476,14 +523,15 @@ fn a_completion_is_for_the_line_that_was_seen() {
     let (next, line, cursor) = pads.input(SHELL).unwrap();
     assert_eq!((line, cursor), ("ld /realm/", 10));
     let changed = Err(Refusal::InputChanged);
+    act(&mut pads, Action::Complete);
     assert_eq!(pads.complete(SHELL, seen, 0..0, "x", 0), changed);
     assert_eq!(
         pads.complete(SHELL, next, 0..99, "x", 0),
         Err(Refusal::BadCompletion)
     );
     // The cursor has moved, and then the person reads.
-    let act = |pads: &mut Pads, action| pads.act(number, action, &mut Copied::new());
     act(&mut pads, Action::Go(aspis_pad::edit::Motion::Left));
+    act(&mut pads, Action::Complete);
     assert_eq!(pads.complete(SHELL, next, 0..0, "x", 0), changed);
     let seen = pads.input(SHELL).unwrap().0;
     act(&mut pads, Action::IntoTranscript);

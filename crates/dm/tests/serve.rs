@@ -420,6 +420,13 @@ impl<const BUF: usize> Holder<BUF> {
         Ok(reply.pad.map(|p| (p.number, p.closed, p.stops, p.tabs)))
     }
 
+    /// Its columns and rows.
+    fn size(&mut self) -> (u32, u32) {
+        let req = methods::state::Request { unknown_: u() };
+        let pad = self.of.state(&NOW, req).map_err(says).unwrap().pad.unwrap();
+        (pad.columns, pad.rows)
+    }
+
     fn write(&mut self, entries: &[types::Entry<'_>]) -> Result<u64, String> {
         let req = methods::write::Request {
             entries: Seq::Slice(entries),
@@ -623,6 +630,9 @@ fn a_shell_from_end_to_end() {
     let pad = p.create(For::Shell);
     assert!(hears(&s));
     assert_eq!(s.state(), Ok(Some((pad, false, 0, 0))));
+    // The rows of the transcript, and that of the input line.
+    let size = (SIZE.columns as u32, SIZE.rows as u32 + 1);
+    assert_eq!(s.size(), size);
     s.prompt(b"$ ").unwrap();
     s.title(b"work\x1b").unwrap();
     let title = |p: &Place| p.dm(|p| p.pads.get(pad).unwrap().title().to_owned());
@@ -691,6 +701,9 @@ fn a_shell_from_end_to_end() {
     assert_eq!(s.complete(number, 3, 5, "/"), Err("input_changed".into()));
     let (number, text, _) = s.input().unwrap();
     assert_eq!(text, "ld /realm/");
+    // One for each Tab.
+    assert_eq!(s.complete(number, 0, 0, "x"), Err("input_changed".into()));
+    p.dm(|p| p.pads.act(pad, Action::Complete, &mut Copied::new()));
     assert_eq!(s.complete(number, 3, 99, "/"), Err("bad_completion".into()));
 
     // The keys themselves.
@@ -955,6 +968,31 @@ fn two_threads_have_one_run() {
     assert_eq!(second.state(), Ok(Some((pad, false, 0, 0))));
 }
 
+/// A shell without a pad has no part in the login that there is now, so it
+/// doesn't end it.
+#[test]
+fn a_shell_of_an_earlier_login_ends_no_later_one() {
+    let mut p = Place::new();
+    let (_one, mut old, _) = shell(&mut p, 1);
+    p.dm(PadServer::log_out);
+    assert_eq!(old.log_out(), Err("closed".into()));
+    // The next login, with a shell and a pad of its own.
+    p.dm(|p| p.errands.log_in());
+    let (_two, mut new, pad) = shell(&mut p, 2);
+    assert_eq!(old.write(&[plain(b"x")]), Err("closed".into()));
+    assert_eq!(old.log_out(), Err("closed".into()));
+    // One that waits for its first pad.
+    let third = p.program(3, ALL);
+    let mut third: Holder = Holder::new(&third);
+    assert_eq!(third.log_out(), Err("no_pad".into()));
+    assert!(p.dm(|p| p.errands.is_logged_in()));
+    assert_eq!(new.state(), Ok(Some((pad, false, 0, 0))));
+    // Its own window was closed.
+    p.dm(|p| p.pads.close(pad));
+    assert_eq!(new.log_out(), Err("closed".into()));
+    assert!(p.dm(|p| p.errands.is_logged_in()));
+}
+
 /// The answer comes first. Then nothing of the login is left.
 #[test]
 fn a_logout_leaves_nothing() {
@@ -970,7 +1008,7 @@ fn a_logout_leaves_nothing() {
     assert_eq!(s.log_out(), Ok(()));
     assert_eq!(s.state(), Ok(Some((pad, true, 0, 0))));
     assert_eq!(s.write(&[plain(b"x")]), Err("closed".into()));
-    assert_eq!(s.log_out(), Err("nobody_is_logged_in".into()));
+    assert_eq!(s.log_out(), Err("closed".into()));
     p.dm(|p| assert_eq!((p.pads.iter().len(), p.pads.memory()), (0, 0)));
     while let Some(job) = p.work(Ok(0)) {
         assert!(matches!(job, What::Close(_)));

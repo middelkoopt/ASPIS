@@ -24,6 +24,7 @@ use aspis_pad::{
     clean::MARKED,
     copied::Copied,
     limits as text,
+    pad::Done,
     taste::Action,
     transcript::{Kind, Span, Who},
     view::Size,
@@ -54,6 +55,9 @@ struct Plain {
     held: bool,
     mode: Mode,
     change: Option<(u64, String)>,
+    /// The input line when somebody pressed Tab for this run, until that was
+    /// used.
+    tab: Option<String>,
     /// Octets that were written, and times when it was drawn.
     written: Vec<(u64, u64)>,
     drawn: VecDeque<u64>,
@@ -228,6 +232,7 @@ impl World {
         assert!(count <= 1);
         pad.program = None;
         pad.mode = Mode::Line;
+        pad.tab = None;
         pad.keys.clear();
         pad.given = 0;
         (pad.lost, pad.held) = (false, false);
@@ -316,6 +321,7 @@ impl World {
                     held: false,
                     mode: Mode::Line,
                     change: None,
+                    tab: None,
                     written: vec![],
                     drawn: VecDeque::new(),
                 });
@@ -440,10 +446,20 @@ impl World {
                     Action::Mark,
                 ];
                 let action = *rng.pick(&all);
-                let _ = self.pads.act(number, action, &mut self.copied);
+                self.press(nth, action);
             }
         }
         nth
+    }
+
+    /// A person's key. A Tab lets the program that is there complete the line.
+    fn press(&mut self, nth: usize, action: Action) {
+        let pad = &mut self.plain[nth];
+        let done = self.pads.act(pad.number, action, &mut self.copied);
+        if done == Some(Ok(Done::Complete)) && pad.program.is_some() {
+            let text = self.pads.get(pad.number).unwrap().text();
+            pad.tab = Some(text.input().unwrap().edit().text().to_owned());
+        }
     }
 
     /// A program does something, or something that it may not.
@@ -469,6 +485,9 @@ impl World {
                 return;
             }
         };
+        if rng.one_in(4) {
+            self.press(pad, Action::Complete);
+        }
         let (pads, plain, p) = (&mut self.pads, &mut self.plain[pad], &mut self.programs[n]);
         match rng.below(12) {
             0..=2 => {
@@ -631,11 +650,16 @@ impl World {
             _ => {
                 let (number, line, cursor) = pads.input(by).unwrap();
                 assert!(line.is_char_boundary(cursor));
+                let line = line.to_owned();
                 let number = if rng.one_in(3) { number - 1 } else { number };
                 let (from, to) = (rng.below(12), rng.below(12));
                 let done = pads.complete(by, number, from..to, "done", 2);
                 reached.add(match done {
-                    Ok(()) => "completed",
+                    Ok(()) => {
+                        // Somebody asked for it, there, and once.
+                        assert_eq!(plain.tab.take(), Some(line));
+                        "completed"
+                    }
                     Err(Refusal::InputChanged) => "input changed",
                     Err(Refusal::BadCompletion) => "bad completion",
                     other => panic!("{other:?}"),
