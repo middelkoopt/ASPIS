@@ -13,15 +13,14 @@ use alloc::{string::String, vec::Vec};
 use aspis_interfaces::aspis::{
     base::v1 as base,
     collection::v1::{self as collection, types::MemberKind},
-    directory::v1::{self as directory, methods, types},
+    directory::v1::{self as directory, methods},
 };
 use aspis_names::{
-    client::{Failed, at_link, refused},
-    name::is_entry_name,
-    resolve::{Answer, End, Error},
+    client::Failed,
+    resolve::{End, Error},
 };
 use aspis_object_id::ObjectId;
-use aspis_session::{Kernel, Session, Until};
+use aspis_session::{Kernel, Until};
 use aspis_words::{
     ending::Why,
     pipe::{Field, Record},
@@ -34,7 +33,7 @@ use idl_rt::{
 
 use super::terms::{self, MEMBER_KIND};
 use crate::{
-    path::{Found, Names, at_a_directory, copy, failed, joined, split, whole},
+    path::{Found, Names, at_a_directory, comes_after, copy, failed, joined, split, whole},
     run::{Halt, Run, said, warned},
     sentences::{MISTAKE, NO_LINK, NO_SENSE, NOT_DESCRIBED},
     text::add,
@@ -106,37 +105,8 @@ fn one<'r, 'a, K: Kernel, W: World<'a, K>>(
     }
 
     let caller = run.world().caller();
-    let opened = names.resolve(&path, until, |client, path, opts| {
-        let req = methods::open_collection::Request {
-            path: Bytes::Borrowed(path),
-            min_minor: 0,
-            unknown_: u(),
-        };
-        let mut got = client.open_collection(opts, req).map_err(refused)?;
-        let reply = got.reply;
-        let minor = reply.minor.unwrap_or(0);
-        let taken = reply
-            .session
-            .map(|session| got.caps.take_bound(session, &collection::META, 0, minor));
-        // Whatever came is a session from here on, and closes itself.
-        let session = match taken {
-            None => None,
-            Some(Ok((cap, minor))) => Some(Session::<K>::new(&caller, cap, minor)),
-            Some(Err(short)) => {
-                drop(short.cap.map(|cap| Session::<K>::new(&caller, cap, 0)));
-                return Err(Failed::Session);
-            }
-        };
-        Ok(match reply.result {
-            types::Opened::Directory(_) => (Answer::Directory, session),
-            types::Opened::Link(link) => (at_link(link)?, None),
-            _ => (Answer::Elsewhere, None),
-        })
-    });
-    let channel = opened.map_err(|e| failed(run, e))?;
-    let mut channel = channel.ok_or_else(|| failed(run, Failed::Session))?;
-    channel.set_auto_retries(0);
-    let mut list = collection::Client { channel };
+    let mut list = names.list(&caller, &path, until);
+    let list = list.as_mut().map_err(|e| failed(run, *e))?;
 
     if !in_front {
         run.entries_of(typed);
@@ -188,12 +158,6 @@ fn one<'r, 'a, K: Kernel, W: World<'a, K>>(
             _ => return Ok(()),
         }
     }
-}
-
-/// Whether a server may give this name after that one. An answer with any other
-/// is none: a path made of it would lead elsewhere, or the pages never end.
-fn comes_after(before: &[u8], name: &[u8]) -> bool {
-    is_entry_name(name) && name > before
 }
 
 fn is_link(kind: u8) -> bool {
@@ -449,25 +413,4 @@ fn is_nobody(key: &idl_rt::error::ErrorKey) -> bool {
         RpcError::NoSuchInterface(detail::NoSuchInterface { unknown_: u() }),
     ];
     all.iter().any(|e| e.key() == *key)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::comes_after;
-
-    #[test]
-    fn a_page_has_names_in_their_order_and_nothing_else() {
-        for (before, name) in [
-            (&b""[..], &b"a"[..]),
-            (b"a", b"b"),
-            (b"a", b"a\n"),
-            (b"\x7f", b"\xff"),
-        ] {
-            assert!(comes_after(before, name), "{name:?}");
-        }
-        for name in [&b""[..], b".", b"..", b"a/b", b"/", b"a\0", &[b'a'; 256]] {
-            assert!(!comes_after(b"", name), "{name:?}");
-        }
-        assert!(!comes_after(b"a", b"a") && !comes_after(b"b", b"a"));
-    }
 }

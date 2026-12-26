@@ -6,15 +6,16 @@
 
 use alloc::vec::Vec;
 
-use aspis_interfaces::aspis::directory::v1::{
-    self as directory, errors, methods, types, types::MemberKind,
+use aspis_interfaces::aspis::{
+    collection::v1 as collection,
+    directory::v1::{self as directory, errors, methods, types, types::MemberKind},
 };
 use aspis_names::{
     client::{Client, Failed, From, Namespace, at_link, refused},
     name::is_entry_name,
-    resolve::{Answer, End, Error},
+    resolve::{Answer, End, Error, Variables},
 };
-use aspis_session::{Kernel, Until};
+use aspis_session::{Caller, Kernel, Session, Until};
 use aspis_words::{NoMemory, ending::Failure};
 use idl_rt::{
     channel::CallOptions,
@@ -55,8 +56,54 @@ impl<'a, K: Kernel> Names<'a, K> {
     ) -> Result<Self, Halt> {
         let root = run.session(&directory::META, None, methods)?;
         let world = run.world();
-        let space = Namespace::given(&world.caller(), root, world.variables());
-        Ok(Names { space })
+        Ok(Names::over(&world.caller(), root, world.variables()))
+    }
+
+    /// Over a session of `/` that somebody has already.
+    pub fn over(caller: &Caller<'a, K>, root: Session<'a, K>, variables: Variables<'a>) -> Self {
+        Names {
+            space: Namespace::given(caller, root, variables),
+        }
+    }
+
+    /// The entries of the directory that a whole path names. The session never
+    /// sends a call again by itself.
+    pub fn list(
+        &mut self,
+        caller: &Caller<'a, K>,
+        path: &[u8],
+        until: Until,
+    ) -> Result<collection::Client<Session<'a, K>>, Failed> {
+        let channel = self.resolve(path, until, |client, path, opts| {
+            let req = methods::open_collection::Request {
+                path: Bytes::Borrowed(path),
+                min_minor: 0,
+                unknown_: Unknown::default(),
+            };
+            let mut got = client.open_collection(opts, req).map_err(refused)?;
+            let reply = got.reply;
+            let minor = reply.minor.unwrap_or(0);
+            let taken = reply
+                .session
+                .map(|session| got.caps.take_bound(session, &collection::META, 0, minor));
+            // Whatever came is a session from here on, and closes itself.
+            let session = match taken {
+                None => None,
+                Some(Ok((cap, minor))) => Some(Session::<K>::new(caller, cap, minor)),
+                Some(Err(short)) => {
+                    drop(short.cap.map(|cap| Session::<K>::new(caller, cap, 0)));
+                    return Err(Failed::Session);
+                }
+            };
+            Ok(match reply.result {
+                types::Opened::Directory(_) => (Answer::Directory, session),
+                types::Opened::Link(link) => (at_link(link)?, None),
+                _ => (Answer::Elsewhere, None),
+            })
+        })?;
+        let mut channel = channel.ok_or(Failed::Session)?;
+        channel.set_auto_retries(0);
+        Ok(collection::Client { channel })
     }
 
     /// What a whole path names. `follow` says whether a link at its end is
@@ -95,6 +142,29 @@ impl<'a, K: Kernel> Names<'a, K> {
         opened.client.channel.set_auto_retries(0);
         Ok(opened.client)
     }
+}
+
+/// The working directory that a typed path makes: the path of the directory that
+/// it leads to, with no link and no `..` in it. So `..` goes up from there, and
+/// what the path led through may change.
+pub fn directory<'a, K: Kernel, W: World<'a, K>>(
+    run: &mut Run<'_, 'a, K, W>,
+    typed: &[u8],
+) -> Result<Vec<u8>, Halt> {
+    let mut names = Names::new(run, &["walk"])?;
+    let path = whole(run.setting().directory, typed)?;
+    let until = run.until();
+    let found = names.space.resolve(&path, From::Table, true, until, walk);
+    match found.map_err(|e| failed(run, e))? {
+        (End::Directory, _, path) => Ok(copy(&path)?),
+        _ => Err(failed(run, Failed::Path(Error::NotADirectory))),
+    }
+}
+
+/// Whether a server may give this name after that one. An answer with any other
+/// is none: a path made of it would lead elsewhere, or the pages never end.
+pub fn comes_after(before: &[u8], name: &[u8]) -> bool {
+    is_entry_name(name) && name > before
 }
 
 type Entry = (u8, Option<Id>, Option<Vec<u8>>);
@@ -227,4 +297,25 @@ pub fn copy(octets: &[u8]) -> Result<Vec<u8>, NoMemory> {
     to.try_reserve_exact(octets.len())?;
     to.extend_from_slice(octets);
     Ok(to)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::comes_after;
+
+    #[test]
+    fn a_page_has_names_in_their_order_and_nothing_else() {
+        for (before, name) in [
+            (&b""[..], &b"a"[..]),
+            (b"a", b"b"),
+            (b"a", b"a\n"),
+            (b"\x7f", b"\xff"),
+        ] {
+            assert!(comes_after(before, name), "{name:?}");
+        }
+        for name in [&b""[..], b".", b"..", b"a/b", b"/", b"a\0", &[b'a'; 256]] {
+            assert!(!comes_after(b"", name), "{name:?}");
+        }
+        assert!(!comes_after(b"a", b"a") && !comes_after(b"b", b"a"));
+    }
 }

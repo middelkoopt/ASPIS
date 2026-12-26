@@ -11,6 +11,7 @@
 //! - `world`: what a command gets from whoever runs it.
 //! - `run`: the order in which a line runs, and how it ends.
 //! - `path`: paths as they were typed.
+//! - `find`: the names that a completion offers.
 //! - `commands`: the commands themselves.
 //! - `sentences`, `limits`: what they say, and what they wait and hold.
 
@@ -27,8 +28,9 @@
 extern crate alloc;
 
 pub mod commands;
+pub mod find;
 pub mod limits;
-mod path;
+pub mod path;
 pub mod run;
 pub mod sentences;
 mod text;
