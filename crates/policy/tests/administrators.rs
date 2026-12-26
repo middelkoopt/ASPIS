@@ -14,8 +14,8 @@ use aspis_policy::{
     limits::DEPENDS,
     records::Nothing,
     shipped::{
-        ADMINISTRATORS_ASK, ADMINISTRATORS_CHANGE, EXTERNAL_PRINCIPALS, Kept, NODES_CERTIFY,
-        SHIPPED, Same, Shipped, TOKEN_CEILING,
+        ADMINISTRATORS_ASK, ADMINISTRATORS_CHANGE, ADMINISTRATORS_OPERATE, EXTERNAL_PRINCIPALS,
+        Kept, NODES_CERTIFY, PEOPLE_LOOK, SHIPPED, Same, Shipped, TOKEN_CEILING,
     },
 };
 use aspis_tree::{
@@ -68,14 +68,16 @@ fn the_shipped_texts_are_known_again() {
             "external-principals",
             "administrators-ask",
             "administrators-change",
-            "nodes-certify"
+            "nodes-certify",
+            "administrators-operate",
+            "people-look"
         ]
     );
     // None of them may ever be taken away, but the one that lets nodes come
-    // back.
+    // back and the two about using a node.
     for shipped in SHIPPED {
         let kept = match shipped {
-            NODES_CERTIFY => Kept::Needed,
+            NODES_CERTIFY | ADMINISTRATORS_OPERATE | PEOPLE_LOOK => Kept::Needed,
             _ => Kept::Protected,
         };
         assert_eq!(shipped.kept, kept, "{}", shipped.name);
@@ -86,6 +88,8 @@ fn the_shipped_texts_are_known_again() {
         (ADMINISTRATORS_ASK, true),
         (ADMINISTRATORS_CHANGE, true),
         (NODES_CERTIFY, false),
+        (ADMINISTRATORS_OPERATE, true),
+        (PEOPLE_LOOK, false),
     ] {
         assert_eq!(Shipped::named(shipped.name), Some(shipped));
         let text = shipped.text(&admins());

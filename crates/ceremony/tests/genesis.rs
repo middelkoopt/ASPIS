@@ -10,10 +10,11 @@ mod common;
 use std::{collections::BTreeMap, path::Path as FilePath};
 
 use aspis_ceremony::genesis::{
-    ADMINISTRATORS_ASK, ADMINISTRATORS_CHANGE, EXTERNAL_PRINCIPALS, Error, FRAGMENTS, FileKind,
-    Genesis, MAX_CERTIFICATE, MAX_CHANGES, MAX_CRL, MAX_FILE_OCTETS, MAX_FILES, MAX_RECORDS,
-    NODES_CERTIFY, TOKEN_CEILING, administrators_ask, administrators_change, build,
-    external_principals, nodes_certify, profile, token_ceiling,
+    ADMINISTRATORS_ASK, ADMINISTRATORS_CHANGE, ADMINISTRATORS_OPERATE, EXTERNAL_PRINCIPALS, Error,
+    FRAGMENTS, FileKind, Genesis, MAX_CERTIFICATE, MAX_CHANGES, MAX_CRL, MAX_FILE_OCTETS,
+    MAX_FILES, MAX_RECORDS, NODES_CERTIFY, PEOPLE_LOOK, TOKEN_CEILING, administrators_ask,
+    administrators_change, administrators_operate, build, external_principals, nodes_certify,
+    people_look, profile, token_ceiling,
 };
 use aspis_crypto::hash::sha3_256;
 use aspis_object_id::{ObjectId, well_known};
@@ -131,8 +132,8 @@ fn a_whole_genesis_with_real_keys() {
     let made = Made::new(REALM);
     let genesis = build(&made.material()).unwrap();
     let entries = entries(&genesis);
-    // 18 of its own, and one for each of the 51 schema fragments.
-    assert_eq!(entries.len(), 69);
+    // 20 of its own, and one for each of the 51 schema fragments.
+    assert_eq!(entries.len(), 71);
     assert!(entries.windows(2).all(|pair| pair[0].0 < pair[1].0));
     for (path, record) in &entries {
         record::check(path, record).unwrap();
@@ -209,6 +210,9 @@ fn the_records_are_the_plans() {
     assert_eq!(policy(ADMINISTRATORS_ASK), ask);
     let change = administrators_change(&ids.administrators);
     assert_eq!(policy(ADMINISTRATORS_CHANGE), change);
+    let operate = administrators_operate(&ids.administrators);
+    assert_eq!(policy(ADMINISTRATORS_OPERATE), operate);
+    assert_eq!(policy(PEOPLE_LOOK), people_look());
 
     for (issuer, principal, certificate, number) in [
         (ids.realm, ids.rpc_ca, &made.rpc_ca, profile::RPC_CA),
@@ -289,10 +293,10 @@ fn the_other_records_are_what_another_program_computes() {
         .collect();
     let octets = own.iter().map(|(_, record)| *record).collect::<Vec<_>>();
     let octets = octets.concat();
-    assert_eq!((own.len(), octets.len()), (18, 7_561));
-    let records = "74502d1db4363e56ceee8083035be7c5773e8b65678bc2b07b1f9a39132310a5";
+    assert_eq!((own.len(), octets.len()), (20, 8_904));
+    let records = "05b159a111046c2c3e2e83bb114cf162e62fcde89ec1547a2bb13f326651e944";
     assert_eq!(hex(&sha3_256(&octets)), records);
-    let top = "9a8c248f9a960f1dabd5c399ca7cbcd9e505ecf03e2dc6a1391bac01a2be008d";
+    let top = "8d283a55f7d93b4f2cb2eb170705b78bb784a97f9d928f6b29d9b4d9275ff7bd";
     assert_eq!(built(&own).to_string(), top);
 }
 
@@ -470,7 +474,7 @@ fn the_ceiling_is_adr_0085s() {
     assert!(record.contains(&plain(token_ceiling())), "rule 9's text");
 }
 
-/// The policies, word for word. The realm's first signed root grants what two
+/// The policies, word for word. The realm's first signed root grants what three
 /// of them say to every administrator, so a change of one must be made here
 /// too, by hand.
 #[test]
@@ -505,16 +509,44 @@ fn the_policies_grant_this_and_nothing_else() {
          when {{ principal.kind == \"node\" }};"
     );
     assert_eq!(plain(nodes_certify()), certify);
+    let on_a_node = |groups: &[&str]| -> String {
+        let one = |g: &&str| format!(", aspis::Action::\"aspis.node/1/@{g}\"");
+        let groups: String = groups.iter().map(one).collect();
+        format!(
+            "action in [aspis::Action::\"aspis.catalog/1/discover\"{groups}], \
+             resource is aspis::node )"
+        )
+    };
+    let all = ["time", "set_time", "network", "servers", "logs", "shutdown"];
+    let operate = format!(
+        "permit ( principal in aspis::group::\"{id}\", {};",
+        on_a_node(&all)
+    );
+    assert_eq!(plain(&administrators_operate(&id)), operate);
+    let look = format!(
+        "permit ( principal, {} when {{ principal.kind == \"person\" }};",
+        on_a_node(&["time", "network", "servers"])
+    );
+    assert_eq!(plain(people_look()), look);
 }
 
 #[test]
 fn only_an_object_id_is_put_into_a_policy() {
     let id = ids().administrators;
-    for text in [token_ceiling(), external_principals(), nodes_certify()] {
+    for text in [
+        token_ceiling(),
+        external_principals(),
+        nodes_certify(),
+        people_look(),
+    ] {
         assert!(!text.contains("{{") && !text.contains("::group"));
     }
     let quoted = format!("aspis::group::\"{id}\"");
-    for text in [administrators_ask(&id), administrators_change(&id)] {
+    for text in [
+        administrators_ask(&id),
+        administrators_change(&id),
+        administrators_operate(&id),
+    ] {
         assert!(!text.contains("{{"));
         assert_eq!(text.matches(&quoted).count(), 1);
     }

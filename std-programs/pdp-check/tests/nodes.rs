@@ -27,6 +27,14 @@ const ENROLL: &str = "aspis.ca/1/enroll";
 const RENEW: &str = "aspis.ca/1/renew";
 
 /// Every action, with each type of object that it is for.
+/// What every person may do with a node, by `people-look`.
+const LOOKS: [&str; 4] = [
+    "aspis.catalog/1/discover",
+    "aspis.node/1/network",
+    "aspis.node/1/servers",
+    "aspis.node/1/time",
+];
+
 fn every_question() -> BTreeSet<(String, String)> {
     let schema = shared::joined_by_cedar();
     let mut all = BTreeSet::new();
@@ -85,7 +93,7 @@ type Scopes<'a> = &'a dyn Fn(&str) -> Vec<String>;
 fn compare(
     realm: &mut Realm,
     token: Option<Scopes<'_>>,
-    want: impl Fn(PrincipalState, PrincipalKind, &str) -> bool,
+    want: impl Fn(PrincipalState, PrincipalKind, &str, &str) -> bool,
 ) -> usize {
     let questions = every_question();
     let mut permitted = 0;
@@ -119,7 +127,7 @@ fn compare(
             let text = text.unwrap();
             let asked = aspis_authzen::Asked { min_epoch: None };
             let answer = one(&aspis_authzen::decision(&text, &asked).unwrap(), EPOCH);
-            let yes = want(state, kind, action);
+            let yes = want(state, kind, action, of);
             assert_eq!(answer.is_some(), yes, "{state:?} {kind:?} {action} {of}");
             permitted += usize::from(yes);
             realm.clock.anew();
@@ -149,7 +157,7 @@ fn first_realm() -> Realm {
 #[test]
 fn nodes_get_their_certificates_and_nothing_else() {
     let mut realm = first_realm();
-    let want = |state, kind, action: &str| {
+    let want = |state, kind, action: &str, _: &str| {
         let may = matches!(
             (state, action),
             (PrincipalState::ACTIVE, ENROLL | RENEW) | (PrincipalState::ADMITTED, ENROLL)
@@ -159,20 +167,24 @@ fn nodes_get_their_certificates_and_nothing_else() {
     assert_eq!(compare(&mut realm, None, want), 3);
 }
 
-/// With a token that covers it, a node gets as far as without one. One that
-/// covers something else lets nobody through, though none at all would.
+/// With a token that covers it, a node gets as far as without one, and a person
+/// as far as `people-look` says. One that covers something else lets nobody
+/// through, though none at all would.
 #[test]
 fn a_token_opens_no_more() {
     let mut realm = first_realm();
     let covers = |action: &str| vec![action.to_string()];
-    let want = |state, kind, action: &str| {
-        kind == PrincipalKind::NODE
-            && matches!(action, ENROLL | RENEW)
-            && may_ask(state, kind, action)
+    let want = |state, kind, action: &str, of: &str| {
+        let permitted = match kind {
+            PrincipalKind::NODE => matches!(action, ENROLL | RENEW),
+            PrincipalKind::PERSON => of == "aspis.node" && LOOKS.contains(&action),
+            _ => false,
+        };
+        permitted && may_ask(state, kind, action)
     };
-    assert_eq!(compare(&mut realm, Some(&covers), want), 3);
+    assert_eq!(compare(&mut realm, Some(&covers), want), 3 + LOOKS.len());
     let other = |_: &str| vec!["org.example.box/1/look".to_string()];
-    assert_eq!(compare(&mut realm, Some(&other), |_, _, _| false), 0);
+    assert_eq!(compare(&mut realm, Some(&other), |_, _, _, _| false), 0);
 }
 
 /// Where the policies permit everything, `may_ask` alone says who gets
@@ -180,7 +192,9 @@ fn a_token_opens_no_more() {
 #[test]
 fn may_ask_is_what_the_decision_point_does() {
     let mut realm = Realm::new(&[("all", "permit (principal, action, resource);")]);
-    let permitted = compare(&mut realm, None, may_ask);
+    let permitted = compare(&mut realm, None, |state, kind, action, _| {
+        may_ask(state, kind, action)
+    });
     // Whoever is active and of a known kind, for everything, and one more.
     let questions = every_question();
     assert_eq!(permitted, 4 * questions.len() + 1);

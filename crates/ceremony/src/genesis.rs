@@ -64,6 +64,10 @@ pub const ADMINISTRATORS_ASK: &str = "administrators-ask";
 pub const ADMINISTRATORS_CHANGE: &str = "administrators-change";
 /// The name of the policy that lets nodes ask for their certificates.
 pub const NODES_CERTIFY: &str = "nodes-certify";
+/// The name of the policy that lets administrators operate the nodes.
+pub const ADMINISTRATORS_OPERATE: &str = "administrators-operate";
+/// The name of the policy that lets everybody see how a node does.
+pub const PEOPLE_LOOK: &str = "people-look";
 
 /// Where a policy's text names the administrators' group.
 const PLACEHOLDER: &str = "{{administrators}}";
@@ -83,6 +87,11 @@ pub const fn nodes_certify() -> &'static str {
     include_str!("../policies/nodes-certify.cedar")
 }
 
+/// [`PEOPLE_LOOK`]'s text.
+pub const fn people_look() -> &'static str {
+    include_str!("../policies/people-look.cedar")
+}
+
 /// [`ADMINISTRATORS_ASK`]'s text for this group.
 pub fn administrators_ask(administrators: &ObjectId) -> String {
     include_str!("../policies/administrators-ask.cedar")
@@ -92,6 +101,12 @@ pub fn administrators_ask(administrators: &ObjectId) -> String {
 /// [`ADMINISTRATORS_CHANGE`]'s text for this group.
 pub fn administrators_change(administrators: &ObjectId) -> String {
     include_str!("../policies/administrators-change.cedar")
+        .replace(PLACEHOLDER, &administrators.to_string())
+}
+
+/// [`ADMINISTRATORS_OPERATE`]'s text for this group.
+pub fn administrators_operate(administrators: &ObjectId) -> String {
+    include_str!("../policies/administrators-operate.cedar")
         .replace(PLACEHOLDER, &administrators.to_string())
 }
 
@@ -373,12 +388,15 @@ fn records(of: &Material<'_>) -> Result<Vec<(Path, Vec<u8>)>, Error> {
 
     let ask = administrators_ask(&ids.administrators);
     let change = administrators_change(&ids.administrators);
+    let operate = administrators_operate(&ids.administrators);
     for (name, text) in [
         (TOKEN_CEILING, token_ceiling()),
         (EXTERNAL_PRINCIPALS, external_principals()),
         (ADMINISTRATORS_ASK, ask.as_str()),
         (ADMINISTRATORS_CHANGE, change.as_str()),
         (NODES_CERTIFY, nodes_certify()),
+        (ADMINISTRATORS_OPERATE, operate.as_str()),
+        (PEOPLE_LOOK, people_look()),
     ] {
         let policy = StaticPolicy {
             name: Str::Borrowed(name),

@@ -54,6 +54,8 @@ POLICIES = (
     "administrators-ask",
     "administrators-change",
     "nodes-certify",
+    "administrators-operate",
+    "people-look",
 )
 
 

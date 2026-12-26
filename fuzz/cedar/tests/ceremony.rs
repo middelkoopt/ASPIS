@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The four policies that a new realm's tree holds, over exactly the schema
+//! The seven policies that a new realm's tree holds, over exactly the schema
 //! fragments that go into that tree (C35; ADR 0085, rules 5 and 9; ADR 0092,
 //! proposed, rule 11): Cedar's strict validation takes them without a word,
 //! and what they decide.
@@ -11,8 +11,8 @@ mod common;
 use std::{collections::BTreeSet, sync::LazyLock};
 
 use aspis_ceremony::genesis::{
-    FRAGMENTS, administrators_ask, administrators_change, external_principals, nodes_certify,
-    token_ceiling,
+    FRAGMENTS, administrators_ask, administrators_change, administrators_operate,
+    external_principals, nodes_certify, people_look, token_ceiling,
 };
 use aspis_object_id::ObjectId;
 use cedar_policy::{ActionConstraint, Decision, Entities, PolicySet, Schema};
@@ -26,6 +26,9 @@ const ASK: &str = include_str!("../../../crates/ceremony/policies/administrators
 const EXTERNAL: &str = include_str!("../../../crates/ceremony/policies/external-principals.cedar");
 const CHANGE: &str = include_str!("../../../crates/ceremony/policies/administrators-change.cedar");
 const CERTIFY: &str = include_str!("../../../crates/ceremony/policies/nodes-certify.cedar");
+const OPERATE: &str =
+    include_str!("../../../crates/ceremony/policies/administrators-operate.cedar");
+const LOOK: &str = include_str!("../../../crates/ceremony/policies/people-look.cedar");
 
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
     let texts: Vec<_> = FRAGMENTS
@@ -53,12 +56,21 @@ fn change_text() -> String {
     administrators_change(&group())
 }
 
+fn operate_text() -> String {
+    administrators_operate(&group())
+}
+
 /// All that a new realm has.
 fn first_tree() -> PolicySet {
-    let (ask, change) = (ask_text(), change_text());
-    let own = [token_ceiling(), external_principals(), nodes_certify()];
-    let set = valid(&SCHEMA, &format!("{}{ask}{change}", own.concat()));
-    assert_eq!(set.policies().count(), 5);
+    let (ask, change, operate) = (ask_text(), change_text(), operate_text());
+    let own = [
+        token_ceiling(),
+        external_principals(),
+        nodes_certify(),
+        people_look(),
+    ];
+    let set = valid(&SCHEMA, &format!("{}{ask}{change}{operate}", own.concat()));
+    assert_eq!(set.policies().count(), 7);
     set
 }
 
@@ -113,10 +125,20 @@ fn strict_validation_takes_every_policy() {
     assert_eq!(token_ceiling(), CEILING);
     assert_eq!(external_principals(), EXTERNAL);
     assert_eq!(nodes_certify(), CERTIFY);
+    assert_eq!(people_look(), LOOK);
     let whole = |text: &str| text.replace("{{administrators}}", &group().to_string());
     assert_eq!(ask_text(), whole(ASK));
     assert_eq!(change_text(), whole(CHANGE));
-    for text in [CEILING, EXTERNAL, CERTIFY, &ask_text(), &change_text()] {
+    assert_eq!(operate_text(), whole(OPERATE));
+    for text in [
+        CEILING,
+        EXTERNAL,
+        CERTIFY,
+        LOOK,
+        &ask_text(),
+        &change_text(),
+        &operate_text(),
+    ] {
         assert_eq!(valid(&SCHEMA, text).policies().count(), 1);
     }
     first_tree();
@@ -191,6 +213,34 @@ fn the_policies_have_this_scope_and_no_other() {
         "conditions": [{ "kind": "when", "body": is_node }],
     });
     assert_eq!(parsed(CERTIFY), certify);
+
+    let on_a_node = |groups: &[&str]| -> Value {
+        let groups = groups.iter().map(|g| action(&format!("aspis.node/1/@{g}")));
+        let all: Vec<_> = [action(DISCOVER)].into_iter().chain(groups).collect();
+        json!({ "op": "in", "entities": all })
+    };
+    let of_a_node = json!({ "op": "is", "entity_type": "aspis::node" });
+    let all = ["time", "set_time", "network", "servers", "logs", "shutdown"];
+    let operate = json!({
+        "effect": "permit",
+        "principal": { "op": "in", "entity": group },
+        "action": on_a_node(&all),
+        "resource": of_a_node,
+        "conditions": [],
+    });
+    assert_eq!(parsed(&operate_text()), operate);
+    let is_person = json!({ "==": {
+        "left": of(&json!({ "Var": "principal" }), "kind"),
+        "right": { "Value": "person" },
+    } });
+    let look = json!({
+        "effect": "permit",
+        "principal": { "op": "All" },
+        "action": on_a_node(&["time", "network", "servers"]),
+        "resource": of_a_node,
+        "conditions": [{ "kind": "when", "body": is_person }],
+    });
+    assert_eq!(parsed(LOOK), look);
 }
 
 /// Of all the actions in the tree's schema, the list covers discovery, the two
@@ -255,10 +305,14 @@ fn without_the_ceiling_a_decision_changes() {
 /// **What a new realm permits, whole:** every method that any type of object
 /// has, asked by each sort of principal, with a token that covers it, with one
 /// that doesn't, and with none. Nodes get through for their certificate, with
-/// no token, and nobody else does without one.
+/// no token, and nobody else does without one. Every person sees how a node
+/// does, and administrators operate it.
 #[test]
-fn administrators_ask_and_change_nodes_certify_and_nobody_else_does_anything() {
+fn administrators_change_and_operate_people_look_and_nodes_certify() {
     let p = first_tree();
+    let of_a_node = [
+        "clock", "logs", "network", "servers", "set_time", "shutdown", "time",
+    ];
     let administer = [
         "check",
         "put_policy",
@@ -280,11 +334,24 @@ fn administrators_ask_and_change_nodes_certify_and_nobody_else_does_anything() {
         on("aspis::pdp", "aspis.catalog/1", &["discover"]),
         on("aspis::policy", "aspis.policy/1", &administer),
         on("aspis::policy", "aspis.catalog/1", &["discover"]),
+        on("aspis::node", "aspis.catalog/1", &["discover"]),
+        on("aspis::node", "aspis.node/1", &of_a_node),
     ]
     .concat()
     .into_iter()
     .collect();
-    assert_eq!(want.len(), 16);
+    assert_eq!(want.len(), 24);
+    let look: BTreeSet<_> = [
+        on("aspis::node", "aspis.catalog/1", &["discover"]),
+        on(
+            "aspis::node",
+            "aspis.node/1",
+            &["network", "servers", "time"],
+        ),
+    ]
+    .concat()
+    .into_iter()
+    .collect();
     let certify: BTreeSet<_> = on("aspis::ca", "aspis.ca/1", &["enroll", "renew"])
         .into_iter()
         .collect();
@@ -327,6 +394,7 @@ fn administrators_ask_and_change_nodes_certify_and_nobody_else_does_anything() {
         }
         match who {
             "admin" => assert_eq!(permitted, want),
+            "eve" => assert_eq!(permitted, look),
             "node" => assert_eq!(permitted, certify),
             _ => assert!(permitted.is_empty(), "{who}: {permitted:?}"),
         }
@@ -336,8 +404,8 @@ fn administrators_ask_and_change_nodes_certify_and_nobody_else_does_anything() {
         }
     }
     // `pass_on` is for whoever holds a grant, and the CA for nodes. The
-    // registry has bind grants, and a directory, the realm's people and its
-    // nodes are for nobody yet. What the policy decision point says to managers besides
+    // registry has bind grants, and a directory and the realm's people are
+    // for nobody yet. What the policy decision point says to managers besides
     // its decisions is for those with a bind grant, whom no policy names. No
     // other type of object is there to ask about.
     let rest: Vec<_> = asked.difference(&want).cloned().collect();
@@ -361,15 +429,10 @@ fn administrators_ask_and_change_nodes_certify_and_nobody_else_does_anything() {
         "remove",
         "wait_points",
     ];
-    let of_a_node = [
-        "clock", "logs", "network", "servers", "set_time", "shutdown", "time",
-    ];
     let others = [
         on("aspis::ca", "aspis.ca/1", &["enroll", "renew"]),
         on("aspis::ca", "aspis.catalog/1", &["discover"]),
         on("aspis::directory", "aspis.catalog/1", &["discover"]),
-        on("aspis::node", "aspis.catalog/1", &["discover"]),
-        on("aspis::node", "aspis.node/1", &of_a_node),
         on("aspis::pdp", "aspis.pdp/1", &for_managers),
         on("aspis::people", "aspis.catalog/1", &["discover"]),
         on(

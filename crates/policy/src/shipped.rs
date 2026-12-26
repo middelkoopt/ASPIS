@@ -73,13 +73,31 @@ pub const NODES_CERTIFY: Shipped = Shipped {
     kept: Kept::Needed,
 };
 
+/// Lets administrators operate the realm's nodes (C39a). A realm that wants to
+/// share that out among others takes it away.
+pub const ADMINISTRATORS_OPERATE: Shipped = Shipped {
+    name: "administrators-operate",
+    text: include_str!("../../ceremony/policies/administrators-operate.cedar"),
+    kept: Kept::Needed,
+};
+
+/// Lets every person of the realm see how a node does (C39a). A realm whose
+/// people shouldn't takes it away.
+pub const PEOPLE_LOOK: Shipped = Shipped {
+    name: "people-look",
+    text: include_str!("../../ceremony/policies/people-look.cedar"),
+    kept: Kept::Needed,
+};
+
 /// All of them.
-pub const SHIPPED: [Shipped; 5] = [
+pub const SHIPPED: [Shipped; 7] = [
     TOKEN_CEILING,
     EXTERNAL_PRINCIPALS,
     ADMINISTRATORS_ASK,
     ADMINISTRATORS_CHANGE,
     NODES_CERTIFY,
+    ADMINISTRATORS_OPERATE,
+    PEOPLE_LOOK,
 ];
 
 /// What a text is that is the one that ships.

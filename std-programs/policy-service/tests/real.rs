@@ -647,8 +647,9 @@ fn locked_and_repaired(seed: u64, more: usize, group_is_revoked: bool) {
     let set = Asks::new(changes.iter().map(ask));
     let octets: usize = set.records().len();
     assert!(set.changes.len() <= 64 && octets <= 65_536);
-    // The new person, the forbid, and what more there is.
-    let new = if group_is_revoked { 3 } else { 0 };
+    // The new person, the forbid, and what more there is. A new group comes
+    // with the three shipped policies that name it.
+    let new = if group_is_revoked { 4 } else { 0 };
     assert_eq!(set.changes.len(), 2 + more + new);
     {
         let mut life = s.outside().life.0.borrow_mut();
