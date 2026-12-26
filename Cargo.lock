@@ -1439,6 +1439,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-test-dm"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-boot",
+ "aspis-call",
+ "aspis-dm",
+ "aspis-driver",
+ "aspis-interfaces",
+ "aspis-object-id",
+ "aspis-pad",
+ "aspis-rt",
+ "aspis-session",
+ "idl",
+ "idl-rt",
+]
+
+[[package]]
 name = "aspis-test-entry"
 version = "1.0.0-beta.1"
 dependencies = [

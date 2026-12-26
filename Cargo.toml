@@ -136,6 +136,7 @@ members = [
     "programs/display-svg",
     "programs/test-screen",
     "programs/shell",
+    "programs/test-dm",
     "programs/fuzz-root",
     "programs/fuzz-worker",
     "tools/atlas",
