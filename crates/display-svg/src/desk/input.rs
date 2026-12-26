@@ -165,7 +165,7 @@ impl<G: Copy + Eq> Desk<G> {
         }
     }
 
-    fn stirred(&mut self, by: By) {
+    pub(super) fn stirred(&mut self, by: By) {
         let pixel = |v: Fixed| v.div_euclid(PIXEL);
         let pointer = self.pointer.map(|(x, y)| (pixel(x), pixel(y)));
         self.out.push(ToStudio::Stirred { by, pointer });
@@ -189,6 +189,11 @@ impl<G: Copy + Eq> Desk<G> {
         if self.size.width > 0 && self.size.height > 0 {
             (p.x, p.y) = self.on_screen(p.x, p.y);
             let place = Some((p.x, p.y));
+            // Nobody reads it, and the sentence stands alone.
+            if self.gone.says.is_some() {
+                self.pointer = place;
+                return;
+            }
             if p.action == PointerAction::MOVED || self.pointer != place {
                 self.pointer = place;
                 self.stirred(By::Pointer);

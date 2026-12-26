@@ -32,6 +32,12 @@ pub const fn console(level: Level) -> Color {
     }
 }
 
+/// What a person reads when the window manager doesn't come back
+/// ([`GONE_AFTER`](crate::limits::GONE_AFTER)), alone on a black screen, in the
+/// console's letters. Nothing that anybody else wrote ever stands there.
+pub const GONE_SAYS: &str = "The window system has stopped. This node needs a restart.";
+pub const GONE_COLOR: Color = CONSOLE_TEXT;
+
 /// The arrow's field, in pixels, at every size of the screen. All of its picture
 /// is in it.
 pub const ARROW_WIDTH: u32 = 10;

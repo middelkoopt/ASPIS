@@ -8,6 +8,7 @@
 //! It never touches a document, and nothing that it does grows with one, so a
 //! key never waits for a drawing.
 
+mod gone;
 mod input;
 mod mode;
 mod reading;
@@ -33,6 +34,8 @@ use crate::{
     rate::Meter,
     refusal::{NotDone, Refusal, TooMany},
 };
+
+use gone::Gone;
 
 pub use input::Point;
 pub use mode::Mode;
@@ -236,6 +239,7 @@ pub struct Desk<G> {
     streams: u64,
     /// Whose readers are to be woken.
     rings: [bool; SURFACES + 1],
+    gone: Gone,
 }
 
 impl<G: Copy + Eq> Default for Desk<G> {
@@ -274,6 +278,7 @@ impl<G: Copy + Eq> Desk<G> {
             tickets: 0,
             streams: 0,
             rings: [false; SURFACES + 1],
+            gone: Gone::default(),
         }
     }
 
@@ -333,6 +338,7 @@ impl<G: Copy + Eq> Desk<G> {
             Some(_) => self.end_manager(),
             None => {}
         }
+        self.is_back();
         self.manager = Some(by);
         self.newest = by.session;
         // `open` answers with the size as it is now.
@@ -720,12 +726,15 @@ impl<G: Copy + Eq> Desk<G> {
         self.out.close(number);
     }
 
-    /// Ends all surfaces for which this holds, but for the console, which is
-    /// the server's own.
+    /// Ends all surfaces for which this holds, but for the server's own: the
+    /// console, and what it says when the window manager is gone.
     fn end_which(&mut self, why: Option<End>, which: impl Fn(u64) -> bool) {
         let next = |desk: &Self| {
             desk.places.iter().position(|p| match p {
-                Place::Live { surface, live } => live.kind != Kind::Console && which(*surface),
+                Place::Live { surface, live } => {
+                    let is_own = desk.gone.says.is_some_and(|(s, _)| s == *surface);
+                    live.kind != Kind::Console && !is_own && which(*surface)
+                }
                 _ => false,
             })
         };
@@ -744,6 +753,7 @@ impl<G: Copy + Eq> Desk<G> {
         self.go_dark(Mode::Locked);
         self.end_which(Some(End::WINDOW_MANAGER), |_| true);
         self.manager = None;
+        self.gone.had = true;
         self.chords.clear();
         self.layout = Layout::US;
         self.events = Queue::at_start();

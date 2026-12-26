@@ -473,10 +473,16 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
     let mut meter = crate::meter::Meter::new(p);
     let mut buf = [0; MAX_INLINE];
     let mut full = false;
+    // When the sentence is due that stands for a window manager which doesn't
+    // come back.
+    let mut alone = None;
     loop {
         let again = full.then(|| now().saturating_add(AGAIN_NS));
         let due = program.next();
-        let until = [again, console.next, due].into_iter().flatten().min();
+        let until = [again, console.next, due, alone]
+            .into_iter()
+            .flatten()
+            .min();
         let until = until.map(|ns| p.caller.timing.counts(ns));
         let turn = server.turn_until(&mut program, &mut buf, until);
         #[cfg(aspis_test_build)]
@@ -515,6 +521,8 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
         if rung || console.next.is_some_and(|at| at <= now()) {
             console.turn(program.screen.desk, &log);
         }
+
+        alone = program.screen.desk.alone(now());
 
         let mut told = false;
         while to_drawing.has_room()

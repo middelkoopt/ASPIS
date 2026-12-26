@@ -110,5 +110,9 @@ name = "console"
 path = "tests/console.rs"
 
 [[test]]
+name = "gone"
+path = "tests/gone.rs"
+
+[[test]]
 name = "arrow"
 path = "tests/arrow.rs"

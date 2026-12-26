@@ -198,6 +198,11 @@ const _: () = assert!(
 /// Nanoseconds in a second, which is how time is counted here.
 pub const SECOND: u64 = 1_000_000_000;
 
+/// How long the desk waits for the window manager to come back before it says
+/// that it doesn't. A new run that the root server starts opens the screen long
+/// before, also on a slow host.
+pub const GONE_AFTER: u64 = 30 * SECOND;
+
 /// How often something may be done, for each surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rate {
