@@ -1173,6 +1173,27 @@ fn a_revert_that_is_owed_for_long() {
     run.is_stored(&w, "in the end");
 }
 
+/// A server that does more in a turn gives its changes less time.
+#[test]
+fn a_shorter_change() {
+    let (w, mut run) = sampled();
+    run.kept = run.kept.changes_within_ms(35_000);
+    let [d, e] = run.ends();
+    run.plan.from(1, Happens::Before(60_000));
+    for change in 0..3 {
+        let from = w.node.now();
+        let r = match change {
+            0 => run.with().rename(d, b"f", b"e/g"),
+            _ => run.with().link(e, b"new", &object(5)),
+        };
+        assert_eq!(r, Err(Refused::NotReady));
+        assert_eq!(w.node.now() - from, 35_000, "{change}");
+    }
+    run.plan.end();
+    run.with().link(e, b"new", &object(5)).unwrap();
+    run.is_stored(&w, "in the end");
+}
+
 /// A client in a hurry, whose request has passed its deadline long before
 /// storage has done what it was asked, leaves no commit unknown.
 #[test]

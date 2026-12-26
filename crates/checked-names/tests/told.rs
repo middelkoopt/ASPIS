@@ -14,10 +14,13 @@ use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 use aspis_authzen::TreeKey;
 use aspis_call::limits::Timing;
-use aspis_checked_names::{DIRECTORY, Told};
+use aspis_checked_names::{
+    DIRECTORY, Told,
+    limits::{CHANGE, SLICE, TELL},
+};
 use aspis_enforce::{
     Away, Fates, Heard, Newest, Pdp, Placer, Realm,
-    limits::{AGAIN, LISTEN, LONGEST_PAUSE, SECOND},
+    limits::{AGAIN, CALL, LISTEN, LONGEST_PAUSE, SECOND},
 };
 use aspis_names::server::{Follow, Stored};
 use aspis_object_id::ObjectId;
@@ -106,6 +109,7 @@ struct Desk {
 impl Desk {
     fn call(
         &mut self,
+        within: u64,
         what: String,
         run: impl FnOnce(&mut Town) -> Result<(), Away>,
     ) -> Result<(), Away> {
@@ -114,7 +118,13 @@ impl Desk {
             return Err(Away::Gone);
         }
         town.calls.push(what);
-        self.node.pass(town.cost);
+        // Whoever has waited long enough hears nothing of what is done after.
+        let within = T.counts(within);
+        self.node.pass(town.cost.min(within));
+        if town.cost > within {
+            run(town)?;
+            return Err(Away::Gone);
+        }
         let fails = town.fails.pop().flatten();
         if let Some(Fails::Before(away)) = fails {
             return Err(away);
@@ -128,13 +138,14 @@ impl Desk {
 
     fn says(
         &mut self,
+        within: u64,
         what: String,
         say: impl FnOnce(
             &mut parents::Told,
             &aspis_policy::roles::Role<'_>,
         ) -> Result<(), parents::NotPlaced>,
     ) -> Result<(), Away> {
-        self.call(what, |town| {
+        self.call(within, what, |town| {
             let roles = SHIPPED;
             let role = roles.get(Some(NAME_SERVICE)).unwrap();
             // The table is empty between a beginning and the first word.
@@ -143,7 +154,7 @@ impl Desk {
     }
 
     fn asks(&mut self, what: &str) -> Result<(), Away> {
-        self.call(what.into(), |town| {
+        self.call(CALL, what.into(), |town| {
             assert!(town.is_true(), "{what}: {:?}", town.calls);
             town.questions += 1;
             Ok(())
@@ -190,29 +201,35 @@ impl Pdp for Desk {
 }
 
 impl Placer for Desk {
-    fn begin_again(&mut self) -> Result<(), Away> {
-        self.says("begin_again".into(), |t, role| t.begin(role))
+    fn begin_again(&mut self, within: u64) -> Result<(), Away> {
+        self.says(within, "begin_again".into(), |t, role| t.begin(role))
     }
 
-    fn place(&mut self, d: &ObjectId, kind: &str, parent: Option<&ObjectId>) -> Result<(), Away> {
+    fn place(
+        &mut self,
+        d: &ObjectId,
+        kind: &str,
+        parent: Option<&ObjectId>,
+        within: u64,
+    ) -> Result<(), Away> {
         let [n, ..] = *d.as_octets();
         let above = parent.map(|p| p.as_octets()[0]);
         let to = Directory {
             kind,
             parent: parent.copied(),
         };
-        self.says(format!("place {n} in {above:?}"), |t, role| {
+        self.says(within, format!("place {n} in {above:?}"), |t, role| {
             t.place(role, *d, &to)
         })
     }
 
-    fn remove(&mut self, d: &ObjectId) -> Result<(), Away> {
+    fn remove(&mut self, d: &ObjectId, within: u64) -> Result<(), Away> {
         let [n, ..] = *d.as_octets();
-        self.says(format!("remove {n}"), |t, role| t.remove(role, d))
+        self.says(within, format!("remove {n}"), |t, role| t.remove(role, d))
     }
 
-    fn done(&mut self) -> Result<(), Away> {
-        self.says("done".into(), |t, role| t.done(role))
+    fn done(&mut self, within: u64) -> Result<(), Away> {
+        self.says(within, "done".into(), |t, role| t.done(role))
     }
 }
 
@@ -272,7 +289,9 @@ impl World {
         for _ in 0..1_000 {
             let now = self.k.now();
             match self.told.due() {
-                Some(due) if due <= now => self.told.tend(now),
+                Some(due) if due <= now => {
+                    self.told.tend(now);
+                }
                 Some(due) if due < until => self.node.pass(due - now),
                 _ => return,
             }
@@ -362,30 +381,90 @@ fn whoever_changes_a_name_waits_for_nobody_that_is_away() {
     assert!(w.told.said().all);
 }
 
-/// Two directories that change places can't be said one after the other.
+/// Two directories that change places can't be said one after the other, so
+/// both are taken out first. All else stays as it is.
 #[test]
-fn more_than_one_change_is_said_anew() {
+fn two_that_change_places() {
     let w = World::new();
-    w.is(&[(1, None), (2, Some(1)), (3, Some(2))]);
+    w.is(&[(1, None), (2, Some(1)), (3, Some(2)), (4, Some(1))]);
     w.told.asks().connect().unwrap();
     // It has too much to do just then, for the first change alone.
     let busy = Fails::Before(Away::Overloaded(SECOND));
     w.town.borrow_mut().fails = vec![Some(busy)];
-    w.is(&[(1, None), (2, Some(1)), (3, Some(1))]);
+    w.is(&[(1, None), (2, Some(1)), (3, Some(1)), (4, Some(1))]);
     w.calls();
-    w.is(&[(1, None), (2, Some(3)), (3, Some(1))]);
+    w.is(&[(1, None), (2, Some(3)), (3, Some(1)), (4, Some(1))]);
     // Not at once again, or each change would wait for it.
     assert_eq!(w.calls(), s(&[]));
     w.told.asks().evaluations("").unwrap();
     let all = [
-        "begin_again",
-        "place 1 in None",
+        "remove 2",
+        "remove 3",
         "place 2 in Some(3)",
         "place 3 in Some(1)",
-        "done",
         "evaluations",
     ];
     assert_eq!(w.calls(), s(&all));
+}
+
+/// **A policy decision point that is slow keeps nobody from the name service.**
+/// Each call takes 4 s, since a hard question of somebody else's is always
+/// before it, and there are 64 directories. They are said a few at a time, with
+/// as much time for others in between, and no question is put before the last.
+#[test]
+fn a_slow_policy_decision_point_hears_a_little_at_a_time() {
+    let w = World::new();
+    let slow = T.counts(4 * SECOND);
+    w.town.borrow_mut().cost = slow;
+    let mut places: Vec<_> = (1..=64).map(|n| (n, (n > 1).then_some(1))).collect();
+    // Whoever changes something waits for no more than one short call.
+    let began = w.now();
+    w.told.asks().connect().unwrap();
+    w.is(&places);
+    assert!(w.now() - began <= T.counts(SLICE + CHANGE));
+    let mut away = 0;
+    let begins = w.now();
+    let mut turns = 0;
+    while !w.told.said().all {
+        let now = w.now();
+        let due = w.told.due().unwrap();
+        w.node.pass(due.saturating_sub(now));
+        let now = w.now();
+        if turns % 5 == 0 {
+            // A question, which is told to come again.
+            let refused = w.told.asks().evaluations("").map(drop);
+            assert!(matches!(refused, Err(Away::Overloaded(_))), "{refused:?}");
+        } else {
+            w.told.tend(now);
+        }
+        let took = w.now() - now;
+        assert!(took <= T.counts(TELL + CALL), "{took}");
+        away += took;
+        turns += 1;
+        if turns == 20 {
+            // A change meanwhile is no reason to begin anew, and isn't waited
+            // for, since it can't be said yet.
+            places[9].1 = Some(2);
+            let before = w.now();
+            w.is(&places);
+            assert_eq!(w.now(), before);
+        }
+        assert!(turns < 200);
+    }
+    assert!(w.town.borrow().is_true());
+    let calls = w.calls();
+    // The first beginning had no answer within a client's short time.
+    assert_eq!(calls.iter().filter(|c| *c == "begin_again").count(), 2);
+    assert!(calls.len() <= 70, "{}", calls.len());
+    // Others had at least half of the time.
+    assert!(2 * away <= w.now() - begins, "{away}");
+    // One change of one that is slow: one short call, whatever comes of it.
+    places[9].1 = Some(3);
+    let before = w.now();
+    w.is(&places);
+    assert!(w.now() - before <= T.counts(CHANGE));
+    w.tends(w.now() + T.counts(LONGEST_PAUSE + LISTEN) + slow);
+    assert!(w.town.borrow().is_true() && w.told.said().all);
 }
 
 /// A directory and all that is below it.

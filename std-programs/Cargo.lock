@@ -185,6 +185,7 @@ dependencies = [
  "aspis-interfaces",
  "aspis-manager",
  "aspis-object-id",
+ "aspis-random",
  "aspis-rt",
  "aspis-session",
  "aspis-startup-block",

@@ -25,7 +25,7 @@ use aspis_call::{
 use aspis_enforce::{
     Away, Heard, Newest, Node as _, Pdp, Placer,
     client::{BODY, Client, Clock, REQUEST, ROOM},
-    limits::{CONNECT, SECOND},
+    limits::{CALL, CONNECT, SECOND},
 };
 use aspis_interfaces::aspis::{
     bind::grants::v1::{self as grants, methods as minting},
@@ -627,13 +627,14 @@ fn a_manager_of_directories() {
     let id = |n: u8| ObjectId::from_octets([n; 32]);
     let w = World::new();
     let mut pdp = w.pdp_by(Client::placing);
-    assert_eq!(pdp.begin_again(), Err(Away::Gone));
+    assert_eq!(pdp.begin_again(CALL), Err(Away::Gone));
     pdp.connect().unwrap();
-    pdp.begin_again().unwrap();
-    pdp.place(&id(1), "aspis.directory", None).unwrap();
-    pdp.place(&id(2), "aspis.directory", Some(&id(1))).unwrap();
-    pdp.remove(&id(2)).unwrap();
-    pdp.done().unwrap();
+    pdp.begin_again(CALL).unwrap();
+    pdp.place(&id(1), "aspis.directory", None, CALL).unwrap();
+    pdp.place(&id(2), "aspis.directory", Some(&id(1)), CALL)
+        .unwrap();
+    pdp.remove(&id(2), CALL).unwrap();
+    pdp.done(CALL).unwrap();
     // It still decides and follows.
     assert_eq!(pdp.evaluations("0"), Ok("0"));
     pdp.newest().unwrap();
@@ -648,7 +649,7 @@ fn a_manager_of_directories() {
         "newest",
     ];
     assert_eq!(w.asked(), asked);
-    let refused = pdp.place(&id(3), "aspis.directory", Some(&id(3)));
+    let refused = pdp.place(&id(3), "aspis.directory", Some(&id(3)), CALL);
     assert_eq!(
         (refused, pdp.trouble()),
         (Err(Away::Refused), Some("not_placed"))
@@ -661,7 +662,10 @@ fn a_manager_of_directories() {
     let mut pdp = w.pdp();
     pdp.connect().unwrap();
     w.asked();
-    assert_eq!(pdp.place(&id(1), "aspis.directory", None), Err(Away::Gone));
+    assert_eq!(
+        pdp.place(&id(1), "aspis.directory", None, CALL),
+        Err(Away::Gone)
+    );
     assert_eq!(pdp.trouble(), Some("method_not_granted"));
     assert!(w.asked().is_empty());
 }

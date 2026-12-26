@@ -81,6 +81,8 @@ pub struct Counts {
     pub revoked: u64,
     pub denied: u64,
     pub no_room: u64,
+    /// Its person had more than one may have.
+    pub made_room: u64,
     pub unsigned: u64,
     pub late: u64,
     /// Another word was drawn, because the date had stepped back.
@@ -157,6 +159,8 @@ struct Row {
     expires: Option<u64>,
     /// It is over, and whether the server was told.
     over: Option<(SessionEnd, bool)>,
+    /// When it was opened or last used: [`Enforcer::uses`] then.
+    used: u64,
 }
 
 /// Its subject and its program are its first two tags.
@@ -251,6 +255,8 @@ pub struct Enforcer<N, P, T> {
     not_before: Option<(u64, Away)>,
     /// When an idle manager last looked at the eventcount.
     listened: u64,
+    /// Counts the uses of all sessions, for their order.
+    uses: u64,
     /// For the text of one question.
     room: Vec<u8>,
     counts: Counts,
@@ -354,6 +360,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
             coming: None,
             not_before: None,
             listened,
+            uses: 0,
             room: alloc::vec![0; aspis_authzen::MAX_TEXT],
             counts: Counts::default(),
         })
@@ -452,12 +459,17 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
         self.news.get_or_insert(now);
     }
 
-    /// Looks whether the eventcount advanced, and what the manager itself has
-    /// changed. That is no call.
-    fn listen(&mut self, now: u64) {
+    /// Takes what the manager itself has changed. That is no call.
+    fn take_changes(&mut self) {
         while let Some(object) = self.things.changed() {
             self.changed(&object);
         }
+    }
+
+    /// Looks whether the eventcount advanced, and what the manager itself has
+    /// changed. That is no call.
+    fn listen(&mut self, now: u64) {
+        self.take_changes();
         let heard = self.pdp.heard();
         if let (Some(heard), Some(tree)) = (heard, &self.tree)
             && heard.link == tree.heard.link
@@ -1096,8 +1108,39 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
             question: None,
             expires: None,
             over: None,
+            used: 0,
         });
         self.rows.len() - 1
+    }
+
+    /// This session is the last one that was used.
+    fn use_one(&mut self, i: usize) {
+        self.uses += 1;
+        self.rows[i].used = self.uses;
+    }
+
+    /// Ends the sessions that whoever has this login used longest ago, while
+    /// there are more of them than one may have
+    /// ([`Bounds::sessions_of_one`](crate::Bounds::sessions_of_one)). So nobody
+    /// takes the places of others by leaving sessions open.
+    fn make_room(&mut self, login: u64) {
+        let Some(subject) = self.logins.get(&login).map(Login::subject) else {
+            return;
+        };
+        loop {
+            let logins = &self.logins;
+            let is_theirs = |r: &Row| {
+                r.over.is_none() && logins.get(&r.login).is_some_and(|l| l.subject() == subject)
+            };
+            let mut theirs: Vec<_> = self.rows.iter_mut().filter(|r| is_theirs(r)).collect();
+            if theirs.len() <= self.config.bounds.sessions_of_one.max(1) {
+                return;
+            }
+            let Some(oldest) = theirs.iter_mut().min_by_key(|r| r.used) else {
+                return;
+            };
+            self.counts.made_room += u64::from(oldest.end(SessionEnd::EXPIRED));
+        }
     }
 
     fn renewed<C>(
@@ -1216,6 +1259,9 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
     /// Whether the next request on this session goes on
     /// ([`Authorizer::goes_on`]).
     fn may_go_on(&mut self, id: SessionId, session: &Session) -> GoesOn {
+        // Before each request, whoever's it is: a manager whose clients all come
+        // without tokens would note its changes forever.
+        self.take_changes();
         // The minter's sessions are its spawner's, and no bind gives one.
         if session.of == Of::Minter || self.trusted.contains(&id) {
             return GoesOn::Yes;
@@ -1319,6 +1365,9 @@ impl<N: Node, P: Pdp, T: Things> Authorizer for Enforcer<N, P, T> {
                 } else {
                     self.counts.no_room += u64::from(self.rows[i].end(SessionEnd::REVOKED));
                 }
+                self.use_one(i);
+                let login = self.rows[i].login;
+                self.make_room(login);
                 Some(ends)
             }
         }
@@ -1365,8 +1414,11 @@ impl<N: Node, P: Pdp, T: Things> Authorizer for Enforcer<N, P, T> {
             question: None,
             expires: None,
             over: from.over.map(|(why, _)| (why, false)),
+            used: 0,
         };
         self.rows.push(row);
+        self.use_one(self.rows.len() - 1);
+        self.make_room(login);
     }
 
     fn ended(&mut self, id: SessionId) {
@@ -1383,8 +1435,11 @@ impl<N: Node, P: Pdp, T: Things> Authorizer for Enforcer<N, P, T> {
     fn goes_on(&mut self, id: SessionId, session: &Session) -> GoesOn {
         let said = self.may_go_on(id, session);
         if said == GoesOn::Yes {
-            let login = self.row(id).map(|i| self.rows[i].login);
-            let login = login.and_then(|login| self.logins.get(&login));
+            let row = self.row(id);
+            if let Some(i) = row {
+                self.use_one(i);
+            }
+            let login = row.and_then(|i| self.logins.get(&self.rows[i].login));
             let subject = login.map(Login::subject);
             self.things.uses(subject.as_ref());
         }

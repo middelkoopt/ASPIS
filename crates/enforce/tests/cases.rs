@@ -153,6 +153,40 @@ fn a_grant_and_its_tokens() {
     assert_eq!(desk.bind(&ask(5)), refused);
 }
 
+/// **Nobody takes the places of others by leaving sessions open.** One more
+/// than one person may have ends the one that they used longest ago, whether a
+/// bind or a method made it, and nobody else's.
+#[test]
+fn one_person_has_a_few_sessions() {
+    let town = town();
+    let bounds = Bounds {
+        sessions: 8,
+        sessions_of_one: 3,
+        ..Bounds::DEFAULT
+    };
+    let mut desk = Desk::with(&town, bounds);
+    let ask = Ask::new(ANN, file(1));
+    let bob = desk.bind(&Ask::new(BOB, file(1))).unwrap();
+    let mut anns: Vec<_> = (0..3).map(|_| desk.bind(&ask).unwrap()).collect();
+    assert_eq!(desk.call(&anns[0]), GoesOn::Yes);
+    // The first was used after the second was opened.
+    anns.push(desk.bind(&ask).unwrap());
+    desk.idle(1);
+    let open = |desk: &Desk, all: &[_]| all.iter().map(|s| desk.is_open(s)).collect::<Vec<_>>();
+    assert_eq!(open(&desk, &anns), [true, false, true, true]);
+    anns.push(desk.issue(&anns[0], Object::Id(file(2).octets())).unwrap());
+    desk.idle(1);
+    assert_eq!(open(&desk, &anns), [true, false, false, true, true]);
+    for _ in 0..20 {
+        anns.push(desk.bind(&ask).unwrap());
+        desk.idle(1);
+    }
+    assert!(desk.bind(&Ask::new(CARL, file(1))).is_err());
+    assert_eq!(desk.call(&bob), GoesOn::Yes);
+    assert_eq!(desk.guard.sizes()[0], 4);
+    assert_eq!(desk.guard.counts().made_room, 22);
+}
+
 /// The manager hears whose request goes on, and of none that doesn't.
 #[test]
 fn a_manager_hears_who_uses_it() {

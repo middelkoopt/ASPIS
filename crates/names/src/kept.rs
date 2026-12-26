@@ -103,11 +103,15 @@ pub const OWED: usize = 3;
 /// How many sequence numbers a block has.
 pub const BLOCK: u32 = 64;
 
+/// Whether a change of so many milliseconds has time for all that it needs.
+pub const fn is_enough(change_ms: u64) -> bool {
+    COMMIT_MS + RANDOM_TRIES as u64 * RANDOM_MS < change_ms && QUESTION_MS < change_ms
+}
+
 const _: () = {
     assert!(2 * LONGEST_TURN_MS < LIVENESS_MS && LIVENESS_MS < WATCHDOG_MS);
     assert!(LONGEST_TURN_MS < READY_WITHIN_MS);
-    assert!(COMMIT_MS + RANDOM_TRIES as u64 * RANDOM_MS < CHANGE_MS);
-    assert!(QUESTION_MS < CHANGE_MS);
+    assert!(is_enough(CHANGE_MS));
     assert!(BLOCK <= MAX_BLOCK);
     assert!(PAGE == PAGE_SIZE as usize && LISTED == MAX_LISTED as usize);
 };
@@ -255,6 +259,8 @@ pub struct Kept<S, N, R, K> {
     randoms: R,
     kernel: K,
     timing: Timing,
+    /// [`CHANGE_MS`], or less.
+    change_ms: u64,
     node: Option<Uuid>,
     block: Option<Block>,
     page: [u8; PAGE],
@@ -314,6 +320,7 @@ impl<S: Storage, N: Numbers, R: Randoms, K: Kernel> Kept<S, N, R, K> {
             randoms,
             kernel,
             timing,
+            change_ms: CHANGE_MS,
             node: None,
             block: None,
             page: [0; PAGE],
@@ -324,6 +331,15 @@ impl<S: Storage, N: Numbers, R: Randoms, K: Kernel> Kept<S, N, R, K> {
             untold: 0,
             happened: 0,
         }
+    }
+
+    /// The same, whose changes and pieces of the start take no longer than
+    /// this, for a server whose turn has something else in it. There has to be
+    /// time for a commit.
+    pub fn changes_within_ms(mut self, ms: u64) -> Self {
+        assert!(is_enough(ms) && ms <= CHANGE_MS, "a change of {ms} ms");
+        self.change_ms = ms;
+        self
     }
 
     /// What went wrong and wasn't told, for a line in the log. Each cause comes
@@ -420,7 +436,7 @@ impl<S: Storage, N: Numbers, R: Randoms, K: Kernel> Kept<S, N, R, K> {
 impl<S: Storage, N: Numbers, R: Randoms, K: Kernel> Backing for Kept<S, N, R, K> {
     fn begin(&mut self) -> Result<(), NotDone> {
         let now = self.kernel.now();
-        self.limit = now.saturating_add(self.counts(CHANGE_MS));
+        self.limit = now.saturating_add(self.counts(self.change_ms));
         self.has = None;
         self.lost = [None; OWED];
         self.settle()

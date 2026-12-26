@@ -27,9 +27,12 @@
 use alloc::{vec, vec::Vec};
 
 use aspis_call::limits::Table;
-use aspis_checked_names::{Checked, Here, Told};
+use aspis_checked_names::{
+    Checked, Here, Told,
+    limits::{BOUNDS, CHANGE_MS},
+};
 use aspis_driver::{Log, Process, say};
-use aspis_enforce::{Bounds, Node, client};
+use aspis_enforce::{Node, client};
 use aspis_names::services::Services;
 use aspis_object_id::well_known;
 use aspis_random::DRAW;
@@ -162,7 +165,7 @@ pub fn serve(p: &mut Process<'_, '_>) {
     server.long = Some(room);
     let runs: Vec<&str> = p.text(SERVICES).split(',').collect();
     let services = Services::new(timing, |name| runs.contains(&name));
-    let backing = kept::backing(p);
+    let backing = kept::backing(p).changes_within_ms(CHANGE_MS);
 
     let mut entropy =
         aspis_random::Service::new(p.caller, p.named(kept::ENTROPY), DRAW, "names", ());
@@ -182,7 +185,7 @@ pub fn serve(p: &mut Process<'_, '_>) {
     let here = Here {
         timing,
         node,
-        bounds: Bounds::DEFAULT,
+        bounds: BOUNDS,
     };
     let Some(check) = Checked::new(here, clock, &told) else {
         panic!("no word from the entropy service");

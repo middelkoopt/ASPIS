@@ -33,6 +33,10 @@
 //! - **If that fails, the change is answered all the same,** since it is stored.
 //!   Nothing is asked before it is made good: every question goes through here
 //!   and says first what is owed.
+//! - **It says a little at a time** ([`limits`]). One call may take a busy policy
+//!   decision point seconds, and there is one for each directory. So it stops
+//!   after a while, goes on another time where it was, and the server has as
+//!   much time for its clients in between.
 //! - It looks each second whether there is a new run of the policy decision
 //!   point, also while nobody has a session here: other managers' objects may
 //!   be in these directories.
@@ -48,7 +52,11 @@
 
 extern crate alloc;
 
-use alloc::{collections::BTreeMap, string::String, vec, vec::Vec};
+use alloc::{
+    collections::{BTreeMap, BTreeSet},
+    string::String,
+    vec,
+};
 use core::cell::RefCell;
 
 use aspis_authzen::{Attributes, Entity, Resource, TreeKey};
@@ -60,7 +68,7 @@ use aspis_call::{
 };
 use aspis_enforce::{
     Away, Bounds, Config, Counts, Enforcer, Fates, Heard, Newest, Node, Pdp, Placer, Realm, Things,
-    limits::{AGAIN, FOR_OTHERS, LISTEN, LONGEST_PAUSE},
+    limits::{AGAIN, CALL, FOR_OTHERS, LISTEN, LONGEST_PAUSE},
 };
 use aspis_interfaces::aspis::bind::v1::{methods::bind, types::Credentials};
 use aspis_names::{
@@ -78,6 +86,10 @@ use idl_rt::{
     view::Unknown,
 };
 
+pub mod limits;
+
+use limits::{CHANGE, SLICE, TELL};
+
 /// The object type that policies name.
 pub const DIRECTORY: &str = "aspis.directory";
 
@@ -88,21 +100,45 @@ struct Known {
     entries: Option<u32>,
 }
 
-/// Where each directory is, as the policy decision point has heard it.
-type Places = BTreeMap<ObjectId, Option<ObjectId>>;
+/// What was said on one session of the policy decision point's.
+struct OnSession {
+    /// The session's number.
+    link: u64,
+    /// Where each directory is, as it has heard. None for one of which nobody
+    /// knows what it heard last, since no answer came.
+    places: BTreeMap<ObjectId, Option<Option<ObjectId>>>,
+    /// It has heard of all of them once.
+    is_whole: bool,
+}
+
+/// What is said next.
+enum Next {
+    Remove(ObjectId),
+    Place(ObjectId, Option<ObjectId>),
+    Done,
+}
+
+/// Why not all was said that is owed.
+enum Halt {
+    /// It went well so far, and its time is over.
+    Time,
+    Away(Away),
+}
 
 struct Inner<P> {
     pdp: P,
     /// The directories. None until they are read.
     now: Option<BTreeMap<ObjectId, Known>>,
-    /// Of which something changed, for the sessions on them.
-    changed: Vec<ObjectId>,
-    /// What was said on the session with this number.
-    said: Option<(u64, Places)>,
+    /// Of which something changed, for the sessions on them. The enforcer takes
+    /// them before each request, whoever's it is, so there are never more than
+    /// one change has.
+    changed: BTreeSet<ObjectId>,
+    /// What the policy decision point has heard.
+    said: Option<OnSession>,
     /// It isn't all that there is to say.
     owes: bool,
     /// The count before which nothing is said without a question, after a
-    /// failure.
+    /// failure, or after a part of it.
     not_before: u64,
     /// When it last looked for a new run of the policy decision point.
     looked: u64,
@@ -115,6 +151,8 @@ pub struct Said {
     pub known: usize,
     /// It knows all there is to know.
     pub all: bool,
+    /// Directories whose sessions are still to be asked about again.
+    pub changed: usize,
 }
 
 /// The directories as others know them, and the policy decision point, which is
@@ -138,7 +176,7 @@ impl<K: Kernel, P: Pdp + Placer> Told<K, P> {
             inner: RefCell::new(Inner {
                 pdp,
                 now: None,
-                changed: Vec::new(),
+                changed: BTreeSet::new(),
                 said: None,
                 owes: true,
                 not_before: 0,
@@ -161,26 +199,36 @@ impl<K: Kernel, P: Pdp + Placer> Told<K, P> {
     pub fn said(&self) -> Said {
         let inner = self.inner.borrow();
         Said {
-            known: inner.said.as_ref().map_or(0, |(_, said)| said.len()),
+            known: inner.said.as_ref().map_or(0, |said| said.places.len()),
             all: inner.is_told(),
+            changed: inner.changed.len(),
         }
     }
 
-    /// Says what is owed, on a new session too, and rests after a failure for
-    /// as long as an [`Enforcer`] would.
-    fn make_good(&self, inner: &mut Inner<P>) {
+    /// The count so many nanoseconds after another.
+    fn after(&self, count: u64, nanoseconds: u64) -> u64 {
+        count.saturating_add(self.timing.counts(nanoseconds))
+    }
+
+    /// Says what is owed, on a new session too, for [`SLICE`], with `within` for
+    /// each call. Then it rests: after a failure for as long as an [`Enforcer`]
+    /// would, and otherwise for as long as it took.
+    fn make_good(&self, inner: &mut Inner<P>, within: u64) {
         let began = self.kernel.now();
         let connected = match inner.pdp.heard() {
             Some(_) => Ok(()),
-            None => inner.pdp.connect(),
+            None => inner.pdp.connect().map_err(Halt::Away),
         };
-        inner.not_before = match connected.and_then(|()| inner.tell()) {
+        let until = self.after(began, SLICE);
+        let halt = connected.and_then(|()| inner.tell(&self.kernel, until, within));
+        let now = self.kernel.now();
+        let took = self.timing.nanoseconds(now.saturating_sub(began));
+        inner.not_before = match halt {
             Ok(()) => 0,
-            Err(_) => {
-                let now = self.kernel.now();
-                let took = self.timing.nanoseconds(now.saturating_sub(began));
+            Err(Halt::Time) => self.after(now, took),
+            Err(Halt::Away(_)) => {
                 let rest = took.saturating_mul(FOR_OTHERS).clamp(AGAIN, LONGEST_PAUSE);
-                now.saturating_add(self.timing.counts(rest))
+                self.after(now, rest)
             }
         };
     }
@@ -193,98 +241,127 @@ impl<K: Kernel, P: Pdp + Placer> Told<K, P> {
         if !inner.is_told() {
             return Some(inner.not_before);
         }
-        Some(inner.looked.saturating_add(self.timing.counts(LISTEN)))
+        Some(self.after(inner.looked, LISTEN))
     }
 
-    /// Looks whether something is owed, and says it.
-    pub fn tend(&self, now: u64) {
+    /// Looks whether something is owed, and says it, or a part of it. False if
+    /// there was nothing to say yet.
+    pub fn tend(&self, now: u64) -> bool {
         let inner = &mut *self.inner.borrow_mut();
         inner.looked = now;
-        if inner.now.is_some() && !inner.is_told() && inner.not_before <= now {
-            self.make_good(inner);
+        let is_due = inner.now.is_some() && !inner.is_told() && inner.not_before <= now;
+        if is_due {
+            self.make_good(inner, CALL);
         }
+        is_due
     }
 }
 
 impl<P: Pdp + Placer> Inner<P> {
     fn is_told(&self) -> bool {
         let link = self.pdp.heard().map(|h| h.link);
-        !self.owes && link.is_some() && self.said.as_ref().map(|(link, _)| *link) == link
+        !self.owes && link.is_some() && self.said.as_ref().map(|said| said.link) == link
     }
 
-    /// Says what the policy decision point doesn't know yet.
-    fn tell(&mut self) -> Result<(), Away> {
-        if self.now.is_none() || self.is_told() {
+    /// Says what the policy decision point doesn't know yet. No call begins at
+    /// this count or later, and each has `within` nanoseconds.
+    ///
+    /// **What was said stays said,** so whoever goes on later does so from
+    /// there, whatever has changed meanwhile.
+    fn tell(&mut self, kernel: &impl Kernel, until: u64, within: u64) -> Result<(), Halt> {
+        if self.now.is_none() {
             return Ok(());
         }
-        let link = self.pdp.heard().ok_or(Away::Gone)?.link;
-        let done = match &self.said {
-            Some((on, _)) if *on == link => self.say_changes(),
-            _ => Ok(false),
-        };
-        match done {
-            Ok(true) => Ok(()),
-            // What it refuses may only be refused after what it has heard so
-            // far.
-            Ok(false) | Err(Away::Refused) => self.say_all(link),
-            Err(e) => {
-                // Nobody knows whether it has heard the last of them, and by
-                // the next time that may no longer be how things are.
-                self.said = None;
-                Err(e)
+        while !self.is_told() {
+            let link = self.pdp.heard().ok_or(Halt::Away(Away::Gone))?.link;
+            if self.said.as_ref().is_some_and(|said| said.link != link) {
+                (self.said, self.owes) = (None, true);
+            }
+            let next = self.next();
+            if self.said.is_some() && next.is_none() {
+                self.owes = false;
+                break;
+            }
+            if kernel.now() >= until {
+                return Err(Halt::Time);
+            }
+            let is_whole = self.said.as_ref().is_some_and(|said| said.is_whole);
+            match self.say(link, next, within) {
+                Ok(()) => {}
+                // What it refuses may only be refused after what it has heard
+                // so far.
+                Err(Away::Refused) => {
+                    (self.said, self.owes) = (None, true);
+                    if !is_whole {
+                        return Err(Halt::Away(Away::Refused));
+                    }
+                }
+                Err(away) => return Err(Halt::Away(away)),
             }
         }
-    }
-
-    fn say_all(&mut self, link: u64) -> Result<(), Away> {
-        self.said = None;
-        self.owes = true;
-        let places = self.places();
-        self.pdp.begin_again()?;
-        for (id, parent) in &places {
-            self.pdp.place(id, DIRECTORY, parent.as_ref())?;
-        }
-        self.pdp.done()?;
-        self.said = Some((link, places));
-        self.owes = false;
         Ok(())
     }
 
-    fn places(&self) -> Places {
-        let all = self.now.iter().flatten();
-        all.map(|(id, known)| (*id, known.parent)).collect()
+    /// The next thing to say, or None if all was said.
+    ///
+    /// **No order of them puts a directory into itself on the way.** One that
+    /// moved is said by one call if it is all that there is to say. Otherwise
+    /// each that moved is taken out first. Those that are left are where they
+    /// are, and so is each that comes after.
+    fn next(&self) -> Option<Next> {
+        let (Some(now), Some(said)) = (&self.now, &self.said) else {
+            return None;
+        };
+        let is_right = |id: &ObjectId, place: &Option<Option<ObjectId>>| {
+            now.get(id)
+                .is_some_and(|known| Some(known.parent) == *place)
+        };
+        let mut wrong = said.places.iter().filter(|(id, at)| !is_right(id, at));
+        let mut new = now.iter().filter(|(id, _)| !said.places.contains_key(id));
+        if let Some((id, _)) = wrong.next() {
+            let alone = wrong.next().is_none() && new.next().is_none();
+            return Some(match now.get(id).filter(|_| alone) {
+                Some(known) => Next::Place(*id, known.parent),
+                None => Next::Remove(*id),
+            });
+        }
+        if let Some((id, known)) = new.next() {
+            return Some(Next::Place(*id, known.parent));
+        }
+        (!said.is_whole).then_some(Next::Done)
     }
 
-    /// Says one change after the other. False if there is more to it than one
-    /// change can be, so that some order might put a directory into itself on
-    /// the way. Then everything is said anew.
-    fn say_changes(&mut self) -> Result<bool, Away> {
-        let places = self.places();
-        let Some((_, said)) = &mut self.said else {
-            return Ok(false);
+    /// Makes one call: this, or the beginning on a new session.
+    fn say(&mut self, link: u64, next: Option<Next>, within: u64) -> Result<(), Away> {
+        let (Some(said), Some(next)) = (&mut self.said, next) else {
+            self.pdp.begin_again(within)?;
+            self.said = Some(OnSession {
+                link,
+                places: BTreeMap::new(),
+                is_whole: false,
+            });
+            return Ok(());
         };
-        let has_moved = |(id, was): &(&ObjectId, &Option<ObjectId>)| {
-            places.get(*id).is_some_and(|parent| parent != *was)
-        };
-        let moved: Vec<_> = said.iter().filter(has_moved).map(|(id, _)| *id).collect();
-        let gone = said.keys().filter(|id| !places.contains_key(id));
-        let gone: Vec<_> = gone.copied().collect();
-        let new = places.keys().filter(|id| !said.contains_key(id));
-        let new: Vec<_> = new.copied().collect();
-        if !moved.is_empty() && moved.len() + gone.len() + new.len() > 1 {
-            return Ok(false);
+        match next {
+            Next::Remove(id) => {
+                let done = self.pdp.remove(&id, within);
+                match done {
+                    Ok(()) => said.places.remove(&id),
+                    Err(_) => said.places.insert(id, None),
+                };
+                done
+            }
+            Next::Place(id, parent) => {
+                let done = self.pdp.place(&id, DIRECTORY, parent.as_ref(), within);
+                said.places.insert(id, done.is_ok().then_some(parent));
+                done
+            }
+            Next::Done => {
+                self.pdp.done(within)?;
+                said.is_whole = true;
+                Ok(())
+            }
         }
-        for id in &gone {
-            self.pdp.remove(id)?;
-            said.remove(id);
-        }
-        for id in moved.iter().chain(&new) {
-            let parent = places.get(id).copied().flatten();
-            self.pdp.place(id, DIRECTORY, parent.as_ref())?;
-            said.insert(*id, parent);
-        }
-        self.owes = false;
-        Ok(true)
     }
 
     /// Takes the directories as they are now, and notes of which something
@@ -301,10 +378,10 @@ impl<P: Pdp + Placer> Inner<P> {
             // It, or anything above it.
             let mut above = core::iter::successors(Some(*id), parent).take(now.len() + 1);
             if now.get(id) != Some(before) || above.any(|id| has_moved(&id)) {
-                self.changed.push(*id);
+                self.changed.insert(*id);
             }
         }
-        let places = |all: &BTreeMap<ObjectId, Known>| -> Places {
+        let places = |all: &BTreeMap<ObjectId, Known>| -> BTreeMap<_, _> {
             all.iter().map(|(id, k)| (*id, k.parent)).collect()
         };
         self.owes |= places(&was) != places(now);
@@ -323,10 +400,11 @@ impl<K: Kernel, P: Pdp + Placer> Follow for Told<K, P> {
         let inner = &mut *self.inner.borrow_mut();
         inner.take(all.map(known).collect());
         // One that is away hears it with everything else, before the next
-        // question.
+        // question. One that is busy hears it a little later: whoever made the
+        // change doesn't wait for somebody else's hard question.
         let is_there = inner.pdp.heard().is_some();
         if is_there && !inner.is_told() && inner.not_before <= self.kernel.now() {
-            self.make_good(inner);
+            self.make_good(inner, CHANGE);
         }
     }
 }
@@ -343,12 +421,35 @@ impl<K, P> Clone for At<'_, K, P> {
 impl<K, P> Copy for At<'_, K, P> {}
 
 impl<K: Kernel, P: Pdp + Placer> At<'_, K, P> {
-    /// A question, once everything is said that is owed.
+    /// A question, once everything is said that is owed. If that takes longer
+    /// than [`TELL`] the question isn't put, and whoever asks comes again later.
     fn ask<T>(&self, ask: impl FnOnce(&mut Inner<P>) -> Result<T, Away>) -> Result<T, Away> {
         let inner = &mut *self.0.inner.borrow_mut();
-        inner.tell()?;
-        inner.not_before = 0;
+        self.tell(inner, self.0.kernel.now())?;
         ask(inner)
+    }
+
+    /// Says what is owed, in what is left of [`TELL`] since then.
+    fn tell(&self, inner: &mut Inner<P>, began: u64) -> Result<(), Away> {
+        if inner.is_told() || inner.now.is_none() {
+            return Ok(());
+        }
+        let told = self.0;
+        let until = told.after(began, TELL);
+        let halt = inner.tell(&told.kernel, until, CALL);
+        let now = told.kernel.now();
+        match halt {
+            Ok(()) if now < until => {
+                inner.not_before = 0;
+                Ok(())
+            }
+            Ok(()) | Err(Halt::Time) => {
+                let took = told.timing.nanoseconds(now.saturating_sub(began));
+                inner.not_before = told.after(now, took);
+                Err(Away::Overloaded(took))
+            }
+            Err(Halt::Away(away)) => Err(away),
+        }
     }
 }
 
@@ -366,8 +467,9 @@ impl<K: Kernel, P: Pdp + Placer> Pdp for Asks<'_, K, P> {
 
     fn connect(&mut self) -> Result<(), Away> {
         let inner = &mut *self.at.0.inner.borrow_mut();
+        let began = self.at.0.kernel.now();
         inner.pdp.connect()?;
-        inner.tell()
+        self.at.tell(inner, began)
     }
 
     fn newest(&mut self) -> Result<Newest, Away> {
@@ -446,7 +548,7 @@ impl<K: Kernel, P: Pdp + Placer> Things for At<'_, K, P> {
     }
 
     fn changed(&mut self) -> Option<ObjectId> {
-        self.0.inner.borrow_mut().changed.pop()
+        self.0.inner.borrow_mut().changed.pop_first()
     }
 }
 
@@ -589,10 +691,10 @@ impl<N: Node, K: Kernel, P: Pdp + Placer> Authorizer for Checked<'_, N, K, P> {
 
     fn tend(&mut self, now: u64) -> Option<(SessionId, SessionEnd)> {
         let is_due = |due: Option<u64>| due.is_some_and(|due| due <= now);
-        if is_due(self.told.due()) {
-            self.told.tend(now);
+        // Either may take a while, and the server's clients come between the two.
+        if is_due(self.told.due()) && self.told.tend(now) {
+            return None;
         }
-        // The first may have taken a while.
         is_due(self.check.due())
             .then(|| self.check.tend(now))
             .flatten()

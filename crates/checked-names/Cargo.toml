@@ -19,8 +19,9 @@ autotests = false
 workspace = true
 
 [dependencies]
-# The directories, their server, and what each grant's role means.
-aspis-names = { workspace = true, features = ["server"] }
+# The directories, their server and its limits, and what each grant's role
+# means.
+aspis-names = { workspace = true, features = ["kept", "server"] }
 # The check of tokens, and the policy decision point's client.
 aspis-enforce = { path = "../enforce" }
 # What the policy decision point hears of a directory.

@@ -22,19 +22,23 @@ use std::{
     rc::Rc,
 };
 
-use aspis_call::{MAX_INLINE, limits::Table};
-use aspis_checked_names::{Checked, Here, Told};
-use aspis_enforce::{Bounds, Node as TheNode, client, limits};
+use aspis_call::{MAX_INLINE, grants::Groups, limits::Table, server::Issue, session::Object};
+use aspis_checked_names::{
+    Checked, Here, Told,
+    limits::{BOUNDS, CHANGE},
+};
+use aspis_enforce::{Node as TheNode, client};
 use aspis_interfaces::aspis::{
     base::v1::{self as base, methods as describing},
     bind::grants::v1::{self as grants, methods as minting},
     collection::v1::{self as collection, methods as listing},
     directory::v1::{self as directory, methods as m, types as t},
+    lifecycle::v1::{self as lifecycle, methods::alive},
 };
 use aspis_names::{
     client::{Directory, Failed, From, Namespace, at_link, refused},
     resolve::{Answer, Error, Variables},
-    server::{Directories, LIMITS, Names, SERVED, TRUSTED_ROLE, WATCHED, turn},
+    server::{Directories, LIFECYCLE, LIMITS, Names, SERVED, TRUSTED_ROLE, WATCHED, turn},
     services::Services,
     start::{Authority, Start},
     testing::stored::Memory,
@@ -206,7 +210,7 @@ fn run(
     let here = Here {
         timing: T,
         node: founded::founder().unwrap(),
-        bounds: Bounds::DEFAULT,
+        bounds: BOUNDS,
     };
     let dated = Dated {
         k: k.clone(),
@@ -322,6 +326,30 @@ impl Service {
         to.delete(at);
         site.node.give((&by.kernel, cap), (to, at), Rights(15), 0);
         by.space.discard(&by.kernel, cap);
+    }
+}
+
+impl Service {
+    /// The session of `aspis.lifecycle` that the program gives the root server
+    /// at its start, and nobody else.
+    fn lifecycle(&self, site: &Site, root: &Caller<'static, Thread>) -> lifecycle::Client<Chan> {
+        let issue = Issue {
+            served: LIFECYCLE,
+            groups: Groups::All,
+            object: Object::Unnamed,
+            label: "root server",
+        };
+        let mut run = self.run.borrow_mut();
+        let (core, port) = run.names.split();
+        let payer = core.open_account().unwrap();
+        let made = core.issue(payer, issue, port).unwrap();
+        let to = root.space.alloc().unwrap();
+        let from = &self.caller.kernel;
+        site.node
+            .give((from, made.cap), (&root.kernel, to), Rights(15), 0);
+        lifecycle::Client {
+            channel: Session::new(root, to, lifecycle::MINOR),
+        }
     }
 }
 
@@ -800,10 +828,10 @@ fn a_trusted_server_needs_nobody() {
         };
         end(names.make_directory(&never(), req)).unwrap();
     }
-    // One call alone waited, for as long as any call of the policy decision
-    // point's may take: it found out that the other side is gone.
+    // One call alone waited, for as long as the word about a change may take:
+    // it found out that the other side is gone.
     let waited = place.now() - before;
-    assert_eq!(waited, limits::CALL / 1_000_000);
+    assert_eq!(waited, CHANGE / 1_000_000);
     // A path is one call, as ever.
     let req = m::rename::Request {
         from: Bytes::Borrowed(b"y"),
@@ -828,6 +856,67 @@ fn a_trusted_server_needs_nobody() {
     place.settle();
     let mut names = place.person(ADMINISTRATOR).unwrap();
     assert_eq!(place.lists(&mut names, "/x").unwrap(), ["y"]);
+}
+
+/// **The root server hears that the name service is alive,** whoever else asks
+/// it what: from the start on, while the policy decision point is away, and
+/// after a new tree. It ends the server otherwise.
+#[test]
+fn the_root_server_hears_that_it_is_alive() {
+    let mut place = Place::new(PEOPLED);
+    let mut root_server = place.service.lifecycle(&place.site, &place.root);
+    let mut is_alive = || {
+        let request = alive::Request { unknown_: u() };
+        end(root_server.alive(&never(), request)).map(drop)
+    };
+    assert_eq!(is_alive(), Ok(()));
+    let mut names = place.person(ADMINISTRATOR).unwrap();
+    assert_eq!(place.makes(&mut names, "/", "a"), Ok(()));
+    assert_eq!(is_alive(), Ok(()));
+    place.comes(DISMISSED);
+    assert_eq!(is_alive(), Ok(()));
+    place.site.die();
+    let before = place.now();
+    assert_eq!(is_alive(), Ok(()));
+    assert_eq!(place.now(), before);
+}
+
+/// **What changed is kept for no longer than until the next request.** On a
+/// node where nobody shows a token, a server that moves directories back and
+/// forth for days would otherwise fill the memory of the name service.
+#[test]
+fn what_changed_is_forgotten() {
+    let place = Place::new(PEOPLED);
+    let mut names = Dir {
+        channel: place.trusted().unwrap(),
+    };
+    for name in ["x", "y"] {
+        let name = Bytes::Borrowed(name.as_bytes());
+        let req = m::make_directory::Request {
+            name,
+            unknown_: u(),
+        };
+        place
+            .calls(|| end(names.make_directory(&never(), req.clone())).map(drop))
+            .unwrap();
+    }
+    let mut most = 0;
+    let mut from = "y".to_string();
+    for n in 0..5_000 {
+        let to = if n % 2 == 0 { "x/y" } else { "y" };
+        let req = m::rename::Request {
+            from: Bytes::Borrowed(from.as_bytes()),
+            to: Bytes::Borrowed(to.as_bytes()),
+            unknown_: u(),
+        };
+        place
+            .calls(|| end(names.rename(&never(), req.clone())).map(drop))
+            .unwrap();
+        from = to.into();
+        most = most.max(place.service.told.said().changed);
+    }
+    // The three that one move changes: where it was, where it is, and itself.
+    assert!((1..=3).contains(&most), "{most}");
 }
 
 /// The first tree, and a right of the guest's to look names up in one

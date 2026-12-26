@@ -73,6 +73,14 @@ pub struct Bounds {
     pub proofs_kept: usize,
     /// Sessions that were bound with tokens.
     pub sessions: usize,
+    /// Sessions of one person, or of a program that acts for itself, those that
+    /// its methods made among them. One more ends the one that was used longest
+    /// ago, and whoever had it binds again.
+    ///
+    /// Many people may share one grant, the one of the shell that they use, and
+    /// the call runtime bounds the sessions of a grant. So a manager sets this
+    /// well below that bound, or one of them can keep all others out.
+    pub sessions_of_one: usize,
     /// Different paths of the tree, 33 octets each, over all sessions.
     pub paths: usize,
     /// The paths of all sessions, each session's counted by itself, 4 octets
@@ -88,6 +96,7 @@ impl Bounds {
         proofs_of_one: 512,
         proofs_kept: 32,
         sessions: 256,
+        sessions_of_one: 64,
         paths: 4_096,
         tags: 32_768,
     };

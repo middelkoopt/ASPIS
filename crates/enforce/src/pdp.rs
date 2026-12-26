@@ -101,13 +101,17 @@ pub trait Pdp {
 /// of them is (`aspis.pdp/1`, the group `place`). A right on a directory holds
 /// for all that is below it, and only this way does it know what that is.
 ///
-/// Each method is one call, as those of [`Pdp`] are. **What was said counts for
-/// one run of the policy decision point.** So on another session
-/// ([`Heard::link`]) the manager says everything again, and asks nothing before
-/// it has: a directory that isn't known is denied.
+/// Each method is one call, as those of [`Pdp`] are, but that it ends within
+/// `within` nanoseconds: a manager says some of it while somebody waits. **What
+/// was said counts for one run of the policy decision point.** So on another
+/// session ([`Heard::link`]) the manager says everything again, and asks nothing
+/// before it has: a directory that isn't known is denied.
+///
+/// After a call without an answer nobody knows whether it was done. Each may be
+/// made again.
 pub trait Placer {
     /// Nothing that was said before counts any more.
-    fn begin_again(&mut self) -> Result<(), Away>;
+    fn begin_again(&mut self, within: u64) -> Result<(), Away>;
 
     /// This directory, whose type has this name, is in that one, or at the
     /// top. [`Away::Refused`] if it can't be there, or if there is no room for
@@ -117,13 +121,14 @@ pub trait Placer {
         directory: &ObjectId,
         kind: &str,
         parent: Option<&ObjectId>,
+        within: u64,
     ) -> Result<(), Away>;
 
     /// This directory is gone.
-    fn remove(&mut self, directory: &ObjectId) -> Result<(), Away>;
+    fn remove(&mut self, directory: &ObjectId, within: u64) -> Result<(), Away>;
 
     /// Everything was said.
-    fn done(&mut self) -> Result<(), Away>;
+    fn done(&mut self, within: u64) -> Result<(), Away>;
 }
 
 /// The node that the manager runs on.

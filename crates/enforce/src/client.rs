@@ -363,8 +363,8 @@ impl<K: Kernel> Pdp for Client<'_, K> {
 }
 
 impl<K: Kernel> Placer for Client<'_, K> {
-    fn begin_again(&mut self) -> Result<(), Away> {
-        self.call(|pdp, options, _| {
+    fn begin_again(&mut self, within: u64) -> Result<(), Away> {
+        self.call_until(self.after(within), |pdp, options, _| {
             let req = begin_again::Request {
                 unknown_: unknown(),
             };
@@ -378,8 +378,9 @@ impl<K: Kernel> Placer for Client<'_, K> {
         directory: &ObjectId,
         kind: &str,
         parent: Option<&ObjectId>,
+        within: u64,
     ) -> Result<(), Away> {
-        self.call(|pdp, options, _| {
+        self.call_until(self.after(within), |pdp, options, _| {
             let req = place::Request {
                 directory: directory.octets(),
                 kind: kind.into(),
@@ -391,8 +392,8 @@ impl<K: Kernel> Placer for Client<'_, K> {
         })
     }
 
-    fn remove(&mut self, directory: &ObjectId) -> Result<(), Away> {
-        self.call(|pdp, options, _| {
+    fn remove(&mut self, directory: &ObjectId, within: u64) -> Result<(), Away> {
+        self.call_until(self.after(within), |pdp, options, _| {
             let req = remove::Request {
                 directory: directory.octets(),
                 unknown_: unknown(),
@@ -402,8 +403,8 @@ impl<K: Kernel> Placer for Client<'_, K> {
         })
     }
 
-    fn done(&mut self) -> Result<(), Away> {
-        self.call(|pdp, options, _| {
+    fn done(&mut self, within: u64) -> Result<(), Away> {
+        self.call_until(self.after(within), |pdp, options, _| {
             let req = done::Request {
                 unknown_: unknown(),
             };
