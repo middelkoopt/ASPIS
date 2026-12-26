@@ -242,6 +242,16 @@ impl<'a, T> Seq<'a, T> {
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// The octets of a decoded sequence's elements, one after another without
+    /// their count, for a reader that takes them one at a time ([`Elem`]).
+    /// None for a sequence that wasn't decoded.
+    pub fn octets(&self) -> Option<&'a [u8]> {
+        match self {
+            Seq::Wire(w) => Some(w.raw),
+            _ => None,
+        }
+    }
 }
 
 impl<'a, T: Elem<'a> + Clone> Seq<'a, T> {
