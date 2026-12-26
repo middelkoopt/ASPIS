@@ -12,7 +12,7 @@ use core::array::from_fn;
 
 use aspis_call::{
     authorize::Objects,
-    limits::Served,
+    limits::{Bound, Limits, Served, Table},
     server::{Host, Service},
     session::Object,
     stream::BatchWriter,
@@ -56,6 +56,42 @@ pub static SERVED: [Served; 2] = [
     },
 ];
 const PEOPLE: u8 = 1;
+
+/// Its limits, for three grants. **Whoever serves these for a whole session of
+/// dm's needs so many sessions for one client:** dm keeps one for each set of
+/// groups that a command asks for, and hands a copy to each line that runs.
+pub const LIMITS: Limits = Limits {
+    slots: 128,
+    runtime_slots: 16,
+    grants: 3,
+    issued: 1,
+    badges: Bound { floor: 2, max: 24 },
+    held: Bound { floor: 0, max: 0 },
+    streams: Bound { floor: 0, max: 0 },
+    cells: Table {
+        total: 64,
+        floor: 2,
+        max: 32,
+    },
+    marks: Table {
+        total: 0,
+        floor: 0,
+        max: 0,
+    },
+    badges_per_session: 4,
+    cells_per_badge: 6,
+    marks_per_badge: 0,
+    streams_per_session: 0,
+    spilled_per_account: 0,
+    spare_replies: 0,
+    expiry_per_message: 4,
+};
+/// The runtime's tables for these: the grants, the accounts, and the badges and
+/// cells of all of them.
+pub const GRANTS: usize = LIMITS.grants as usize;
+pub const ACCOUNTS: usize = 1 + GRANTS + LIMITS.issued as usize;
+pub const BADGES: usize = ACCOUNTS * LIMITS.badges.max as usize;
+pub const CELLS: usize = LIMITS.cells.total as usize;
 
 /// 2026-12-24 14:02:11 UTC.
 pub const NOW: i64 = 1_798_120_931;

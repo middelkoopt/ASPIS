@@ -29,7 +29,7 @@ use aspis_interfaces::aspis::{
     node::v1::{self as node, types::State},
     people::v1 as people,
 };
-use aspis_names::{resolve::Variables, server::LIMITS};
+use aspis_names::resolve::Variables;
 use aspis_rt::slots::CSlot;
 use aspis_session::{
     Binder, Buffer, Caller, LongParts, NotBound, Parts, Server, Session, Stop, Until, Want,
@@ -47,24 +47,24 @@ use idl_rt::{
 
 use super::{
     place::{At, Dir, MOST, NOW, Place, Process, service, u},
-    stand_in::{self, SERVED, StandIn},
+    stand_in::{self, ACCOUNTS, BADGES, CELLS, GRANTS, LIMITS, SERVED, StandIn},
 };
 
 /// The person's grants.
-const NAMES: u64 = 1;
-const STAND_IN: u64 = 2;
-const SERVICE: u64 = 3;
+pub const NAMES: u64 = 1;
+pub const STAND_IN: u64 = 2;
+pub const SERVICE: u64 = 3;
 /// A grant of names that allows no interface of a directory.
-const NO_NAMES: u64 = 4;
+pub const NO_NAMES: u64 = 4;
 
 /// The octets of the longest answer of the two interfaces, `logs`' own, in whole
 /// pages, with its header. A real world has a session take such an answer too
 /// ([`Session::set_long`]).
-const LONG: usize = 9 * PAGE;
+pub const LONG: usize = 9 * PAGE;
 const PAGE: usize = 4_096;
 /// Buffers for such answers.
 const ANSWERS: Table = Table {
-    total: 10,
+    total: ACCOUNTS as u16,
     floor: 1,
     max: 1,
 };
@@ -83,7 +83,7 @@ pub enum Event {
     Paused(u64),
 }
 
-type StandServer = Server<'static, Thread, Bootstrap, 8, 10, 72, 20, 30, 0>;
+type StandServer = Server<'static, Thread, Bootstrap, GRANTS, ACCOUNTS, BADGES, 0, CELLS, 0>;
 
 pub struct Town {
     pub node: Node,
@@ -366,12 +366,19 @@ impl Town {
 
     /// A server that never answers again.
     pub fn silence(&self, names: bool) {
-        if names {
+        self.silencer(names)();
+    }
+
+    /// The same, for later.
+    pub fn silencer(&self, names: bool) -> impl Fn() + 'static {
+        let (k, endpoint) = if names {
             let k = &self.names.server.k;
-            self.node.stop(k, k.slot(1));
+            (k, k.slot(1))
         } else {
-            self.node.stop(&self.stand_server.k, self.stand_endpoint);
-        }
+            (&self.stand_server.k, self.stand_endpoint)
+        };
+        let (node, k) = (self.node.clone(), k.clone());
+        move || node.stop(&k, endpoint)
     }
 
     fn free(&self) -> [u64; 3] {
