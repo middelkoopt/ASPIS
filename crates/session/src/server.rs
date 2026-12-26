@@ -46,6 +46,24 @@
 //! **A server that acts at times of its own** calls [`Server::turn_until`]
 //! with the time of the next.
 //!
+//! **A server whose authorizer takes credentials**
+//! ([`Authorizer::word`](aspis_call::authorize::Authorizer::word)) ends
+//! sessions by itself, some of them while no message comes. So it doesn't use
+//! [`Server::run`], but waits until [`Server::tend`] has something to do
+//! again:
+//!
+//! ```text
+//! loop {
+//!     let due = server.tend(svc);
+//!     match server.turn_until(svc, buf, due) { ... }
+//! }
+//! ```
+//!
+//! A message that waits comes before the next piece, so clients get their
+//! turns while there is much to do. A bind with tokens is longer than a
+//! message, so such a server needs [`Parts::long`] with room for one. A
+//! passive server can't take credentials.
+//!
 //! **Ending a session is the kernel's work**, a little for each copy that its
 //! client made. A server that must answer meanwhile has another thread do it
 //! ([`Server::hand_releases`]).
@@ -100,6 +118,7 @@ use aspis_call::{
     stream::BatchWriter,
     streams::{Pulled, Source},
 };
+use aspis_interfaces::aspis::bind::v1 as bind;
 use aspis_rt::{ipc::Delivered, slots::CSlot};
 use idl_rt::{
     cap::Rights,
@@ -207,6 +226,9 @@ pub enum NotServing {
     },
     /// A passive server was given [`Parts::long`], which it has no use for.
     LongParts,
+    /// A passive server's authorizer takes credentials. They are longer than
+    /// a message, and its sessions would never end by themselves.
+    Credentials,
     /// The ring for the badges to release has no more places than the server
     /// has badges.
     Releases { places: usize, badges: usize },
@@ -346,6 +368,9 @@ impl<
         if p.long.is_some() {
             return Err(NotServing::LongParts);
         }
+        if authorizer.word().is_some() {
+            return Err(NotServing::Credentials);
+        }
         for s in p.served {
             if let Some(m) = s.meta.methods_at(s.highest_minor).find(|m| m.oneway) {
                 return Err(NotServing::OneWay {
@@ -391,7 +416,7 @@ impl<
             _ => return Err(NotServing::Reply),
         };
         let l = &p.limits;
-        let (longest, most) = check_long(k, &p)?;
+        let (longest, most) = check_long(k, &p, authorizer.word().is_some())?;
         if l.runtime_slots < RUNTIME_SLOTS {
             return Err(NotServing::RuntimeSlots);
         }
@@ -466,6 +491,12 @@ impl<
         releases.bound(most, bounds);
         self.port.hand_releases(releases);
         Ok(())
+    }
+
+    /// Has the authorizer do one piece of what is due, and says when the next
+    /// is ([`Core::tend`]; module docs).
+    pub fn tend<V: Service<CSlot>>(&mut self, svc: &mut V) -> Option<u64> {
+        self.core.tend(svc, &self.port)
     }
 
     /// Whose account the last turn's message was charged to, though it may
@@ -916,7 +947,11 @@ impl<V: Service<CSlot>, K: Kernel> Service<CSlot> for Apart<'_, '_, V, K> {
 /// Checks that a server has room for its long messages. Returns the octets
 /// of its longest answer and those of the longest it may write, both with the
 /// header, and both a message's at least.
-fn check_long<K: Kernel>(k: &K, p: &Parts<'_, '_, K>) -> Result<(usize, usize), NotServing> {
+fn check_long<K: Kernel>(
+    k: &K,
+    p: &Parts<'_, '_, K>,
+    credentials: bool,
+) -> Result<(usize, usize), NotServing> {
     if p.limits.spilled_per_account != 0 {
         return Err(NotServing::KeptLong);
     }
@@ -925,6 +960,17 @@ fn check_long<K: Kernel>(k: &K, p: &Parts<'_, '_, K>) -> Result<(usize, usize), 
     let shortest = long.and_then(|l| l.buffers.iter().map(Buffer::len).min());
     let shortest = shortest.unwrap_or(0);
     let mut longest = 0;
+    // The binds, which no server names among what it serves. Their answers are
+    // short.
+    let too_long = |m: &&MethodMeta| credentials && m.request.may_spill && m.request.max > room;
+    if let Some(m) = bind::META.methods.iter().find(too_long) {
+        return Err(NotServing::NoRoom {
+            interface: bind::META.name,
+            major: bind::META.major,
+            method: m.number,
+            needs: LongNeeds::Request(m.request.max),
+        });
+    }
     for s in p.served {
         for m in s.meta.methods_at(s.highest_minor) {
             let no_room = |needs| NotServing::NoRoom {
