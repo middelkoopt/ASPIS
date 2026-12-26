@@ -37,12 +37,13 @@ use aspis_pad::{
     wiped::Wiped,
 };
 use aspis_words::{help, screen as words};
+use zeroize::Zeroizing;
 
 use crate::{
     commands::{Does, NO_MEMORY, read},
     errands::Errands,
     keys::{Keys, Which, chords, is_attention, number},
-    limits::{DRAW_EVERY, PIXELS, RETRY, SAID_ROWS, WINDOWS},
+    limits::{DRAW_EVERY, DRAWN, PIXELS, RETRY, SAID_ROWS, WINDOWS},
     line::{Leads, Line, refused, said_in_rows},
     look::{LETTERS, columns, lines},
     pads::{For, NotMade, Pads},
@@ -171,12 +172,24 @@ fn size_of(area: &Area) -> Size {
     }
 }
 
+/// A text of several parts that is wiped, and leaves nothing behind.
+fn joined(parts: &[&str]) -> Zeroizing<String> {
+    let long = parts.iter().map(|p| p.len()).sum();
+    let mut all = Zeroizing::new(String::with_capacity(long));
+    parts.iter().for_each(|part| all.push_str(part));
+    all
+}
+
 /// dm's own name for a pad's window.
 fn name(pad: u32) -> String {
     format!("Pad {pad}")
 }
 
 const CONSOLE: &str = "Console";
+
+/// The size of the surface of a window that is hidden, or for which there are no
+/// pixels left. A surface has one at least.
+const ASLEEP: (i32, i32) = (1, 1);
 
 /// How many lines a step of the wheel scrolls. A default.
 const WHEEL: i32 = 3;
@@ -974,7 +987,7 @@ impl Dm {
         if let Some(window) = self.windows.of(Holds::Pad(pad)).map(|w| w.number) {
             self.windows.show(window);
         }
-        let turned = cx.pads.turn_page(pad, String::from(title), |text| {
+        let turned = cx.pads.turn_page(pad, title, |text| {
             for line in lines {
                 let spans: Vec<Span<'_>> = line.iter().map(span).collect();
                 text.write(&spans);
@@ -986,16 +999,14 @@ impl Dm {
     }
 
     /// What a window is called: dm's own name first, then its program's words.
-    fn title(&self, pads: &Pads, window: &Window) -> String {
+    fn title(&self, pads: &Pads, window: &Window) -> Zeroizing<String> {
         let Holds::Pad(pad) = window.holds else {
-            return String::from(CONSOLE);
+            return joined(&[CONSOLE]);
         };
-        let mut title = name(pad);
-        if let Some(words) = pads.get(pad).map(|p| p.title()).filter(|t| !t.is_empty()) {
-            title += "  ";
-            title += words;
+        match pads.get(pad).map(|p| p.title()) {
+            None | Some("") => joined(&[&name(pad)]),
+            Some(words) => joined(&[&name(pad), "  ", words]),
         }
-        title
     }
 
     /// Shows a hidden window: the last one, or the one that is called so.
@@ -1090,10 +1101,9 @@ impl Dm {
             view.canvas.close(cx.display);
         }
         if let Some(change) = cx.pads.close(pad) {
-            let change = change.as_str();
-            self.say_so(&format!(
-                "?? {change}: it may or may not have happened. Its window was closed before it said."
-            ));
+            let nobody_knows =
+                ": it may or may not have happened. Its window was closed before it said.";
+            self.say_so(&joined(&["?? ", change.as_str(), nobody_knows]));
         }
     }
 
@@ -1114,7 +1124,12 @@ impl Dm {
         self.draw_pads(cx);
         self.draw_entry(cx);
         self.draw_root(cx);
+        let up = self.person.up();
         self.sync_focus(cx);
+        if up != self.person.up() {
+            // There is another pad to draw.
+            return Some(cx.now);
+        }
         self.next(cx)
     }
 
@@ -1192,7 +1207,7 @@ impl Dm {
         let sizes = self.sizes();
         let size = |pad: u32| {
             let found = sizes.iter().find(|(p, _)| *p == pad);
-            found.map_or((1, 1), |(_, size)| *size)
+            found.map_or(ASLEEP, |(_, size)| *size)
         };
         let pixels = |(wide, high): (i32, i32)| i64::from(wide) * i64::from(high);
         for grows in [false, true] {
@@ -1226,7 +1241,7 @@ impl Dm {
                 continue;
             };
             let size = view.canvas.size();
-            let is_awake = !window.is_hidden() && size != (1, 1);
+            let is_awake = !window.is_hidden() && size != ASLEEP;
             let wants = view.stale || !view.canvas.is_settled();
             if is_awake && wants && view.canvas.is_free(cx.now) {
                 match paint::pad(pad.text(), &mut view.shown, size, window.pair) {
@@ -1249,6 +1264,20 @@ impl Dm {
         let (scene, cursor) = self.person.scene(self.entry.size());
         self.entry.draw(cx.now, cx.display, &scene);
         self.entry.point(cx.now, cx.display, cursor);
+    }
+
+    /// The windows that the root document has, from the front to the back: those
+    /// of which something can be seen, as far as Display SVG draws so much.
+    fn drawn(&self) -> Vec<&Window> {
+        let mut left = DRAWN;
+        let shown = self.windows.shown().rev();
+        let mut drawn: Vec<&Window> = shown.filter(|w| self.windows.is_seen(w.number)).collect();
+        drawn.retain(|w| {
+            let pixels = i64::from(w.area.wide) * i64::from(w.area.high);
+            left -= pixels;
+            left >= 0
+        });
+        drawn
     }
 
     /// What the root document is to be now, and where its cursor is.
@@ -1276,12 +1305,16 @@ impl Dm {
             }
             return (scene, None);
         }
-        for window in self.windows.shown() {
+        let drawn = self.drawn();
+        for window in drawn.into_iter().rev() {
             let title = self.title(pads, window);
             let (surface, modes) = match window.holds {
                 Holds::Console => (self.console, None),
                 Holds::Pad(pad) => (
-                    self.canvas(pad).and_then(Canvas::surface),
+                    // One without pixels has nothing to show.
+                    self.canvas(pad)
+                        .filter(|c| c.size() != ASLEEP)
+                        .and_then(Canvas::surface),
                     pads.get(pad).map(|p| p.text()),
                 ),
             };
@@ -1347,8 +1380,12 @@ impl Dm {
                         }
                         self.focused = target;
                     }
-                    // F12 was pressed again, or not yet, and dm hears of it.
-                    Err(No::AttentionFirst | No::Gone | No::Full) => {
+                    Err(No::AttentionFirst) => {
+                        self.leave_windows(cx);
+                        self.person.shut();
+                        return;
+                    }
+                    Err(No::Gone | No::Full) => {
                         self.focus_not_before = cx.now + RETRY;
                     }
                 }
@@ -1375,7 +1412,7 @@ impl Dm {
             return Some(cx.now);
         }
         let views = self.views.iter().filter_map(|v| {
-            let is_awake = v.canvas.size() != (1, 1);
+            let is_awake = v.canvas.size() != ASLEEP;
             let wants = is_awake && (v.stale || !v.canvas.is_settled());
             v.canvas.next(cx.now, wants, v.cursor)
         });

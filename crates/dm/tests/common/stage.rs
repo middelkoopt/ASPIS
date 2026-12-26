@@ -243,8 +243,10 @@ pub struct Stage {
     readers: Vec<Reader>,
     /// How many changes, operations and octets went over, by surface.
     pub sent: BTreeMap<u64, (u64, u64, u64)>,
-    /// The most changes that anything had to wait for: `Later`.
+    /// How often a change had to wait: `Later`.
     pub later: u64,
+    /// The surfaces with a change that has no answer yet.
+    under_way: BTreeSet<u64>,
     /// The next changes are refused or held back, for the runs that try that.
     pub refuse: u32,
     /// What came of each `focus`.
@@ -276,6 +278,7 @@ impl Stage {
             readers: Vec::new(),
             sent: BTreeMap::new(),
             later: 0,
+            under_way: BTreeSet::new(),
             refuse: 0,
             focused: 0,
             now: 0,
@@ -535,6 +538,7 @@ impl Display for Stage {
     fn close(&mut self, surface: u64) {
         let _outside = Outside::new();
         self.desk.close(DM, surface).unwrap();
+        self.under_way.remove(&surface);
         self.readers.retain(|r| r.whose != Some(surface));
     }
 
@@ -569,14 +573,17 @@ impl Display for Stage {
         let _outside = Outside::new();
         if self.refuse > 0 {
             self.refuse -= 1;
-            return match self.refuse % 3 {
+            return match self.refuse % 4 {
                 0 => Answer::Lost,
+                1 => Answer::Refused,
                 _ => Answer::Later { after: 1_000_000 },
             };
         }
+        assert!(!self.under_way.contains(&surface), "one change at a time");
         let octets = batch::write(ops);
         let answer = self.desk.change(now, surface, number, &octets);
         if answer == Err(Refusal::Checking) {
+            self.under_way.insert(surface);
             let sent = self.sent.entry(surface).or_default();
             *sent = (
                 sent.0 + 1,
@@ -590,6 +597,9 @@ impl Display for Stage {
     fn answer(&mut self, now: u64, surface: u64, number: u64) -> Answer {
         let _outside = Outside::new();
         let answer = self.desk.change(now, surface, number, &[]);
+        if answer != Err(Refusal::Checking) {
+            self.under_way.remove(&surface);
+        }
         self.answered(answer)
     }
 

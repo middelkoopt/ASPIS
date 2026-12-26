@@ -83,3 +83,7 @@ path = "tests/person.rs"
 [[test]]
 name = "dm"
 path = "tests/dm.rs"
+
+[[test]]
+name = "drawing"
+path = "tests/drawing.rs"

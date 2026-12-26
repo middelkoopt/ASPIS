@@ -23,6 +23,7 @@ use aspis_pad::{
 };
 use aspis_raster::Color;
 use aspis_svg::{Handle, ROOT};
+use zeroize::Zeroizing;
 
 use crate::{
     look::{
@@ -230,20 +231,22 @@ pub fn cell(pad: &Pad, size: (i32, i32), (x, y): (i32, i32)) -> (Part, usize, us
 /// As much of a text as fits into so many cells, with a mark if that isn't all.
 /// Each code point counts as one cell at least, since the letters that stand
 /// alone in a text have that.
-pub(crate) fn cut(text: &str, columns: usize) -> String {
+pub(crate) fn cut(text: &str, columns: usize) -> Zeroizing<String> {
+    // It never grows, so nothing stays behind.
+    let mut cut = Zeroizing::new(String::with_capacity(text.len() + '…'.len_utf8()));
     let cells = |c: &aspis_pad::cluster::Cluster<'_>| c.columns.max(c.text.chars().count());
     let all: usize = clusters(text, 0).map(|c| cells(&c)).sum();
     if all <= columns {
-        return String::from(text);
+        cut.push_str(text);
+        return cut;
     }
-    let mut cut = String::new();
     let mut taken = 1;
     for c in clusters(text, 0) {
         taken += cells(&c);
         if taken > columns {
             break;
         }
-        cut += c.text;
+        cut.push_str(c.text);
     }
     if columns > 0 {
         cut.push('…');

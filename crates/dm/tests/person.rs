@@ -109,6 +109,9 @@ fn the_console_needs_a_right() {
 fn the_console_goes_with_the_windows() {
     let mut w = logged_in();
     let console = w.stage.desk.console().unwrap();
+    // The pad lies over all of it.
+    assert!(!w.stage.is_shown(console));
+    w.command("tn");
     assert!(w.stage.is_shown(console));
     w.lock();
     assert!(!w.stage.is_shown(console));
@@ -430,4 +433,34 @@ fn a_logout_closes_all() {
     assert!(!w.seen().contains(NAME));
     let program = pads::Refusal::Closed;
     assert_eq!(w.pads.write(0, by, &[]), Err(program));
+}
+
+/// The surface of dm's pad ended, so Display SVG has locked the screen. The new
+/// one says that F12 is needed, and takes nothing before that.
+#[test]
+fn a_new_pad_needs_another_press() {
+    let close = |w: &mut World| {
+        let entry = w.dm.entry().surface().unwrap();
+        w.stage.desk.close(stage::DM, entry).unwrap();
+        w.hear(stage::Heard::Ended(entry));
+        w.rest();
+        w.check();
+    };
+    let mut w = new();
+    w.f12();
+    w.types("ada");
+    close(&mut w);
+    assert!(w.seen().contains("Press F12 to log in."));
+    assert!(!w.seen().contains("ada"));
+
+    let mut w = logged_in();
+    w.f12();
+    w.tap(DOWN, 0);
+    close(&mut w);
+    assert!(w.seen().contains("Press F12 to choose."));
+    w.tap(ENTER, 0);
+    assert_eq!(up(&w), Up::Choices);
+    w.f12();
+    w.tap(ENTER, 0);
+    assert_eq!(up(&w), Up::Windows);
 }

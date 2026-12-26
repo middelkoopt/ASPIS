@@ -12,6 +12,7 @@ use alloc::{format, string::String, vec::Vec};
 
 use aspis_pad::pad::Pad;
 use aspis_svg::{Handle, ROOT};
+use zeroize::Zeroizing;
 
 use crate::{
     look::{
@@ -69,7 +70,7 @@ pub fn bar(scene: &mut Scene, screen: i32, bar: &Bar<'_>) {
     let middle = (screen - wide(&place)) / 2;
     let version = aspis_version::NAME;
     let left = if bar.hidden.is_empty() {
-        String::from(version)
+        String::from(version).into()
     } else {
         let room = cells(middle - NAME_LEFT - 2 * LETTERS.width);
         cut(&format!("{version}   Hidden: {}", bar.hidden), room)
@@ -222,7 +223,7 @@ pub fn alarm(scene: &mut Scene, screen: (i32, i32), is_lit: bool) {
 
 /// What dm says. With more than one row the window is higher, and lies over
 /// what is above it.
-pub fn output(scene: &mut Scene, screen: (i32, i32), rows: &[String]) {
+pub fn output(scene: &mut Scene, screen: (i32, i32), rows: &[Zeroizing<String>]) {
     let [_, _, mut at] = bottom(screen);
     let more = i32::try_from(rows.len().saturating_sub(1)).unwrap_or(0) * LETTERS.line;
     (at.y, at.high) = (at.y - more, at.high + more);

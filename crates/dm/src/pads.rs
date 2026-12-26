@@ -39,6 +39,7 @@ use aspis_pad::{
     view::{At, Size, Wraps},
     wiped::Wiped,
 };
+use zeroize::Zeroizing;
 
 use crate::{
     limits::{CHANGE, DRAW_EVERY, LEAST_LINE, PADS, PAGE, PROGRAMS, TITLE, WRITES},
@@ -170,7 +171,8 @@ pub struct OnePad {
     client: u32,
     whose: For,
     text: Pad,
-    title: String,
+    /// It is wiped as well: nobody knows what a program shows there.
+    title: Zeroizing<String>,
     talk: Talk,
     /// Belongs to the run as well. The next one has the same room.
     keys: Keys,
@@ -389,7 +391,7 @@ impl Pads {
             client,
             whose,
             text,
-            title: String::new(),
+            title: Zeroizing::new(String::new()),
             talk: Talk::default(),
             keys,
             run: None,
@@ -409,14 +411,14 @@ impl Pads {
     pub fn turn_page(
         &mut self,
         number: u32,
-        title: String,
+        title: &str,
         write: impl FnOnce(&mut Pad),
     ) -> Result<(), NoMemory> {
         let Some(pad) = self.get_mut(number).filter(|p| p.whose == For::Nobody) else {
             return Ok(());
         };
         pad.text = page(pad.text.view().size())?;
-        pad.title = title;
+        pad.title = one_line(title.as_bytes(), TITLE)?.text.into();
         pad.dm(aspis_version::NAME);
         write(&mut pad.text);
         // Going to the beginning copies nothing and is never refused.
@@ -778,9 +780,9 @@ impl Pads {
     /// Cleans the prompt, and cuts it.
     pub fn set_prompt(&mut self, by: By, prompt: &[u8]) -> Result<(), Refusal> {
         let pad = self.pad(by)?;
-        let line = one_line(prompt, text::PROMPT)?;
+        let line = Zeroizing::new(one_line(prompt, text::PROMPT)?.text);
         // Clean and short enough, so all that can fail is the memory.
-        let set = pad.text.set_prompt(line.text.as_bytes());
+        let set = pad.text.set_prompt(line.as_bytes());
         set.map_err(|_| Refusal::NoMemory)?;
         pad.changed = true;
         Ok(())
@@ -789,7 +791,7 @@ impl Pads {
     /// Cleans the title, and cuts it.
     pub fn set_title(&mut self, by: By, title: &[u8]) -> Result<(), Refusal> {
         let pad = self.pad(by)?;
-        pad.title = one_line(title, TITLE)?.text;
+        pad.title = one_line(title, TITLE)?.text.into();
         pad.changed = true;
         Ok(())
     }

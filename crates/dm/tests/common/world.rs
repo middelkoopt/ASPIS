@@ -246,14 +246,38 @@ impl World {
             program,
             session: self.sessions,
         };
-        self.pads.open(by, true).unwrap();
+        self.with(|_, cx| cx.pads.open(by, true).unwrap());
         self.rest();
         by
     }
 
     pub fn write(&mut self, by: By, text: &str) {
         let line = [Span::plain(text.as_bytes())];
-        let _ = self.pads.write(self.stage.now, by, &[&line]);
+        let _ = self.with(|_, cx| cx.pads.write(cx.now, by, &[&line]));
+    }
+
+    /// For so many milliseconds every one of these programs writes as much as
+    /// it is let, in calls of `lines` lines of 100 letters. Returns how many
+    /// lines arrived.
+    pub fn flood(&mut self, programs: &[By], milliseconds: u64, lines: usize) -> u64 {
+        let end = self.stage.now + milliseconds * 1_000_000;
+        let mut arrived = 0;
+        while self.stage.now < end {
+            for by in programs {
+                let text = format!("{:<100}", self.stage.now);
+                let line = [Span::plain(text.as_bytes())];
+                let all = vec![&line[..]; lines];
+                let write =
+                    |_: &mut Dm, cx: &mut Cx<'_, Stage, _>| cx.pads.write(cx.now, *by, &all);
+                while self.with(write).is_ok() {
+                    arrived += lines as u64;
+                }
+            }
+            self.turn();
+            self.stage.work();
+            self.stage.now += 4_000_000;
+        }
+        arrived
     }
 
     // What there is.

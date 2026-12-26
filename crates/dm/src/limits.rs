@@ -53,6 +53,12 @@ pub const BATCH: usize = 48 << 10;
 /// window for which nothing is left keeps its document and has a surface of one
 /// pixel until there is room.
 pub const PIXELS: i64 = 6_291_456;
+/// Pixels of all windows in the root document together, with what is covered.
+/// Display SVG bounds the work of a document, and counts a window as if nothing
+/// lay over it. With this many the root document takes less than nine tenths of
+/// that. One screen of 2560 by 1440 has 3.7 million, so only somebody with a
+/// dozen windows of that size sees that those behind aren't drawn.
+pub const DRAWN: i64 = 40_000_000;
 /// When something is tried again that Display SVG refused.
 pub const RETRY: u64 = SECOND / 5;
 /// When dm asks for an answer that nobody told it of.

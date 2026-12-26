@@ -89,7 +89,7 @@ pub struct Ask {
     pub phrase: SecretLine,
 }
 
-/// L9: what is typed on the login or the lock pad.
+/// What a pad has: L9's, what is typed on the login or the lock pad.
 struct Form {
     /// F12 was pressed for it.
     is_open: bool,
@@ -165,17 +165,21 @@ impl Person {
 
     /// The attention key was pressed.
     pub fn press(&mut self) {
+        self.shut();
+        self.form.is_open = true;
+        self.form.in_name = self.up == Up::LogIn;
+    }
+
+    /// Display SVG wants the attention key before it gives anybody the keys. So
+    /// either somebody has just pressed it and dm hears of it next, or the
+    /// screen was locked without dm.
+    pub fn shut(&mut self) {
         // Whatever was typed is wiped with the form.
         self.form = Form::new();
         self.ask = None;
         self.chosen = 0;
-        match self.up {
-            Up::Windows => self.up = Up::Choices,
-            Up::Choices => {}
-            Up::LogIn | Up::Locked => {
-                self.form.is_open = true;
-                self.form.in_name = self.up == Up::LogIn;
-            }
+        if self.up == Up::Windows {
+            self.up = Up::Choices;
         }
     }
 
@@ -192,6 +196,7 @@ impl Person {
     pub fn go_back(&mut self) {
         if self.up == Up::Choices {
             self.up = Up::Windows;
+            self.form = Form::new();
         }
     }
 
@@ -233,15 +238,14 @@ impl Person {
 
     /// Whether a pad waits for keys: F12 was pressed for it.
     pub fn is_open(&self) -> bool {
-        match self.up {
-            Up::Choices => true,
-            Up::LogIn | Up::Locked => self.form.is_open,
-            Up::Windows => false,
-        }
+        self.up != Up::Windows && self.form.is_open
     }
 
     /// A key on the pad.
     pub fn key(&mut self, key: &Key) -> Option<Choice> {
+        if !self.is_open() {
+            return None;
+        }
         match self.up {
             Up::Choices => return self.choose(key),
             Up::LogIn | Up::Locked => self.fill(key),
@@ -341,7 +345,13 @@ impl Person {
                         pad.line(row, what);
                     }
                 }
-                pad.line(9, "The arrows choose, and Enter takes. Escape goes back.");
+                pad.line(
+                    9,
+                    match self.form.is_open {
+                        true => "The arrows choose, and Enter takes. Escape goes back.",
+                        false => "Press F12 to choose.",
+                    },
+                );
             }
             // L9.
             Up::LogIn | Up::Locked => {

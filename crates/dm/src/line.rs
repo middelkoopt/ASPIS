@@ -9,7 +9,7 @@
 //! go to. What was typed goes when the person leaves the line, and all of it
 //! at the logout.
 
-use alloc::string::String;
+use alloc::{string::String, vec::Vec};
 
 use aspis_pad::{
     NoMemory, Refused,
@@ -26,6 +26,7 @@ use aspis_words::{
     complete::{Put, put_known, under},
     limits::LINE,
 };
+use zeroize::Zeroizing;
 
 use crate::{
     commands::TABLE,
@@ -220,13 +221,12 @@ impl Line {
 
 /// What dm says, in rows of so many columns, at most `most`. If there are more,
 /// the last one ends with a mark.
-pub fn said_in_rows(said: &str, columns: usize, most: usize) -> alloc::vec::Vec<String> {
+pub fn said_in_rows(said: &str, columns: usize, most: usize) -> Vec<Zeroizing<String>> {
     let layout = Layout::new(columns, 0, true);
-    let mut all = alloc::vec::Vec::new();
+    let mut all: Vec<Zeroizing<String>> = Vec::new();
     for row in rows(said, layout) {
         if all.len() == most {
             if let Some(last) = all.last_mut() {
-                let last: &mut String = last;
                 while last.chars().count() + 1 > columns {
                     last.pop();
                 }
@@ -234,7 +234,10 @@ pub fn said_in_rows(said: &str, columns: usize, most: usize) -> alloc::vec::Vec<
             }
             break;
         }
-        all.push(String::from(said.get(row.text).unwrap_or("")));
+        // With room for the mark, so that it never moves.
+        let mut text = String::with_capacity(row.text.len() + '…'.len_utf8());
+        text.push_str(said.get(row.text).unwrap_or(""));
+        all.push(text.into());
     }
     all
 }

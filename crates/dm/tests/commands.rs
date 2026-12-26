@@ -436,10 +436,11 @@ fn tab_completes_a_command_and_shows_choices() {
 fn what_dm_says_is_cut_only_with_a_mark() {
     let said = "The first line has more words than fit in a row";
     let all = said_in_rows(said, 10, 9);
-    assert_eq!(all.concat(), said);
+    let whole: String = all.iter().map(|row| row.as_str()).collect();
+    assert_eq!(whole, said);
     assert!(all.iter().all(|row| row.chars().count() <= 10));
     let cut = said_in_rows(said, 10, 2);
     assert_eq!(cut.len(), 2);
     assert!(cut[1].ends_with('…') && cut[1].chars().count() <= 10);
-    assert_eq!(said_in_rows("", 10, 2), [""]);
+    assert!(matches!(&said_in_rows("", 10, 2)[..], [row] if row.is_empty()));
 }
