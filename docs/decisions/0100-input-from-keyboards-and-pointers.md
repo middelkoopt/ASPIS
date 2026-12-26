@@ -22,7 +22,7 @@ Three things make input harder than it looks:
 
 - **The logic** is built and tested on the host: `crates/input` (`aspis-input`), with the server's side of the interface `aspis.input.source`.
 - **The driver** is built (C86): `programs/virtio-input`, whose logic is `crates/driver/src/input.rs`. The boot test runs it on QEMU's virtio keyboard and tablet, with a server that exists for tests alone, `programs/test-input`.
-- **No server of the product takes input yet,** so production's manifest starts no input driver. The server comes with C45, in two steps: first Display SVG itself, with the driver's two entries in production's manifest after its own, and then the input joined with the focus and with fields for secrets.
+- **No server of the product takes input yet,** so production's manifest starts no input driver. The server is Display SVG (C45). Its program is there, in test images, where it takes keys from a program of the tests and joins them with the focus ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), proposed). The driver and that program don't know each other yet. The driver's two entries in production's manifest, after Display SVG's own, and fields for secrets are still to come.
 
 **Terms.** A **source** is one device: a keyboard, a mouse, a tablet. The **focus** is the surface that gets the keys. **dm** is the display manager ([0011](0011-dm-window-system.md)), and **Display SVG** the server that has the screen ([0010](0010-svg-core-primitive.md)). Who gets the keys there is in [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), proposed. HID is the USB forum's Human Interface Device standard.
 

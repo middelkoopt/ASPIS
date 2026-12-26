@@ -20,7 +20,7 @@ Three things shaped it:
 
 **Everything here is Claude's default,** and Claude drafted this record. That ASPIS has a renderer of its own is the project owner's answer of 2026-12-24.
 
-**What is built.** Rules 1 to 13, but for what they say is to come. A boot test draws a test picture with them on QEMU's screen (rule 14). Display SVG's logic uses them on the host ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md)). **No production image has them,** since its program (C45) isn't there yet.
+**What is built.** Rules 1 to 13, but for what they say is to come. A boot test draws a test picture with them on QEMU's screen (rule 14). Display SVG keeps every client's document with them ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), proposed), and draws in other boot tests. **No production image has them,** since that program (C45) isn't in one yet.
 
 ## Decision
 
@@ -73,9 +73,9 @@ Three things shaped it:
 
 ### Changes and limits
 
-7. **A client changes its document with operations:** create, set and unset an attribute, set text, insert, remove, and replace the style sheet. An element has a 32-bit number that the client chose, and 0 is the root. Classes and `id`s are numbers too, which the client keeps for its names. The operations get their types in the IDL before `aspis.surface` 1.0 is published (C45). Until then a form in octets stands in, for tests.
+7. **A client changes its document with operations:** create, set and unset an attribute, set text, insert, remove, and replace the style sheet. An element has a 32-bit number that the client chose, and 0 is the root. Classes and `id`s are numbers too, which the client keeps for its names. The operations have their types in the IDL, in `aspis.surface/1` ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 6). There a transform has at most 32 functions, and a rule at most 14 settings, one for each attribute that a rule can set. The interface has no form for a rule that sets anything else.
 
-8. **A batch is done as a whole or not at all.** A refusal says which operation it was, by its place, and what was wrong. A batch is prepared first, with its price in memory and in work. Then the caller keeps it or takes it back.
+8. **A batch is done as a whole or not at all.** A refusal says which operation it was, by its place, and what was wrong. The place is the operation's number, or, where the batch came as octets, the octet where it begins. A batch is prepared first, with its price in memory and in work. Then the caller keeps it or takes it back.
 
 9. **Each document has limits, which are counted before memory is taken:**
 
@@ -124,7 +124,7 @@ Three things shaped it:
     | A text that scrolled by one line | 0.7 to 0.9 ms, and 0.2 to 0.4 ms for the copy |
     | One unit of work | 0.006 to 0.012 ms |
 
-    **The drawing meets the goal. The whole way to the glass doesn't:** `bootfb`'s own copy of such a screen takes about a second with its share of 30% of a core, some 0.3 s of processor time. That is the display driver's, and not settled here. No other machine was measured. The boot logs these numbers and no test judges them.
+    **The drawing meets the goal, and so does the way to the glass, in the middle.** Through Display SVG, whose thread that draws has 35% of a core, a whole screen is shown 72 to 85 ms after the change that made it, and at worst after 107, `bootfb`'s copy included. That took 24 to 26 ms of processor time, all the threads together (2026-12-26). `bootfb` has 30% of a core in that test. No other machine was measured. The boots log these numbers and no test judges them.
 
 ### What is still owed
 
@@ -136,7 +136,7 @@ Three things shaped it:
 
 ## Consequences
 
-- Display SVG can hold one document for each surface and share its time between them by counting work. A budget of 8,000 units is some 50 to 95 ms of processor time on QEMU, so its budgets are to be measured there ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 8).
+- Display SVG can hold one document for each surface and share its time between them by counting work. In Display SVG a unit takes 11 to 14 microseconds of processor time in QEMU, more than in the table above, so a budget of 8,000 units is some 90 to 110 ms there. Its budgets were looked at with that number and stayed as they were ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 8).
 - **Display SVG charges clients for changes too,** and not only for drawing: by a batch's steps, those of refused batches included, 128 to a unit ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 8). At 125 batches a second, the dearest ones that are kept take a quarter of a second of processor time in each second on the development machine, and more than a whole core in QEMU.
 - A caller that keeps a document's memory within a limit has to give a batch more room than that while it is prepared, since the way back is there too. A document that is full can still be made smaller only with that room.
 - A client that sends a path which crosses itself gets edges that are too heavy there. Nobody else is hurt by it.
