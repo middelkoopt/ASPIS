@@ -150,6 +150,14 @@ pub fn the_picture(run: &Path) -> Judged {
     }
 }
 
+/// Those of `screen-dark`: the stand-in's picture, and then nothing at all.
+pub fn the_dark(run: &Path) -> Judged {
+    stand_ins(&read(run, "picture.ppm")?, false)?;
+    let dark = read(run, "dark.ppm")?;
+    let whole = [0, 0, dark.width as u32, dark.height as u32];
+    has(&dark, "the screen", whole, [0; 3])
+}
+
 /// Those of `screen-nobody`: the kernel's console, and the same with more text.
 pub fn the_kernels(run: &Path) -> Judged {
     let (before, after) = (read(run, "console.ppm")?, read(run, "after.ppm")?);

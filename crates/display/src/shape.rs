@@ -78,6 +78,13 @@ impl Shape {
         inside.then_some(u64::from(r.width) * u64::from(r.height))
     }
 
+    /// Where a row's pixels lie in the framebuffer's memory, and their octets.
+    /// None if there is no such row.
+    pub fn row(&self, y: u32) -> Option<(u64, u64)> {
+        let octets = u64::from(self.width) * u64::from(PIXEL);
+        (y < self.height).then(|| (self.at(0, y), octets))
+    }
+
     /// The octets from a row of the framebuffer's memory to the next.
     pub(crate) fn stride(&self) -> u64 {
         u64::from(self.stride) * u64::from(PIXEL)

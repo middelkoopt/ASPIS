@@ -46,10 +46,12 @@
     clippy::panic
 )]
 
+mod dark;
 mod refusal;
 mod shape;
 
 pub use aspis_interfaces::aspis::display::v1::types::{PixelFormat, Rect};
+pub use dark::{DARK_AFTER_MS, Dark, Strip};
 pub use refusal::Refusal;
 pub use shape::{MAX_FRAMEBUFFER, Shape};
 

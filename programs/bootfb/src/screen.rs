@@ -20,7 +20,7 @@ use core::fmt;
 
 use aspis_display::{
     BUFFERS, Band, MAX_FRAMEBUFFER, NotMapped, PixelFormat, Port, Retired, Shape, StillMapped,
-    Unreadable,
+    Strip, Unreadable,
 };
 use aspis_driver::lent::LentCount;
 use aspis_driver::net::Events as _;
@@ -228,6 +228,33 @@ impl<'c> Screen<'c> {
             State::CLAIMED => "the kernel has stopped drawing",
             _ => "it is retired",
         }
+    }
+
+    /// Whether a client has had the output, in this run or before, and nobody
+    /// has retired it.
+    pub fn is_claimed(&self) -> bool {
+        self.view.is_some() && self.state() == State::CLAIMED
+    }
+
+    /// Paints these rows black, unless the screen is somebody else's: the
+    /// kernel's, or another driver's. Whether it did.
+    pub fn darkens(&self, strip: Strip) -> bool {
+        if !self.is_claimed() {
+            return false;
+        }
+        let View { shape, pixels, .. } = self.view();
+        const BLACK: [u8; 512] = [0; 512];
+        for y in strip.first..strip.first.saturating_add(strip.rows) {
+            let Some((from, octets)) = shape.row(y) else {
+                break;
+            };
+            let end = from + octets;
+            for at in (from..end).step_by(BLACK.len()) {
+                let long = (end - at).min(BLACK.len() as u64) as usize;
+                pixels.write(at, BLACK.get(..long).unwrap_or_default());
+            }
+        }
+        true
     }
 
     fn give_back(&mut self, area: Area) {

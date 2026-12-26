@@ -13,7 +13,9 @@
 //! must be and the copy are `aspis_display`'s, tested on the host. The calls
 //! to the kernel are in [`screen`].
 //!
-//! **It draws nothing of its own.** Until a client claims the output, the
+//! **It draws nothing of its own, but for a dark screen** once its client has been
+//! gone for 30 s and nobody has claimed the output again
+//! ([`aspis_display::Dark`]). Until a client claims the output, the
 //! kernel's console stays on the screen. A run of the driver keeps nothing
 //! for the next one: the kernel remembers who draws, and the client claims
 //! again.
@@ -36,9 +38,9 @@ use aspis_call::accounts::Payer;
 use aspis_call::authorize::Objects;
 use aspis_call::limits::Served;
 use aspis_call::server::{Host, Service};
-use aspis_display::{OUTPUT, Output, Owner, Refusal};
+use aspis_display::{Dark, OUTPUT, Output, Owner, Refusal};
 use aspis_driver::server::{self, Itself, giving, idle};
-use aspis_driver::{Process, no_streams, say, with};
+use aspis_driver::{Process, no_streams, now_ms, say, with};
 use aspis_interfaces::aspis::display::v1 as display;
 use aspis_rt::slots::CSlot;
 use aspis_rt::start::Start;
@@ -268,11 +270,13 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
     if let Some(why) = why {
         say!(p, "ready: no output: {why}");
     }
+    let mut dark = Dark::new(driver.screen.is_claimed(), now_ms());
     let mut buf = [0; MAX_INLINE];
     loop {
-        match server.turn(&mut driver, &mut buf) {
-            // No eventcount is bound to the thread, and a turn without a
-            // deadline doesn't time out.
+        let due = dark.due();
+        let due = due.map(|ms| p.caller.timing.counts(ms.saturating_mul(1_000_000)));
+        match server.turn_until(&mut driver, &mut buf, due) {
+            // No eventcount is bound to the thread.
             Turn::Message | Turn::Advance(_) | Turn::TimedOut => {}
             Turn::Stop(why) => panic!("the server stopped: {why:?}"),
         }
@@ -280,6 +284,15 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
         let (core, _) = server.split();
         let Driver { output, screen } = &mut driver;
         output.settle(screen, |badge| core.knows(badge));
+        dark.look(output.owner().is_some(), now_ms());
+        let height = shape.map_or(0, |s| s.height());
+        if let Some(strip) = dark.strip(height, now_ms()) {
+            if !screen.darkens(strip) {
+                dark.stops();
+            } else if strip.last {
+                say!(p, "nobody has claimed the output again: the screen is dark");
+            }
+        }
     }
 }
 

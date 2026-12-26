@@ -29,6 +29,10 @@ idl-rt.workspace = true
 workspace = true
 
 [[test]]
+name = "dark"
+path = "tests/dark.rs"
+
+[[test]]
 name = "groups"
 path = "tests/groups.rs"
 

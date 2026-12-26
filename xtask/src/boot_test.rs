@@ -5228,6 +5228,7 @@ const RUNS: &[Run] = &[
     SCREEN_PANIC,
     SCREEN_FLOOD,
     SCREEN_KEYS,
+    SCREEN_DARK,
     SCREEN_FULL,
     SCREEN_TIMES,
     SCREEN_8_CORES,
@@ -6701,6 +6702,30 @@ const SCREEN_FLOOD: Run = Run {
     )],
     look: Some(|_| screens::the_pad_in_a_flood(&out().join("run-screen-flood"))),
     end: End::Line("test-screen: the attention key was heard each time"),
+    off_within_s: 0,
+    qemu: &[],
+    ..SCREEN
+};
+
+/// Display SVG ends and isn't started again. Its last picture stays for 30 s, and
+/// then its driver paints the screen dark.
+const SCREEN_DARK: Run = Run {
+    name: "screen-dark",
+    when: When::Nightly,
+    args: "root.test-screen.does=draw",
+    script: &[
+        ("test-screen: its picture is on the screen", DUMP_PICTURE),
+        ("ever:boot complete: 3 entries", "stop display-svg"),
+        ("ended display-svg run 1: stopped", ""),
+        (
+            "bootfb: nobody has claimed the output again: the screen is dark",
+            dump!("dark"),
+        ),
+        ("ever:ended display-svg run 1", "entries"),
+    ],
+    require: &["ready test-screen run 1"],
+    look: Some(|_| screens::the_dark(&out().join("run-screen-dark"))),
+    end: End::Line("entry test-screen: run 1, "),
     off_within_s: 0,
     qemu: &[],
     ..SCREEN
