@@ -55,17 +55,20 @@ pub enum Kind {
     Object,
 }
 
-const KINDS: [Kind; 9] = [
-    Kind::Plain,
-    Kind::Dim,
-    Kind::Strong,
-    Kind::Heading,
-    Kind::Warning,
-    Kind::Error,
-    Kind::Command,
-    Kind::Path,
-    Kind::Object,
-];
+impl Kind {
+    /// Every one, for whoever turns another list of them into this one.
+    pub const ALL: [Kind; 9] = [
+        Kind::Plain,
+        Kind::Dim,
+        Kind::Strong,
+        Kind::Heading,
+        Kind::Warning,
+        Kind::Error,
+        Kind::Command,
+        Kind::Path,
+        Kind::Object,
+    ];
+}
 
 /// A part of a line as its writer gives it: any octets.
 #[derive(Clone, Copy)]
@@ -304,7 +307,7 @@ fn read_mark(from: &[u8]) -> Option<(Range<usize>, usize, Kind, &[u8])> {
     let (end, from) = split_u16(from)?;
     let (name_end, from) = split_u16(from)?;
     let (kind, from) = from.split_first()?;
-    let kind = *KINDS.get(usize::from(*kind))?;
+    let kind = *Kind::ALL.get(usize::from(*kind))?;
     Some((start..end, name_end, kind, from))
 }
 

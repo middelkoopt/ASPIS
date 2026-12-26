@@ -23,7 +23,7 @@ use common::{
 #[test]
 fn it_is_a_string_and_its_past() {
     let mut refused = [0; 2];
-    let (mut entered, mut undone, mut recalled) = (0, 0, 0);
+    let (mut entered, mut undone, mut recalled, mut completed) = (0, 0, 0, 0);
     for seed in 0..runs(600) {
         let rng = &mut Rng(seed);
         let small = Room {
@@ -45,7 +45,7 @@ fn it_is_a_string_and_its_past() {
         .unwrap();
         for _ in 0..150 {
             let columns = 2 + rng.below(30);
-            let (a, b) = match rng.below(20) {
+            let (a, b) = match rng.below(21) {
                 0..=6 => {
                     let letter = rng.pick(common::PIECES);
                     let ours = model.insert(&cleaned(letter, false), true);
@@ -117,6 +117,42 @@ fn it_is_a_string_and_its_past() {
                     (Ok(()), Ok(()))
                 }
                 18 => (real.enter(), model.enter()),
+                19 => {
+                    let near = |rng: &mut Rng, text: &str| {
+                        let at = rng.below(text.len() + 2);
+                        // Mostly a place that there is.
+                        if rng.one_in(5) { at } else { floor(text, at) }
+                    };
+                    let (from, to) = (near(rng, &model.text), near(rng, &model.text));
+                    let turned = from > to && !rng.one_in(5);
+                    let (from, to) = if turned { (to, from) } else { (from, to) };
+                    let text = some_text(rng);
+                    let text = if rng.one_in(4) {
+                        text
+                    } else {
+                        cleaned(&text, false)
+                    };
+                    let cursor = near(rng, &text);
+                    let whole = |at| at <= model.text.len() && floor(&model.text, at) == at;
+                    let fits = from <= to
+                        && whole(from)
+                        && whole(to)
+                        && text.is_char_boundary(cursor)
+                        && text == cleaned(&text, false);
+                    let ours = if fits {
+                        let done = model.splice(from, to, &text, false);
+                        if done.is_ok() {
+                            model.go_to(from + cursor);
+                            completed += 1;
+                        }
+                        done.map(|()| true)
+                    } else {
+                        Ok(false)
+                    };
+                    let theirs = real.complete(from..to, &text, cursor);
+                    assert_eq!(theirs, ours, "seed {seed}");
+                    (Ok(()), Ok(()))
+                }
                 _ => {
                     if rng.one_in(2) {
                         let prompt = octets(rng, 4);
@@ -164,8 +200,12 @@ fn it_is_a_string_and_its_past() {
         .min(refused[1])
         .min(entered)
         .min(undone)
-        .min(recalled);
-    assert!(least > 200, "{refused:?} {entered} {undone} {recalled}");
+        .min(recalled)
+        .min(completed);
+    assert!(
+        least > 200,
+        "{refused:?} {entered} {undone} {recalled} {completed}"
+    );
 }
 
 /// Undo to the beginning gives the first text back, whatever was done.
@@ -306,6 +346,30 @@ fn what_doesnt_fit_changes_nothing() {
     assert_eq!(input.waiting().len(), 16);
     assert_eq!(input.set_prompt(&[b'x'; PROMPT + 1]), Err(Refused::TooLong));
     assert_eq!(input.prompt(), "");
+}
+
+/// A completion is one change, puts the cursor where it says, and takes no text
+/// that isn't clean.
+#[test]
+fn a_completion_is_one_change() {
+    let mut input = Input::new(Room::PAD).unwrap();
+    input.type_text("ld /re").unwrap();
+    assert_eq!(input.complete(3..6, "/realm/", 7), Ok(true));
+    assert_eq!(
+        (input.edit().text(), input.edit().cursor()),
+        ("ld /realm/", 10)
+    );
+    for (range, text, cursor) in [
+        (3..11, "x", 0),
+        (3..4, "x\ny", 0),
+        (3..4, "\u{202e}", 0),
+        (3..4, "é", 1),
+        (3..4, "x", 2),
+    ] {
+        assert_eq!(input.complete(range, text, cursor), Ok(false));
+    }
+    input.undo().unwrap();
+    assert_eq!((input.edit().text(), input.edit().cursor()), ("ld /re", 6));
 }
 
 /// A letter that joins with the one after the cursor moves the cursor behind

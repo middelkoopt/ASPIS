@@ -19,7 +19,7 @@ use core::{fmt, ops::Range};
 
 use crate::{
     NoMemory, Refused,
-    clean::{LineEnds, one_line},
+    clean::{LineEnds, cleaned, one_line},
     cluster,
     edit::{Edit, Motion},
     limits::{self, PROMPT},
@@ -173,6 +173,30 @@ impl Input {
     /// Removes whole characters. See [`Edit::reach`].
     pub fn remove(&mut self, range: Range<usize>) -> Result<(), Refused> {
         self.edit.remove(range)
+    }
+
+    /// Puts what completes a word in the place of `range`, and the cursor at
+    /// `cursor` in it, as one change to take back. False, and nothing changed,
+    /// if either isn't between two characters, or if `text` isn't one clean
+    /// line: a mark in it would be something else than what was meant.
+    pub fn complete(
+        &mut self,
+        range: Range<usize>,
+        text: &str,
+        cursor: usize,
+    ) -> Result<bool, Refused> {
+        let now = self.edit.text();
+        let is_place = |at| cluster::is_boundary(now, at);
+        if range.start > range.end
+            || !is_place(range.start)
+            || !is_place(range.end)
+            || !text.is_char_boundary(cursor)
+            || !cleaned(text.as_bytes(), LineEnds::Marked).eq(text.chars())
+        {
+            return Ok(false);
+        }
+        self.edit.exchange(range, text, cursor)?;
+        Ok(true)
     }
 
     pub fn undo(&mut self) -> Result<bool, NoMemory> {

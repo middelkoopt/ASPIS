@@ -735,3 +735,17 @@ fn a_copy_that_fails_changes_nothing() {
     assert_eq!(copied.text(), "four");
     assert!(taste::action(0x0007_000e, SHIFT).is_none());
 }
+
+/// A program completes what is typed, and never pulls the cursor out of the
+/// transcript.
+#[test]
+fn a_completion_leaves_who_reads_alone() {
+    let mut pad = pad();
+    pad.write(&[Span::plain(b"some text")]);
+    pad.type_text("l").unwrap();
+    assert_eq!(pad.complete(0..1, "ld ", 3), Ok(true));
+    pad.act(Action::IntoTranscript, &mut Copied::new()).unwrap();
+    assert_eq!(pad.complete(0..3, "crd ", 4), Ok(false));
+    assert!(matches!(pad.view().at(), At::Transcript(_)));
+    assert_eq!(pad.input().unwrap().edit().text(), "ld ");
+}

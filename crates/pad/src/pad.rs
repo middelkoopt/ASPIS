@@ -12,7 +12,8 @@
 //! **What a program does** is [`write`](Pad::write), [`replace`](Pad::replace),
 //! [`read`](Pad::read) and [`set_prompt`](Pad::set_prompt). It moves no cursor,
 //! takes nothing out of the input line but a line that was entered, and copies
-//! nothing.
+//! nothing. Only when a person asked for a completion does it change that line
+//! ([`complete`](Pad::complete)).
 
 use core::fmt;
 
@@ -156,6 +157,21 @@ impl Pad {
         input.set_prompt(prompt)?;
         self.fit();
         Ok(())
+    }
+
+    /// The program completes what is being typed. See [`Input::complete`]. False
+    /// as well if the person has gone into the transcript, since no program
+    /// moves the cursor out of there.
+    pub fn complete(
+        &mut self,
+        range: core::ops::Range<usize>,
+        text: &str,
+        cursor: usize,
+    ) -> Result<bool, Refused> {
+        match self.view.at() {
+            At::Transcript(_) => Ok(false),
+            At::Input => self.change(|input| input.complete(range, text, cursor)),
+        }
     }
 
     // What a person does.

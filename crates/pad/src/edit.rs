@@ -225,6 +225,20 @@ impl Edit {
         self.splice(0..self.text.len(), text, false)
     }
 
+    /// Puts a clean text in the place of `range`, whole characters, and the
+    /// cursor at `cursor` in it.
+    pub(crate) fn exchange(
+        &mut self,
+        range: Range<usize>,
+        with: &str,
+        cursor: usize,
+    ) -> Result<(), Refused> {
+        let to = range.start + cursor;
+        self.splice(range, with, false)?;
+        self.go_to(to);
+        Ok(())
+    }
+
     /// The one place where the text changes. If it is refused, nothing did.
     fn splice(&mut self, range: Range<usize>, with: &str, typed: bool) -> Result<(), Refused> {
         let start = cluster::floor(&self.text, range.start);
