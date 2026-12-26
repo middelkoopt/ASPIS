@@ -4,7 +4,7 @@
 # 0079. Base discovery and enumeration
 
 - **Status:** Accepted
-- **Date:** 2026-12-14, updated 2026-12-22
+- **Date:** 2026-12-14, updated 2026-12-26
 
 ## Context
 
@@ -104,7 +104,7 @@ Claude drafted this record from the options set out for the project owner, who a
    - The client binds to the collection and enumerates under its own session.
    - The catalog holds no token for a caller and acts for no one. It stays an index. C51 builds it.
 7. **A manager library, `aspis-manager`, implements the common parts.**
-   - It is a library crate on C18's call runtime. The runtime already keeps the session table and dispatches binds through a pluggable authorizer: the bootstrap authorizer now (C18), and C39's policy enforcement point (PEP) later.
+   - It is a library crate on C18's call runtime. The runtime already keeps the session table and dispatches binds through a pluggable authorizer: the bootstrap authorizer (C18), or the policy enforcement point (PEP, C39a), which has it inside.
    - `aspis-manager` adds what every manager shares beyond that. It answers `aspis.base` from what the manager says of an object it presents, and implements the pages of rule 3 and the changes feed of rule 4, with its readiness eventcounts.
    - These are two parts that don't know each other, and the library keeps no rows. A manager has its own table or index. For each collection it also keeps the position of the last change, and the lowest position that a reader may go on from.
    - A manager gives the feed all rows of a collection, which costs one pass over them for each answer. With an index (rule 4) it gives only the rows that the answer can hold, and one more. Either way, the rows of one answer are in memory together.
@@ -127,9 +127,9 @@ Claude drafted this record from the options set out for the project owner, who a
 - **What M3 exercises.** In M3 no directory has an ID, because the node has no authority. So a directory serves its collection by capability alone, and the only object that the name service describes is itself, node service `0x8004`. Objects with other IDs are tested on the host with synthetic ones, as [0078](0078-the-realm-namespace-and-path-resolution.md), rule 11 tests named objects.
 - **Still open, each with its owner:**
   - the bounds of `aspis.base/1`, which can change until it is published (the first manager whose objects have typed attributes), and those of `aspis.collection/1`, such as a page's few rows (its first real client);
-  - checking a collection's rows one by one (rule 5), which nothing builds yet (C39 and C51);
+  - checking a collection's rows one by one (rule 5), which nothing builds yet (C51). A directory's rows are seen by whoever may list it, and C39a has the policy decision point asked about that;
   - when the node services that have reserved IDs and were built before the library, such as the entropy service and the memory server, describe themselves through `aspis.base/1`, as [0014](0014-versioned-object-apis.md), rule 5 asks. No chunk has it yet.
-- **Open beyond M3:** the realm default's policy text, which no chunk writes yet (C32, the node PDP, is the first that needs it); the PEP that replaces the bootstrap authorizer (C39); the catalog's referral and its replicas (C51, with D111 to D114).
+- **Open beyond M3:** the realm default's policy text, which no chunk writes yet (C32, the node PDP, is the first that needs it); the catalog's referral and its replicas (C51, with D111 to D114).
 
 ## References
 
