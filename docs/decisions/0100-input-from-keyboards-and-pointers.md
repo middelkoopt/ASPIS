@@ -22,7 +22,8 @@ Three things make input harder than it looks:
 
 - **The logic** is built and tested on the host: `crates/input` (`aspis-input`), with the server's side of the interface `aspis.input.source`.
 - **The driver** is built (C86): `programs/virtio-input`, whose logic is `crates/driver/src/input.rs`. The boot test runs it on QEMU's virtio keyboard and tablet, with a server that exists for tests alone, `programs/test-input`.
-- **No server of the product takes input yet,** so production's manifest starts no input driver. The server is Display SVG (C45). Its program is there, in test images, where it takes keys from a program of the tests and joins them with the focus ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), proposed). The driver and that program don't know each other yet. The driver's two entries in production's manifest, after Display SVG's own, and fields for secrets are still to come.
+- **The server is Display SVG** (C45a), whose program takes the driver's events and joins them with the focus ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), proposed). That runs in test images. There QEMU types and points in the boot tests, and a person can too, in a window ([CONTRIBUTING.md](../../CONTRIBUTING.md#what-the-display-server-draws)).
+- **Production starts no input driver yet,** since it doesn't have Display SVG before dm is there. Its two entries for the driver, behind Display SVG's own, come then. They stop in the phase of the servers, as Display SVG does: a client must not outlive its server ([0081](0081-shutdown-reboot-and-power.md), rule 4).
 
 **Terms.** A **source** is one device: a keyboard, a mouse, a tablet. The **focus** is the surface that gets the keys. **dm** is the display manager ([0011](0011-dm-window-system.md)), and **Display SVG** the server that has the screen ([0010](0010-svg-core-primitive.md)). Who gets the keys there is in [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), proposed. HID is the USB forum's Human Interface Device standard.
 
@@ -60,14 +61,14 @@ Three things make input harder than it looks:
    - **F1 to F11 and F13 to F24 are dm's,** for commands on windows.
    - **It makes no difference what else is held.** So a modifier that is stuck can't keep anybody from the real login.
    - All other keys are the programs', also with Control and Alt.
-   - **No other place names them.** dm makes from this table the keys that it asks Display SVG for ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 11). Display SVG still has F12 as a number of its own, `ATTENTION` in `crates/display-svg/src/limits.rs`, which its program is to take from the table. What each of dm's keys does is dm's matter ([0106](0106-dm-pads-and-keys.md), rule 7, proposed).
+   - **No other place names them.** dm makes from this table the keys that it asks Display SVG for ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 11). Display SVG takes the attention key from it too, and gives dm's keys to no program even if dm asked for none. What each of dm's keys does is dm's matter ([0106](0106-dm-pads-and-keys.md), rule 7, proposed).
    - A key whose press went to dm goes up at dm, whatever has the focus by then.
-8. **When the focus moves, nothing goes along.** *Built.* All keys go up where they went down. A key that is still held counts for nobody until it is pressed again, also over a loss that follows, but dm sees with its own keys that Shift is still held. In [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md) each key carries its modifiers, so nothing is missing there.
+8. **When the focus moves, nothing goes along.** *Built.* All keys go up where they went down. A key that is still held counts for nobody until it is pressed again, also over a loss that follows, but dm sees with its own keys that Shift is still held. **A mouse button stays down,** since a movement with it may go from one surface to another. In [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md) each key carries its modifiers, so nothing is missing there.
 9. **What was typed leaves no trace here.** *Built.*
    - Usages and values are marked `[sensitive]` in the interface. No type prints a key or a text for debugging, and no error names one.
    - The server's part keeps the keys that are down and no history, and overwrites each when it ends. A key that counts for nobody any more is kept for as long as the host may repeat it, at most 30 seconds after the last sign of its device. Callers have to overwrite their own copies, the driver its buffers and the server its messages and outputs.
-    - **Both have to overwrite their stacks too,** after each turn. The encoder, the session and the decoder leave copies of a message there. The driver does so, and the tests' server. The product's server has to.
-    - **A key that was just typed is in memory for a short time still,** some tens of milliseconds by estimate, until the driver has had its turn on the processor. The boot test `input-memory` writes the machine's memory down while a key is held and after its driver was ended, and finds nothing that was typed.
+    - **Both have to overwrite their stacks too,** after each turn. The encoder, the session and the decoder leave copies of a message there. The driver does so, Display SVG and the tests' server.
+    - **A key that was just typed is in memory for a short time still,** some tens of milliseconds by estimate, until the driver has had its turn on the processor. The boot test `input-memory` writes the machine's memory down while a key is held and after its driver was ended, and finds nothing that was typed. `screen-secret` does the same with Display SVG as the server, for a secret in a pad.
     - **The server's reply cache keeps nothing of `submit` and `lost`.** Their number makes them idempotent, and the interface says so. Otherwise the cache would keep a digest of what was typed, against which somebody could try keys, and what else the call left on the stack.
     - **A driver that gives up on its device** resets it once more and overwrites its events, since that memory outlasts the driver. One that is ended from outside leaves them to its next run.
    - Whether a key went to dm can be seen in a debug output. Which one it was can't.
@@ -116,7 +117,7 @@ sequenceDiagram
 - **Whoever runs a driver sees what is typed on its device.** A driver has no other secret, and can't see another's device.
 - **A refused call still costs its answer.** The rate bounds what is done with calls, not how many a driver may make. The server's thread and its priority have to bound that.
 
-**Open:** which function keys macOS hands on, and which rate its repeat has; how long input takes from the key to the screen; layouts beside the American one, and who chooses them; the third sign on a key; joysticks and touch.
+**Open:** which function keys macOS hands on, and which rate its repeat has; layouts beside the American one, and who chooses them; the third sign on a key; joysticks and touch.
 
 ## References
 

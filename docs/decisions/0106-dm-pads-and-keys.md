@@ -86,6 +86,7 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 
    - F13 to F24 are free. Only Shift is looked at, and a key that is held acts once.
    - **Which keys are the system's stands in one table,** `aspis_input::system::KEYS` ([0100](0100-input-from-keyboards-and-pointers.md), rule 7). dm asks Display SVG for the keys that are dm's there. What each does is `TABLE` in `crates/dm/src/keys.rs`.
+   - **Keys are done in the order in which they were typed,** although dm's keys come in one stream and a pad's in another ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 11). `crates/dm/src/order.rs` joins them. What is typed behind a key that leads elsewhere, one of dm's or Enter on its line, goes to where that led, so a letter right behind F1 lands on dm's line. What is typed ahead of a question that dm asks is dropped. A key's up goes where its down went. A click has no order against keys: letters that come before dm has moved the focus go to the window that had it.
    - `kd` changes a key until the logout. F12 can't be changed, and F1 alone stays `tdm`, or nobody could come back to dm's line.
 8. **dm's commands are Apollo's, with three of ours.** *Owner: short, as on Apollo.* They are `tdm`, `cp`, `tn`, `tlw`, `wp`, `wi`, `wge`, `wme`, `wfull`, `wh`, `wc`, `dq`, `dr`, `xc`, `xd`, `xp`, `undo`, `ag`, `pp`, `pv`, `ph`, `pt`, `pb`, `aa`, `ap`, `kd`, `lo` and `help`. `wfull`, `ag` and `help` are ours.
    - A line has the form of [0105](0105-the-command-language.md), rules 2 to 5, without pipes. It is checked whole before anything happens.
@@ -136,7 +137,6 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 - **The login pad and the lock's pad** as they will be: what they show, how they check a passphrase, and which keys they have. `crates/dm` has stand-ins, and D105 in the backlog has the questions.
 - **A lock by itself** after some time without a key. The logic has the way to lock, and no timer.
 - Themes, and a sound for the alarm.
-- How keys that go to dm and keys that go to a pad stay in one order. They come in two streams today. A letter that is typed right behind F1 can still reach the pad.
 - Whether a pad's transcript can be kept or searched after the logout, and how a text is copied between ASPIS and another machine.
 - The catalog browser, and files in windows, which need the editor.
 
