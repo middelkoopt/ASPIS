@@ -8,11 +8,13 @@ use aspis_interfaces::aspis::input::source::v1::{self as source, types::Event, t
 use aspis_interfaces::aspis::screen::v1::{self as screen, errors::Error, methods, types};
 use aspis_rt::time;
 use aspis_session::{Binder, NotBound, Rt, Session, Want};
+use idl_rt::error::CallError;
 use idl_rt::view::{Seq, Unknown};
 
 use crate::look::Rect;
 use crate::surface::{Ends, Got, Lost, Patience, Surface, is_over};
 
+use types::LimitKind;
 pub use types::SurfaceKind as Kind;
 
 /// HID's page of keys, and F12 in it, which is the attention key.
@@ -110,6 +112,42 @@ impl<'p> Screen<'p> {
         Ok(Ends::new(p, (number, cap), room))
     }
 
+    /// The name of the error for one window more.
+    pub fn refuses(&mut self, client: u32, width: u32, height: u32) -> Got<&'static str> {
+        let req = methods::create_surface::Request {
+            client,
+            kind: Kind::WINDOW,
+            width,
+            height,
+            unknown_: Unknown::default(),
+        };
+        match self.client.create_surface(&opts(), req) {
+            Ok(_) => panic!("one more surface than there may be"),
+            Err(e) if is_over(e.rpc()) => Err(Lost),
+            Err(e) => Ok(name(&e)),
+        }
+    }
+
+    /// Gives a surface another size, or the name of the error.
+    pub fn resizes(
+        &mut self,
+        surface: u64,
+        width: u32,
+        height: u32,
+    ) -> Got<Result<(), &'static str>> {
+        let req = methods::resize_surface::Request {
+            surface,
+            width,
+            height,
+            unknown_: Unknown::default(),
+        };
+        match self.client.resize_surface(&opts(), req) {
+            Ok(_) => Ok(Ok(())),
+            Err(e) if is_over(e.rpc()) => Err(Lost),
+            Err(e) => Ok(Err(name(&e))),
+        }
+    }
+
     /// Gives a surface the focus, once the server knows that the attention key
     /// was pressed.
     pub fn focus(&mut self, surface: u64) -> Got<()> {
@@ -127,6 +165,16 @@ impl<'p> Screen<'p> {
             }
             patience.wait("the attention key");
         }
+    }
+}
+
+/// An error by its name, and that of the limit that is reached.
+fn name(e: &CallError<'_, Error<'_>>) -> &'static str {
+    match e.app() {
+        Some(Error::OverLimit(o)) if o.limit == LimitKind::SURFACES => "surfaces",
+        Some(Error::OverLimit(o)) if o.limit == LimitKind::PIXELS => "pixels",
+        Some(e) => e.name().unwrap_or("an error without a name"),
+        None => "no answer",
     }
 }
 

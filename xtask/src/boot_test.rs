@@ -5227,6 +5227,7 @@ const RUNS: &[Run] = &[
     SCREEN_RESTARTS,
     SCREEN_PANIC,
     SCREEN_FLOOD,
+    SCREEN_FULL,
     SCREEN_TIMES,
     // The IP server on QEMU's user network, on a node with no card, and on a
     // link with two routers and a neighbor.
@@ -6693,6 +6694,35 @@ const SCREEN_FLOOD: Run = Run {
     look: Some(|_| screens::the_pad_in_a_flood(&out().join("run-screen-flood"))),
     end: End::Line("test-screen: the attention key was heard each time"),
     off_within_s: 0,
+    qemu: &[],
+    ..SCREEN
+};
+
+/// Every limit of Display SVG's reached, on a node whose memory server lends its
+/// pages: the server lives, refuses more, and answers the attention key. The
+/// log has its pages (`jobs`) and how long the shutdown took to clear them.
+const SCREEN_FULL: Run = Run {
+    name: "screen-full",
+    images: Images::ScreenMemory,
+    when: When::Nightly,
+    args: "root.test-screen.does=fill",
+    require: &[
+        "test-screen: one more surface is refused: surfaces",
+        "test-screen: more pixels are refused: pixels",
+        " octets fill the documents",
+        "shutdown: display-svg: finished, after ",
+        "shutdown: display-svg's memory is cleared, after ",
+    ],
+    script: &[
+        ("ready display-svg run 1", "jobs"),
+        ("test-screen: all pixels are drawn", ""),
+        (" fill the window manager's part", ""),
+        ("test-screen: every limit is reached", "jobs"),
+        ("jobs of test-screen: ", "poweroff"),
+    ],
+    look: None,
+    end: End::Off(OPERATOR),
+    off_within_s: 60,
     qemu: &[],
     ..SCREEN
 };
