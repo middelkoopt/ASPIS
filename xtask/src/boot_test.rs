@@ -4346,6 +4346,7 @@ const CHAIN: Run = Run {
     script_step: LONG,
     script: &[
         // Steps on the way, so that none has the whole boot in its time.
+        (NO_REALM_YET, ""),
         (FOUNDED, ""),
         (WAS_COMPLETE, ""),
         ("c-buys: ann and bob have a session each", ""),
@@ -4372,6 +4373,8 @@ const CHAIN: Run = Run {
 };
 /// The same line as [`COMPLETE`], also if a client was quicker to say something.
 const WAS_COMPLETE: &str = "ever:boot complete: ";
+/// What the authorization service says at its start on a new disk.
+const NO_REALM_YET: &str = "authz: there is no realm yet";
 /// What `founder` says once the realm of a new disk has all that the test needs.
 const FOUNDED: &str = "founder: the realm is new, and has epoch 4";
 /// What `c-buys` says each time that somebody got in, and somebody else didn't,
@@ -4400,7 +4403,7 @@ const CHAIN_AGAIN: Run = Run {
         (FOUNDED, "ready founder run 1"),
     ],
     reject: CHAIN_RUNS_ONCE,
-    script: &[(FOUNDED, ""), (WAS_COMPLETE, "")],
+    script: &[(NO_REALM_YET, ""), (FOUNDED, ""), (WAS_COMPLETE, "")],
     end: End::Line(CHAINS_EPOCH),
     off_within_s: 0,
     linger_ms: 0,
@@ -4523,7 +4526,7 @@ const CHAIN_ON_ONE: Run = Run {
         "authz: the tree is damaged",
         "authz: nobody knows whether a commit was stored",
     ],
-    script: &[(FOUNDED, ""), (COMPLETE, "poweroff")],
+    script: &[(NO_REALM_YET, ""), (FOUNDED, ""), (COMPLETE, "poweroff")],
     ..CHAIN
 };
 /// QEMU is killed during the first format. What the disk holds then decides
