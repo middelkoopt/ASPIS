@@ -1917,6 +1917,39 @@ fn rule_33_only_a_restart_entry_starts_again_with_its_manager() {
     assert_eq!(refusal(&manifest_of(e)), not);
 }
 
+/// An entry that starts without a manager may come before it, stop after it, be
+/// critical where it isn't, and run on fewer cores. All else that a grant needs
+/// holds for it too.
+#[test]
+fn rule_43_a_start_without_a_manager() {
+    let of = |change: fn(&mut Grant<'static>, &mut [Entry<'static>])| {
+        let mut e = vec![entry("client"), entry("store")];
+        e[1].serves = seq(vec![served("main", 100)]);
+        let mut g = grant("files", "store", "main");
+        g.start_without = true;
+        change(&mut g, &mut e);
+        e[0].grants = seq(vec![g]);
+        manifest_of(e)
+    };
+    let because = |reason| at(0, reason);
+    passes(&of(|_, _| {}));
+    let needs = refusal(&of(|g, _| g.start_without = false));
+    assert_eq!(needs, because(Reason::NotEarlier));
+    passes(&of(|_, e| {
+        (e[0].critical, e[1].fewest_cores) = (true, 2);
+        e[0].stops = StopPhase::Device;
+    }));
+    let both = refusal(&of(|g, _| g.restart_with = true));
+    assert_eq!(both, because(Reason::StartWithoutRestart));
+    let unknown = refusal(&of(|g, _| g.manager = s("nobody")));
+    assert_eq!(unknown, because(Reason::UnknownEntry));
+    let low = refusal(&of(|_, e| {
+        let t = &mut e[0].thread;
+        (t.priority, t.max_priority, t.calls_at) = (120, 120, 120);
+    }));
+    assert_eq!(low, because(Reason::ServedTooLow));
+}
+
 #[test]
 fn rule_34_a_restart_bound() {
     let bound = |restarts, window_ms, backoff_ms| {

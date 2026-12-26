@@ -72,6 +72,7 @@ pub fn grant(name: &str, manager: &str, endpoint: &str) -> Grant<'static> {
         label: s("a client"),
         allows: seq(vec![allowed(1, 1, None)]),
         restart_with: false,
+        start_without: false,
         remote: false,
     }
 }

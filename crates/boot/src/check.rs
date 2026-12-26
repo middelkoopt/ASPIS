@@ -52,6 +52,7 @@
 //! | 40 | The page with the genesis slot's key goes to one entry, whose program is the key service ([`SLOT_KEY_PROGRAM`]), and each entry of that program gets it. The entry has `never_debug`, so its memory is cleared in a shutdown, before the page is. It has a grant on the entry that gets the page with the disk's key, so a node without a store goes on without it, for want of its manager |
 //! | 41 | At most [`MAX_LOG_READERS`] entries read the log (`log_read`), each once. Each has `never_debug`: the log may name people, and whoever reads it keeps some of it |
 //! | 42 | At most one entry gets a session of `aspis.status` (`status`), and once. For rule 26 it is as one with `root_interface`, whose endpoint it calls |
+//! | 43 | A grant with `start_without` isn't one with `restart_with`: a run that began without its manager can't end with it. The entry never waits for that manager, so rules 3, 17, 32 and 39 don't count such a grant. The others do |
 //!
 //! `lifecycle` counts as the entry's offer number 0, of `aspis.lifecycle`,
 //! for rules 4 and 10. So do the pool as number 1, of `aspis.memory.manage`,
@@ -634,6 +635,9 @@ pub enum Reason {
     /// Another entry gets the session of `aspis.status` already, or this one
     /// gets it twice.
     SecondStatus,
+    // Rule 43.
+    /// A grant is `start_without` and `restart_with`.
+    StartWithoutRestart,
     // The marks of C25, C29 and C49.
     /// The capability table's size isn't in [`TABLE_BITS`].
     BadTable,
@@ -781,6 +785,7 @@ impl fmt::Display for Reason {
             LogReadTwice => "gets the log to read twice",
             LogReaderDebugged => "reads the log, and isn't marked never_debug",
             SecondStatus => "is the second to get a session that says how the entries do",
+            StartWithoutRestart => "has a grant that is both start_without and restart_with",
             BadTrustedCore => "has a trusted core that isn't one of 1 to 7",
         })
     }
@@ -1252,7 +1257,7 @@ fn namespace(e: &Entry<'_>) -> Result<(), Reason> {
     Ok(())
 }
 
-/// Rules 31, 33 and 34: how an entry is supervised.
+/// Rules 31, 33, 34 and 43: how an entry is supervised.
 fn restarts(e: &Entry<'_>) -> Result<(), Reason> {
     if let Some(ms) = e.liveness_ms {
         if ms < MIN_LIVENESS_MS {
@@ -1264,6 +1269,9 @@ fn restarts(e: &Entry<'_>) -> Result<(), Reason> {
     }
     if e.class != Class::Restart && e.grants.iter().any(|g| g.restart_with) {
         return Err(Reason::RestartWithClass);
+    }
+    if e.grants.iter().any(|g| g.start_without && g.restart_with) {
+        return Err(Reason::StartWithoutRestart);
     }
     let Some(b) = &e.restart_bound else {
         return Ok(());
@@ -1296,13 +1304,16 @@ fn critical(m: &Manifest<'_>, rows: &Rows<'_>) -> Result<(), Refusal> {
     };
     let mut managers = 0u32;
     for (i, e) in m.entries.iter().enumerate() {
-        let grants = e.grants.iter().map(|g| g.manager);
-        let offers = e.routes.iter().filter_map(|r| Some(r.offer?.by));
-        for used in grants.chain(offers) {
+        let grants = e.grants.iter().map(|g| (g.manager, g.start_without));
+        let offers = e.routes.iter().filter_map(|r| Some((r.offer?.by, false)));
+        for (used, starts_without) in grants.chain(offers) {
             let (j, r) = rows.find(&used).ok_or(at(i, Reason::UnknownEntry))?;
             managers |= bit(j);
             if r.once {
                 return Err(at(j, Reason::ManagerOfOnce));
+            }
+            if starts_without {
+                continue;
             }
             if e.critical && !r.critical {
                 return Err(at(i, Reason::NeedsUncritical));
@@ -1483,7 +1494,12 @@ fn order(m: &Manifest<'_>, rows: &Rows<'_>) -> Result<(), Refusal> {
             }
         }
         for g in e.grants.iter() {
-            need(&g.manager)?;
+            match g.start_without {
+                false => need(&g.manager)?,
+                true => {
+                    rows.find(&g.manager).ok_or(at(i, Reason::UnknownEntry))?;
+                }
+            }
         }
         for o in e.routes.iter().filter_map(|r| r.offer) {
             need(&o.by)?;
@@ -1697,7 +1713,8 @@ fn offers(m: &Manifest<'_>, by: &str) -> Result<(), Reason> {
 fn stops(m: &Manifest<'_>, rows: &Rows<'_>) -> Result<(), Refusal> {
     let (mut holders, mut cleared) = (0, 0);
     for (i, e) in m.entries.iter().enumerate() {
-        let grants = e.grants.iter().map(|g| g.manager);
+        let needed = e.grants.iter().filter(|g| !g.start_without);
+        let grants = needed.map(|g| g.manager);
         let offers = e.routes.iter().filter_map(|r| Some(r.offer?.by));
         for used in grants.chain(offers) {
             let (j, r) = rows.find(&used).ok_or(at(i, Reason::UnknownEntry))?;

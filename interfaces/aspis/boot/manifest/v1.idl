@@ -284,6 +284,13 @@ interface manifest {
         /// the manager is up. Such an end doesn't count against the entry's
         /// `restart_bound`.
         restart_with: bool,
+        /// Whether the entry starts without the manager, which may be later
+        /// in the list and may never be up. The root server itself makes the
+        /// capability then, and the entry has it from its start on. **It
+        /// works once the manager is up:** a call before that waits until
+        /// its deadline. It takes no credentials, as with a manager that
+        /// speaks `aspis.bind` 1.0. Never together with `restart_with`.
+        start_without: bool,
         /// Whether what comes with the grant comes from other nodes (ADR
         /// 0066, rule 1). The manager then gives it no `[local]` method.
         /// The network server alone has such grants, to servers whose

@@ -235,6 +235,23 @@ impl<'b> Starts<'b> {
                 }
             }
             Step::Issue(run) => done(cells::issue_sessions(&self.entry(run.entry), run)),
+            Step::MintOwn {
+                client,
+                grant,
+                manager,
+                first,
+            } => {
+                let e = self.entry(manager);
+                match first.then(|| jobs::make_first(self, &e, manager)) {
+                    None | Some(Outcome::Done) => {}
+                    Some(failed) => return failed,
+                }
+                let made = grants::mint_from(self, (client, grant), manager);
+                if made != Outcome::Done && first {
+                    jobs::undo_first(self, manager);
+                }
+                made
+            }
             Step::Mint {
                 client,
                 grant,

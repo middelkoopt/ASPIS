@@ -27,8 +27,11 @@ use aspis_boot::badge::grant_number;
 use aspis_boot::check::{BOOT_PRIORITY, MAX_GIVEN};
 use aspis_boot::manifest::types::{Allowed, Grant};
 use aspis_boot::plan::Outcome;
+use aspis_call::badge::Badge;
 use aspis_call::limits::Timing;
 use aspis_interfaces::aspis::bind::grants::v1::{self as minting, errors::Error, methods};
+use aspis_interfaces::aspis::bind::v1 as bind;
+use aspis_interfaces::aspis::kernel::cnode::v1::types::Rights;
 use aspis_random::DRAW;
 use aspis_rt::kernel::Thread;
 use aspis_rt::slots::{CSlot, Slots as Free};
@@ -42,7 +45,7 @@ use idl_rt::wire::Id;
 use crate::ask;
 use crate::boot::{after_ms, now};
 use crate::entry::Starts;
-use crate::slots::{Place, delete};
+use crate::slots::{Place, copy, delete};
 
 /// One thing that B has for a client: the client's place in the manifest,
 /// and the thing's among the client's.
@@ -209,6 +212,35 @@ impl Starts<'_> {
     }
 }
 
+/// The capability of a grant with `start_without`: B's own copy of the
+/// endpoint, with the badge that the manager gives the grant too, since that
+/// follows from its number. The manager answers nobody with it before it was
+/// asked for the grant.
+///
+/// The capability has the rights of a manager's that takes no credentials
+/// (`aspis_call`'s `Registry::grant_rights`): the manifest says of none that it
+/// does.
+pub fn mint_from(on: &mut Starts<'_>, (client, grant): (usize, usize), manager: usize) -> Outcome {
+    let (row, number) = on.grant(client, grant);
+    let serves = on.entry(manager).serves;
+    let Some(n) = serves.iter().position(|s| s.name == row.endpoint) else {
+        return Outcome::Failed(0);
+    };
+    let from = on.slots.rows.endpoint(manager, n);
+    let what = self::grant(client, grant);
+    let Some(to) = on.slots.grants.place(what) else {
+        return Outcome::Failed(0);
+    };
+    let rights = Rights(bind::META.rights_at(0).0);
+    match copy(from.address, &to, rights, Badge::grant(number).0) {
+        Ok(()) => Outcome::Done,
+        Err(e) => {
+            on.slots.grants.drop(what);
+            Outcome::Failed(e)
+        }
+    }
+}
+
 /// `mint`: the capability of a grant, from its manager.
 pub fn mint(
     on: &mut Starts<'_>,
@@ -238,6 +270,11 @@ pub fn mint(
         log!(INFO, "mint {number} took {} ms", took / 1_000_000);
     }
     match grant_cap {
+        // The client has B's own already, which is the same.
+        Some(from) if row.start_without => {
+            on.slots.own.discard(&kernel(), from);
+            Outcome::Done
+        }
         Some(from) => on
             .slots
             .grants

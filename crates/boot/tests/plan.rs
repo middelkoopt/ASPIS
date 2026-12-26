@@ -1212,6 +1212,129 @@ fn a_manager_that_starts_again_gets_its_grants_again() {
     assert_eq!(mints.iter().filter(own).count(), 3);
 }
 
+/// The names of a node: a server that checks people with `judge`, and starts
+/// without it, and one that `judge` needs, which needs the names.
+fn names_and_their_judge() -> Vec<Entry<'static>> {
+    let mut names = after("names", &[]);
+    names.serves = seq(vec![served("main", 100)]);
+    let mut ask = grant("ask", "judge", "main");
+    ask.start_without = true;
+    names.grants = seq(vec![ask]);
+    let mut tree = after("tree", &["names"]);
+    tree.grants = seq(vec![grant("root", "names", "main")]);
+    let mut judge = after("judge", &["tree"]);
+    judge.serves = seq(vec![served("main", 100)]);
+    judge.on_late = OnLate::GoOn;
+    vec![names, tree, judge]
+}
+
+const MINT_OWN: Step = Step::MintOwn {
+    client: 0,
+    grant: 0,
+    manager: 2,
+    first: true,
+};
+
+/// Whether each has one run, and only one.
+fn first_runs(b: &Boot, all: &[usize]) -> bool {
+    all.iter().all(|&i| {
+        let view = b.plan.view(i).unwrap();
+        (view.state, view.run) == (State::Running, 1)
+    })
+}
+
+/// **An entry with a `start_without` grant starts before its manager,** which
+/// may need it. It has the capability from its start on, and the manager is
+/// asked for the grant once it is up, in each of its runs.
+#[test]
+fn a_start_without_a_manager() {
+    let mut b = Boot::new(names_and_their_judge());
+    b.go();
+    let asked = |s: &&Step| s.grant_number().is_some();
+    let steps = b.took();
+    assert_eq!(steps.iter().filter(asked).collect::<Vec<_>>(), [&MINT_OWN]);
+    b.ready("names");
+    b.ready("tree");
+    // The manager's endpoint is there already.
+    let its = Step::MakeJob {
+        run: r(2, 1),
+        first: false,
+    };
+    assert!(b.took().contains(&its));
+    let minted = |b: &mut Boot| {
+        let mine = |s: &Step| s.entry() == 0 && matches!(s, Step::Mint { .. });
+        b.took().into_iter().filter(mine).count()
+    };
+    assert_eq!(minted(&mut b), 0);
+    b.ready("judge");
+    assert_eq!(minted(&mut b), 1);
+    b.ask("judge", Want::Restart);
+    b.ready("judge");
+    assert_eq!(minted(&mut b), 1);
+    // Another run of the client's has the same capability.
+    b.ask("names", Want::Restart);
+    let again = b.took();
+    assert!(!again.iter().any(|s| matches!(s, Step::MintOwn { .. })));
+    assert_eq!(b.state("names"), State::Running);
+}
+
+/// Neither a manager that is never ready, nor one that is past its bound, nor
+/// one that answers nothing keeps the client, and whoever needs that, from
+/// their first run.
+#[test]
+fn a_start_without_a_manager_that_fails() {
+    // It is never ready, and is ended for that until it is past its bound.
+    let mut b = Boot::new(names_and_their_judge());
+    b.go();
+    b.ready("names");
+    b.ready("tree");
+    b.pass(3_600_000);
+    assert!(matches!(b.state("judge"), State::Stopped(_)));
+    assert!(first_runs(&b, &[0, 1]));
+    // A run of the client's that begins then needs it no more than the first.
+    b.ask("names", Want::Restart);
+    b.ready("names");
+    assert_eq!(b.state("names"), State::Running);
+
+    // Each of its runs is ready, and answers no question for a grant. The
+    // client may have one restart.
+    let mut e = names_and_their_judge();
+    e[0].restart_bound = Some(RestartBound {
+        restarts: 1,
+        ..DEFAULT_BOUND
+    });
+    let mut b = Boot::new(e);
+    b.answer = Box::new(|s| match s {
+        Step::Mint { manager: 2, .. } => Outcome::NoAnswer,
+        s => well(s),
+    });
+    b.go();
+    b.ready("names");
+    b.ready("tree");
+    while b.state("judge") == State::Running {
+        b.ready("judge");
+        b.pass(100_000);
+    }
+    assert!(matches!(b.state("judge"), State::Stopped(_)));
+    assert!(first_runs(&b, &[0, 1]));
+
+    // It refuses, while the client starts.
+    let mut b = Boot::new(names_and_their_judge());
+    b.go();
+    for name in ["names", "tree", "judge"] {
+        b.ready(name);
+    }
+    b.answer = Box::new(|s| match s {
+        Step::Mint { manager: 2, .. } => Outcome::Failed(4),
+        s => well(s),
+    });
+    b.ask("judge", Want::Restart);
+    b.ready("judge");
+    b.ask("names", Want::Restart);
+    b.ready("names");
+    assert_eq!(b.state("names"), State::Running);
+}
+
 #[test]
 fn a_grant_that_cant_be_given_again_is_said_once() {
     let mut b = Boot::new(manager_and_client());

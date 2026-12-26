@@ -449,6 +449,7 @@ impl Entry {
             label: self.record.name.clone(),
             allows: seq(allows),
             restart_with: false,
+            start_without: false,
             remote: false,
         });
         self
@@ -471,6 +472,16 @@ impl Entry {
         let last = self.grants.last_mut();
         last.unwrap_or_else(|| panic!("{}: no grant before restart_with", &**name))
             .restart_with = true;
+        self
+    }
+
+    /// Its start doesn't wait for the last grant's manager, which may come later
+    /// in the table. The capability works once the manager is up.
+    pub fn start_without(mut self) -> Entry {
+        let name = &self.record.name;
+        let last = self.grants.last_mut();
+        last.unwrap_or_else(|| panic!("{}: no grant before start_without", &**name))
+            .start_without = true;
         self
     }
 

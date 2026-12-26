@@ -35,6 +35,10 @@
 //! - a client with `restart_with` never runs with an old run of its manager
 //!   once B has caught up, nor one that has an offered session of a server and
 //!   can't bind again;
+//! - a client with `start_without` never waits for that manager, whether it
+//!   comes later, never, or doesn't answer, and nothing that the manager does
+//!   ends a start or a run of the client. Its capability is made once, and works
+//!   at each run of the manager that B has seen up;
 //! - every critical end leads to a restart or a reboot, unless somebody asked
 //!   for it, or the entry waits for one that is critical too;
 //! - no manager is ended more often for leaving one running client without its
@@ -412,6 +416,10 @@ struct Record {
     said: u64,
     /// The duplicates it holds: the route, and the server's run.
     duplicates: HashMap<usize, u16>,
+    /// The grants whose capabilities B made itself.
+    own: HashSet<usize>,
+    /// What lasts of it is made.
+    lasting: bool,
     checked: bool,
     /// What its last end still owes: the route or the grant (true), the
     /// server, the server's run, and since when.
@@ -1066,7 +1074,8 @@ impl World {
     /// The managers and the offerers that `i` needs.
     fn needs(&self, i: usize) -> Vec<usize> {
         let e = self.entry(i);
-        let grants = e.grants.iter().map(|g| self.place(&g.manager));
+        let needed = e.grants.iter().filter(|g| !g.start_without);
+        let grants = needed.map(|g| self.place(&g.manager));
         let offers = e
             .routes
             .iter()
@@ -1150,7 +1159,15 @@ impl World {
             }
             None => self.take(step),
         };
-        if outcome == Outcome::NoAnswer && self.gives_again(step).is_some() {
+        let is_needed = |w: &World| match step {
+            Step::Mint { client, grant, .. } | Step::Allow { client, grant, .. } => {
+                let g = w.entry(client).grants.iter().nth(grant);
+                g.is_some_and(|g| !g.start_without)
+            }
+            _ => true,
+        };
+        let again = self.gives_again(step).is_some() && is_needed(self);
+        if outcome == Outcome::NoAnswer && again {
             let r = &mut self.e[step.entry()];
             r.ungranted += 1;
             r.ungranted_most += 1;
@@ -1432,7 +1449,8 @@ impl World {
         }
         for i in 0..self.e.len() {
             let e = self.entry(i);
-            let up = e.grants.iter().all(|g| self.is_up(self.place(&g.manager)));
+            let mut needed = e.grants.iter().filter(|g| !g.start_without);
+            let up = needed.all(|g| self.is_up(self.place(&g.manager)));
             if up && self.e[i].now.as_ref().is_some_and(|p| p.spawned) {
                 self.e[i].ungranted = 0;
                 if waits {
@@ -1610,7 +1628,26 @@ impl World {
                 }
                 self.e[i].checked = true;
             }
-            Step::MakeJob { run, .. } => {
+            Step::MintOwn {
+                grant,
+                manager,
+                first,
+                ..
+            } => {
+                let g = self.entry(i).grants.iter().nth(grant).unwrap();
+                assert!(g.start_without && self.place(&g.manager) == manager);
+                assert_eq!(first, !self.e[manager].lasting, "{step:?}");
+                if fails {
+                    return failed;
+                }
+                if self.e[manager].now.is_none() {
+                    *self.kinds.entry("made before its manager").or_default() += 1;
+                }
+                self.e[manager].lasting = true;
+                assert!(self.e[i].own.insert(grant), "made twice");
+            }
+            Step::MakeJob { run, first } => {
+                assert_eq!(first, !self.e[i].lasting, "{step:?}");
                 let last = self.e[i].run;
                 assert_eq!(run.run, last + 1, "runs count one by one");
                 assert!(run.run <= MAX_RUN && self.runs.insert((i, run.run)));
@@ -1619,6 +1656,7 @@ impl World {
                 if fails {
                     return failed;
                 }
+                self.e[i].lasting = true;
                 let [job, cache] = numbers(i, run.run);
                 self.row(i).register(run.run, job);
                 self.row(i).register_cache(run.run, cache);
@@ -1870,6 +1908,10 @@ impl World {
         for (n, g) in e.grants.iter().enumerate() {
             let m = self.place(&g.manager);
             let number = aspis_boot::badge::grant_number(i, n).unwrap();
+            if g.start_without {
+                assert!(self.e[i].own.contains(&n), "grant {n} of e{i}");
+                continue;
+            }
             let table = &self.e[m].now.as_ref().expect("its manager runs").table;
             let allowed = table.get(&number).map(HashSet::len);
             assert_eq!(allowed, Some(g.allows.len()), "grant {n} of e{i}");
@@ -2430,7 +2472,7 @@ impl World {
 }
 
 /// What the runs must reach between them.
-const KINDS: [&str; 62] = [
+const KINDS: [&str; 63] = [
     "restored, and free",
     "restored, it says",
     "no store, no key service",
@@ -2464,6 +2506,7 @@ const KINDS: [&str; 62] = [
     "failed",
     "cut off",
     "with its manager",
+    "made before its manager",
     "a restart called off",
     "made to fault",
     "started in a node that stays",
@@ -2805,6 +2848,44 @@ fn keep_the_key(w: &mut World, seed: u64) {
     w.note(format_args!("the power key needs {who:?}"));
 }
 
+/// In one run of four, some entries start without a manager of theirs, which
+/// may come after them, or need them.
+fn free_some(w: &mut World, seed: u64) {
+    let mut rng = Rng::new(seed ^ 0xf2ee);
+    if !rng.percent(25) {
+        return;
+    }
+    for i in 0..w.m.entries.len() {
+        if !rng.percent(50) {
+            continue;
+        }
+        let mut entries: Vec<Entry<'static>> = w.m.entries.iter().collect();
+        let mut grants: Vec<Grant<'static>> = entries[i].grants.iter().collect();
+        let of = rng.below(entries.len() as u64) as usize;
+        let hangs = |g: &Grant<'_>| w.hangs == Some((w.place(&g.manager), i));
+        let had = grants.iter().position(|g| !g.restart_with && !hangs(g));
+        match had.filter(|_| rng.percent(50)) {
+            Some(n) => grants[n].start_without = true,
+            None if of == i => continue,
+            None => {
+                let mut g = grant("later", &format!("e{of}"), "main");
+                g.start_without = true;
+                grants.push(g);
+            }
+        }
+        entries[i].grants = seq(grants);
+        let before = std::mem::replace(&mut w.m.entries, seq(entries));
+        if !passes(&w.m) {
+            // Such as a grant on a task that ends.
+            w.m.entries = before;
+            continue;
+        }
+        w.note(format_args!("e{i} starts without a manager"));
+    }
+    let expected = w.m.entries.iter().map(|e| Expected::of(&w.m, &e.name));
+    w.expected = expected.collect();
+}
+
 /// One run of the simulation. Returns the world as it ended.
 fn simulate(seed: u64, m: Manifest<'static>) -> World {
     assert!(passes(&m), "the manifest passes the checks");
@@ -2815,6 +2896,7 @@ fn simulate(seed: u64, m: Manifest<'static>) -> World {
     watch_one(w, seed);
     key_one(w, seed);
     slot_key_one(w, seed);
+    free_some(w, seed);
     keep_the_key(w, seed);
     let mut rng = Rng::new(seed ^ 0x4e57);
     w.restorer = rng.percent(25).then_some(rng);

@@ -289,13 +289,11 @@ fn make_lasting(on: &Starts<'_>, e: &Entry<'_>, place: usize) -> Result<(), u32>
 pub fn start(on: &Starts<'_>, e: &Entry<'_>, run: Run, first: bool) -> Outcome {
     let name = &*e.name;
     let rows = &on.slots.rows;
-    if first && let Err(n) = make_lasting(on, e, run.entry) {
-        return failed(name, "its lasting memory", n);
-    }
-    #[cfg(aspis_test_build)]
-    if first && let Err(n) = keep_original(on, e, run.entry) {
-        revoke(&rows.slot(run.entry, Place::ServicePiece));
-        return failed(name, "the original for its keep node", n);
+    if first {
+        let made = make_first(on, e, run.entry);
+        if made != Outcome::Done {
+            return made;
+        }
     }
     if gets_pool(e) {
         // Of class `Reboot`, so it has one run.
@@ -305,18 +303,41 @@ pub fn start(on: &Starts<'_>, e: &Entry<'_>, run: Run, first: bool) -> Outcome {
         }
         on.lender.starts(run);
     }
-    if let Some(kept) = on.kept.get(run.entry).filter(|_| first) {
+    // What lasts may be there since before the first run.
+    let kept = on.kept.get(run.entry);
+    if let Some(kept) = kept.filter(|k| first || k.get().is_none()) {
         kept.set(Some(free_pages(&service(rows, run.entry))));
     }
     let made = make_instance(on, e, run);
     if let Err((what, n)) = made {
         clear(rows, run.entry);
         if first {
-            revoke(&rows.slot(run.entry, Place::ServicePiece));
+            undo_first(on, run.entry);
         }
         return failed(name, what, n);
     }
     Outcome::Done
+}
+
+/// Makes what lasts of the entry at `place`, before its first run or as a part
+/// of it. A client that starts without it has a capability of an endpoint of
+/// its (`aspis_boot::plan::Step::MintOwn`).
+pub fn make_first(on: &Starts<'_>, e: &Entry<'_>, place: usize) -> Outcome {
+    let name = &*e.name;
+    if let Err(n) = make_lasting(on, e, place) {
+        return failed(name, "its lasting memory", n);
+    }
+    #[cfg(aspis_test_build)]
+    if let Err(n) = keep_original(on, e, place) {
+        undo_first(on, place);
+        return failed(name, "the original for its keep node", n);
+    }
+    Outcome::Done
+}
+
+/// Undoes [`make_first`].
+pub fn undo_first(on: &Starts<'_>, place: usize) {
+    revoke(&on.slots.rows.slot(place, Place::ServicePiece));
 }
 
 /// Undoes a [`start`] whose next part failed: the run's jobs, and on the
@@ -325,7 +346,7 @@ pub fn undo_start(on: &Starts<'_>, run: Run, first: bool) {
     // Its trouble comes second to that of the part that failed.
     let _ = end(on, run);
     if first {
-        revoke(&on.slots.rows.slot(run.entry, Place::ServicePiece));
+        undo_first(on, run.entry);
     }
 }
 

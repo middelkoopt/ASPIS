@@ -113,6 +113,12 @@
 //!   the client bind again. Only an entry of class restart ends for it, since
 //!   no other would be started again. One that has a grant of the server
 //!   without `restart_with` binds again on that.
+//! - **A grant with `start_without` holds up nobody.** The client's start
+//!   doesn't look whether that manager is up. The root server makes the
+//!   capability itself, from the manager's endpoint ([`Step::MintOwn`]), before
+//!   the manager's first start if need be. Once the manager is up on a run, it
+//!   is asked for the grant as for any running client's. If it refuses or
+//!   doesn't answer, neither a start of the client nor its run ends for that.
 //! - **An entry that wasn't started for want of something waits for it.** The
 //!   boot goes on without it, as for any that is stopped. Once what it lacked
 //!   is there, it gets its turn again.
@@ -301,6 +307,15 @@ pub enum Step {
     Lend(Run),
     /// Have S make the manager session ([`crate::cells::Work::Issue`]).
     Issue(Run),
+    /// Make the capability of a grant with `start_without`, once, from the
+    /// manager's own endpoint. `first`: the manager had no start yet, so make
+    /// what lasts of it, as the first [`Step::MakeJob`] does otherwise.
+    MintOwn {
+        client: usize,
+        grant: usize,
+        manager: usize,
+        first: bool,
+    },
     /// `mint` the grant ([`grant_number`]), and keep the capability. One
     /// that an earlier run of the manager gave goes: it is the same.
     ///
@@ -832,6 +847,15 @@ impl<'m> Text<'m> {
             Step::Arm { .. } => "arming the watchdog",
             Step::Pet { .. } => "petting the watchdog",
             Step::Disarm { .. } => "disarming the watchdog",
+            Step::MintOwn {
+                client,
+                grant,
+                manager,
+                ..
+            } => {
+                let (g, m) = (self.grant(client, grant), self.entry(manager));
+                return write!(f, "making its grant {g} before {m} is asked");
+            }
             Step::Mint {
                 client,
                 grant,
@@ -967,7 +991,8 @@ impl Step {
             | Step::Teardown(run)
             | Step::EndJob(run)
             | Step::Fault(run) => run.entry,
-            Step::Mint { client, .. }
+            Step::MintOwn { client, .. }
+            | Step::Mint { client, .. }
             | Step::Allow { client, .. }
             | Step::Duplicate { client, .. }
             | Step::CloseSession { client, .. }
@@ -979,7 +1004,8 @@ impl Step {
     /// one.
     pub fn grant_number(&self) -> Option<u32> {
         match *self {
-            Step::Mint { client, grant, .. }
+            Step::MintOwn { client, grant, .. }
+            | Step::Mint { client, grant, .. }
             | Step::Allow { client, grant, .. }
             | Step::EndSessionsAt { client, grant, .. } => grant_number(client, grant),
             _ => None,
@@ -1240,6 +1266,8 @@ struct Fixed {
     grants: [Option<Grant>; GRANTS],
     /// The grants whose managers it starts again with, as a set.
     restart_with: u16,
+    /// Those whose managers its start doesn't wait for.
+    start_without: u16,
     /// Who offers each offered route's session.
     offers: [Option<u8>; ROUTES],
     /// The offered sessions that its runs don't outlive, as a set of routes.
@@ -1289,6 +1317,8 @@ struct Granted {
     /// The manager's run that refused to mint it again, or 0. It isn't
     /// asked again until the client's next start.
     refused: u16,
+    /// The root server made its capability itself, which lasts.
+    own: bool,
 }
 
 /// What asks a running entry to end. The first that did says how it ends,
@@ -1458,6 +1488,7 @@ impl Live {
             run: 0,
             allowed: 0,
             refused: 0,
+            own: false,
         }; GRANTS],
         duplicates: [0; ROUTES],
         closed: 0,
@@ -1691,6 +1722,7 @@ impl<P: Policy> Plan<P> {
                 waits: [None; WAITS],
                 grants: [None; GRANTS],
                 restart_with: 0,
+                start_without: 0,
                 offers: [None; ROUTES],
                 tied: 0,
                 given: false,
@@ -1706,6 +1738,7 @@ impl<P: Policy> Plan<P> {
             }
             for ((n, g), place) in e.grants.iter().enumerate().zip(&mut fixed.grants) {
                 set(&mut fixed.restart_with, n, g.restart_with);
+                set(&mut fixed.start_without, n, g.start_without);
                 let manager = m.entries.iter().find(|e| e.name == g.manager)?;
                 let endpoint = manager.serves.iter().find(|s| s.name == g.endpoint)?;
                 *place = Some(Grant {
@@ -2013,6 +2046,7 @@ impl<P: Policy> Plan<P> {
             }
             Step::Check { entry: i }
             | Step::DropGiven { entry: i }
+            | Step::MintOwn { client: i, .. }
             | Step::Duplicate { client: i, .. }
             | Step::MakeJob {
                 run: Run { entry: i, .. },
@@ -2069,6 +2103,12 @@ impl<P: Policy> Plan<P> {
                 live.made.job = true;
                 live.lasting = true;
             }
+            Step::MintOwn { grant, manager, .. } => {
+                if let Some(g) = live.grants.get_mut(grant) {
+                    g.own = true;
+                }
+                self.live[manager].lasting = true;
+            }
             Step::Adopt(_) => live.made.adopted = true,
             Step::Lend(_) => live.made.lent = true,
             Step::Issue(_) => live.made.issued = true,
@@ -2111,6 +2151,7 @@ impl<P: Policy> Plan<P> {
                         run: manager_run,
                         allowed: 0,
                         refused: 0,
+                        own: g.own,
                     };
                 }
                 (_, Outcome::Done) => g.allowed = g.allowed.saturating_add(1),
@@ -2123,7 +2164,8 @@ impl<P: Policy> Plan<P> {
         if outcome == Outcome::NoAnswer {
             self.unanswering(manager);
         }
-        if starts {
+        let is_needed = self.fixed(i).is_none_or(|f| f.needs(grant));
+        if starts && is_needed {
             self.fail_start(i, why(step, outcome));
             return;
         }
@@ -2131,6 +2173,7 @@ impl<P: Policy> Plan<P> {
         // Nothing would replace the manager, or the client, once nothing
         // starts any more.
         if outcome == Outcome::NoAnswer
+            && is_needed
             && !self.no_more
             && self.policy.on_grants(i, false)
             && self.live[i].is_running()
@@ -2931,6 +2974,9 @@ impl<P: Policy> Plan<P> {
         if !made.issued {
             return Ok(Step::Issue(run));
         }
+        if let Some(step) = self.own_step(i) {
+            return Ok(step);
+        }
         if let Some(step) = self.grant_step(i) {
             return Ok(step);
         }
@@ -3011,6 +3057,22 @@ impl<P: Policy> Plan<P> {
         })
     }
 
+    /// The next capability that the root server makes itself for a client.
+    fn own_step(&self, client: usize) -> Option<Step> {
+        let fixed = self.fixed(client)?;
+        let grants = fixed.grants.iter().zip(&self.live[client].grants);
+        let grant = grants
+            .enumerate()
+            .position(|(n, (_, granted))| !fixed.needs(n) && !granted.own)?;
+        let manager = fixed.grants.get(grant).copied().flatten()?.manager.into();
+        Some(Step::MintOwn {
+            client,
+            grant,
+            manager,
+            first: !self.live[manager].lasting,
+        })
+    }
+
     /// The next `mint` or `allow` that a client needs of the managers that
     /// are up.
     fn grant_step(&self, client: usize) -> Option<Step> {
@@ -3069,8 +3131,8 @@ impl<P: Policy> Plan<P> {
             let Some(fixed) = self.fixed(i).filter(|_| self.live[i].is_running()) else {
                 continue;
             };
-            let mut managers = fixed.grants.iter().flatten().map(|g| g.manager.into());
-            if managers.all(|m| self.is_up(m)) {
+            let have_all = fixed.granting().all(|m| self.is_up(m));
+            if have_all {
                 self.policy.on_grants(i, true);
             }
         }
@@ -3438,11 +3500,23 @@ impl<P: Policy> Plan<P> {
 }
 
 impl Fixed {
-    /// The managers of its grants, and the entries that offer it sessions.
+    /// The entries that it can't start without: the managers of its grants,
+    /// and those that offer it sessions.
     fn managers(&self) -> impl Iterator<Item = usize> + '_ {
-        let grants = self.grants.iter().flatten().map(|g| g.manager);
         let offers = self.offers.iter().flatten().copied();
-        grants.chain(offers).map(usize::from)
+        self.granting().chain(offers.map(usize::from))
+    }
+
+    /// The managers of the grants that it can't start without.
+    fn granting(&self) -> impl Iterator<Item = usize> + '_ {
+        let needed = self.grants.iter().enumerate();
+        let needed = needed.filter(|&(n, _)| self.needs(n));
+        needed.filter_map(|(_, g)| Some((*g)?.manager.into()))
+    }
+
+    /// Whether its start needs the manager of this grant.
+    fn needs(&self, grant: usize) -> bool {
+        !has(self.start_without, grant)
     }
 
     /// When a run of the entry that isn't ready is given up. None if it

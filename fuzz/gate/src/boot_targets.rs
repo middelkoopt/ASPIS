@@ -999,6 +999,7 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
             e.class = Class::Restart;
             e.grants = seq(vec![Grant {
                 restart_with: true,
+                start_without: false,
                 ..grant("files", "store", "main")
             }]);
         }),
@@ -1010,6 +1011,7 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
             e.class = Class::Once;
             e.grants = seq(vec![Grant {
                 restart_with: true,
+                start_without: false,
                 ..grant("files", "store", "main")
             }]);
         }),

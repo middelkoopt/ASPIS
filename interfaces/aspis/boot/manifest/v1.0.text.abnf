@@ -129,11 +129,12 @@ t-grant--label = %x22 %s"label" %x22 ":" json-string
 t-grant--allows = %x22 %s"allows" %x22 ":" t-grant--allows---value
 t-grant--allows---value = "[" [ t-allowed *3( "," t-allowed ) ] "]"
 t-grant--restart-with = %x22 %s"restart_with" %x22 ":" json-bool
+t-grant--start-without = %x22 %s"start_without" %x22 ":" json-bool
 t-grant--remote = %x22 %s"remote" %x22 ":" json-bool
 t-grant---a1 = "," t-grant--manager t-grant---a2
 t-grant---a2 = "," t-grant--endpoint t-grant---a3
 t-grant---a3 = [ "," t-grant--object ] t-grant---a4
-t-grant---a4 = [ "," t-grant--role ] "," t-grant--label "," t-grant--allows "," t-grant--restart-with "," t-grant--remote
+t-grant---a4 = [ "," t-grant--role ] "," t-grant--label "," t-grant--allows "," t-grant--restart-with "," t-grant--start-without "," t-grant--remote
 
 ; offer
 t-offer = "{" t-offer--by "," t-offer--number "," t-offer--interface "," t-offer--major "}"
