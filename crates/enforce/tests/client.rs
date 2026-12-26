@@ -868,6 +868,21 @@ fn the_date_goes_on_with_the_count() {
     assert_eq!(w.asked(), ["now"]);
 }
 
+/// A manager that sets the clock itself needn't wait to hear of it.
+#[test]
+fn a_date_that_is_forgotten() {
+    let w = World::new();
+    let mut clock = w.clock();
+    assert!(clock.date().is_some());
+    assert_eq!(w.asked(), ["now"]);
+    w.script().date = Some(1_798_100_000);
+    clock.forget();
+    let date = clock.date().unwrap().seconds();
+    assert_eq!(date, 1_798_100_000 + clock.now() / S);
+    clock.date();
+    assert_eq!(w.asked(), ["now"]);
+}
+
 #[test]
 fn no_date() {
     let w = World::new();

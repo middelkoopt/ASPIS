@@ -371,6 +371,12 @@ impl<'a, K: Kernel, R: FnMut() -> Option<[u8; 16]>> Clock<'a, K, R> {
         }
     }
 
+    /// Asks for the date anew before it is used again: for a server that has
+    /// just set the clock itself, and so needn't be as late as [`DATED`].
+    pub fn forget(&mut self) {
+        self.last = None;
+    }
+
     fn ask(&mut self) -> Option<Dated> {
         let kernel = self.caller.kernel.clone();
         let _serving = kernel.serve(None);
