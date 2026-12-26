@@ -4,11 +4,11 @@
 # 0029. The founding node's initial certificate is self-signed
 
 - **Status:** Accepted
-- **Date:** 2026-11-24, updated 2026-12-24
+- **Date:** 2026-11-24, updated 2026-12-26
 
 ## Context
 
-A realm is created in a ceremony on its founding node ([0021](0021-entropy-before-keys.md), rule 6). The ceremony mints the root, the intermediates, the federation keys and the tree-signing key ([0020](0020-realm-certificate-authority.md), rule 1). The founding node also needs a certificate of its own, because RPC's secure channel needs a node certificate at each end ([0020](0020-realm-certificate-authority.md), rule 3).
+A realm is created in a ceremony on its founding node ([0021](0021-entropy-before-keys.md), rule 6). The ceremony mints the root, the intermediates and the tree-signing key ([0020](0020-realm-certificate-authority.md), rule 1), and the realm's other keys ([0021](0021-entropy-before-keys.md), rule 6). The founding node also needs a certificate of its own, because RPC's secure channel needs a node certificate at each end ([0020](0020-realm-certificate-authority.md), rule 3).
 
 The normal path can't produce that first certificate:
 
@@ -41,7 +41,7 @@ The [key flows](../design/key-flows.md#3-realm-creation-ceremony) listed this as
 - **0020 rule 6 holds for every certificate a CA issues.** The ceremony needs no exception to the decision-point check, and no decision point before genesis.
 - **The root's role is unchanged.** It still signs only intermediates, cross-certificates, the tree-signing key's certificate and its CRL ([0020](0020-realm-certificate-authority.md), rule 1).
 - **There is a short bootstrap window.** Until its first renewal, the founding node holds a certificate that no CA issued. The window is bounded by the certificate's seven-day life and by the requirement to renew before another node enrolls. The tree records the certificate throughout, so it is auditable.
-- **The genesis tree state grows.** It must record the initial certificate and the founding node's principal with its genesis public key. It must also hold the policies that let the founding node renew, enroll the next node and run the realm's services. Designing that state is part of the ceremony's design.
+- **The genesis tree state grows.** It must record the initial certificate and the founding node's principal with its genesis public key. It must also hold the policies that let the founding node renew, enroll the next node and run the realm's services. [0094](0094-the-realm-ceremony-on-one-node.md), rule 6, proposed, says what the ceremony writes. A policy that lets every node renew is among it. The one for enrolling the next node isn't yet, and is C36's.
 
 ## References
 
