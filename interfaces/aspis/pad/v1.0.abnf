@@ -478,6 +478,16 @@ e-no-such-change---tail = tail-count *e-no-such-change---opt
     ; constraint: exactly tail-count e-no-such-change---opt elements
 e-no-such-change---opt = e-no-such-change---unknown
 
+; error "no_such_mode": its detail
+e-no-such-mode = e-no-such-mode---tail
+e-no-such-mode---unknown = e-no-such-mode---unknown-tag octets
+e-no-such-mode---unknown-tag = %x00 %x01-FF / %x01-FF OCTET
+    ; constraint: at least 1
+e-no-such-mode---tail = tail-count *e-no-such-mode---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count e-no-such-mode---opt elements
+e-no-such-mode---opt = e-no-such-mode---unknown
+
 ; meaning
 t-meaning = u8
 

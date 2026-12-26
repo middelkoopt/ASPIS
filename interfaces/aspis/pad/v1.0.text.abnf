@@ -524,6 +524,14 @@ e-no-such-change---unknown-tag = json-uint
     ; constraint: in 1..65535
 e-no-such-change---unknowns = e-no-such-change---unknown *( "," e-no-such-change---unknown )
 
+; error "no_such_mode": its detail
+e-no-such-mode = "{" *1( e-no-such-mode---unknowns ) "}"
+    ; constraint: ascending e-no-such-mode---unknown-tag
+e-no-such-mode---unknown = %x22 "@" e-no-such-mode---unknown-tag %x22 ":" json-bytes
+e-no-such-mode---unknown-tag = json-uint
+    ; constraint: in 1..65535
+e-no-such-mode---unknowns = e-no-such-mode---unknown *( "," e-no-such-mode---unknown )
+
 ; meaning
 t-meaning---number = json-uint
     ; constraint: not one of 1, 2, 3, 4, 5, 6, 7, 8, 9

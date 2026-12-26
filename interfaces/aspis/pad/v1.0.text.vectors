@@ -317,6 +317,7 @@ ok@m-mode--reply	ok
 ok@m-mode--reply	failed aspis.pad/1!not_current
 ok@m-mode--reply	failed aspis.pad/1!no_pad
 ok@m-mode--reply	failed aspis.pad/1!closed
+ok@m-mode--reply	failed aspis.pad/1!no_such_mode
 ok@m-mode--reply	refused aspis.rpc/1!malformed
 ok@m-mode--reply	indeterminate ffffffff-ffff-ffff-ffff-ffffffffffff-0000000000000001-01-0006-0000000000/1!#17
 ok@m-mode--results	{"@1":"AQI"}
@@ -803,6 +804,10 @@ ok@e-no-such-change	{}
 ok@e-no-such-change	{"@1":"AQI"}
 err@e-no-such-change	{ }
 err@e-no-such-change	{ "@1":"AQI"}
+ok@e-no-such-mode	{}
+ok@e-no-such-mode	{"@1":"AQI"}
+err@e-no-such-mode	{ }
+err@e-no-such-mode	{ "@1":"AQI"}
 ok@t-meaning	"plain"
 ok@t-meaning	"dim"
 ok@t-meaning	"strong"

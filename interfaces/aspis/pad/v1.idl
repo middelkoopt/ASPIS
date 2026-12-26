@@ -276,6 +276,10 @@ interface pad {
     [refused]
     error no_such_change = 19;
 
+    /// dm doesn't have this mode. `state` says which it has.
+    [refused]
+    error no_such_mode = 20;
+
     /// Makes this session the program's current one, and tells what the program
     /// may write: `burst` octets at once, and then `per_second`. dm draws a pad
     /// at most `draws` times in a second, and only its newest state.
@@ -338,7 +342,7 @@ interface pad {
     /// Says where a person's typing goes. What was typed into the input line
     /// stays there.
     [group(program), idempotent]
-    @9 mode(mode: mode) error(not_current, no_pad, closed);
+    @9 mode(mode: mode) error(not_current, no_pad, closed, no_such_mode);
 
     /// The next keys of a pad whose mode is `keys`. `after` is how many the
     /// program has had, and `number` how many it has with these. When it asks
