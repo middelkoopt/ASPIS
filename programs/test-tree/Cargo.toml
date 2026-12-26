@@ -30,6 +30,9 @@ program = [
     "dep:aspis-time",
 ]
 
+# What shows a program's tokens with a bind (`tokens::Program`).
+prover = ["dep:aspis-session"]
+
 [lib]
 path = "src/lib.rs"
 
@@ -52,6 +55,9 @@ aspis-tree-replica = { path = "../../crates/tree-replica" }
 # This is a test program, so it has the enterprise number for documentation.
 aspis-x509 = { workspace = true, features = ["example-number"] }
 aspis-crypto = { workspace = true, features = ["composite", "sha3"] }
+# Tokens, as the realm's provider and a program make them. On one line and
+# without features, as `cargo xtask lint` checks.
+aspis-token = { path = "../../crates/token" }
 aspis-interfaces.workspace = true
 idl-rt = { workspace = true, features = ["rpc"] }
 

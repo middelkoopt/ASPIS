@@ -3431,9 +3431,13 @@ fn may_test_token(path: &str) -> bool {
 
 /// Manifests that name aspis-token and have the feature `testing` of other
 /// crates: aspis-provider's tests take aspis-seal's (C38), and
-/// aspis-enforce's take aspis-call's (C39a). Each must leave aspis-token
-/// without features ([`without_features`]).
-const TOKEN_BESIDE_TESTING: &[&str] = &["crates/enforce/Cargo.toml", "crates/provider/Cargo.toml"];
+/// aspis-enforce's and aspis-pdp-check's take aspis-session's (C39a). Each must
+/// leave aspis-token without features ([`without_features`]).
+const TOKEN_BESIDE_TESTING: &[&str] = &[
+    "crates/enforce/Cargo.toml",
+    "crates/provider/Cargo.toml",
+    "std-programs/pdp-check/Cargo.toml",
+];
 
 /// Whether this manifest is one of [`TOKEN_BESIDE_TESTING`]'s, and turns on
 /// nothing of aspis-token.
@@ -5701,6 +5705,7 @@ mod tests {
             "crates/provider/Cargo.toml",
             "crates/token/Cargo.toml",
             "fuzz/gate/Cargo.toml",
+            "std-programs/pdp-check/Cargo.toml",
         ];
         assert_eq!(found, expected.map(String::from).into());
         for path in found {

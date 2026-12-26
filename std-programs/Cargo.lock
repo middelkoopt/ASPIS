@@ -101,6 +101,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-enforce"
+version = "0.1.0"
+dependencies = [
+ "aspis-authzen",
+ "aspis-call",
+ "aspis-crypto",
+ "aspis-interfaces",
+ "aspis-object-id",
+ "aspis-rt",
+ "aspis-session",
+ "aspis-time",
+ "aspis-token",
+ "aspis-tree",
+ "aspis-x509",
+ "idl-rt",
+]
+
+[[package]]
 name = "aspis-interfaces"
 version = "1.0.0-beta.1"
 dependencies = [
@@ -161,6 +179,7 @@ dependencies = [
  "aspis-authzen",
  "aspis-call",
  "aspis-crypto",
+ "aspis-enforce",
  "aspis-interfaces",
  "aspis-object-id",
  "aspis-pdp",
@@ -169,10 +188,12 @@ dependencies = [
  "aspis-rt",
  "aspis-session",
  "aspis-test-tree",
+ "aspis-token",
  "aspis-tree",
  "aspis-tree-replica",
  "aspis-x509",
  "cedar-policy",
+ "idl-fixtures",
  "idl-rt",
  "serde_json",
 ]
@@ -280,6 +301,8 @@ dependencies = [
  "aspis-interfaces",
  "aspis-object-id",
  "aspis-policy",
+ "aspis-session",
+ "aspis-token",
  "aspis-tree",
  "aspis-tree-replica",
  "aspis-x509",
@@ -296,6 +319,17 @@ dependencies = [
  "aspis-object-id",
  "aspis-rt",
  "aspis-session",
+ "idl-rt",
+]
+
+[[package]]
+name = "aspis-token"
+version = "0.1.0"
+dependencies = [
+ "aspis-crypto",
+ "aspis-object-id",
+ "aspis-x509",
+ "base64ct",
  "idl-rt",
 ]
 
@@ -894,6 +928,14 @@ dependencies = [
  "abnf",
  "aspis-crypto",
  "aspis-object-id",
+ "idl-rt",
+]
+
+[[package]]
+name = "idl-fixtures"
+version = "0.1.0"
+dependencies = [
+ "idl",
  "idl-rt",
 ]
 

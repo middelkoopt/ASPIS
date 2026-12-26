@@ -957,10 +957,20 @@ impl Thread {
 
     /// The process's free slots, all 128 of them. Call it once.
     pub fn slots(&self) -> Slots {
+        self.slots_of(8)
+    }
+
+    /// The same for a process with a larger table: 896 free slots, for a server
+    /// with many sessions.
+    pub fn many_slots(&self) -> Slots {
+        self.slots_of(10)
+    }
+
+    fn slots_of(&self, radix: u8) -> Slots {
         Slots::from_self(&SelfRecord {
             root_cnode: 1,
-            radix: 8,
-            guard_size: 56,
+            radix,
+            guard_size: 64 - radix,
             first_free: 128,
             ..SelfRecord::default()
         })

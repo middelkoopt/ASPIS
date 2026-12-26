@@ -41,8 +41,14 @@ abnf.workspace = true
 aspis-authz.workspace = true
 aspis-crypto = { workspace = true, features = ["composite", "sha3"] }
 aspis-interfaces.workspace = true
-# The realm that the boot tests of the program have (tests/stand_in.rs).
-aspis-test-tree.workspace = true
+# A manager that asks it, and what it serves (tests/enforce.rs, C39a).
+aspis-enforce = { workspace = true, features = ["client"] }
+idl-fixtures.workspace = true
+# On one line and without features, as `cargo xtask lint` checks.
+aspis-token = { workspace = true }
+# The realm that the boot tests of the program have (tests/stand_in.rs), and
+# tokens.
+aspis-test-tree = { workspace = true, features = ["prover"] }
 # The enterprise number for documentation, so that the tests can have a
 # realm. xtask has the list of who may turn it on.
 aspis-x509 = { workspace = true, features = ["example-number"] }
@@ -79,6 +85,11 @@ path = "tests/serve.rs"
 [[test]]
 name = "follow"
 path = "tests/follow.rs"
+
+# Managers' sessions that rest on its answers (C39a).
+[[test]]
+name = "enforce"
+path = "tests/enforce.rs"
 
 # 10,000 questions about 1,000 realms, against an unmodified Cedar.
 [[test]]

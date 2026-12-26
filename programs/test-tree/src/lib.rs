@@ -9,6 +9,7 @@
 //! - [`realm`] makes the records, the trees and the signed roots.
 //! - [`papers`] has the certificates and the revocation list.
 //! - [`site`] answers as `aspis.tree/1` does.
+//! - [`tokens`] makes the tokens that a provider and a program would (C39a).
 //! - [`worlds`] has other realms, which take most of a policy decision point:
 //!   with their [`texts`], and with the [`largest`] question.
 //!
@@ -27,6 +28,7 @@ pub mod papers;
 pub mod realm;
 pub mod site;
 pub mod texts;
+pub mod tokens;
 pub mod who;
 pub mod worlds;
 

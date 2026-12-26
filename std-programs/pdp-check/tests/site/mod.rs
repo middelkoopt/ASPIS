@@ -288,6 +288,7 @@ impl Trees for Tree {
 }
 
 /// A process's thread and its slots, which last as long as the test.
+#[derive(Clone)]
 struct Process {
     k: Thread,
     space: &'static Space,
@@ -297,6 +298,13 @@ impl Process {
     fn new(node: &Node) -> Self {
         let k = node.process();
         let space = Box::leak(Box::new(Space::new(&mut k.slots())));
+        Self { k, space }
+    }
+
+    /// One with room for many capabilities.
+    fn large(node: &Node) -> Self {
+        let k = node.process();
+        let space = Box::leak(Box::new(Space::new(&mut k.many_slots())));
         Self { k, space }
     }
 
@@ -330,6 +338,8 @@ pub struct Site<R: Trees + 'static = Tree> {
     /// The process with the grants.
     root: Process,
     k: Thread,
+    /// Which run of the server this is.
+    epoch: u16,
 }
 
 /// A round of the server's loop.
@@ -338,11 +348,23 @@ type Turn = Rc<RefCell<dyn FnMut()>>;
 const CHANGED: u64 = 3;
 /// The server's own eventcount, and the copy that callers get a copy of.
 const POINTS: [u64; 2] = [4, 5];
-/// Where the root server has the session that was offered to it.
+/// Where the root server has the session that was offered to it, after as many
+/// others as there were runs.
 const OFFERED: u64 = 100;
 
 /// A site with this tree, and all that the test can change of it.
 pub fn site(tree: Flat, epoch: u64) -> (Site, Rc<RefCell<Copied>>) {
+    run_after(None, tree, epoch)
+}
+
+/// Another run of the server after this one, which has ended.
+pub fn again(site: &Site, tree: Flat, epoch: u64) -> (Site, Rc<RefCell<Copied>>) {
+    let (site, copied) = run_after(Some(site), tree, epoch);
+    site.settle();
+    (site, copied)
+}
+
+fn run_after(before: Option<&Site>, tree: Flat, epoch: u64) -> (Site, Rc<RefCell<Copied>>) {
     let copied = Rc::new(RefCell::new(Copied {
         coming: Some((tree, epoch)),
         stale: None,
@@ -359,7 +381,7 @@ pub fn site(tree: Flat, epoch: u64) -> (Site, Rc<RefCell<Copied>>) {
         history: History::default(),
         copied: copied.clone(),
     };
-    (Site::new(|_| tree), copied)
+    (Site::on(before, |_| tree), copied)
 }
 
 /// The same, once everything is read.
@@ -371,11 +393,21 @@ pub fn ready(tree: Flat, epoch: u64) -> (Site, Rc<RefCell<Copied>>) {
 
 impl<R: Trees + 'static> Site<R> {
     pub fn new(trees: impl FnOnce(&Node) -> R) -> Self {
-        let node = Node::new();
-        let (root, own) = (Process::new(&node), Process::new(&node));
+        Self::on(None, trees)
+    }
+
+    /// The first run, or the one after `before`, which has ended. The endpoint
+    /// is the same then, and so are the grants on it.
+    fn on(before: Option<&Self>, trees: impl FnOnce(&Node) -> R) -> Self {
+        let node = before.map_or_else(Node::new, |site| site.node.clone());
+        let root = before.map_or_else(|| Process::new(&node), |site| site.root.clone());
+        let own = Process::new(&node);
         let k = own.k.clone();
         let (endpoint, reply) = (k.slot(1), k.slot(2));
-        k.endpoint(endpoint);
+        match before {
+            None => k.endpoint(endpoint),
+            Some(site) => node.give((&site.k, endpoint), (&k, endpoint), Rights(15), 0),
+        }
         k.reply_object(reply);
         k.eventcount(k.slot(CHANGED));
         node.bind(&k, endpoint, k.slot(CHANGED));
@@ -401,7 +433,7 @@ impl<R: Trees + 'static> Site<R> {
             endpoint,
             reply,
             limits: LIMITS,
-            epoch: 1,
+            epoch: before.map_or(1, |site| site.epoch + 1),
             served: &SERVED,
             long: Some(long),
         };
@@ -474,8 +506,12 @@ impl<R: Trees + 'static> Site<R> {
             turn,
             root,
             k,
+            epoch: before.map_or(1, |site| site.epoch + 1),
         };
-        let to = (&site.root.k, site.root.k.slot(OFFERED));
+        let to = (
+            &site.root.k,
+            site.root.k.slot(OFFERED + u64::from(site.epoch)),
+        );
         site.node.give((&site.k, offered), to, Rights(15), 0);
         site.mint(minter);
         site.anew();
@@ -528,9 +564,17 @@ impl<R: Trees + 'static> Site<R> {
                 unknown_: Unknown::default(),
             };
             to.allow(&never, too_much).unwrap();
-            root.k.move_to(grant, root.k.slot(1 + n as u64)).unwrap();
+            // The grant of the run before is the same capability.
+            let at = root.k.slot(1 + n as u64);
+            root.k.delete(at);
+            root.k.move_to(grant, at).unwrap();
             root.space.free(grant);
         }
+    }
+
+    /// The server is gone, and answers nobody.
+    pub fn die(&self) {
+        self.node.stop(&self.k, self.k.slot(1));
     }
 
     /// The tree's service tells of a new root.
@@ -547,7 +591,7 @@ impl<R: Trees + 'static> Site<R> {
     /// The root server's session, as the server offered it.
     fn offered(&self) -> Session<'static, Thread> {
         let caller = self.root.caller(|| Some(*b"root0002"));
-        let on = self.root.k.slot(OFFERED);
+        let on = self.root.k.slot(OFFERED + u64::from(self.epoch));
         let mut session = Session::borrowed(&caller, on, lifecycle::MINOR);
         session.set_auto_retries(0);
         session
@@ -591,7 +635,15 @@ impl<R: Trees + 'static> Site<R> {
 
     /// The process of a manager, with the grant at this place of [`GRANTS`].
     pub fn manager(&self, grant: usize) -> Manager {
-        let process = Process::new(&self.node);
+        self.manager_in(Process::new(&self.node), grant)
+    }
+
+    /// The same, of one that serves many sessions itself.
+    pub fn large_manager(&self, grant: usize) -> Manager {
+        self.manager_in(Process::large(&self.node), grant)
+    }
+
+    fn manager_in(&self, process: Process, grant: usize) -> Manager {
         let from = (&self.root.k, self.root.k.slot(1 + grant as u64));
         let to = (&process.k, process.k.slot(1));
         self.node.give(from, to, Rights(15), 0);
@@ -623,6 +675,25 @@ pub struct Manager {
 pub type Wide = Session<'static, Thread, LONG>;
 
 impl Manager {
+    /// Calls as this process.
+    pub fn caller(&self) -> Caller<'static, Thread> {
+        self.process.caller(|| Some(*b"manager1"))
+    }
+
+    /// The slot of its grant.
+    pub fn grant(&self) -> CSlot {
+        self.process.k.slot(1)
+    }
+
+    /// What it needs for long messages. Its buffer is in slot 2.
+    pub fn long(&self) -> Long<'static, Thread> {
+        Long {
+            copier: self.process.k.copier(PAGES as u64 + 1),
+            answer: Vec::leak(vec![0; LONG]),
+            out: Some(self.process.buffer(2)),
+        }
+    }
+
     /// Asks for a session of the root server's.
     pub fn open_lifecycle(&self) -> Result<(), String> {
         let caller = self.process.caller(|| Some(*b"manager1"));
@@ -649,12 +720,7 @@ impl Manager {
             NotBound::Call(e) => heard(&e).name,
             other => panic!("{other:?}"),
         })?;
-        let long = Long {
-            copier: self.process.k.copier(PAGES as u64 + 1),
-            answer: Vec::leak(vec![0; LONG]),
-            out: Some(self.process.buffer(2)),
-        };
-        assert!(session.set_long(Some(long)).is_none());
+        assert!(session.set_long(Some(self.long())).is_none());
         let on = *session.cap();
         // Each call is made once, so that a test sees every refusal.
         session.set_auto_retries(0);

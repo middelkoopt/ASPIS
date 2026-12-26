@@ -54,7 +54,7 @@ impl Keys {
 }
 
 /// The key with this name in the file.
-fn key(name: &str) -> Option<CompositeSigningKey> {
+pub(crate) fn key(name: &str) -> Option<CompositeSigningKey> {
     let (_, of_key) = KEYS.split_once(&format!("\"name\": \"{name}\""))?;
     let field = |field: &str| {
         let (_, value) = of_key.split_once(&format!("\"{field}\": \""))?;

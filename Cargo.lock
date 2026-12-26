@@ -1325,6 +1325,7 @@ dependencies = [
  "aspis-rt",
  "aspis-session",
  "aspis-time",
+ "aspis-token",
  "aspis-tree",
  "aspis-tree-replica",
  "aspis-x509",

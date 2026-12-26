@@ -38,6 +38,7 @@ aspis-authzen = { path = "product/crates/authzen" }
 aspis-call = { path = "product/crates/call" }
 aspis-ceremony = { path = "product/crates/ceremony" }
 aspis-crypto = { path = "product/crates/crypto", default-features = false }
+aspis-enforce = { path = "product/crates/enforce" }
 aspis-interfaces = { path = "product/crates/interfaces" }
 aspis-object-id = { path = "product/crates/object-id", default-features = false }
 aspis-policy = { path = "product/crates/policy" }
@@ -46,9 +47,11 @@ aspis-rt = { path = "product/crates/rt" }
 aspis-session = { path = "product/crates/session" }
 aspis-test-tree = { path = "product/programs/test-tree" }
 aspis-time = { path = "product/crates/time" }
+aspis-token = { path = "product/crates/token" }
 aspis-tree = { path = "product/crates/tree" }
 aspis-tree-replica = { path = "product/crates/tree-replica" }
 aspis-x509 = { path = "product/crates/x509" }
+idl-fixtures = { path = "product/crates/idl-fixtures" }
 idl-rt = { path = "product/crates/idl-rt" }
 # The policy engine (ADR 0018), unmodified and pinned exactly, without default
 # features: ASPIS uses none of its extension types. Never turn on
