@@ -114,11 +114,11 @@ t-leftovers-answer--facts---len = len32
     ; constraint: at most 512
 
 ; file_facts
-t-file-facts = t-file-facts--file t-file-facts--recovery-key
+t-file-facts = t-file-facts--file t-file-facts--hand-over
 t-file-facts--file = %x00 / %x01 t-file-facts--file---value
 t-file-facts--file---value = 32u8
-t-file-facts--recovery-key = %x00 / %x01 t-file-facts--recovery-key---value
-t-file-facts--recovery-key---value = 32u8
+t-file-facts--hand-over = %x00 / %x01 t-file-facts--hand-over---value
+t-file-facts--hand-over---value = 32u8
 
 ; file_answer
 t-file-answer = t-file-answer--facts bool
@@ -140,7 +140,7 @@ t-before-answer--facts---len = len32
 t-before-answer--authority = %x00 / %x01 uuid
 
 ; answers
-t-answers = t-answers--session t-answers--name t-answers--time t-answers--administrator t-answers--number t-answers--leftovers t-answers--file t-answers--before
+t-answers = t-answers--session t-answers--name t-answers--time t-answers--administrator t-answers--number t-answers--leftovers t-answers--file t-answers--before t-answers--hand-over
 t-answers--session = %x00 / %x01 t-session-answer
 t-answers--name = %x00 / %x01 t-name-answer
 t-answers--time = %x00 / %x01 t-time-answer
@@ -149,10 +149,13 @@ t-answers--number = %x00 / %x01 t-number-answer
 t-answers--leftovers = %x00 / %x01 t-leftovers-answer
 t-answers--file = %x00 / %x01 t-file-answer
 t-answers--before = %x00 / %x01 t-before-answer
+t-answers--hand-over = %x00 / %x01 t-answers--hand-over---value
+t-answers--hand-over---value = 1216u8
 
-; recovery_key
-t-recovery-key = t-recovery-key--key
-t-recovery-key--key = 32u8
+; hand_over
+t-hand-over = u16 object-id object-id t-hand-over--ciphertext t-hand-over--body
+t-hand-over--ciphertext = 1120u8
+t-hand-over--body = 64u8
 
 ; file
 t-file = u4--t-file-kind u32

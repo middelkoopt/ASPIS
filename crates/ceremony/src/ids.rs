@@ -10,7 +10,7 @@ use aspis_object_id::{Block, Class, ObjectId, Random, Uuid, well_known};
 /// unused one is a gap.
 pub const RESERVED: u32 = 32;
 /// How many IDs it makes.
-pub const IDS: usize = 7;
+pub const IDS: usize = 8;
 
 /// An object of the first tree that a later session looks for, by the place of
 /// its sequence number after the realm's. **[`Ids::make`] uses the numbers in
@@ -44,6 +44,9 @@ pub struct Ids {
     pub service: ObjectId,
     /// The registry, as a principal. The place of its number is 6.
     pub registry: ObjectId,
+    /// The display manager (dm), as a principal: people log in through it. The
+    /// place of its number is 7.
+    pub dm: ObjectId,
     /// The founding node's own object.
     pub node: ObjectId,
 }
@@ -69,6 +72,7 @@ impl Ids {
             administrators: next(Class::GROUP)?,
             service: next(Class::PRINCIPAL)?,
             registry: next(Class::PRINCIPAL)?,
+            dm: next(Class::PRINCIPAL)?,
             node: well_known::node_object(node)?,
         })
     }

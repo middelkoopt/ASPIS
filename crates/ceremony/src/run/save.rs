@@ -1,38 +1,52 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! Step 7: the root key is saved, read back, compared with the one in the
-//! key service's memory, and erased there. **All of it comes before the
-//! realm exists.** A crash after the commit could otherwise leave a realm
-//! whose root key nobody can open.
+//! Step 7: the root key is saved, and with it what opens its file and the
+//! first administrator's code, encrypted to the person's key. Both are read
+//! back and compared, the file is opened with the recovery key that is still
+//! in memory, and the root key is erased. **All of it comes before the realm
+//! exists.** A crash after the commit could otherwise leave a realm whose root
+//! key nobody can open.
 //!
-//! **It is written only where question 7 was asked about.** An hour may have
-//! passed since, and another disk may be there now, with the only root key of
-//! another realm. So the run looks before each of its two writes ([`Held`]).
+//! **The recovery key never leaves this step.** It comes from the key service
+//! into memory that clears itself, and goes into the hand-over and back to
+//! the key service.
+//!
+//! **The areas are written only where question 7 was asked about.** An hour
+//! may have passed since, and another disk may be there now, with the only
+//! root key of another realm. So the run looks before each of its two writes
+//! ([`Held`]).
 
 use alloc::{vec, vec::Vec};
 
 use aspis_crypto::{Zeroizing, hash::sha3_256};
+use aspis_log::fixed;
 
 use super::{
     cx::Cx,
     end::{Awaited, Saved, Service, Stop},
+    keys::{Made, secret},
     limits::TRIES,
     look::Looked,
 };
 use crate::{
-    disk::{Area, Body, Disk, DiskError, RecoveryKey, SECTOR},
+    code::Code,
+    disk::{Area, Body, Disk, DiskError, SECTOR},
+    hand_over::{self, About, KeyName, RecoveryKey, XWingPublicKey},
     world::{EmergencyDigest, PIECE, Point, RootError, World},
 };
 
-/// **The proof that the root key's file and its recovery key were read back
-/// from the disk, that they open the key, and that the key service has erased
-/// it.** Only [`save`] makes one, and nothing is handed in without one.
+/// **The proof that the root key's file and the hand-over were read back from
+/// the disk, that the file opens with the recovery key that was handed over,
+/// and that the key service has erased the root key.** Only [`save`] makes
+/// one, and nothing is handed in without one.
 ///
 /// The key service has kept the emergency public key of that root key, for as
-/// long as it runs. Its secret half was read back with the root key.
+/// long as it runs. Its secret half was checked with the root key.
 pub(super) struct Erased {
     emergency: EmergencyDigest,
+    /// What the disk must hold when the realm is handed in.
+    held: Held,
 }
 
 impl Erased {
@@ -40,34 +54,63 @@ impl Erased {
     pub fn emergency(&self) -> &EmergencyDigest {
         &self.emergency
     }
+
+    /// Whether both areas are still on the disk as they were read back. **Not
+    /// for the first `found` without it:** a realm whose hand-over is gone by
+    /// then has a root key that nobody can open.
+    pub fn is_there<W: World>(&mut self, cx: &mut Cx<'_, W>) -> Result<(), Stop> {
+        for _ in 0..TRIES {
+            if self.held.is_same(cx)? {
+                return Ok(());
+            }
+            // A disk that failed once may answer again.
+            let _ = cx.open_again()?;
+        }
+        Err(Stop::Silent(Service::Disk))
+    }
 }
 
-/// Step 7. If the disk doesn't give the key back, it is encrypted anew and
-/// written again, 3 times in all. `emergency` is what `make` said of the key.
+/// Step 7. If the disk doesn't give both back, they are made and written
+/// anew, 3 times in all. `code` and the recovery key are encrypted to `to`.
 pub(super) fn save<W: World>(
     cx: &mut Cx<'_, W>,
     looked: &Looked,
-    emergency: EmergencyDigest,
+    made: &Made,
+    to: &XWingPublicKey,
+    code: &Code,
 ) -> Result<Erased, Stop> {
     let mut held = Held::new(looked);
     for _ in 0..TRIES {
-        let Some((length, recovery)) = keep(cx, &mut held)? else {
-            cx.log(format_args!(
-                "the disk didn't give back the root key's file, which is written anew"
-            ));
+        let Some((length, recovery)) = keep(cx, &mut held, made, to, code)? else {
+            fixed!(
+                cx,
+                WARNING,
+                "the disk didn't give back the root key's file and the hand-over, which are written anew"
+            );
             continue;
         };
         let checked = root(cx, |w, until| w.check(length, &recovery, until))?;
+        drop(recovery);
         match checked {
             Ok(()) => {}
             Err(RootError::BadFile | RootError::OutOfOrder { .. }) => continue,
             Err(error) => return Err(Stop::Root(error)),
         }
         root(cx, |w, until| w.end(until))?.map_err(Stop::Root)?;
-        cx.log(format_args!(
+        fixed!(
+            cx,
+            NOTICE,
             "the root key is saved, was read back, and is erased from memory"
+        );
+        // Whoever asked the person compares it with the key that they made.
+        let name = KeyName::of(to);
+        cx.log(format_args!(
+            "the recovery key and the first administrator's code are encrypted to the key {name}"
         ));
-        return Ok(Erased { emergency });
+        return Ok(Erased {
+            emergency: made.emergency,
+            held,
+        });
     }
     Err(Stop::NotKept)
 }
@@ -89,40 +132,59 @@ pub(super) fn root<W: World, T>(
     done.ok_or(Stop::Late(Awaited::Change))
 }
 
-/// Encrypts the key, writes the file and the recovery key, opens the disk
-/// again, and stages what comes back. It gives the file's length and the
-/// recovery key **as they were read,** or None if the disk failed or gave
-/// back something else.
-fn keep<W: World>(cx: &mut Cx<'_, W>, held: &mut Held) -> Result<Option<(u16, RecoveryKey)>, Stop> {
+/// Encrypts the key, writes the file and the hand-over, opens the disk again,
+/// compares what comes back, and stages the file in the key service. It gives
+/// the file's length and the recovery key from memory, or None if the disk
+/// failed or gave back something else.
+fn keep<W: World>(
+    cx: &mut Cx<'_, W>,
+    held: &mut Held,
+    made: &Made,
+    to: &XWingPublicKey,
+    code: &Code,
+) -> Result<Option<(u16, RecoveryKey)>, Stop> {
     root(cx, |w, until| w.seal(until))?.map_err(Stop::Root)?;
     let file = root(cx, |w, until| w.sealed(until))?.map_err(Stop::Root)?;
     let recovery = root(cx, |w, until| w.recovery(until))?.map_err(Stop::Root)?;
-    let file = Body::of_file(&file);
-    let Some(recovery) = Body::of_recovery_key(&recovery) else {
-        return Err(Stop::Root(RootError::NotSealed));
+    let about = About {
+        realm: &made.ids.realm,
+        node: &made.ids.node,
+        file: &file,
     };
-    // The recovery key goes last, and only where the whole file is. So no
-    // disk but the one that is read back has both.
+    let sealed = hand_over::seal(to, &about, &recovery, code, &*secret(cx)?);
+    let sealed = sealed.ok_or(Stop::HandOver)?;
+    let file = Body::of_file(&file);
+    // The hand-over goes last, and only where the whole file is. So no disk
+    // but the one that is read back has both.
     let is_written = cx.open_again()?.is_ok()
         && held.write(cx, Area::RootFile, &file)?
-        && held.write(cx, Area::RecoveryKey, &recovery)?
+        && held.write(cx, Area::HandOver, &sealed)?
         && cx.flush()?.is_ok()
         && cx.open_again()?.is_ok();
-    drop((file, recovery));
     if !is_written {
         return Ok(None);
     }
-    Ok(staged(cx)?.ok())
+    let mut read = |area, written: &Body| {
+        let read = cx.read(area)?.ok().flatten();
+        Ok::<_, Stop>(read.filter(|read| read.octets() == written.octets()))
+    };
+    let (Some(file), Some(_)) = (read(Area::RootFile, &file)?, read(Area::HandOver, &sealed)?)
+    else {
+        return Ok(None);
+    };
+    // The key service gets what came from the disk.
+    let length = stage(cx, &file)?.ok();
+    Ok(length.map(|length| (length, recovery)))
 }
 
 /// The two areas that this step writes, in the disk's order.
-const AREAS: [Area; 2] = [Area::RootFile, Area::RecoveryKey];
+const AREAS: [Area; 2] = [Area::RootFile, Area::HandOver];
 
 // They follow each other, so a sector's place in `Held::sectors` is its
 // distance from the first.
 const _: () = {
     let file = Area::RootFile;
-    assert!(file.first() + file.sectors() == Area::RecoveryKey.first());
+    assert!(file.first() + file.sectors() == Area::HandOver.first());
 };
 
 /// **What the disk must still hold in the two areas:** first what question 7
@@ -141,7 +203,7 @@ struct Held {
 impl Held {
     fn new(looked: &Looked) -> Self {
         Self {
-            shown: [looked.root_file, looked.recovery_key],
+            shown: [looked.root_file, looked.hand_over],
             sectors: Vec::new(),
         }
     }
@@ -189,9 +251,11 @@ impl Held {
         if both.all(|(may, hash)| may.contains(hash)) {
             return Ok(true);
         }
-        cx.log(format_args!(
+        fixed!(
+            cx,
+            WARNING,
             "the root key that this run may have left on a disk belongs to no realm"
-        ));
+        );
         Err(Stop::OtherDisk)
     }
 
@@ -228,32 +292,22 @@ impl<D: Disk> Disk for Noted<'_, D> {
     }
 }
 
-/// Reads the saved file and its recovery key, and stages the file in the key
-/// service. The inner error says why the disk doesn't give both.
-pub(super) fn staged<W: World>(
-    cx: &mut Cx<'_, W>,
-) -> Result<Result<(u16, RecoveryKey), Stop>, Stop> {
-    let (file, recovery) = (cx.read(Area::RootFile)?, cx.read(Area::RecoveryKey)?);
-    let state = |area: &Result<Option<Body>, DiskError<_>>| match area {
-        Ok(Some(_)) => Ok(Saved::There),
-        Ok(None) => Ok(Saved::Missing),
-        Err(DiskError::Disk(_)) => Err(Stop::Silent(Service::Disk)),
-        Err(_) => Ok(Saved::Damaged),
-    };
-    let (is_file, is_recovery) = match (state(&file), state(&recovery)) {
-        (Ok(file), Ok(recovery)) => (file, recovery),
-        (Err(silent), _) | (_, Err(silent)) => return Ok(Err(silent)),
-    };
-    let lacks = |file, recovery| Ok(Err(Stop::NotSaved { file, recovery }));
-    let (Ok(Some(file)), Ok(Some(recovery))) = (file, recovery) else {
-        return lacks(is_file, is_recovery);
-    };
-    let Some(recovery) = recovery.as_recovery_key() else {
-        return lacks(is_file, Saved::Damaged);
-    };
+/// Reads the saved file, and stages it in the key service. The inner error
+/// says why the disk doesn't give it.
+pub(super) fn staged<W: World>(cx: &mut Cx<'_, W>) -> Result<Result<u16, Stop>, Stop> {
+    match cx.read(Area::RootFile)? {
+        Ok(Some(file)) => stage(cx, &file),
+        Ok(None) => Ok(Err(Stop::NotSaved(Saved::Missing))),
+        Err(DiskError::Disk(_)) => Ok(Err(Stop::Silent(Service::Disk))),
+        Err(_) => Ok(Err(Stop::NotSaved(Saved::Damaged))),
+    }
+}
+
+/// Stages a file, piece by piece, and gives its length.
+fn stage<W: World>(cx: &mut Cx<'_, W>, file: &Body) -> Result<Result<u16, Stop>, Stop> {
     // The area has 4,096 octets.
     let Ok(length) = u16::try_from(file.octets().len()) else {
-        return lacks(Saved::Damaged, is_recovery);
+        return Ok(Err(Stop::NotSaved(Saved::Damaged)));
     };
     let offsets = (0..length).step_by(PIECE);
     for (offset, piece) in offsets.zip(file.octets().chunks(PIECE)) {
@@ -261,9 +315,9 @@ pub(super) fn staged<W: World>(
         match filled {
             Ok(()) => {}
             // It is longer than any root key's file.
-            Err(RootError::OutOfOrder { .. }) => return lacks(Saved::Damaged, is_recovery),
+            Err(RootError::OutOfOrder { .. }) => return Ok(Err(Stop::NotSaved(Saved::Damaged))),
             Err(error) => return Err(Stop::Root(error)),
         }
     }
-    Ok(Ok((length, recovery)))
+    Ok(Ok(length))
 }

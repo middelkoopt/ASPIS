@@ -9,6 +9,8 @@
 mod common;
 mod node;
 
+use std::rc::Rc;
+
 use aspis_ceremony::run::End;
 use node::{
     Bound, Call, Fate, Node, Service,
@@ -93,6 +95,48 @@ fn a_crash_after_every_call() {
             power: true,
         })
     });
+}
+
+/// The power goes after each call that writes to the ceremony's disk, and only
+/// some of the sectors that weren't flushed are on it: the first ones, up to
+/// each sector, the last ones, every other one, or all. **No half of a record is taken for one.**
+#[test]
+fn a_torn_write_at_every_call() {
+    type Stays = Rc<dyn Fn(u32) -> bool>;
+    let mut patterns: Vec<Stays> = vec![
+        Rc::new(|_| true),
+        Rc::new(|n| n.is_multiple_of(2)),
+        Rc::new(|n| !n.is_multiple_of(2)),
+    ];
+    // The two records that open the realm have 8 sectors each. The first
+    // sector of an area has its header.
+    for cut in 1..8 {
+        patterns.push(Rc::new(move |n| n % 8 < cut));
+        patterns.push(Rc::new(move |n| n % 8 >= cut));
+    }
+    let calls = calls();
+    let mut bound = Bound::new(2_000, 150);
+    let mut torn = 0;
+    for (n, call) in calls.iter().enumerate() {
+        if !matches!(call, Call::Write(_) | Call::Flush) {
+            continue;
+        }
+        for stays in &patterns {
+            let stays = stays.clone();
+            bound.step();
+            torn += 1;
+            let (mut node, mut person) = ready();
+            node.tears = Some(Box::new(move |n| stays(n)));
+            // A flush that the power's loss came before.
+            let done = *call != Call::Flush;
+            let outcome = node.run_with(n, Fate::Crash { done, power: true });
+            assert_eq!(node.calls[n], *call, "the runs are alike");
+            assert!(node.tears.is_none(), "nothing was torn");
+            says_the_truth(&node, &outcome);
+            finish(&mut node, &mut person);
+        }
+    }
+    assert!(torn > 150, "{torn}");
 }
 
 /// The ceremony alone ends, and the services go on.

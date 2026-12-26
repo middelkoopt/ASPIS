@@ -4,8 +4,10 @@
 //! The realm ceremony (C35): how a node founds a realm (ADR 0029).
 //!
 //! - [`disk`]: the four areas of the ceremony's own disk, which hold the
-//!   answers, the root key's encrypted file, its recovery key and the
-//!   results.
+//!   answers, the root key's encrypted file, what is handed over to the
+//!   person, encrypted too, and the results.
+//! - [`hand_over`]: how the recovery key and the first administrator's code
+//!   reach that person and nobody else.
 //! - [`questions`]: what the ceremony asks for what it has found, and which
 //!   answers count.
 //! - [`ids`]: the object IDs that a new realm needs.
@@ -23,10 +25,11 @@
 //! The records on the disk are `aspis.ceremony.record/1`'s, whose comments
 //! give the format (`interfaces/aspis/ceremony/record/v1.idl`).
 //!
-//! **It holds no private key but one,** the root's recovery key, in a buffer
-//! that clears itself and prints nothing. But for [`run`], nothing here draws
-//! random octets or reads a clock: both are arguments. So is the enterprise
-//! number, since ASPIS has none of its own yet (ADR 0083, rule 9).
+//! **It holds no private key,** and two secrets: the root's recovery key and
+//! the first administrator's code, in buffers that clear themselves and print
+//! nothing. But for [`run`], nothing here draws random octets or reads a clock:
+//! both are arguments. So is the enterprise number, since ASPIS has none of its
+//! own yet (ADR 0083, rule 9).
 
 #![no_std]
 // The disk is anybody's to write (ADR 0068, rule 4): nothing here may index
@@ -47,6 +50,7 @@ pub mod certificates;
 pub mod code;
 pub mod disk;
 pub mod genesis;
+pub mod hand_over;
 pub mod ids;
 pub mod numbers;
 pub mod questions;

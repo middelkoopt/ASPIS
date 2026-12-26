@@ -3335,16 +3335,17 @@ fn seals_in_test_builds(path: &str, manifest: &str) -> bool {
     path == SEAL_IN_TEST_BUILDS && !names_feature(&others, "aspis-seal", "testing")
 }
 
-/// The provider's manifest, which may turn it on for its own tests alone: a
-/// login's hash has the disk's weak cost there (C38), so that there is one
-/// weak cost and not two.
-const SEAL_IN_OWN_TESTS: &str = "crates/provider/Cargo.toml";
+/// The manifests that may turn it on for their own tests alone. In the
+/// provider's a login's hash has the disk's weak cost (C38), so that there is
+/// one weak cost and not two. In the ceremony's the first administrator logs
+/// in at that provider (C35).
+const SEAL_IN_OWN_TESTS: &[&str] = &["crates/ceremony/Cargo.toml", "crates/provider/Cargo.toml"];
 
 /// Whether this manifest turns on aspis-seal's `testing` feature only where
 /// [`SEAL_IN_OWN_TESTS`] may.
 fn seals_in_own_tests(path: &str, manifest: &str) -> bool {
     let others = without_dev_dependencies(manifest);
-    path == SEAL_IN_OWN_TESTS && !names_feature(&others, "aspis-seal", "testing")
+    SEAL_IN_OWN_TESTS.contains(&path) && !names_feature(&others, "aspis-seal", "testing")
 }
 
 /// Fails if a manifest that none of [`may_test_seal`],
@@ -3361,8 +3362,8 @@ fn check_seal_testing_users() {
         if !may && !names_seal_harmlessly(&path, &text) {
             fail(format!(
                 "{path} may turn on aspis-seal's `testing` feature; only crates/seal, fuzz/ and \
-                 xtask may, boot/stub for a test build alone, and crates/provider for its own \
-                 tests"
+                 xtask may, boot/stub for a test build alone, and crates/ceremony and \
+                 crates/provider for their own tests"
             ));
         }
     }
@@ -3557,13 +3558,14 @@ fn check_token_testing_users() {
 /// peer of the boot test runs on aspis-session's (C29); aspis-key-sessions'
 /// (C25), aspis-authz-sessions' (C30a), aspis-pdp-check's and
 /// aspis-tree-replica's (C32) take aspis-session's, aspis-token has one of its
-/// own (C37a), aspis-provider's tests take aspis-seal's (C38), aspis-enforce's
-/// take aspis-call's (C39a), and aspis-rt's aspis-session's, for the shell
-/// (C87). Each must leave aspis-x509 without features ([`without_features`]),
-/// but for the number for examples, which has a list of its own
-/// ([`X509_EXAMPLE_USERS`]).
+/// own (C37a), aspis-provider's tests and aspis-ceremony's take aspis-seal's
+/// (C38, C35), aspis-enforce's take aspis-call's (C39a), and aspis-rt's
+/// aspis-session's, for the shell (C87). Each must leave aspis-x509 without
+/// features ([`without_features`]), but for the number for examples, which has a
+/// list of its own ([`X509_EXAMPLE_USERS`]).
 const X509_BESIDE_TESTING: &[&str] = &[
     "crates/authz-sessions/Cargo.toml",
+    "crates/ceremony/Cargo.toml",
     "crates/enforce/Cargo.toml",
     "crates/key-sessions/Cargo.toml",
     "crates/provider/Cargo.toml",
@@ -5613,10 +5615,16 @@ mod tests {
         }
     }
 
-    /// The provider's tests have the weak cost, and the provider doesn't.
+    /// The tests of the provider and of the ceremony have the weak cost, and
+    /// neither library does.
     #[test]
-    fn the_provider_has_the_weak_cost_in_its_own_tests_alone() {
-        let path = SEAL_IN_OWN_TESTS;
+    fn two_libraries_have_the_weak_cost_in_their_own_tests_alone() {
+        for path in SEAL_IN_OWN_TESTS {
+            has_the_weak_cost_in_its_own_tests_alone(path);
+        }
+    }
+
+    fn has_the_weak_cost_in_its_own_tests_alone(path: &str) {
         let real = fs::read_to_string(root().join(path)).unwrap();
         assert!(manifests_naming("aspis-seal", "testing").contains(path));
         assert!(seals_in_own_tests(path, &real));

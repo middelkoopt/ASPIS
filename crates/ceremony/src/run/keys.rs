@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! Step 5: the realm's IDs, then its four keys. The root's is made first,
-//! since the key service stores nothing of it. So a failure there leaves
-//! nothing.
+//! Step 5: the realm's IDs, then its root key and the five that the node
+//! keeps, and the first administrator's code. The root's is made first, since
+//! the key service stores nothing of it. So a failure there leaves nothing.
 
 use alloc::{boxed::Box, vec::Vec};
 
-use aspis_crypto::{composite::CompositeVerifyingKey, hash::sha3_256};
+use aspis_crypto::{Zeroizing, composite::CompositeVerifyingKey, hash::sha3_256};
+use aspis_log::fixed;
 use aspis_object_id::{Counter, ObjectId, Random, Uuid, authority};
 use aspis_tree::record::EMERGENCY_KEY_LEN;
 
@@ -20,6 +21,7 @@ use super::{
 };
 use crate::{
     certificates::{self, KeySet, Keys},
+    code::{CODE, Code},
     ids::{IDS, Ids, RESERVED},
     questions::{Fate, KeyState, Purpose},
     world::{
@@ -35,6 +37,9 @@ pub(super) struct Made {
     pub emergency: EmergencyDigest,
     /// The public key that has this digest, for the realm's record.
     pub emergency_key: Vec<u8>,
+    /// The public key that will sign the realm's tokens, for its record in the
+    /// tree. It gets no certificate.
+    pub token_key: Box<PublicKey>,
     pub stored: Stored,
 }
 
@@ -45,10 +50,12 @@ pub(super) struct Stored {
     pub rpc_ca: ObjectId,
     pub https_ca: ObjectId,
     pub tree: ObjectId,
+    pub token: ObjectId,
+    pub session: ObjectId,
 }
 
 impl Stored {
-    /// Whether the key table has these four keys, live, and none of a realm's
+    /// Whether the key table has these six keys, live, and none of a realm's
     /// beside them. Nothing may have come or gone before the realm is handed
     /// in.
     pub fn check<W: World>(&self, cx: &mut Cx<'_, W>) -> Result<(), Stop> {
@@ -57,6 +64,8 @@ impl Stored {
             (Purpose::RPC_CA, self.rpc_ca),
             (Purpose::HTTPS_CA, self.https_ca),
             (Purpose::TREE, self.tree),
+            (Purpose::TOKEN, self.token),
+            (Purpose::SESSION, self.session),
         ];
         let rows = cx.rows()?;
         let is_own = |purpose, key| {
@@ -82,20 +91,23 @@ impl Stored {
     }
 }
 
-/// Step 5. The public keys come beside the rest. The next step takes them,
-/// since the six of them, decoded, are 260 KB.
-pub(super) fn make<W: World>(cx: &mut Cx<'_, W>, node: Uuid) -> Result<(Made, Keys), Stop> {
+/// Step 5. The certificates' public keys come beside the rest. The next step
+/// takes them, since the six of them, decoded, are 260 KB. The code goes its
+/// own way too, and is gone once its hash is stored.
+pub(super) fn make<W: World>(cx: &mut Cx<'_, W>, node: Uuid) -> Result<(Made, Keys, Code), Stop> {
     let operational = operational(cx)?;
     let ids = ids(cx, node)?;
     let root = root(cx, &ids.realm)?;
     let emergency_key = emergency(cx, &root)?;
-    cx.log(format_args!("the root key is there, and stored nowhere"));
+    fixed!(cx, INFO, "the root key is there, and stored nowhere");
     let mut create = |purpose| create(cx, purpose);
     let stored = Stored {
         operational,
         rpc_ca: create(Purpose::RPC_CA)?,
         https_ca: create(Purpose::HTTPS_CA)?,
         tree: create(Purpose::TREE)?,
+        token: create(Purpose::TOKEN)?,
+        session: create(Purpose::SESSION)?,
     };
     let genesis = public_key(cx, None)?;
     if authority::node(&genesis) != node {
@@ -111,13 +123,17 @@ pub(super) fn make<W: World>(cx: &mut Cx<'_, W>, node: Uuid) -> Result<(Made, Ke
         genesis: decoded(&genesis)?,
     })
     .map_err(Stop::Certificate)?;
+    let token_key = public_key(cx, Some(&stored.token))?;
+    // Nobody could check a token with one that isn't a key.
+    decoded(&token_key)?;
     let made = Made {
         ids,
         emergency: root.emergency,
         emergency_key,
+        token_key,
         stored,
     };
-    Ok((made, keys))
+    Ok((made, keys, code(cx)?))
 }
 
 pub(super) fn decoded(key: &PublicKey) -> Result<CompositeVerifyingKey, Stop> {
@@ -189,23 +205,47 @@ fn ids<W: World>(cx: &mut Cx<'_, W>, node: Uuid) -> Result<Ids, Stop> {
     Err(Stop::Zeros)
 }
 
-/// `N` arrays of random octets.
+/// The first administrator's code.
+fn code<W: World>(cx: &mut Cx<'_, W>) -> Result<Code, Stop> {
+    let octets = secret::<_, CODE>(cx)?;
+    Code::copied(&octets).ok_or(Stop::Zeros)
+}
+
+/// `M` arrays of random octets, which are no secret.
 pub(super) fn draw<W: World, const N: usize, const M: usize>(
     cx: &mut Cx<'_, W>,
 ) -> Result<[[u8; N]; M], Stop> {
-    let until = cx.until(cx.limits.call)?;
     let mut out = [[0; N]; M];
+    fill(cx, out.as_flattened_mut())?;
+    Ok(out)
+}
+
+/// `N` random octets that are a secret. Zeros are refused in the end, and so
+/// are zeros in either half, which [`crate::hand_over::seal`] wouldn't take.
+pub(super) fn secret<W: World, const N: usize>(
+    cx: &mut Cx<'_, W>,
+) -> Result<Zeroizing<[u8; N]>, Stop> {
+    for _ in 0..TRIES {
+        let mut out = Zeroizing::new([0; N]);
+        fill(cx, &mut out[..])?;
+        let is_drawn = |part: &[u8]| part.iter().any(|octet| *octet != 0);
+        if out.chunks(N.div_ceil(2).max(1)).all(is_drawn) {
+            return Ok(out);
+        }
+    }
+    Err(Stop::Zeros)
+}
+
+fn fill<W: World>(cx: &mut Cx<'_, W>, out: &mut [u8]) -> Result<(), Stop> {
+    let until = cx.until(cx.limits.call)?;
     let drawn = cx.wait(Point::Keys, until, |cx| {
-        let filled = cx.call_before(Service::Entropy, until, |w, until| {
-            w.generate(out.as_flattened_mut(), until)
-        })?;
+        let filled = cx.call_before(Service::Entropy, until, |w, until| w.generate(out, until))?;
         Ok(match filled {
             Ok(()) => Some(()),
             Err(EntropyError::NotYet | EntropyError::NoAnswer) => None,
         })
     })?;
-    drawn.ok_or(Stop::Late(Awaited::Entropy))?;
-    Ok(out)
+    drawn.ok_or(Stop::Late(Awaited::Entropy))
 }
 
 /// `make` of `aspis.keys.root`. A repeat for the same realm gives the same

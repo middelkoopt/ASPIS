@@ -5,7 +5,12 @@
 //! key is opened, signs a new list with the revocations of the old one, and
 //! is erased. It makes no key and changes no record. The node keeps the
 //! emergency key that it has.
+//!
+//! **The recovery key has to come from the person,** since no disk has it.
+//! [`can_open`] asks for it before anything is touched. The ceremony's program
+//! has no way to get it yet, so there the session ends.
 
+use aspis_log::fixed;
 use aspis_x509::{
     Crl, Validity,
     crl::{CrlSpec, Revocation},
@@ -25,6 +30,14 @@ use crate::{
     world::{Point, RootError, World},
 };
 
+/// Whether somebody can give the recovery key at all.
+pub(super) fn can_open<W: World>(cx: &mut Cx<'_, W>) -> Result<(), Stop> {
+    match cx.w.recovery_key() {
+        Some(_) => Ok(()),
+        None => Err(Stop::NoRecovery),
+    }
+}
+
 /// Opens the saved root key, and compares it with the realm's root
 /// certificate. A file of another realm's is refused before anything is
 /// signed.
@@ -34,7 +47,10 @@ pub(super) fn open<W: World>(cx: &mut Cx<'_, W>, standing: &Standing) -> Result<
     let opened = cx.wait(Point::Keys, until, |cx| {
         let opened = match staged(cx) {
             Ok(Err(why)) => return Err(why),
-            Ok(Ok((length, recovery))) => root(cx, |w, until| w.open(length, &recovery, until))?,
+            Ok(Ok(length)) => {
+                let recovery = cx.w.recovery_key().ok_or(Stop::NoRecovery)?;
+                root(cx, |w, until| w.open(length, &recovery, until))?
+            }
             // The staging area is an earlier client's.
             Err(Stop::Root(RootError::Busy)) => Err(RootError::Busy),
             Err(stop) => return Err(stop),
@@ -66,9 +82,7 @@ pub(super) fn sign<W: World>(
 ) -> Result<Crl, Stop> {
     let crl = match list(cx, standing, number) {
         Err(Stop::Root(RootError::NoRoot)) => {
-            cx.log(format_args!(
-                "the root key is gone, and is opened once more"
-            ));
+            fixed!(cx, WARNING, "the root key is gone, and is opened once more");
             open(cx, standing)?;
             list(cx, standing, number)
         }

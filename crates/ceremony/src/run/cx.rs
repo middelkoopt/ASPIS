@@ -7,6 +7,7 @@
 use alloc::{format, vec::Vec};
 use core::fmt;
 
+use aspis_log::{Line, Number, fixed::Filled};
 use aspis_time::Date;
 use aspis_x509::{EnterpriseNumber, UnixTime};
 
@@ -33,7 +34,17 @@ pub(super) struct Cx<'a, W: World> {
 }
 
 impl<W: World> Cx<'_, W> {
-    /// Writes one line.
+    /// Writes a line of fixed words and integers, for
+    /// [`fixed!`](aspis_log::fixed!). The log here is for a person to read, so
+    /// it has no levels.
+    pub fn fixed(&mut self, _: Line, text: &'static str, numbers: &[Number]) {
+        let line = Filled { text, numbers };
+        self.w.line(&format!("ceremony: {line}"));
+    }
+
+    /// Writes one line that has more than fixed words and integers: a name, a
+    /// date, an ID, or a hash. **Nothing here can tell a secret from them,** so
+    /// each use is counted by `cargo xtask lint` (`log_lint`).
     pub fn log(&mut self, line: fmt::Arguments<'_>) {
         self.w.line(&format!("ceremony: {line}"));
     }

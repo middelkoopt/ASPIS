@@ -10,26 +10,29 @@ mod common;
 use std::{collections::BTreeMap, path::Path as FilePath};
 
 use aspis_ceremony::genesis::{
-    ADMINISTRATORS_ASK, ADMINISTRATORS_CHANGE, ADMINISTRATORS_DIRECTORIES, ADMINISTRATORS_OPERATE,
-    EXTERNAL_PRINCIPALS, Error, FRAGMENTS, FileKind, Genesis, MAX_CERTIFICATE, MAX_CHANGES,
-    MAX_CRL, MAX_FILE_OCTETS, MAX_FILES, MAX_RECORDS, NODES_CERTIFY, PEOPLE_LOOK, TOKEN_CEILING,
-    administrators_ask, administrators_change, administrators_directories, administrators_operate,
-    build, external_principals, nodes_certify, people_look, profile, token_ceiling,
+    Error, FRAGMENTS, FileKind, Genesis, MAX_CERTIFICATE, MAX_CHANGES, MAX_CRL, MAX_FILE_OCTETS,
+    MAX_FILES, MAX_RECORDS, POLICIES, Policy, build, profile,
 };
 use aspis_crypto::hash::sha3_256;
 use aspis_object_id::{ObjectId, well_known};
 use aspis_tree::{
     Addr, Builder, Change, Found, Hash, Item, Key, Link, Node, Nodes, Path, ReadNodes, RecordRef,
     Was, apply, get, hash,
+    key::TokenSlot,
     record::{self, Entry, PrincipalKind, PrincipalState},
 };
 use aspis_x509::{Certificate, Crl, Request};
 use common::{
-    ids, longest_name, node,
+    ids, longest_name,
     realm::{ADMINISTRATOR, Made},
 };
 
 const REALM: &str = "realm.test";
+
+/// The text of a policy that ships, in the test realm.
+fn text(name: &str) -> String {
+    Policy::named(name).unwrap().text(&ids()).unwrap()
+}
 
 /// The changes of a genesis with their records.
 fn entries(genesis: &Genesis) -> Vec<(Path, &[u8])> {
@@ -132,8 +135,8 @@ fn a_whole_genesis_with_real_keys() {
     let made = Made::new(REALM);
     let genesis = build(&made.material()).unwrap();
     let entries = entries(&genesis);
-    // 21 of its own, and one for each of the 51 schema fragments.
-    assert_eq!(entries.len(), 72);
+    // 25 of its own, and one for each of the 51 schema fragments.
+    assert_eq!(entries.len(), 76);
     assert!(entries.windows(2).all(|pair| pair[0].0 < pair[1].0));
     for (path, record) in &entries {
         record::check(path, record).unwrap();
@@ -176,6 +179,7 @@ fn the_records_are_the_plans() {
         (ids.administrator, PrincipalKind::PERSON),
         (ids.service, PrincipalKind::SERVICE),
         (ids.registry, PrincipalKind::SERVICE),
+        (ids.dm, PrincipalKind::SERVICE),
     ] {
         let found = principal(id);
         assert_eq!((found.kind, found.state), (kind, PrincipalState::ACTIVE));
@@ -184,7 +188,7 @@ fn the_records_are_the_plans() {
     // Only the person has a name, which they type to log in.
     let name = |id| principal(id).name.map(|n| n.to_string());
     assert_eq!(name(ids.administrator).as_deref(), Some(ADMINISTRATOR));
-    for id in [ids.node, ids.service, ids.registry] {
+    for id in [ids.node, ids.service, ids.registry, ids.dm] {
         assert!(name(id).is_none() && groups(id).is_empty());
     }
     let node = principal(ids.node);
@@ -203,18 +207,21 @@ fn the_records_are_the_plans() {
         Entry::Policy(policy) => policy.text.to_string(),
         other => panic!("{other:?}"),
     };
-    assert_eq!(policy(TOKEN_CEILING), token_ceiling());
-    assert_eq!(policy(NODES_CERTIFY), nodes_certify());
-    assert_eq!(policy(EXTERNAL_PRINCIPALS), external_principals());
-    let ask = administrators_ask(&ids.administrators);
-    assert_eq!(policy(ADMINISTRATORS_ASK), ask);
-    let change = administrators_change(&ids.administrators);
-    assert_eq!(policy(ADMINISTRATORS_CHANGE), change);
-    let operate = administrators_operate(&ids.administrators);
-    assert_eq!(policy(ADMINISTRATORS_OPERATE), operate);
-    assert_eq!(policy(PEOPLE_LOOK), people_look());
-    let directories = administrators_directories(&ids.administrators, &root_directory());
-    assert_eq!(policy(ADMINISTRATORS_DIRECTORIES), directories);
+    for shipped in POLICIES {
+        assert_eq!(policy(shipped.name), text(shipped.name));
+    }
+    let policies = records.values().filter(|record| {
+        let entry = record::decode(record).unwrap();
+        matches!(entry, Entry::Policy(_))
+    });
+    assert_eq!(policies.count(), POLICIES.len());
+
+    // The realm's first key for tokens, whole: whoever checks a token takes it
+    // from here (ADR 0099, rule 22).
+    let Entry::TokenKey(token) = entry(Key::TokenKey(TokenSlot::FIRST)) else {
+        panic!("the key for tokens");
+    };
+    assert_eq!((token.slot, &token.key[..]), (1, &made.token_key[..]));
 
     for (issuer, principal, certificate, number) in [
         (ids.realm, ids.rpc_ca, &made.rpc_ca, profile::RPC_CA),
@@ -295,10 +302,10 @@ fn the_other_records_are_what_another_program_computes() {
         .collect();
     let octets = own.iter().map(|(_, record)| *record).collect::<Vec<_>>();
     let octets = octets.concat();
-    assert_eq!((own.len(), octets.len()), (21, 9_746));
-    let records = "ff218555d78206b3e3054c74b7b6bd0fa4d7578ca3a3b12f9a1341d6e9842f9c";
+    assert_eq!((own.len(), octets.len()), (25, 12_953));
+    let records = "67fe18879106f6c17263c52ad7d5f5c016ce5c81483b9005f0b0ee03393ac77b";
     assert_eq!(hex(&sha3_256(&octets)), records);
-    let top = "10fb79da131de39582eb73a56ecd2229696644f0f8aec850877d9c8ccc3ec10c";
+    let top = "b7bd503cf3c1464f4902ecfa5d68ab095d558122700693a947c36b5bd418fbd8";
     assert_eq!(built(&own).to_string(), top);
 }
 
@@ -321,9 +328,14 @@ fn write_the_material() {
             "administrators.text",
             ids.administrators.to_string().into_bytes(),
         ),
-        ("root.text", root_directory().to_string().into_bytes()),
         ("service", of(ids.service)),
         ("registry", of(ids.registry)),
+        ("dm", of(ids.dm)),
+        (
+            "root_directory.text",
+            root_directory(&ids).to_string().into_bytes(),
+        ),
+        ("token_key", made.token_key.to_vec()),
         ("emergency_key", made.emergency_key.clone()),
         ("rpc_ca", of(ids.rpc_ca)),
         ("https_ca", of(ids.https_ca)),
@@ -474,12 +486,10 @@ fn the_ceiling_is_adr_0085s() {
             name.starts_with("0085-") && !name.contains(' ')
         });
     let record = plain(&std::fs::read_to_string(record.unwrap()).unwrap());
-    assert!(record.contains(&plain(token_ceiling())), "rule 9's text");
-}
-
-/// The founding node's.
-fn root_directory() -> ObjectId {
-    well_known::root_directory(node()).unwrap()
+    assert!(
+        record.contains(&plain(&text("token-ceiling"))),
+        "rule 9's text"
+    );
 }
 
 /// The policies, word for word. The realm's first signed root grants what four
@@ -494,15 +504,15 @@ fn the_policies_grant_this_and_nothing_else() {
          aspis::Action::\"aspis.pdp/1/@decide\", \
          aspis::Action::\"aspis.pdp/1/@search\"], resource is aspis::pdp );"
     );
-    assert_eq!(plain(&administrators_ask(&id)), ask);
+    assert_eq!(plain(&text("administrators-ask")), ask);
     let change = format!(
         "permit ( principal in aspis::group::\"{id}\", \
          action in [aspis::Action::\"aspis.catalog/1/discover\", \
          aspis::Action::\"aspis.policy/1/@administer\"], resource is aspis::policy );"
     );
-    assert_eq!(plain(&administrators_change(&id)), change);
+    assert_eq!(plain(&text("administrators-change")), change);
     let external = "forbid (principal, action, resource) when { principal.kind == \"external\" };";
-    assert_eq!(plain(external_principals()), external);
+    assert_eq!(plain(&text("external-principals")), external);
     // Without a token nobody gets past it but a node, for these two actions.
     let two = "action in [aspis::Action::\"aspis.ca/1/@enroll\", \
                aspis::Action::\"aspis.ca/1/@renew\"]";
@@ -511,12 +521,12 @@ fn the_policies_grant_this_and_nothing_else() {
          context.token.scopes.containsAny(context.action_scopes)) || (!(context has token) && \
          principal.kind == \"node\" && {two}) }};"
     );
-    assert_eq!(plain(token_ceiling()), ceiling);
+    assert_eq!(plain(&text("token-ceiling")), ceiling);
     let certify = format!(
         "permit ( principal, {two}, resource is aspis::ca ) \
          when {{ principal.kind == \"node\" }};"
     );
-    assert_eq!(plain(nodes_certify()), certify);
+    assert_eq!(plain(&text("nodes-certify")), certify);
     let on_a_node = |groups: &[&str]| -> String {
         let one = |g: &&str| format!(", aspis::Action::\"aspis.node/1/@{g}\"");
         let groups: String = groups.iter().map(one).collect();
@@ -530,52 +540,71 @@ fn the_policies_grant_this_and_nothing_else() {
         "permit ( principal in aspis::group::\"{id}\", {};",
         on_a_node(&all)
     );
-    assert_eq!(plain(&administrators_operate(&id)), operate);
+    assert_eq!(plain(&text("administrators-operate")), operate);
     let look = format!(
         "permit ( principal, {} when {{ principal.kind == \"person\" }};",
         on_a_node(&["time", "network", "servers"])
     );
-    assert_eq!(plain(people_look()), look);
-    // Of the root and all below it, and not `mount`.
-    let root = root_directory();
-    let groups = [
-        "catalog/1/discover",
-        "directory/1/@lookup",
-        "directory/1/@list",
-        "directory/1/@change",
-        "collection/1/@read",
-        "base/1/@describe",
-    ]
-    .map(|group| format!("aspis::Action::\"aspis.{group}\""));
+    assert_eq!(plain(&text("people-look")), look);
+    // Mounting isn't among what they may do with directories.
+    let root = root_directory(&ids());
     let directories = format!(
-        "permit ( principal in aspis::group::\"{id}\", action in [{}], \
-         resource in aspis::directory::\"{root}\" );",
-        groups.join(", ")
+        "permit ( principal in aspis::group::\"{id}\", \
+         action in [aspis::Action::\"aspis.catalog/1/discover\", \
+         aspis::Action::\"aspis.directory/1/@lookup\", \
+         aspis::Action::\"aspis.directory/1/@list\", \
+         aspis::Action::\"aspis.directory/1/@change\", \
+         aspis::Action::\"aspis.collection/1/@read\", \
+         aspis::Action::\"aspis.base/1/@describe\"], \
+         resource in aspis::directory::\"{root}\" );"
     );
-    assert_eq!(plain(&administrators_directories(&id, &root)), directories);
+    assert_eq!(plain(&text("administrators-directories")), directories);
+    let people = format!(
+        "permit ( principal in aspis::group::\"{id}\", \
+         action in [aspis::Action::\"aspis.people/1/@see\"], resource is aspis::people );"
+    );
+    assert_eq!(plain(&text("administrators-people")), people);
+    let me = "permit ( principal, action in [aspis::Action::\"aspis.people/1/@me\"], \
+              resource is aspis::people ) when { principal.kind == \"person\" };";
+    assert_eq!(plain(&text("people-me")), me);
+    assert_eq!(POLICIES.len(), 10);
+}
+
+/// The founding node's root directory.
+fn root_directory(ids: &aspis_ceremony::ids::Ids) -> ObjectId {
+    well_known::root_directory(ids.node.authority()).unwrap()
 }
 
 #[test]
 fn only_an_object_id_is_put_into_a_policy() {
     let id = ids().administrators;
-    for text in [
-        token_ceiling(),
-        external_principals(),
-        nodes_certify(),
-        people_look(),
+    let group = format!("aspis::group::\"{id}\"");
+    let root = format!("aspis::directory::\"{}\"", root_directory(&ids()));
+    for (name, groups, directories) in [
+        ("token-ceiling", 0, 0),
+        ("external-principals", 0, 0),
+        ("administrators-ask", 1, 0),
+        ("administrators-change", 1, 0),
+        ("nodes-certify", 0, 0),
+        ("administrators-operate", 1, 0),
+        ("people-look", 0, 0),
+        ("administrators-directories", 1, 1),
+        ("administrators-people", 1, 0),
+        ("people-me", 0, 0),
     ] {
-        assert!(!text.contains("{{") && !text.contains("::group"));
+        let text = text(name);
+        assert!(!text.contains("{{"), "{name}");
+        assert_eq!(text.matches("aspis::group::").count(), groups, "{name}");
+        assert_eq!(text.matches(&group).count(), groups, "{name}");
+        assert_eq!(text.matches("aspis::directory::").count(), directories);
+        assert_eq!(text.matches(&root).count(), directories, "{name}");
     }
-    let quoted = format!("aspis::group::\"{id}\"");
-    for text in [
-        administrators_ask(&id),
-        administrators_change(&id),
-        administrators_operate(&id),
-        administrators_directories(&id, &root_directory()),
-    ] {
-        assert!(!text.contains("{{"));
-        assert_eq!(text.matches(&quoted).count(), 1);
-    }
+    // A placeholder that nobody fills in is no policy.
+    let odd = Policy {
+        name: "odd",
+        file: "permit (principal == aspis::person::\"{{nobody}}\", action, resource);",
+    };
+    assert_eq!(odd.text(&ids()), Err(Error::Placeholder));
     // Nothing in an ID's text can end the string that it is in.
     let is_safe = |c: char| c.is_ascii_alphanumeric() || "-:.".contains(c);
     assert!(id.to_string().chars().all(is_safe), "{id}");

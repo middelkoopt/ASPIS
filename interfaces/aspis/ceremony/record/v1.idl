@@ -3,9 +3,9 @@
 edition 2026;
 
 //! What the realm ceremony reads and writes on its own disk (ADR 0029): the
-//! facts that each of its questions rests on, the answers, the recovery key
-//! of a realm's root, and the results. It has types and no methods, and
-//! nobody serves it.
+//! facts that each of its questions rests on, the answers, what it hands over
+//! to the person, encrypted, and the results. It has types and no methods,
+//! and nobody serves it.
 //!
 //! C35 writes it. It stays unpublished until C36 has used it. The crate
 //! `aspis-ceremony` reads and writes the records, and checks what a field
@@ -20,7 +20,7 @@ edition 2026;
 //! |---|---|---|
 //! | 0 to 127 | `ASPISCEA` | [aspis.ceremony.record/1.answers] |
 //! | 128 to 135 | `ASPISCEK` | the root key's file, encrypted: a type of `aspis.keys.record/1` |
-//! | 136 | `ASPISCEY` | [aspis.ceremony.record/1.recovery_key], in test images only |
+//! | 136 to 143 | `ASPISCEH` | [aspis.ceremony.record/1.hand_over] |
 //! | 256 to 767 | `ASPISCER` | [aspis.ceremony.record/1.results] |
 //!
 //! **How a question is asked and answered.** The ceremony logs a question's
@@ -28,6 +28,10 @@ edition 2026;
 //! answer repeats those octets. It counts only if they are the ones that the
 //! ceremony would log now. So no answer is ever taken for another node, or
 //! for things that have changed since it was given.
+//!
+//! **No area has a secret in the open.** The root key's file and what is
+//! handed over are encrypted, and the two keys that open them are never on
+//! the disk.
 //!
 //! Its object ID is `reserved(0x022e)`, its number in ADR 0070's well-known
 //! table (rule 5).
@@ -53,6 +57,11 @@ interface record {
     const max_files: u32 = 8;
     /// Most octets of a realm's files together.
     const max_file_octets: u32 = 98304;
+    /// The length in octets of the public key that the hand-over is encrypted
+    /// to: X-Wing's, of ML-KEM-768 and X25519.
+    const hand_over_key_len: u32 = 1216;
+    /// The length in octets of X-Wing's ciphertext.
+    const hand_over_ciphertext_len: u32 = 1120;
 
     /// What stands before the body in each area: 46 octets.
     [closed]
@@ -211,17 +220,17 @@ interface record {
     }
 
     // Question 7: may the root key that is saved on this disk be replaced?
-    // It is asked if its file or its recovery key is there. One without the
-    // other can be the only copy too.
+    // It is asked if its file or what was handed over with it is there. One
+    // without the other can be the only copy too.
 
     [closed]
     struct file_facts {
         /// The SHA3-256 of the 8 sectors of the root key's file, absent if
         /// they are zeros.
         file: array<u8, 32>?,
-        /// The SHA3-256 of the recovery key's sector, absent if it is zeros.
-        /// Nobody learns the key from it, which is 32 random octets.
-        recovery_key: array<u8, 32>?,
+        /// The SHA3-256 of the 8 sectors of the hand-over, absent if they are
+        /// zeros.
+        hand_over: array<u8, 32>?,
     }
 
     [closed]
@@ -263,13 +272,32 @@ interface record {
         leftovers: leftovers_answer?,
         file: file_answer?,
         before: before_answer?,
+        /// The public key that the recovery key and the first administrator's
+        /// code are encrypted to. No question asks for it, and nobody founds
+        /// a realm without it. Whoever asks the person makes the key pair,
+        /// for one founding, and keeps the other half in memory.
+        hand_over: array<u8, hand_over_key_len>?,
     }
 
-    /// The key that the root key's file is encrypted under. **Whoever has
-    /// both has the realm.** It is on the disk in test images only.
+    /// What the founding hands over to the person: the key that the root
+    /// key's file is encrypted under, and the first administrator's code.
+    /// **Whoever has the file and that key has the realm.** So both are
+    /// encrypted here, to the public key among the answers.
+    ///
+    /// The encryption doesn't say who made the record. `aspis_ceremony` has
+    /// the method (`hand_over`).
     [closed]
-    struct recovery_key {
-        [sensitive] key: array<u8, 32>,
+    struct hand_over {
+        /// The version of this form and of its method: 1.
+        format: u16,
+        realm: id,
+        /// The founding node's object.
+        node: id,
+        /// X-Wing's ciphertext.
+        ciphertext: array<u8, hand_over_ciphertext_len>,
+        /// The recovery key's 32 octets and the code's 16, encrypted, with a
+        /// tag of 16.
+        body: array<u8, 64>,
     }
 
     /// One of the realm's files, whose octets follow one another in the order

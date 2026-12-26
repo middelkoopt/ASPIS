@@ -10,17 +10,21 @@ use std::collections::BTreeMap;
 
 use aspis_ceremony::{
     disk::{Area, Body, read, write},
+    hand_over::{PUBLIC_KEY_LEN, PrivateKey},
     run::{End, Stop},
     types,
 };
 use aspis_object_id::Uuid;
-use idl_rt::view::{Bytes, Str};
+use idl_rt::view::{Array, Bytes, Seq, Str};
 
-use super::{Fate, Node, Outcome};
+use super::{Fate, Node, Outcome, watch};
 
 /// How long before and after the present an answer to question 3 is good for,
 /// in seconds.
 const WINDOW: (i64, i64) = (300, 1_500);
+
+/// **A committed TEST key,** which protects nothing.
+const TEST_KEY: [u8; 32] = *b"TEST key of a person, no secret!";
 
 #[derive(Clone)]
 pub struct Person {
@@ -35,6 +39,11 @@ pub struct Person {
     pub yes: bool,
     /// Their answer to question 8: the node's authority at the time.
     pub was: Option<Uuid>,
+    /// The private half of the key that they want the secrets encrypted to,
+    /// which no disk has. None if they forget the key.
+    pub key: Option<[u8; 32]>,
+    /// The public key that is among the answers instead of theirs.
+    pub public: Option<[u8; PUBLIC_KEY_LEN]>,
     /// Whether they compare the node's clock with their own when they are
     /// asked for the time, and correct it.
     pub looks_at_the_clock: bool,
@@ -58,6 +67,8 @@ impl Person {
             window: WINDOW,
             yes: true,
             was: None,
+            key: Some(TEST_KEY),
+            public: None,
             looks_at_the_clock: false,
             is_there: true,
             facts: BTreeMap::new(),
@@ -112,8 +123,14 @@ impl Person {
         };
     }
 
-    /// Writes the answers, with a time for now.
+    /// Writes the answers, with a time for now. Somebody who wants a new list
+    /// has the recovery key at hand too.
     pub fn write(&self, node: &mut Node) {
+        if self.is_crl
+            && let Some(key) = watch::typed(node)
+        {
+            node.says_recovery = Some(key);
+        }
         let now = node.time.borrow().truth(node.now()).seconds();
         let date = |seconds| types::Date { seconds, nanos: 0 };
         let of = |number: u8| {
@@ -126,6 +143,12 @@ impl Person {
         } else {
             types::SessionKind::Found
         };
+        let key = self.key.map(|key| {
+            node.watch.private_keys.insert(key);
+            let private = PrivateKey::from_bytes(&key).unwrap();
+            private.public_key().to_bytes()
+        });
+        let key = self.public.or(key);
         let answers = types::Answers {
             session: of(1).map(|facts| types::SessionAnswer { facts, kind }),
             name: of(2).map(|facts| types::NameAnswer {
@@ -161,6 +184,7 @@ impl Person {
                 was: self.was.is_some(),
                 authority: self.was.map(|authority| authority.octets()),
             }),
+            hand_over: key.as_ref().map(|key| Array(Seq::Slice(key))),
         };
         let body = Body::of_answers(&answers).unwrap();
         write(&mut node.usb, Area::Answers, &body).unwrap();
@@ -208,6 +232,12 @@ impl Person {
                 }
                 Outcome::Over(End::Stopped { why, .. }) => {
                     assert!(!matches!(why, Stop::Damaged), "{told}");
+                    // The run or the disk stopped while the used time was
+                    // taken off the answers. **Nothing was done with it,**
+                    // since it is taken off first.
+                    if let Stop::Answers(_) = why {
+                        self.write(node);
+                    }
                     if let Stop::Outside(_) = why {
                         self.attend_to_time(node);
                         continue;

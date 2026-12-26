@@ -14,11 +14,13 @@ mod node;
 
 use aspis_ceremony::{
     disk::{Area, SECTOR},
+    hand_over::{KeyName, PrivateKey},
+    questions::Stop as NoPlan,
     run::{End, Known, Step, Stop},
     world::SECOND,
 };
 use node::{
-    Bound, Call, Fate, HOUR, Node, Usb,
+    Bound, Call, Fate, HOUR, Node, Outcome, Usb,
     person::Person,
     watch::{has_root_key, is_whole, realm, says_the_truth},
 };
@@ -59,7 +61,10 @@ fn ready_for_one_use() -> (Node, Person) {
 fn other() -> Usb {
     let mut node = Node::new(8);
     node.search = 5 * SECOND;
-    let end = Person::called("other.test").attend(&mut node);
+    let mut person = Person::called("other.test");
+    // Each founding has a key of its own.
+    person.key = Some(*b"TEST key of another, no secret!!");
+    let end = person.attend(&mut node);
     assert!(matches!(end, End::Founded { .. }), "{end}");
     node.usb.clone()
 }
@@ -104,8 +109,8 @@ fn at_every_call(make: impl Fn() -> (Node, Person), other: &Usb, noticed: bool, 
         }
         let out = node.taken_out.take().unwrap();
         let there = realm(&node);
-        let is_out = there.is_some_and(|realm| has_root_key(&out, &realm));
-        let is_in = there.is_some_and(|realm| has_root_key(&node.usb, &realm));
+        let is_out = there.is_some_and(|realm| has_root_key(&node, &out, &realm));
+        let is_in = there.is_some_and(|realm| has_root_key(&node, &node.usb, &realm));
         assert_eq!(is_out ^ is_in, there.is_some(), "{what}");
         stops += usize::from(there.is_none());
 
@@ -193,6 +198,186 @@ fn a_yes_is_for_one_disk() {
         };
         assert!(node.logged("Another one may be in its place"));
         assert!(kept(&node.usb) == before);
+    }
+}
+
+/// Somebody writes other octets to an area while a run goes on.
+fn puts(node: &mut Node, area: Area, octets: &[u8]) {
+    let from = area.first() as usize * SECTOR;
+    node.usb.written[from..][..octets.len()].copy_from_slice(octets);
+    node.usb.durable[from..][..octets.len()].copy_from_slice(octets);
+}
+
+/// All of an area's sectors.
+fn area_of(usb: &Usb, area: Area) -> Vec<u8> {
+    let from = area.first() as usize * SECTOR;
+    usb.written[from..][..area.sectors() as usize * SECTOR].to_vec()
+}
+
+/// The root key's file or the hand-over is replaced just before each call by
+/// one that is whole, of another founding for the same person. **There is no
+/// realm then,** as long as it comes before the last look, right before the
+/// commit.
+#[test]
+fn another_record_at_every_call() {
+    let other = {
+        let mut node = Node::new(8);
+        node.search = 5 * SECOND;
+        // Its root key is another one of the test keys.
+        node.idle(20 * SECOND, |_| false);
+        node.become_a_copy();
+        let end = Person::new().attend(&mut node);
+        assert!(matches!(end, End::Founded { .. }), "{end}");
+        node.usb.clone()
+    };
+    let calls = {
+        let (mut node, _) = ready();
+        node.run();
+        node.calls.clone()
+    };
+    let found = calls.iter().position(|call| *call == Call::Found).unwrap();
+    let mut bound = Bound::new(1_000, 120);
+    for area in [Area::RootFile, Area::HandOver] {
+        let octets = area_of(&other, area);
+        let mut stops = 0;
+        // Nothing but the commit comes after the two last looks.
+        let is_look = |call: &Call| *call == Call::Read(area.first());
+        let last_look = calls[..found].iter().rposition(is_look).unwrap();
+        assert!(last_look + 2 >= found);
+        for (n, call) in calls.iter().enumerate().take(last_look + 1) {
+            bound.step();
+            let (mut node, mut person) = ready();
+            let new = octets.clone();
+            node.watch.is_disk_changed = true;
+            node.before = Box::new(move |node, i, _| {
+                if i == n {
+                    puts(node, area, &new);
+                }
+            });
+            let outcome = node.run();
+            says_the_truth(&node, &outcome);
+            // The run has written over it, or there is no realm. What must
+            // hold of a realm was looked at after the run.
+            if let Outcome::Over(End::Founded { .. }) = outcome {
+                assert!(area_of(&node.usb, area) != octets, "{n}, {call:?}");
+                continue;
+            }
+            assert_eq!(realm(&node), None, "{n}, {call:?}");
+            stops += 1;
+            node.watch.is_disk_changed = false;
+            node.boot();
+            let end = person.attend(&mut node);
+            let End::Founded { realm, .. } = end else {
+                panic!("{end}\n{}", node.told());
+            };
+            is_whole(&mut node, &realm);
+        }
+        println!("{area:?}: {stops} of {} runs stopped", last_look + 1);
+        assert!(stops > 60);
+    }
+}
+
+/// Somebody replaces the public key among the answers just before each call.
+/// The run reads the answers once, and what it reads half before and half after
+/// the change is no answer. **The log always names the key that the
+/// secrets are encrypted to,** so whoever asked the person sees another one.
+#[test]
+fn another_public_key_at_every_call() {
+    let own = Person::new().key.unwrap();
+    let theirs = *b"TEST key of another, no secret!!";
+    let name = |key: &[u8; 32]| {
+        let key = PrivateKey::from_bytes(key).unwrap();
+        KeyName::of(&key.public_key()).to_string()
+    };
+    let (own_name, their_name) = (name(&own), name(&theirs));
+    let count = {
+        let (mut node, _) = ready();
+        node.run();
+        let is_done = |call: &Call| *call == Call::Found;
+        node.calls.iter().position(is_done).unwrap()
+    };
+    let (mut seen, mut torn) = ([0; 2], 0);
+    let mut bound = Bound::new(500, 60);
+    for n in 0..count {
+        bound.step();
+        let (mut node, mut person) = ready();
+        person.key = Some(theirs);
+        node.before = Box::new(move |node, i, _| {
+            if i == n {
+                // What the run has written and not flushed stays.
+                let written = node.usb.written.clone();
+                person.write(node);
+                let answers = area_of(&node.usb, Area::Answers);
+                node.usb.written = written;
+                puts(node, Area::Answers, &answers);
+            }
+        });
+        let realm = match node.run().end() {
+            End::Founded { realm, .. } => realm,
+            End::Stopped {
+                step: Step::Look,
+                why: Stop::Answers(_),
+                realm: Known::NotMade,
+            } => {
+                torn += 1;
+                continue;
+            }
+            end => panic!("{end}\n{}", node.told()),
+        };
+        node.watch.private_keys = [theirs].into();
+        let is_theirs = has_root_key(&node, &node.usb, &realm);
+        node.watch.private_keys = [own].into();
+        assert_ne!(is_theirs, has_root_key(&node, &node.usb, &realm));
+        seen[usize::from(is_theirs)] += 1;
+        let line = |name: &str| node.logged(&format!("are encrypted to the key {name}"));
+        assert_eq!(
+            (line(&own_name), line(&their_name)),
+            (!is_theirs, is_theirs)
+        );
+    }
+    assert!(seen.iter().all(|times| *times > 0), "{seen:?}");
+    assert!(torn <= 3, "{torn} reads of one record");
+}
+
+/// Without a public key, or with one that nothing can be encrypted to, there is
+/// no realm. The first is found before anything is done.
+#[test]
+fn a_public_key_that_is_none() {
+    let mut weak = {
+        let key = PrivateKey::from_bytes(&Person::new().key.unwrap()).unwrap();
+        key.public_key().to_bytes()
+    };
+    // X25519's half is the last 32 octets.
+    let at = weak.len() - 32;
+    weak[at..].fill(0);
+    for (public, step, why) in [
+        (None, Step::Ask, Stop::Questions(NoPlan::HandOver(false))),
+        (Some(weak), Step::Save, Stop::HandOver),
+    ] {
+        let (mut node, mut person) = ready();
+        let before = node.usb.written.clone();
+        (person.key, person.public) = (None, public);
+        person.write(&mut node);
+        let end = node.run().end();
+        let want = End::Stopped {
+            step,
+            why,
+            realm: Known::NotMade,
+        };
+        assert_eq!(end, want, "{}", node.told());
+        if step == Step::Ask {
+            assert!(!node.calls.iter().any(|call| call.changes()));
+        }
+        let from = Area::RootFile.first() as usize * SECTOR;
+        assert!(
+            node.usb.written[from..] == before[from..],
+            "something is saved"
+        );
+        node.boot();
+        (person.key, person.public) = (Person::new().key, None);
+        person.write(&mut node);
+        let end = person.attend(&mut node);
+        assert!(matches!(end, End::Founded { .. }), "{end}");
     }
 }
 

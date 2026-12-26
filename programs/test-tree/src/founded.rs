@@ -8,8 +8,8 @@
 //!
 //! | Epoch | What it changes |
 //! |---|---|
-//! | 1, [`BEGUN`] | The ceremony's tree, with [`ADMINISTRATOR`] in [`ADMINISTRATORS`] |
-//! | 2, [`PEOPLED`] | What the realm's provider does: its key for tokens, [`GUEST`], who is in no group, and [`SHELL`], the program that both use |
+//! | 1, [`BEGUN`] | The ceremony's tree, with [`ADMINISTRATOR`] in [`ADMINISTRATORS`] and the key for the realm's tokens |
+//! | 2, [`PEOPLED`] | What the realm's provider does: [`GUEST`], who is in no group, and [`SHELL`], the program that both use |
 //! | 3, [`DISMISSED`] | [`ADMINISTRATOR`] is in no group any more |
 //!
 //! **The certificates are the committed ones** of `crates/x509/tests/data`,
@@ -35,7 +35,7 @@ use aspis_x509::{Certificate, Crl, RealmDomain, Request};
 use crate::{
     papers::{DOMAIN, Failed, Keys, ROOT, key, need},
     realm::{Change, Epoch, follow, principal},
-    tokens::token_key,
+    tokens::Signer,
     who::{REALM, group, object, person},
 };
 
@@ -93,8 +93,12 @@ fn founding() -> Result<Vec<Change>, Failed> {
         administrators: ADMINISTRATORS,
         service: person(51),
         registry: person(52),
+        dm: person(53),
         node: founder()?,
     };
+    let token_key = Signer::committed(DOMAIN)
+        .ok_or(Failed("the keys"))?
+        .provider_key();
     let material = Material {
         domain: &need("the domain", RealmDomain::parse(DOMAIN))?,
         ids: &ids,
@@ -108,6 +112,7 @@ fn founding() -> Result<Vec<Change>, Failed> {
         crl: &need("a list", Crl::decode(CRL))?,
         rpc_request: &request(RPC_REQUEST)?,
         https_request: &request(HTTPS_REQUEST)?,
+        token_key: &need("the key for tokens", token_key[..].try_into())?,
         emergency_key: &[0xe5; EMERGENCY],
     };
     let genesis = need("the first tree", build(&material))?;
@@ -124,7 +129,7 @@ fn founding() -> Result<Vec<Change>, Failed> {
 fn changes(epoch: u64) -> Result<Vec<Change>, Failed> {
     Ok(match epoch {
         BEGUN => founding()?,
-        PEOPLED => vec![token_key()?, principal(GUEST, &[])?, principal(SHELL, &[])?],
+        PEOPLED => vec![principal(GUEST, &[])?, principal(SHELL, &[])?],
         DISMISSED => vec![principal(ADMINISTRATOR, &[])?],
         _ => return Err(Failed("an epoch")),
     })

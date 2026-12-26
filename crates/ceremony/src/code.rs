@@ -71,6 +71,11 @@ impl Code {
         (digits == DIGITS && code.is_drawn()).then_some(code)
     }
 
+    /// The octets, to encrypt them for the code's person.
+    pub fn octets(&self) -> &[u8; CODE] {
+        &self.0
+    }
+
     /// Its text, in the form of [`FORM`].
     pub fn text(&self) -> Text {
         let mut text = Text(Box::new(Zeroizing::new([0; FORM.len()])));

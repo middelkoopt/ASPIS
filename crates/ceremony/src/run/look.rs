@@ -15,6 +15,7 @@ use aspis_interfaces::aspis::{
     authz::v1::types as authz,
     keys::{manage::v1::types as manage, v1::types as keys},
 };
+use aspis_log::fixed;
 use aspis_object_id::{ObjectId, Uuid};
 use aspis_x509::RealmDomain;
 
@@ -44,7 +45,7 @@ pub(super) struct Looked {
     pub rows: Vec<Row>,
     pub trusted: bool,
     pub root_file: Option<[u8; 32]>,
-    pub recovery_key: Option<[u8; 32]>,
+    pub hand_over: Option<[u8; 32]>,
     pub answers: Option<Body>,
     /// What the network has said, once somebody waited for it.
     pub said: Said,
@@ -70,15 +71,17 @@ pub(super) fn look<W: World>(cx: &mut Cx<'_, W>) -> Result<Looked, Stop> {
     let rows = cx.rows()?;
     for row in &rows {
         if row.fate() == Fate::Stays && row.state == KeyState::UNKNOWN {
-            cx.log(format_args!(
+            fixed!(
+                cx,
+                WARNING,
                 "row {} of the key table is of a later version, and stays as it is",
                 row.row
-            ));
+            );
         }
     }
     let trusted = cx.clock()?.trusted;
     let root_file = cx.digest(Area::RootFile)?;
-    let recovery_key = cx.digest(Area::RecoveryKey)?;
+    let hand_over = cx.digest(Area::HandOver)?;
     let answers = match cx.read(Area::Answers)? {
         Ok(answers) => answers,
         Err(DiskError::Disk(_)) => return Err(Stop::Silent(Service::Disk)),
@@ -93,7 +96,7 @@ pub(super) fn look<W: World>(cx: &mut Cx<'_, W>) -> Result<Looked, Stop> {
         rows,
         trusted,
         root_file,
-        recovery_key,
+        hand_over,
         answers,
         said: Said::NotAsked,
     })
@@ -197,7 +200,7 @@ pub(super) fn ask<W: World>(cx: &mut Cx<'_, W>, looked: &Looked) -> Result<Outco
         trusted: looked.trusted,
         rows: &looked.rows,
         root_file: looked.root_file,
-        recovery_key: looked.recovery_key,
+        hand_over: looked.hand_over,
         said: looked.said,
     };
     let answers = looked.answers.as_ref().and_then(Body::as_answers);

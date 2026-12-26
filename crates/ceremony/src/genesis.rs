@@ -9,9 +9,9 @@
 //! authorization service takes them in. Nothing is given to that service
 //! which the tree's own rules refuse.
 //!
-//! **The policies are files,** in `policies/`, with placeholders for object
-//! IDs. An object ID's text can hold no quotation mark. Nothing
-//! else is ever put into a policy: no name, and no domain.
+//! **The policies are files,** in `policies/`, and [`POLICIES`] is their list.
+//! Where a text names an object it has a placeholder, and `PLACEHOLDERS` has
+//! each. Nothing but an object's ID is ever put into a policy.
 
 use alloc::{
     string::{String, ToString},
@@ -23,17 +23,17 @@ use aspis_interfaces::aspis;
 use aspis_object_id::{ObjectId, well_known};
 use aspis_tree::{
     Key, Path,
-    key::{IssuerPart, expiry_week},
+    key::{IssuerPart, TokenSlot, expiry_week},
     record::{
         self, Date, Entry, GroupRecord, IssuerHead, PrincipalKind, PrincipalRecord, PrincipalState,
-        RealmRecord, RecordError, SchemaFragment, StaticPolicy,
+        RealmRecord, RecordError, SchemaFragment, StaticPolicy, TokenKey,
     },
 };
 use aspis_x509::{Certificate, Crl, RealmDomain, Request, UnixTime};
 use idl_rt::view::{Array, Bytes, Seq, Str, Unknown};
 
-use crate::ids::Ids;
 pub use crate::types::FileKind;
+use crate::{ids::Ids, world::PublicKey};
 /// The profiles that the tree's certificate records name, by number.
 pub use aspis_tree::record::profile;
 
@@ -53,73 +53,92 @@ pub const MAX_CRL: usize = 65_536;
 
 /// The administrators' group's name.
 pub const ADMINISTRATORS: &str = "administrators";
-/// The name of the policy that holds a token to its scopes.
-pub const TOKEN_CEILING: &str = "token-ceiling";
-/// The name of the policy that stops principals of other realms.
-pub const EXTERNAL_PRINCIPALS: &str = "external-principals";
-/// The name of the policy that lets administrators ask for decisions.
-pub const ADMINISTRATORS_ASK: &str = "administrators-ask";
-/// The name of the policy that lets administrators change policies and
-/// grants. The realm's programs read who the administrators are from it.
-pub const ADMINISTRATORS_CHANGE: &str = "administrators-change";
-/// The name of the policy that lets nodes ask for their certificates.
-pub const NODES_CERTIFY: &str = "nodes-certify";
-/// The name of the policy that lets administrators operate the nodes.
-pub const ADMINISTRATORS_OPERATE: &str = "administrators-operate";
-/// The name of the policy that lets everybody see how a node does.
-pub const PEOPLE_LOOK: &str = "people-look";
-/// The name of the policy that lets administrators use the founding node's
-/// directories.
-pub const ADMINISTRATORS_DIRECTORIES: &str = "administrators-directories";
 
-/// Where a policy's text names the administrators' group.
-const PLACEHOLDER: &str = "{{administrators}}";
-/// Where one names the founding node's root directory.
-const ROOT: &str = "{{root_directory}}";
-
-/// [`TOKEN_CEILING`]'s text (ADR 0085, rule 9).
-pub const fn token_ceiling() -> &'static str {
-    include_str!("../policies/token-ceiling.cedar")
+/// A policy of a new realm's tree.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Policy {
+    /// Its name in the tree.
+    pub name: &'static str,
+    /// The committed file, with a placeholder where it names an object.
+    pub file: &'static str,
 }
 
-/// [`EXTERNAL_PRINCIPALS`]' text.
-pub const fn external_principals() -> &'static str {
-    include_str!("../policies/external-principals.cedar")
+macro_rules! policies {
+    ($($name:literal),* $(,)?) => {
+        &[$(Policy {
+            name: $name,
+            file: include_str!(concat!("../policies/", $name, ".cedar")),
+        }),*]
+    };
 }
 
-/// [`NODES_CERTIFY`]'s text.
-pub const fn nodes_certify() -> &'static str {
-    include_str!("../policies/nodes-certify.cedar")
+/// **Every policy that ships,** in the order of `aspis_policy::shipped`, which
+/// also says which of them may be taken away. A new one is a row here, a row
+/// there, and a file.
+pub const POLICIES: &[Policy] = policies![
+    // Holds a token to its scopes (ADR 0085, rule 9).
+    "token-ceiling",
+    // Stops principals of other realms.
+    "external-principals",
+    // Lets administrators ask for decisions.
+    "administrators-ask",
+    // Lets administrators change policies and grants. The realm's programs
+    // read who the administrators are from it.
+    "administrators-change",
+    // Lets nodes ask for their certificates.
+    "nodes-certify",
+    // Lets administrators operate the nodes.
+    "administrators-operate",
+    // Lets everybody see how a node does.
+    "people-look",
+    // Lets administrators use the founding node's directories.
+    "administrators-directories",
+    // Lets administrators see the realm's people.
+    "administrators-people",
+    // Lets each person ask about themselves.
+    "people-me",
+];
+
+/// What a policy's text may name: a placeholder, and the object whose ID
+/// takes its place. **There is only ever an object ID,** whose text can hold
+/// no quotation mark, and never a name or a domain.
+struct Placeholder {
+    text: &'static str,
+    of: fn(&Ids) -> Option<ObjectId>,
 }
 
-/// [`PEOPLE_LOOK`]'s text.
-pub const fn people_look() -> &'static str {
-    include_str!("../policies/people-look.cedar")
-}
+const PLACEHOLDERS: [Placeholder; 2] = [
+    Placeholder {
+        text: "{{administrators}}",
+        of: |ids| Some(ids.administrators),
+    },
+    Placeholder {
+        text: "{{root_directory}}",
+        of: |ids| well_known::root_directory(ids.node.authority()),
+    },
+];
 
-/// [`ADMINISTRATORS_ASK`]'s text for this group.
-pub fn administrators_ask(administrators: &ObjectId) -> String {
-    include_str!("../policies/administrators-ask.cedar")
-        .replace(PLACEHOLDER, &administrators.to_string())
-}
+impl Policy {
+    /// The policy with this name.
+    pub fn named(name: &str) -> Option<&'static Self> {
+        POLICIES.iter().find(|policy| policy.name == name)
+    }
 
-/// [`ADMINISTRATORS_CHANGE`]'s text for this group.
-pub fn administrators_change(administrators: &ObjectId) -> String {
-    include_str!("../policies/administrators-change.cedar")
-        .replace(PLACEHOLDER, &administrators.to_string())
-}
-
-/// [`ADMINISTRATORS_OPERATE`]'s text for this group.
-pub fn administrators_operate(administrators: &ObjectId) -> String {
-    include_str!("../policies/administrators-operate.cedar")
-        .replace(PLACEHOLDER, &administrators.to_string())
-}
-
-/// [`ADMINISTRATORS_DIRECTORIES`]' text for this group and this directory.
-pub fn administrators_directories(administrators: &ObjectId, root: &ObjectId) -> String {
-    include_str!("../policies/administrators-directories.cedar")
-        .replace(PLACEHOLDER, &administrators.to_string())
-        .replace(ROOT, &root.to_string())
+    /// Its text in the realm with these objects. A placeholder that isn't in
+    /// `PLACEHOLDERS` is an error.
+    pub fn text(&self, ids: &Ids) -> Result<String, Error> {
+        let mut text = String::from(self.file);
+        for placeholder in PLACEHOLDERS {
+            if text.contains(placeholder.text) {
+                let id = (placeholder.of)(ids).ok_or(Error::Placeholder)?;
+                text = text.replace(placeholder.text, &id.to_string());
+            }
+        }
+        if text.contains("{{") {
+            return Err(Error::Placeholder);
+        }
+        Ok(text)
+    }
 }
 
 /// A Cedar schema fragment, of one major version of an interface.
@@ -230,6 +249,8 @@ pub struct Material<'a> {
     pub rpc_request: &'a Request,
     /// The request of the CA for HTTPS.
     pub https_request: &'a Request,
+    /// The first public key that signs the realm's tokens (ADR 0099, rule 22).
+    pub token_key: &'a PublicKey,
     /// The emergency public key whose secret goes with the root key (ADR 0098,
     /// rule 3).
     pub emergency_key: &'a [u8],
@@ -278,8 +299,8 @@ pub enum Error {
     Certificate,
     /// An interface has no number (ADR 0070).
     Interface,
-    /// The founding node's ID isn't one that a node can have.
-    Node,
+    /// A policy names something that nobody fills in.
+    Placeholder,
     /// Something is longer than the authorization service takes.
     TooLong,
 }
@@ -368,6 +389,13 @@ fn records(of: &Material<'_>) -> Result<Vec<(Path, Vec<u8>)>, Error> {
     };
 
     put(Key::Realm, realm(of))?;
+    let slot = TokenSlot::FIRST;
+    let token_key = TokenKey {
+        slot: slot.get(),
+        key: Bytes::Borrowed(of.token_key),
+        unknown_: Unknown::default(),
+    };
+    put(Key::TokenKey(slot), Entry::TokenKey(token_key))?;
 
     let genesis_key = of.genesis_key.to_bytes();
     let proof = sha3_256(of.node.as_der());
@@ -382,13 +410,13 @@ fn records(of: &Material<'_>) -> Result<Vec<(Path, Vec<u8>)>, Error> {
         name: Some(Str::Borrowed(of.administrator_name)),
         ..principal(&ids.administrator, PrincipalKind::PERSON)
     };
-    let service = principal(&ids.service, PrincipalKind::SERVICE);
-    let registry = principal(&ids.registry, PrincipalKind::SERVICE);
+    let service = |id| (id, principal(&id, PrincipalKind::SERVICE));
     for (id, record) in [
         (ids.node, node),
         (ids.administrator, administrator),
-        (ids.service, service),
-        (ids.registry, registry),
+        service(ids.service),
+        service(ids.registry),
+        service(ids.dm),
     ] {
         put(Key::Principal(id), Entry::Principal(record))?;
     }
@@ -400,27 +428,14 @@ fn records(of: &Material<'_>) -> Result<Vec<(Path, Vec<u8>)>, Error> {
     };
     put(Key::Principal(ids.administrators), Entry::Group(group))?;
 
-    let ask = administrators_ask(&ids.administrators);
-    let change = administrators_change(&ids.administrators);
-    let operate = administrators_operate(&ids.administrators);
-    let root = well_known::root_directory(ids.node.authority()).ok_or(Error::Node)?;
-    let directories = administrators_directories(&ids.administrators, &root);
-    for (name, text) in [
-        (TOKEN_CEILING, token_ceiling()),
-        (EXTERNAL_PRINCIPALS, external_principals()),
-        (ADMINISTRATORS_ASK, ask.as_str()),
-        (ADMINISTRATORS_CHANGE, change.as_str()),
-        (NODES_CERTIFY, nodes_certify()),
-        (ADMINISTRATORS_OPERATE, operate.as_str()),
-        (PEOPLE_LOOK, people_look()),
-        (ADMINISTRATORS_DIRECTORIES, directories.as_str()),
-    ] {
-        let policy = StaticPolicy {
-            name: Str::Borrowed(name),
-            text: Str::Borrowed(text),
+    for policy in POLICIES {
+        let text = policy.text(ids)?;
+        let record = StaticPolicy {
+            name: Str::Borrowed(policy.name),
+            text: Str::Borrowed(&text),
             unknown_: Unknown::default(),
         };
-        put(Key::policy(name), Entry::Policy(policy))?;
+        put(Key::policy(policy.name), Entry::Policy(record))?;
     }
     for fragment in FRAGMENTS {
         let interface = well_known::number_of(fragment.interface)

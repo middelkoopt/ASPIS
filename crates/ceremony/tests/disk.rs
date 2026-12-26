@@ -6,15 +6,12 @@
 mod common;
 
 use aspis_ceremony::{
-    disk::{Area, Body, DiskError, HEADER, RECOVERY_KEY, RecoveryKey, SECTOR, digest, read, write},
+    disk::{Area, Body, DiskError, HEADER, SECTOR, digest, read, write},
     types,
 };
 use aspis_crypto::hash::sha3_256;
 use common::{Broken, MemDisk, SECTORS};
 use idl_rt::view::{Array, Bytes, Seq, Str};
-
-/// **A TEST key.** It protects nothing.
-const TEST_KEY: [u8; RECOVERY_KEY] = *b"TEST recovery key, not a secret!";
 
 type Failure = DiskError<Broken>;
 
@@ -32,6 +29,18 @@ fn answers() -> types::Answers<'static> {
         leftovers: None,
         file: None,
         before: None,
+        hand_over: Some(Array(Seq::Slice(&[8; 1_216]))),
+    }
+}
+
+/// A record of the right form. Nothing opens it.
+fn hand_over() -> types::HandOver<'static> {
+    types::HandOver {
+        format: 1,
+        realm: [1; 32],
+        node: [2; 32],
+        ciphertext: Array(Seq::Slice(&[3; 1_120])),
+        body: Array(Seq::Slice(&[4; 64])),
     }
 }
 
@@ -95,7 +104,7 @@ fn the_areas_are_where_the_format_says() {
         [
             (b"ASPISCEA", 0, 128),
             (b"ASPISCEK", 128, 8),
-            (b"ASPISCEY", 136, 1),
+            (b"ASPISCEH", 136, 8),
             (b"ASPISCER", 256, 512),
         ]
     );
@@ -118,7 +127,6 @@ fn an_empty_area_holds_nothing() {
 #[test]
 fn what_is_written_is_what_the_format_says_and_reads_back() {
     let mut disk = MemDisk::new();
-    let key = RecoveryKey::copied(&TEST_KEY).unwrap();
     let octets = [7; 5_000];
     let files = [types::File {
         kind: types::FileKind::CRL,
@@ -127,7 +135,7 @@ fn what_is_written_is_what_the_format_says_and_reads_back() {
     let bodies = [
         Body::of_answers(&answers()).unwrap(),
         Body::of_file(&[9; 2_899]),
-        Body::of_recovery_key(&key).unwrap(),
+        Body::of_hand_over(&hand_over()).unwrap(),
         Body::of_results(&results(&files, &octets)).unwrap(),
     ];
     for (area, body) in Area::ALL.into_iter().zip(&bodies) {
@@ -151,8 +159,8 @@ fn what_is_written_is_what_the_format_says_and_reads_back() {
     assert_eq!(found.as_answers(), Some(answers()));
     let found = read(&mut disk, Area::Results).unwrap().unwrap();
     assert_eq!(found.as_results(), Some(results(&files, &octets)));
-    let found = read(&mut disk, Area::RecoveryKey).unwrap().unwrap();
-    assert_eq!(*found.as_recovery_key().unwrap().octets(), TEST_KEY);
+    let found = read(&mut disk, Area::HandOver).unwrap().unwrap();
+    assert_eq!(found.as_hand_over(), Some(hand_over()));
 }
 
 /// Bodies whose ends are on, before and after the end of a sector, and the
@@ -254,9 +262,7 @@ fn each_flipped_bit_of_a_header_is_refused() {
         let body = match area {
             Area::Answers => Body::of_answers(&answers()).unwrap(),
             Area::RootFile => Body::of_file(&[9; 700]),
-            Area::RecoveryKey => {
-                Body::of_recovery_key(&RecoveryKey::copied(&TEST_KEY).unwrap()).unwrap()
-            }
+            Area::HandOver => Body::of_hand_over(&hand_over()).unwrap(),
             Area::Results => Body::of_results(&results(&[], &[])).unwrap(),
         };
         let mut good = MemDisk::new();
@@ -335,9 +341,12 @@ fn a_body_that_is_no_record_is_refused() {
         let body = &garbage[..area.capacity().min(garbage.len())];
         assert_eq!(refused(&mut with_body(area, body), area), DiskError::Body);
     }
-    let body = &garbage[..36];
-    let mut disk = with_body(Area::RecoveryKey, body);
-    assert_eq!(refused(&mut disk, Area::RecoveryKey), DiskError::Body);
+    // An octet more or less than a hand-over has. Any octets in its fields are
+    // one, and only whoever opens it knows better.
+    for length in [1_249, 1_251] {
+        let mut disk = with_body(Area::HandOver, &garbage[..length]);
+        assert_eq!(refused(&mut disk, Area::HandOver), DiskError::Body);
+    }
     let file = &garbage[..Area::RootFile.capacity()];
     let found = read(&mut with_body(Area::RootFile, file), Area::RootFile);
     assert_eq!(found.unwrap().unwrap().octets(), file);
@@ -388,7 +397,7 @@ fn a_write_that_is_cut_short_leaves_no_record() {
 fn a_body_is_written_only_to_its_own_area() {
     let mut disk = MemDisk::new();
     let answers = Body::of_answers(&answers()).unwrap();
-    for area in [Area::RecoveryKey, Area::Results] {
+    for area in [Area::HandOver, Area::Results] {
         assert_eq!(write(&mut disk, area, &answers), Err(DiskError::Body));
     }
     assert!(disk.written.is_empty());
@@ -403,20 +412,7 @@ fn the_digest_is_of_whole_sectors() {
 }
 
 #[test]
-fn zeros_are_no_recovery_key() {
-    assert!(RecoveryKey::copied(&[0; RECOVERY_KEY]).is_none());
-    let mut disk = with_body(Area::RecoveryKey, &[0; RECOVERY_KEY]);
-    assert_eq!(refused(&mut disk, Area::RecoveryKey), DiskError::Body);
-}
-
-#[test]
-fn nothing_prints_the_recovery_key() {
-    let key = RecoveryKey::copied(&TEST_KEY).unwrap();
-    let body = Body::of_recovery_key(&key).unwrap();
-    let record = types::RecoveryKey {
-        key: Array(Seq::Slice(&TEST_KEY)),
-    };
-    assert_eq!(format!("{key:?}"), "RecoveryKey(..)");
-    assert_eq!(format!("{body:?}"), "Body(32 octets)");
-    assert_eq!(format!("{record:?}"), "RecoveryKey { key: .. }");
+fn a_body_prints_its_length_alone() {
+    let body = Body::of_hand_over(&hand_over()).unwrap();
+    assert_eq!(format!("{body:?}"), "Body(1250 octets)");
 }

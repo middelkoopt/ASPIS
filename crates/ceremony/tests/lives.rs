@@ -129,6 +129,10 @@ fn life(seed: u64) -> usize {
             }
         }
         trouble(&mut node, &mut rng, often);
+        if rng.percent(50) {
+            let seed = rng.next();
+            node.tears = Some(Box::new(move |n| Rng::new(seed ^ u64::from(n)).percent(50)));
+        }
         let outcome = node.run();
         calls += node.calls.len();
         let there = realm(&node);

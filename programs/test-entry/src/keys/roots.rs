@@ -348,10 +348,10 @@ fn saved(p: &mut Process<'_, '_>, with: &mut With<'_>, public: Public) -> Saved 
     assert_eq!(root.sealed().err(), Some(Refusal::NotSealed));
     done("the end", root.end());
     with.has_none();
-    let there = disk::digest(&mut from, Area::RecoveryKey);
+    let there = disk::digest(&mut from, Area::HandOver);
     assert!(
         matches!(there, Ok(None)),
-        "the recovery key's sector is used"
+        "the place for what is handed over is used"
     );
     let octets = file.len();
     say!(

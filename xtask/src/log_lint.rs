@@ -47,17 +47,15 @@ const METHODS: [&str; 2] = ["say", "log"];
 
 /// The files that logged before this check was there, and how many of their
 /// lines do. **A number may only go down, and a file only go.** The entropy
-/// service's and storage's go when they move to `aspis-log`, and the
-/// ceremony's when it becomes a program.
+/// service's and storage's go when they move to `aspis-log`. The ceremony's
+/// have what a person must see and `fixed!` can't print: names, dates, IDs, and
+/// the questions with their facts, all of them public.
+/// The ceremony's own tests search each of its lines for its secrets.
 const OLD: &[(&str, usize)] = &[
-    ("crates/ceremony/src/run/clear.rs", 1),
     ("crates/ceremony/src/run/clock.rs", 2),
-    ("crates/ceremony/src/run/crl.rs", 1),
-    ("crates/ceremony/src/run/keys.rs", 1),
-    ("crates/ceremony/src/run/look.rs", 7),
-    ("crates/ceremony/src/run/mod.rs", 3),
-    ("crates/ceremony/src/run/save.rs", 3),
-    ("crates/ceremony/src/run/standing.rs", 2),
+    ("crates/ceremony/src/run/look.rs", 6),
+    ("crates/ceremony/src/run/mod.rs", 2),
+    ("crates/ceremony/src/run/save.rs", 1),
     ("crates/ceremony/src/run/tell.rs", 1),
     ("crates/storage/src/pager.rs", 4),
     ("crates/storage/src/prefixes.rs", 1),
@@ -347,7 +345,7 @@ mod tests {
         assert!(faults(&BTreeMap::new(), &old)[0].contains("a.rs is gone"));
 
         let total: usize = OLD.iter().map(|(_, n)| n).sum();
-        assert!(total <= 70, "this number may only go down, as OLD's do");
+        assert!(total <= 59, "this number may only go down, as OLD's do");
         let listed = |p: &&str| PACKAGES.iter().any(|d| p.starts_with(d));
         assert!(OLD.iter().map(|(p, _)| p).all(listed));
     }

@@ -127,12 +127,12 @@ t-file-facts--file = %x22 %s"file" %x22 ":" t-file-facts--file---value
 t-file-facts--file---value = "[" t-file-facts--file---value---elem 31( "," t-file-facts--file---value---elem ) "]"
 t-file-facts--file---value---elem = json-uint
     ; constraint: at most 255
-t-file-facts--recovery-key = %x22 %s"recovery_key" %x22 ":" t-file-facts--recovery-key---value
-t-file-facts--recovery-key---value = "[" t-file-facts--recovery-key---value---elem 31( "," t-file-facts--recovery-key---value---elem ) "]"
-t-file-facts--recovery-key---value---elem = json-uint
+t-file-facts--hand-over = %x22 %s"hand_over" %x22 ":" t-file-facts--hand-over---value
+t-file-facts--hand-over---value = "[" t-file-facts--hand-over---value---elem 31( "," t-file-facts--hand-over---value---elem ) "]"
+t-file-facts--hand-over---value---elem = json-uint
     ; constraint: at most 255
-t-file-facts---b0 = t-file-facts--file t-file-facts---a1 / t-file-facts--recovery-key
-t-file-facts---a1 = [ "," t-file-facts--recovery-key ]
+t-file-facts---b0 = t-file-facts--file t-file-facts---a1 / t-file-facts--hand-over
+t-file-facts---a1 = [ "," t-file-facts--hand-over ]
 
 ; file_answer
 t-file-answer = "{" t-file-answer--facts "," t-file-answer--yes "}"
@@ -165,24 +165,42 @@ t-answers--number = %x22 %s"number" %x22 ":" t-number-answer
 t-answers--leftovers = %x22 %s"leftovers" %x22 ":" t-leftovers-answer
 t-answers--file = %x22 %s"file" %x22 ":" t-file-answer
 t-answers--before = %x22 %s"before" %x22 ":" t-before-answer
+t-answers--hand-over = %x22 %s"hand_over" %x22 ":" t-answers--hand-over---value
+t-answers--hand-over---value = "[" t-answers--hand-over---value---elem 1215( "," t-answers--hand-over---value---elem ) "]"
+t-answers--hand-over---value---elem = json-uint
+    ; constraint: at most 255
 t-answers---b0 = t-answers--session t-answers---a1 / t-answers---b1
 t-answers---b1 = t-answers--name t-answers---a2 / t-answers---b2
 t-answers---b2 = t-answers--time t-answers---a3 / t-answers---b3
 t-answers---b3 = t-answers--administrator t-answers---a4 / t-answers---b4
 t-answers---b4 = t-answers--number t-answers---a5 / t-answers---b5
 t-answers---b5 = t-answers--leftovers t-answers---a6 / t-answers---b6
-t-answers---b6 = t-answers--file t-answers---a7 / t-answers--before
+t-answers---b6 = t-answers--file t-answers---a7 / t-answers---b7
+t-answers---b7 = t-answers--before t-answers---a8 / t-answers--hand-over
 t-answers---a1 = [ "," t-answers--name ] t-answers---a2
 t-answers---a2 = [ "," t-answers--time ] t-answers---a3
 t-answers---a3 = [ "," t-answers--administrator ] t-answers---a4
 t-answers---a4 = [ "," t-answers--number ] t-answers---a5
 t-answers---a5 = [ "," t-answers--leftovers ] t-answers---a6
 t-answers---a6 = [ "," t-answers--file ] t-answers---a7
-t-answers---a7 = [ "," t-answers--before ]
+t-answers---a7 = [ "," t-answers--before ] t-answers---a8
+t-answers---a8 = [ "," t-answers--hand-over ]
 
-; recovery_key
-t-recovery-key = "{" t-recovery-key--key "}"
-t-recovery-key--key = %x22 %s"key" %x22 ":" json-null
+; hand_over
+t-hand-over = "{" t-hand-over--format "," t-hand-over--realm "," t-hand-over--node "," t-hand-over--ciphertext "," t-hand-over--body "}"
+t-hand-over--format = %x22 %s"format" %x22 ":" t-hand-over--format---value
+t-hand-over--format---value = json-uint
+    ; constraint: at most 65535
+t-hand-over--realm = %x22 %s"realm" %x22 ":" json-id
+t-hand-over--node = %x22 %s"node" %x22 ":" json-id
+t-hand-over--ciphertext = %x22 %s"ciphertext" %x22 ":" t-hand-over--ciphertext---value
+t-hand-over--ciphertext---value = "[" t-hand-over--ciphertext---value---elem 1119( "," t-hand-over--ciphertext---value---elem ) "]"
+t-hand-over--ciphertext---value---elem = json-uint
+    ; constraint: at most 255
+t-hand-over--body = %x22 %s"body" %x22 ":" t-hand-over--body---value
+t-hand-over--body---value = "[" t-hand-over--body---value---elem 63( "," t-hand-over--body---value---elem ) "]"
+t-hand-over--body---value---elem = json-uint
+    ; constraint: at most 255
 
 ; file
 t-file = "{" t-file--kind "," t-file--length "}"

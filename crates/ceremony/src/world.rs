@@ -13,7 +13,10 @@
 
 use alloc::{boxed::Box, vec::Vec};
 
-use aspis_crypto::composite::{PREHASH_LEN, PUBLIC_KEY_LEN, SIGNATURE_LEN};
+use aspis_crypto::{
+    Zeroizing,
+    composite::{PREHASH_LEN, PUBLIC_KEY_LEN, SIGNATURE_LEN},
+};
 use aspis_interfaces::aspis::{
     authz::v1::types as authz,
     keys::{manage::v1::types as manage, v1::types as keys},
@@ -24,8 +27,9 @@ use aspis_tree::Path;
 use aspis_x509::RealmDomain;
 
 use crate::{
-    disk::RecoveryKey,
+    code::Code,
     genesis::{FileKind, Genesis},
+    hand_over::RecoveryKey,
     questions::{Purpose, Row},
 };
 
@@ -115,6 +119,7 @@ lost!(
     ConfirmError,
     EntropyError,
     SequenceError,
+    StoreError,
     SetError,
     ReadError
 );
@@ -501,6 +506,67 @@ pub trait Sequence {
     ) -> Result<(u64, u64), SequenceError>;
 }
 
+// ---- The person's secrets -----------------------------------------------
+
+/// The recovery key of a root key that was saved earlier.
+pub trait Recovery {
+    /// The key, from the person, for a new revocation list. It never comes
+    /// from a disk. **None if this program has no way to get it,** and then
+    /// nothing is opened. It may be asked for more than once in a run.
+    fn recovery_key(&mut self) -> Option<RecoveryKey>;
+}
+
+/// The octets of the key that the provider hashes the names of unknown people
+/// with. It is random, and the provider alone has it later.
+pub const LOGINS_KEY: usize = 32;
+
+/// Why the first login wasn't stored (`aspis.store`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StoreError {
+    /// Nobody answered.
+    NoAnswer,
+    /// Whether it is stored isn't known.
+    Unfinished,
+    /// The volume is full.
+    NoSpace,
+    /// The volume has stopped.
+    VolumeOffline,
+    /// An error that this call can't have.
+    Other,
+}
+
+/// What the realm's provider starts with, in the node's object store.
+pub trait Logins {
+    /// Stores the provider's object (`provider_state` of the node's
+    /// authority) with the first administrator and their code, and returns
+    /// once that is committed. One that is there already is replaced, since
+    /// no realm uses it.
+    ///
+    /// **Only the code's hash is stored,** and no copy of the code is left
+    /// anywhere. A repeat with the same arguments stores the same octets, so
+    /// a lost answer does no harm.
+    ///
+    /// The program makes the contents with `aspis_provider`, which this crate
+    /// can't depend on.
+    fn first_login(&mut self, first: &FirstLogin<'_>, until: Time) -> Result<(), StoreError>;
+}
+
+/// The first person who can log in. It has no `Debug`, since the key would
+/// print itself.
+#[derive(Clone, Copy)]
+pub struct FirstLogin<'a> {
+    /// The founding node's authority.
+    pub node: &'a Uuid,
+    /// The first administrator.
+    pub administrator: &'a ObjectId,
+    /// What they log in with the first time.
+    pub code: &'a Code,
+    /// When it was made.
+    pub made: Date,
+    /// The provider's key.
+    pub key: &'a Zeroizing<[u8; LOGINS_KEY]>,
+}
+
 // ---- The authorization service ------------------------------------------
 
 /// The authorization service's `status` (`aspis.authz`), as far as a run
@@ -663,7 +729,18 @@ pub trait Drive {
 
 /// All of it.
 pub trait World:
-    Clock + Points + Log + KeyService + RootKey + TimeService + Entropy + Sequence + Authz + Drive
+    Clock
+    + Points
+    + Log
+    + KeyService
+    + RootKey
+    + TimeService
+    + Entropy
+    + Sequence
+    + Recovery
+    + Logins
+    + Authz
+    + Drive
 {
 }
 
@@ -676,6 +753,8 @@ impl<T> World for T where
         + TimeService
         + Entropy
         + Sequence
+        + Recovery
+        + Logins
         + Authz
         + Drive
 {

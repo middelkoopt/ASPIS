@@ -16,11 +16,15 @@ rust-version.workspace = true
 autotests = false
 
 [dependencies]
-# The composite keys and the hashes (ADR 0069, rule 2). It signs nothing.
-aspis-crypto = { workspace = true, features = ["composite", "sha3"] }
+# The composite keys and the hashes (ADR 0069, rule 2). It signs nothing. The
+# recovery key and the first administrator's code are encrypted to the
+# person's key with X-Wing and ChaCha20-Poly1305.
+aspis-crypto = { workspace = true, features = ["composite", "sha3", "sealed", "aead"] }
 # The bindings of the ceremony's records, and the runtime that decodes them.
 aspis-interfaces.workspace = true
 idl-rt.workspace = true
+# Lines of the log with nothing but fixed words and integers.
+aspis-log = { path = "../log" }
 # The form of the first administrator's name.
 aspis-names = { path = "../names" }
 # The realm's IDs, and the node's authority from its genesis key.
@@ -38,6 +42,14 @@ aspis-x509 = { path = "../x509" }
 # their own models of a disk.
 aspis-authz = { path = "../authz" }
 aspis-keys = { path = "../keys" }
+# The provider's own logic, which makes the first contents of its object, and
+# takes the first administrator's code. It depends on this crate for the
+# code's form, so nothing but a test may depend on it here. Its tests' world
+# needs the rest, with the weak cost of a passphrase's hash.
+aspis-provider = { path = "../provider" }
+aspis-policy = { path = "../policy" }
+aspis-tree-replica = { path = "../tree-replica" }
+aspis-seal = { workspace = true, features = ["passphrase", "testing"] }
 # The number for documentation, which every test realm has.
 aspis-x509 = { path = "../x509", features = ["example-number"] }
 

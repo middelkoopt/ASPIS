@@ -17,6 +17,7 @@
 pub mod behind;
 pub mod person;
 pub mod scheme;
+pub mod secrets;
 pub mod time;
 pub mod watch;
 
@@ -29,15 +30,16 @@ pub mod sim;
 
 use std::{
     cell::{Cell, RefCell},
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     rc::Rc,
 };
 
 use aspis_authz::{Authz, Caller, Composite, service::Next as Work};
 use aspis_ceremony::{
-    disk::{Area, Disk, RecoveryKey, SECTOR},
+    disk::{Area, Disk, SECTOR},
     genesis::{FileKind, Genesis},
+    hand_over::RecoveryKey,
     questions::{KeyState, Purpose, Row},
     run::{End, Limits, Next, Run, Settings},
     world::{self, *},
@@ -51,6 +53,7 @@ use aspis_keys::{
     service::{Client, ManageError, RootError as KeysRootError, SignError as KeysSignError, Which},
 };
 use aspis_object_id::{Class, ObjectId, Random, Uuid};
+use aspis_provider::rows::first_contents;
 use aspis_time::Date;
 use aspis_tree::{
     Key, Path,
@@ -116,6 +119,7 @@ pub enum Call {
     Items,
     Record,
     File(FileKind),
+    FirstLogin,
     Read(u32),
     Write(u32),
     Flush,
@@ -134,6 +138,7 @@ impl Call {
                 | Certify
                 | Make
                 | Settle
+                | FirstLogin
                 | Found
                 | SetCrl
                 | Confirm
@@ -174,6 +179,8 @@ struct Crash {
 }
 
 type Fates = Box<dyn FnMut(usize, Call) -> Fate>;
+/// Whether a sector that was written, and not flushed, is on the disk.
+type Tears = Box<dyn Fn(u32) -> bool>;
 type Before = Box<dyn FnMut(&mut Node, usize, Call)>;
 type Event = (u64, Box<dyn FnOnce(&mut Node)>);
 
@@ -208,6 +215,19 @@ impl Usb {
 }
 
 impl Usb {
+    /// The power goes, and only these sectors of what was written stay.
+    fn tear(&mut self, stays: Tears) {
+        let sectors = self
+            .durable
+            .chunks_mut(SECTOR)
+            .zip(self.written.chunks(SECTOR));
+        for (n, (durable, written)) in (0..).zip(sectors) {
+            if stays(n) {
+                durable.copy_from_slice(written);
+            }
+        }
+    }
+
     fn is_open(&self) -> Result<(), DriveError> {
         if self.is_new { Err(DriveError) } else { Ok(()) }
     }
@@ -229,20 +249,26 @@ impl Disk for Usb {
     }
 }
 
+/// The octets of the provider's object, by the node's authority.
+pub type Logins = BTreeMap<Uuid, Vec<u8>>;
+
 /// A copy of the node's disk.
 pub struct Copied {
     keys: keys::Disk,
     files: sim::Files,
     time: Option<Vec<u8>>,
+    logins: Logins,
 }
 
 /// What makes a copy of the node's disk, also in the middle of a run.
 pub fn copier(node: &Node) -> impl Fn() -> Copied + use<> {
     let (machine, files, time) = (node.machine.clone(), node.files.clone(), node.time.clone());
+    let logins = node.logins.clone();
     move || Copied {
         keys: machine.see().disk.clone(),
         files: files.look().durable.clone(),
         time: time.borrow().stored(),
+        logins: logins.clone(),
     }
 }
 
@@ -274,6 +300,8 @@ pub struct Node {
     pub files: sim::Machine,
     pub authz: Authz<Behind, Composite>,
     pub time: time::Shared,
+    /// The provider's object of each authority that this node had.
+    pub logins: Logins,
     pub usb: Usb,
     /// The ceremony's disk, if another one took its place in a run.
     pub taken_out: Option<Usb>,
@@ -294,6 +322,9 @@ pub struct Node {
     pub settings: Settings,
 
     pub fates: Fates,
+    /// What the next loss of power leaves of the ceremony's disk. Without it
+    /// all that wasn't flushed is lost.
+    pub tears: Option<Tears>,
     /// What happens to the node just before each call of a run.
     pub before: Before,
     /// What the authorization service's status says in place of the truth.
@@ -304,6 +335,9 @@ pub struct Node {
     pub says_emergency: Option<Option<EmergencyDigest>>,
     /// Another emergency public key than the root key's.
     pub says_public: Option<Vec<u8>>,
+    /// What a person says when they are asked for the recovery key of the
+    /// root key's file. None in a program that can't ask them.
+    pub says_recovery: Option<[u8; 32]>,
     /// The most calls that a run may make.
     pub most_calls: usize,
     /// How long a call takes.
@@ -408,6 +442,7 @@ impl Node {
             files,
             authz,
             time,
+            logins: Logins::new(),
             usb: Usb::new(),
             taken_out: None,
             deaf_until,
@@ -420,11 +455,13 @@ impl Node {
             numbers: 0,
             settings: Settings::new(EnterpriseNumber::example()),
             fates: Box::new(|_, _| Fate::Well),
+            tears: None,
             before: Box::new(|_, _, _| {}),
             says: None,
             says_node: None,
             says_emergency: None,
             says_public: None,
+            says_recovery: None,
             most_calls: MOST_CALLS,
             latency: SECOND / 1000,
             events: VecDeque::new(),
@@ -444,6 +481,9 @@ impl Node {
     pub fn boot(&mut self) {
         self.boots += 1;
         self.spend();
+        if let Some(stays) = self.tears.take() {
+            self.usb.tear(stays);
+        }
         self.usb.written.clone_from(&self.usb.durable);
         self.usb.is_fresh = true;
         self.machine.reboot();
@@ -838,6 +878,7 @@ impl Node {
         self.files.sim().durable = disk.files.clone();
         self.files.sim().bodies.clear();
         self.time.borrow_mut().restore(disk.time.clone());
+        self.logins = disk.logins.clone();
         self.boot();
     }
 
@@ -848,6 +889,7 @@ impl Node {
         self.files.sim().wipe();
         self.files.sim().bodies.clear();
         self.time.borrow_mut().restore(None);
+        self.logins.clear();
         self.boot();
     }
 
@@ -877,7 +919,7 @@ impl Node {
                     return end;
                 }
             }
-            panic!("a run has ten steps");
+            panic!("a run has eleven steps");
         }));
         let outcome = match outcome {
             Ok(end) => Outcome::Over(end),
@@ -905,7 +947,7 @@ impl Node {
         }
         self.all_is_well();
         self.all_logs.extend(self.log.iter().cloned());
-        self.check();
+        self.check(&outcome);
         outcome
     }
 
@@ -1363,10 +1405,10 @@ impl Node {
         self.root_key = scheme::place(public);
     }
 
-    fn keeps_secret(&mut self, recovery: &RecoveryKey) {
-        let octets = recovery.octets().to_vec();
-        if !self.secrets.contains(&octets) {
-            self.secrets.push(octets);
+    /// From now on this may be in no log, no error and on no disk.
+    fn keeps_secret(&mut self, octets: &[u8]) {
+        if !self.secrets.iter().any(|secret| secret == octets) {
+            self.secrets.push(octets.to_vec());
         }
     }
 }
@@ -1412,7 +1454,7 @@ impl RootKey for Session<'_> {
         recovery: &RecoveryKey,
         until: Time,
     ) -> Result<RootPublic, RootError> {
-        self.outside(|session| session.0.keeps_secret(recovery), |()| 0);
+        self.outside(|session| session.0.keeps_secret(recovery.octets()), |()| 0);
         self.call(
             Call::Open,
             until,
@@ -1484,7 +1526,7 @@ impl RootKey for Session<'_> {
                     let octets = keys.root_recovery(ACCOUNT)?;
                     Ok(RecoveryKey::copied(octets).unwrap())
                 })?;
-                node.keeps_secret(&recovery);
+                node.keeps_secret(recovery.octets());
                 Ok(recovery)
             },
         )
@@ -1611,6 +1653,44 @@ impl Sequence for Session<'_> {
                 let first = node.numbers + 1;
                 node.numbers += u64::from(count);
                 Ok((first, node.numbers))
+            },
+        )
+    }
+}
+
+const STORE_ERRORS: [StoreError; 4] = [
+    // It wasn't stored after all.
+    StoreError::Unfinished,
+    StoreError::NoSpace,
+    StoreError::VolumeOffline,
+    StoreError::Other,
+];
+
+impl Recovery for Session<'_> {
+    fn recovery_key(&mut self) -> Option<RecoveryKey> {
+        let octets = self.0.says_recovery?;
+        Some(RecoveryKey::copied(&octets).unwrap())
+    }
+}
+
+impl world::Logins for Session<'_> {
+    fn first_login(&mut self, first: &FirstLogin<'_>, until: Time) -> Result<(), StoreError> {
+        self.outside(
+            |session| session.0.keeps_secret(first.code.octets()),
+            |()| 0,
+        );
+        self.call(
+            Call::FirstLogin,
+            until,
+            StoreError::NoAnswer,
+            &STORE_ERRORS,
+            |node| {
+                watch::before_first_login(node, first);
+                let made = Some(first.made.seconds());
+                let object = first_contents(first.administrator, first.code, made, first.key);
+                let object = object.expect("a key that was drawn");
+                node.logins.insert(*first.node, object.to_vec());
+                Ok(())
             },
         )
     }

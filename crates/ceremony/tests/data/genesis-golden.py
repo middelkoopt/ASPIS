@@ -57,6 +57,8 @@ POLICIES = (
     "administrators-operate",
     "people-look",
     "administrators-directories",
+    "administrators-people",
+    "people-me",
 )
 
 
@@ -146,13 +148,15 @@ def records(m: dict[str, bytes]) -> dict[bytes, bytes]:
     put(at("principal", node), principal(node, NODE, [], of_node))
     person = m["administrator"]
     put(at("principal", person), principal(person, PERSON, [group], [(8, text(ADMINISTRATOR))]))
-    for service in (m["service"], m["registry"]):
+    put(tree.path_of("token-key", ["1"]), entry(11, uint(1, 1) + text(m["token_key"]) + tail([])))
+    for service in (m["service"], m["registry"], m["dm"]):
         put(at("principal", service), principal(service, SERVICE, [], []))
     put(at("principal", group), entry(5, group + text(ADMINISTRATORS) + seq([]) + tail([])))
     for name in POLICIES:
         policy = (ROOT / f"crates/ceremony/policies/{name}.cedar").read_bytes()
         policy = policy.replace(b"{{administrators}}", m["administrators.text"])
-        policy = policy.replace(b"{{root_directory}}", m["root.text"])
+        policy = policy.replace(b"{{root_directory}}", m["root_directory.text"])
+        assert b"{{" not in policy, "a placeholder that nobody fills in"
         put(at("policy", name.encode()), entry(7, text(name.encode()) + text(policy) + tail([])))
     for issuer in (realm, node, m["rpc_ca"]):
         put(at("issuer", issuer), entry(9, issuer + tail([])))

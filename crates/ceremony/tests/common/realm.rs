@@ -8,6 +8,7 @@ use aspis_ceremony::{
     certificates::{KeySet, Keys, Realm},
     genesis::Material,
     ids::Ids,
+    world::PublicKey,
 };
 use aspis_crypto::{
     composite::{CompositeVerifyingKey, RANDOMNESS_LEN},
@@ -77,6 +78,7 @@ pub struct Made {
     pub tree: Certificate,
     pub crl: Crl,
     pub node: Certificate,
+    pub token_key: Box<PublicKey>,
     pub emergency_key: Vec<u8>,
 }
 
@@ -124,6 +126,7 @@ impl Made {
             rpc_request,
             https_request,
             node,
+            token_key: Box::new(key("spare").public().to_bytes()),
             emergency_key: emergency_key(),
         }
     }
@@ -142,6 +145,7 @@ impl Made {
             crl: &self.crl,
             rpc_request: &self.rpc_request,
             https_request: &self.https_request,
+            token_key: &self.token_key,
             emergency_key: &self.emergency_key,
         }
     }

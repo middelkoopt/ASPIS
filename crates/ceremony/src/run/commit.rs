@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! Step 9: the authorization service stores the realm, or its new revocation
+//! Step 10: the authorization service stores the realm, or its new revocation
 //! list (CRL). **After the first call nobody turns away:** whatever the
 //! answer is, or if there is none, the run finds out what became of it.
 
@@ -14,6 +14,7 @@ use super::{
     end::{Known, Service, Stop},
     keys::Stored,
     limits::TRIES,
+    login,
     look::Looked,
     save::Erased,
 };
@@ -38,13 +39,14 @@ fn not_made(why: Stop) -> Halt {
 
 /// What must hold just before the first `found`: the clock is as it was
 /// confirmed, the node is the same one, it has the emergency key whose secret
-/// was saved, and its key table is as this run left it.
+/// was saved, its key table is as this run left it, and the disk still has the
+/// root key's file with what opens it.
 pub(super) fn ready<W: World>(
     cx: &mut Cx<'_, W>,
     looked: &Looked,
     confirmed: &Confirmed,
     stored: &Stored,
-    erased: &Erased,
+    erased: &mut Erased,
 ) -> Result<(), Stop> {
     confirmed.check(cx)?;
     // With another one, or none, nobody could open the copies that this node
@@ -52,7 +54,8 @@ pub(super) fn ready<W: World>(
     if is_same_node(cx, looked)?.emergency != Some(*erased.emergency()) {
         return Err(Stop::OtherEmergency);
     }
-    stored.check(cx)
+    stored.check(cx)?;
+    erased.is_there(cx)
 }
 
 /// What the key service says, if it serves the node that the answers were for.
@@ -81,13 +84,13 @@ enum Became {
 }
 
 /// Hands the realm in, 3 times at most. `_` proves that its root key is
-/// saved.
+/// saved, and that its first administrator can log in.
 pub(super) fn found<W: World>(
     cx: &mut Cx<'_, W>,
     realm: &ObjectId,
     genesis: &Genesis,
     actor: &ObjectId,
-    _: &Erased,
+    _: (&Erased, &login::Stored),
 ) -> Result<(), Halt> {
     // The run's own limit ends here.
     cx.deadline = cx.w.now().after(cx.limits.after_found());

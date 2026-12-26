@@ -17,7 +17,7 @@ use aspis_crypto::{
     SharedSecret, aead::ChaCha20Poly1305Key, drbg::HmacDrbg, ml_kem::MlKem768DecapsulationKey,
     xwing::XWingSecretKey,
 };
-use aspis_interfaces::aspis::{ceremony, crash, entropy, keys};
+use aspis_interfaces::aspis::{crash, entropy, keys};
 use aspis_log::{Level, info};
 use aspis_seal::{
     Phrase,
@@ -143,7 +143,15 @@ fn no_line_has_a_secret() {
         // The ceremony's.
         (
             "its recovery key",
-            Box::new(aspis_ceremony::disk::RecoveryKey::copied(&SECRET).unwrap()),
+            Box::new(aspis_ceremony::hand_over::RecoveryKey::copied(&SECRET).unwrap()),
+        ),
+        (
+            "what a node hands over",
+            Box::new(aspis_ceremony::hand_over::Secrets {
+                recovery: aspis_ceremony::hand_over::RecoveryKey::copied(&SECRET).unwrap(),
+                code: aspis_ceremony::code::Code::copied(&SECRET[..16].try_into().unwrap())
+                    .unwrap(),
+            }),
         ),
         (
             "a person's first code",
@@ -160,10 +168,6 @@ fn no_line_has_a_secret() {
             ),
         ),
         // `[sensitive]` fields of the interfaces.
-        (
-            "a stored recovery key",
-            Box::new(ceremony::record::v1::types::RecoveryKey { key: octets() }),
-        ),
         (
             "a stored row's key",
             Box::new(keys::record::v1::types::WrappingKey {

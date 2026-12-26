@@ -22,7 +22,7 @@
 
 mod text;
 
-use alloc::{string::String, vec::Vec};
+use alloc::{boxed::Box, string::String, vec::Vec};
 
 pub use aspis_interfaces::aspis::ceremony::record::v1::types::{KeyState, Purpose};
 use aspis_interfaces::aspis::ceremony::record::v1::{consts, types};
@@ -35,13 +35,14 @@ use idl_rt::{
     wire::{EncodeCx, EncodeError, Writer},
 };
 
-use crate::{disk::encode, world::Network};
+use crate::{disk::encode, hand_over::XWingPublicKey, world::Network};
 
 /// The rows of the key table.
 pub const ROWS: usize = consts::MAX_ROWS as usize;
 /// The keys that a new realm needs rows for: its two certificate
-/// authorities' (CAs') and the tree's.
-pub const NEW_KEYS: usize = 3;
+/// authorities' (CAs'), the tree's, the one that signs tokens, and the one of
+/// the display manager (dm), with which logins prove who they are.
+pub const NEW_KEYS: usize = 5;
 /// The longest window that a time may be given as, in seconds.
 pub const LONGEST_WINDOW: i64 = 3_600;
 
@@ -87,9 +88,9 @@ pub struct Look<'a> {
     /// The SHA3-256 of the sectors for the root key's file
     /// ([`digest`](crate::disk::digest)), or None if they are zeros.
     pub root_file: Option<[u8; 32]>,
-    /// The same of the recovery key's sector. Somebody may have moved the
-    /// file elsewhere, and the key that opens it is still here.
-    pub recovery_key: Option<[u8; 32]>,
+    /// The same of the sectors for what is handed over. Somebody may have
+    /// moved the file elsewhere, and what opens it is still here.
+    pub hand_over: Option<[u8; 32]>,
     /// What public time servers have said of the clock.
     pub said: Said,
 }
@@ -128,7 +129,7 @@ pub enum Number {
     /// realm whose tree was lost.
     Leftovers = 6,
     /// May the root key that is saved on this disk be replaced, its file and
-    /// its recovery key? Either may be another realm's only copy.
+    /// what was handed over with it? Either may be another realm's only copy.
     RootFile = 7,
     /// Was there ever a realm on this node's disk? If a wrong no is given,
     /// the old tree stays on the disk for good, unread, with up to 49 MiB of
@@ -198,6 +199,10 @@ pub enum Stop {
     /// The key service gave a table that can't be: too many rows, or one
     /// twice.
     Table,
+    /// Every question has its answer, and there is no public key to encrypt
+    /// the two secrets of a founding to ([`crate::hand_over`]). True if there
+    /// is something in its place, which isn't one.
+    HandOver(bool),
 }
 
 /// What [`ask`] gives.
@@ -240,12 +245,15 @@ pub struct Founding {
     pub number: types::PolicyNumber,
     /// The keys to destroy first, by ascending row.
     pub leftovers: Vec<Row>,
-    /// Whether the root key's file or its recovery key replaces one, which a
-    /// person has agreed to.
+    /// Whether the root key's file and the hand-over replace something, which
+    /// a person has agreed to.
     pub replaces_saved: bool,
     /// What the person says of an earlier realm, where the authorization
     /// service doesn't know.
     pub before: Option<Before>,
+    /// The key that the recovery key and the first administrator's code are
+    /// encrypted to.
+    pub hand_over: Box<XWingPublicKey>,
 }
 
 /// Whether there was a realm on the disk before.
@@ -268,6 +276,7 @@ pub fn ask(look: &Look<'_>, answers: Option<&types::Answers<'_>>) -> Result<Outc
         leftovers: None,
         file: None,
         before: None,
+        hand_over: None,
     };
     let mut asking = Asking {
         look,
@@ -327,19 +336,33 @@ impl Asking<'_, '_> {
         let file = self.root_file()?;
         let before = self.before()?;
         // Each `?` is of a question that is open.
-        Ok((|| {
+        let answered = (|| {
             session?;
             leftovers?;
-            Some(Plan::Found(Founding {
-                domain: domain?,
-                time: time?,
-                administrator: administrator?,
-                number: number?,
-                leftovers: table.leftovers,
-                replaces_saved: file?,
-                before: before?,
-            }))
-        })())
+            Some((domain?, time?, administrator?, number?, file?, before?))
+        })();
+        let Some((domain, time, administrator, number, replaces_saved, before)) = answered else {
+            return Ok(None);
+        };
+        Ok(Some(Plan::Found(Founding {
+            domain,
+            time,
+            administrator,
+            number,
+            leftovers: table.leftovers,
+            replaces_saved,
+            before,
+            // It is no question of its own, since nobody could type it.
+            hand_over: self.hand_over()?,
+        })))
+    }
+
+    /// The public key among the answers.
+    fn hand_over(&self) -> Result<Box<XWingPublicKey>, Stop> {
+        let key = self.answers.hand_over.as_ref();
+        let key: Vec<u8> = key.ok_or(Stop::HandOver(false))?.iter().collect();
+        let key = XWingPublicKey::from_bytes(&key).map_err(|_| Stop::HandOver(true))?;
+        Ok(Box::new(key))
     }
 
     fn session(&mut self, kind: types::SessionKind) -> Result<Option<()>, Stop> {
@@ -452,16 +475,15 @@ impl Asking<'_, '_> {
         Ok(self.count(Number::Leftovers, facts, given, |a| yes(a.yes)))
     }
 
-    /// Asked only if there is a file or a recovery key. Gives whether there
-    /// is.
+    /// Asked only if there is a file or a hand-over. Gives whether there is.
     fn root_file(&mut self) -> Result<Option<bool>, Stop> {
-        let (file, recovery_key) = (&self.look.root_file, &self.look.recovery_key);
-        if file.is_none() && recovery_key.is_none() {
+        let (file, hand_over) = (&self.look.root_file, &self.look.hand_over);
+        if file.is_none() && hand_over.is_none() {
             return Ok(Some(false));
         }
         let facts = types::FileFacts {
             file: file.as_ref().map(|hash| Array(Seq::Slice(hash))),
-            recovery_key: recovery_key.as_ref().map(|hash| Array(Seq::Slice(hash))),
+            hand_over: hand_over.as_ref().map(|hash| Array(Seq::Slice(hash))),
         };
         let facts = written(|w| facts.encode(w, &EncodeCx::ANY))?;
         let given = self.answers.file.as_ref();

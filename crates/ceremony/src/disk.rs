@@ -15,7 +15,7 @@
 //! The root key's file is a type of the key service's, and only that service
 //! reads it. Here it is octets.
 
-use alloc::{boxed::Box, vec, vec::Vec};
+use alloc::{vec, vec::Vec};
 use core::fmt;
 
 use aspis_crypto::{Zeroizing, hash::Sha3_256};
@@ -34,8 +34,6 @@ pub const SECTOR: usize = 512;
 pub const HEADER: usize = 46;
 /// The version of the areas' form.
 pub const FORMAT: u16 = 1;
-/// The octets of a recovery key.
-pub const RECOVERY_KEY: usize = 32;
 
 /// How many sectors [`digest`] reads and [`write`] writes at once, 16 KiB.
 /// Each area has fewer, or a multiple of it.
@@ -52,28 +50,23 @@ pub enum Area {
     Answers,
     /// The root key's file, encrypted.
     RootFile,
-    /// The key that the file is encrypted under, in test images only. In a
-    /// real ceremony it must never be on the disk that has the file.
-    RecoveryKey,
+    /// What opens the file, with the first administrator's code, encrypted to
+    /// the person who founds the realm ([`crate::hand_over`]).
+    HandOver,
     /// What the ceremony made. All of it is public.
     Results,
 }
 
 impl Area {
     /// Every area, in the disk's order.
-    pub const ALL: [Area; 4] = [
-        Area::Answers,
-        Area::RootFile,
-        Area::RecoveryKey,
-        Area::Results,
-    ];
+    pub const ALL: [Area; 4] = [Area::Answers, Area::RootFile, Area::HandOver, Area::Results];
 
     /// Its first sector.
     pub const fn first(self) -> u32 {
         match self {
             Area::Answers => 0,
             Area::RootFile => 128,
-            Area::RecoveryKey => 136,
+            Area::HandOver => 136,
             Area::Results => 256,
         }
     }
@@ -82,8 +75,7 @@ impl Area {
     pub const fn sectors(self) -> u32 {
         match self {
             Area::Answers => 128,
-            Area::RootFile => 8,
-            Area::RecoveryKey => 1,
+            Area::RootFile | Area::HandOver => 8,
             Area::Results => 512,
         }
     }
@@ -93,7 +85,7 @@ impl Area {
         match self {
             Area::Answers => b"ASPISCEA",
             Area::RootFile => b"ASPISCEK",
-            Area::RecoveryKey => b"ASPISCEY",
+            Area::HandOver => b"ASPISCEH",
             Area::Results => b"ASPISCER",
         }
     }
@@ -108,7 +100,7 @@ impl Area {
         match self {
             Area::Answers => body.as_answers().is_some(),
             Area::RootFile => !body.octets().is_empty(),
-            Area::RecoveryKey => body.as_recovery_key().is_some(),
+            Area::HandOver => body.as_hand_over().is_some(),
             Area::Results => body.as_results().is_some(),
         }
     }
@@ -174,12 +166,9 @@ impl Body {
         encode(|w| results.encode(w, &EncodeCx::ANY)).map(Self)
     }
 
-    /// The recovery key.
-    pub fn of_recovery_key(key: &RecoveryKey) -> Option<Self> {
-        let key = types::RecoveryKey {
-            key: Array(Seq::Slice(&key.octets()[..])),
-        };
-        encode(|w| key.encode(w, &EncodeCx::ANY)).map(Self)
+    /// What is handed over.
+    pub fn of_hand_over(record: &types::HandOver<'_>) -> Option<Self> {
+        encode(|w| record.encode(w, &EncodeCx::ANY)).map(Self)
     }
 
     /// The octets.
@@ -211,53 +200,16 @@ impl Body {
         (rest == 0).then_some(results)
     }
 
-    /// The recovery key, if it is its record.
-    pub fn as_recovery_key(&self) -> Option<RecoveryKey> {
-        let found = decode(&self.0, types::RecoveryKey::decode)?;
-        let mut key = RecoveryKey::zeros();
-        for (to, octet) in key.0.iter_mut().zip(found.key.iter()) {
-            *to = octet;
-        }
-        key.is_drawn().then_some(key)
+    /// What is handed over, if it is its record. Whether it opens is for
+    /// [`crate::hand_over::open`] to say.
+    pub fn as_hand_over(&self) -> Option<types::HandOver<'_>> {
+        decode(&self.0, types::HandOver::decode)
     }
 }
 
 impl fmt::Debug for Body {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "Body({} octets)", self.0.len())
-    }
-}
-
-/// The key that the root key's file is encrypted under: 32 random octets,
-/// which clear themselves and never print themselves.
-pub struct RecoveryKey(Box<Zeroizing<[u8; RECOVERY_KEY]>>);
-
-impl RecoveryKey {
-    fn zeros() -> Self {
-        Self(Box::new(Zeroizing::new([0; RECOVERY_KEY])))
-    }
-
-    /// A copy of `octets`. Zeros are refused, so that a buffer that nobody
-    /// filled can't become a key (ADR 0069, rule 3).
-    pub fn copied(octets: &[u8; RECOVERY_KEY]) -> Option<Self> {
-        let mut key = Self::zeros();
-        key.0.copy_from_slice(octets);
-        key.is_drawn().then_some(key)
-    }
-
-    /// The octets, for the key service.
-    pub fn octets(&self) -> &[u8; RECOVERY_KEY] {
-        &self.0
-    }
-
-    fn is_drawn(&self) -> bool {
-        self.octets().iter().fold(0, |all, octet| all | octet) != 0
-    }
-}
-
-impl fmt::Debug for RecoveryKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("RecoveryKey(..)")
     }
 }
 

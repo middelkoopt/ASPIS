@@ -21,7 +21,7 @@ use crate::{
     questions::{Question, Row},
     world::{
         ConfirmError, DriveError, KeyError, Point, Problem, ReadError, RootError, SequenceError,
-        SetError, SignError,
+        SetError, SignError, StoreError,
     },
 };
 
@@ -38,7 +38,7 @@ pub enum Step {
     Clock = 3,
     /// Leftover keys are destroyed.
     Clear = 4,
-    /// The realm's IDs and its four keys, or the saved root key.
+    /// The realm's IDs and its keys, or the saved root key.
     Keys = 5,
     /// The certificates and the CRL.
     Sign = 6,
@@ -46,10 +46,12 @@ pub enum Step {
     Save = 7,
     /// The founding node's certificate.
     Node = 8,
-    /// The authorization service stores it.
-    Commit = 9,
+    /// What the first administrator logs in with, for the realm's provider.
+    Login = 9,
+    /// The authorization service stores the realm.
+    Commit = 10,
     /// The results.
-    Tell = 10,
+    Tell = 11,
 }
 
 impl Display for Step {
@@ -63,6 +65,7 @@ impl Display for Step {
             Self::Sign => "the certificates and the revocation list",
             Self::Save => "save the root key",
             Self::Node => "the node's certificate",
+            Self::Login => "the first login",
             Self::Commit => "the commit",
             Self::Tell => "the results",
         };
@@ -140,6 +143,8 @@ pub enum Service {
     Entropy,
     /// The storage server's sequence numbers.
     Sequence,
+    /// The storage server, for the first login.
+    Store,
     /// The ceremony's own disk.
     Disk,
 }
@@ -179,14 +184,12 @@ pub enum Awaited {
     Entropy,
 }
 
-/// What a disk has of a part of a saved root key.
+/// Why a disk doesn't have the file of a saved root key.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Saved {
-    /// It is there.
-    There,
     /// Its place is empty.
     Missing,
-    /// Something is in its place, and isn't this part.
+    /// Something is in its place, and isn't such a file.
     Damaged,
 }
 
@@ -275,15 +278,18 @@ pub enum Stop {
     Certificate(certificates::Error),
     /// The first tree can't be written.
     Tree(genesis::Error),
-    /// The disk didn't give the root key back, 3 times.
+    /// The first login wasn't stored.
+    Store(StoreError),
+    /// Nothing can be encrypted to the public key among the answers.
+    HandOver,
+    /// The disk didn't give the root key's file and the hand-over back, 3
+    /// times.
     NotKept,
-    /// The disk doesn't have both the root key's file and its recovery key.
-    NotSaved {
-        /// What it has of the file.
-        file: Saved,
-        /// What it has of the recovery key.
-        recovery: Saved,
-    },
+    /// The disk doesn't have the root key's file.
+    NotSaved(Saved),
+    /// This program has no way to get the recovery key from a person, so it
+    /// can't open a saved root key.
+    NoRecovery,
     /// The disk isn't the one that the questions were about, or doesn't hold
     /// what this run wrote to it.
     OtherDisk,
@@ -360,7 +366,7 @@ impl Display for Service {
             Self::Authz => "The authorization service",
             Self::Time => "The time service",
             Self::Entropy => "The entropy service",
-            Self::Sequence => "The storage server",
+            Self::Sequence | Self::Store => "The storage server",
             Self::Disk => "The ceremony's disk",
         })
     }
@@ -369,7 +375,6 @@ impl Display for Service {
 impl Display for Saved {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Self::There => "there",
             Self::Missing => "missing",
             Self::Damaged => "damaged",
         })
@@ -418,7 +423,10 @@ impl Display for Stop {
             ),
             Self::Silent(service) => write!(f, "{service} didn't answer"),
             Self::Questions(stop) => write!(f, "{stop}"),
-            Self::Answers(error) => write!(f, "The answers on the disk can't be read: {error:?}"),
+            Self::Answers(error) => write!(
+                f,
+                "The answers on the disk can't be read: {error:?}. Write them again"
+            ),
             Self::KeysStopped(problem) => {
                 f.write_str("The key service doesn't go on in this boot: ")?;
                 f.write_str(match *problem {
@@ -524,14 +532,25 @@ impl Display for Stop {
             Self::Sequence(error) => write!(f, "There are no numbers for object IDs: {error:?}"),
             Self::Certificate(error) => write!(f, "A certificate is wrong: {error:?}"),
             Self::Tree(error) => write!(f, "The first tree can't be written: {error:?}"),
-            Self::NotKept => {
-                f.write_str("The disk didn't give back the root key's file and its recovery key")
+            Self::Store(error) => {
+                write!(
+                    f,
+                    "What the first administrator logs in with isn't stored: {error:?}"
+                )
             }
-            Self::NotSaved { file, recovery } => write!(
-                f,
-                "The disk doesn't have both parts of the saved root key: the root key's file is \
-                 {file}, and its recovery key is {recovery}"
+            Self::HandOver => f.write_str(
+                "Nothing can be encrypted to the public key among the answers, so nobody would get \
+                 the recovery key",
             ),
+            Self::NotKept => f.write_str(
+                "The disk didn't give back the root key's file and the encrypted recovery key",
+            ),
+            Self::NotSaved(what) => {
+                write!(f, "The root key's file isn't on the disk: it is {what}")
+            }
+            Self::NoRecovery => {
+                f.write_str("This build can't renew the revocation list yet. Nothing was changed")
+            }
             Self::OtherDisk => f.write_str(
                 "The ceremony's disk isn't as the questions showed it, or as this run left it. \
                  Another one may be in its place, so nothing more is written to it",

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! Step 10: the signed root is compared with the tree that the run works out
+//! Step 11: the signed root is compared with the tree that the run works out
 //! itself, and the results are written.
 
 use alloc::vec::Vec;

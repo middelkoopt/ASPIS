@@ -4,37 +4,46 @@
 //! What must hold of every run, however it ends, checked while it runs and
 //! after it:
 //!
-//! - There is no realm, or there is a whole one whose root key's file opens
-//!   with the recovery key on the ceremony's disk, and whose node has the
-//!   emergency key that this file can open copies for.
+//! - There is no realm, or there is a whole one. Its root key's file opens
+//!   with the recovery key in the hand-over beside it, which the person's own
+//!   key opens. Its node has the emergency key that this file can open copies
+//!   for, and what its first administrator logs in with, which is the code in
+//!   the same hand-over.
 //! - Nothing is changed while a question is open for what is there now.
 //! - The node will trust its clock after its next start before a key is made.
 //! - No key is destroyed that question 6 didn't show.
 //! - A person's time is confirmed as they meant it.
-//! - No line of the log has a private key, an emergency secret or a recovery
-//!   key.
-//! - The key service has five keys open at most, and more only if a test puts
-//!   more into its table.
+//! - No line of the log and no error has a private key, an emergency secret, a
+//!   recovery key or a code. The last three are on neither disk, in no form
+//!   ([`super::secrets`]).
+//! - The key service has seven keys open at most.
+
+use std::collections::BTreeSet;
 
 use aspis_ceremony::{
     disk::{Area, Body, read},
     genesis::Genesis,
+    hand_over::{self, About, PrivateKey, Secrets},
     questions::{self, KeyState, Look, Outcome, Said, Standing},
     run::{End, Known},
+    world::FirstLogin,
 };
+use aspis_interfaces::aspis::people::v1::{MINOR, types as stored};
 use aspis_keys::{RootFile, RootSecrets};
 use aspis_object_id::ObjectId;
+use aspis_provider::rows::{FIRST_PERSON, SLOT};
 use aspis_time::Date;
 use aspis_tree::{
     Key,
-    record::{self, Entry},
+    record::{self, Entry, PrincipalKind},
 };
+use idl_rt::wire::{DecodeCx, Mode, decode_all};
 
-use super::{Call, Node, Usb, rows, scheme};
+use super::{Call, Node, Usb, rows, scheme, secrets};
 
-/// The most keys that the key service may have open: the node's own, the three
+/// The most keys that the key service may have open: the node's own, the five
 /// that a ceremony makes, and the root key or the genesis key.
-const MOST_OPEN: usize = 5;
+const MOST_OPEN: usize = 7;
 
 #[derive(Default)]
 pub struct Watch {
@@ -44,6 +53,10 @@ pub struct Watch {
     /// Somebody took the recovery key away, as they should, or put another
     /// root key there.
     pub is_root_elsewhere: bool,
+    /// Somebody writes to the ceremony's disk during a run, so what it asked
+    /// about isn't there any more. **What is looked at before the commit stays
+    /// the same.**
+    pub is_disk_changed: bool,
     /// The person is wrong about the time.
     pub is_time_wrong: bool,
     /// The last tree that was handed in: each path with its record.
@@ -52,10 +65,10 @@ pub struct Watch {
     is_past_the_clock: bool,
     /// Whether the clock's trust was on the disk at some call of the run.
     was_stored: bool,
+    /// The private keys of the public ones that the person ever gave.
+    pub private_keys: BTreeSet<[u8; 32]>,
     /// The octets of its call.
     pub message: usize,
-    /// How many keys a test had the key service make, beside the ceremony's.
-    pub more_keys: usize,
 }
 
 impl Watch {
@@ -93,7 +106,7 @@ pub fn before_change(node: &mut Node, call: Call) {
     let serves = node.keys.borrow().phase() == aspis_keys::service::Phase::Serving
         && node.authz.phase() != aspis_authz::service::Phase::Starting;
     let is_first = !std::mem::replace(&mut node.watch.changed, true);
-    if is_first && serves {
+    if is_first && serves && !node.watch.is_disk_changed {
         node.watch.answers = {
             let mut usb = node.ceremonys_disk().clone();
             read(&mut usb, Area::Answers).ok().flatten()
@@ -150,7 +163,7 @@ fn asks(node: &Node) -> bool {
         trusted: shown.trusted,
         rows: &rows(node),
         root_file: aspis_ceremony::disk::digest(&mut usb, Area::RootFile).unwrap(),
-        recovery_key: aspis_ceremony::disk::digest(&mut usb, Area::RecoveryKey).unwrap(),
+        hand_over: aspis_ceremony::disk::digest(&mut usb, Area::HandOver).unwrap(),
         said: if vouched {
             Said::Vouches
         } else {
@@ -164,6 +177,23 @@ fn asks(node: &Node) -> bool {
     }
 }
 
+/// Before the first login is stored. **What opens the root key is on the disk
+/// already, and the code beside it is this one.**
+pub fn before_first_login(node: &mut Node, first: &FirstLogin<'_>) {
+    assert_eq!(realm(node), None, "a realm has its logins");
+    assert_eq!(node.keys.borrow().root_client(), None);
+    // It doesn't say while it starts again. The run asks before the commit.
+    let own = node.keys.borrow().status().node;
+    assert!(own.is_none_or(|own| own == *first.node), "another node's");
+    if node.watch.is_disk_changed {
+        return;
+    }
+    // It may have been written to the disk that took the other's place.
+    let saved = saved_on(node, &node.usb).or_else(|| saved_on(node, node.ceremonys_disk()));
+    let (.., handed) = saved.expect("nothing is saved");
+    assert_eq!(handed.code.octets(), first.code.octets(), "another code");
+}
+
 /// Before the realm is handed in.
 pub fn before_found(node: &mut Node, realm: &ObjectId, genesis: &Genesis) {
     assert_eq!(
@@ -171,7 +201,6 @@ pub fn before_found(node: &mut Node, realm: &ObjectId, genesis: &Genesis) {
         None,
         "the root key is there"
     );
-    opens(node, realm);
     let mut rest = &genesis.records[..];
     let tree = genesis.changes.iter().map(|put| {
         let (record, later) = rest.split_at(put.length as usize);
@@ -179,6 +208,8 @@ pub fn before_found(node: &mut Node, realm: &ObjectId, genesis: &Genesis) {
         (put.path.octets().to_vec(), record.to_vec())
     });
     node.watch.tree = tree.collect();
+    opens(node, realm);
+    can_log_in(node, realm);
     node.watch.message = 33 * genesis.changes.len() + genesis.records.len() + genesis.octets.len();
 }
 
@@ -204,22 +235,43 @@ pub fn says_the_truth(node: &Node, outcome: &super::Outcome) {
     }
 }
 
-/// Whether this disk has a root key of the realm's, with the recovery key that
-/// opens it.
-pub fn has_root_key(usb: &Usb, realm: &ObjectId) -> bool {
-    let mut usb = usb.clone();
-    let mut body = |area| read(&mut usb, area).ok().flatten();
-    let (Some(file), Some(recovery)) = (body(Area::RootFile), body(Area::RecoveryKey)) else {
-        return false;
-    };
-    let recovery = recovery.as_recovery_key().unwrap();
-    let recovery = aspis_keys::RecoveryKey::new(recovery.octets()).unwrap();
-    RootFile::read(file.octets())
-        .is_ok_and(|file| file.about().realm == *realm && file.open(&recovery).is_ok())
+/// Whether this disk has a root key of the realm's, with the hand-over that has
+/// its recovery key.
+pub fn has_root_key(node: &Node, usb: &Usb, realm: &ObjectId) -> bool {
+    saved_on(node, usb).is_some_and(|(file, ..)| file.about().realm == *realm)
 }
 
-/// The root key's file on the ceremony's disk opens with the recovery key
-/// beside it, and is this realm's. It gives the root's public key.
+type SavedKey = (RootFile, RootSecrets, Secrets);
+
+/// The root key that is on this disk, opened with the recovery key from the
+/// hand-over beside it, which one of the person's own keys opens.
+fn saved_on(node: &Node, usb: &Usb) -> Option<SavedKey> {
+    let mut usb = usb.clone();
+    let mut body = |area| read(&mut usb, area).ok().flatten();
+    let (file, sealed) = (body(Area::RootFile)?, body(Area::HandOver)?);
+    let record = sealed.as_hand_over().unwrap();
+    let (realm, own) = (
+        ObjectId::from_octets(record.realm),
+        ObjectId::from_octets(record.node),
+    );
+    let about = About {
+        realm: &realm,
+        node: &own,
+        file: file.octets(),
+    };
+    let handed = node.watch.private_keys.iter().find_map(|key| {
+        let key = PrivateKey::from_bytes(key).unwrap();
+        hand_over::open(&key, &about, sealed.octets()).ok()
+    })?;
+    let recovery = aspis_keys::RecoveryKey::new(handed.recovery.octets()).unwrap();
+    let file = RootFile::read(file.octets()).ok()?;
+    assert_eq!(file.about().realm, realm, "of another realm");
+    let secrets = file.open(&recovery).ok()?;
+    Some((file, secrets, handed))
+}
+
+/// The root key's file on the ceremony's disk opens with the recovery key that
+/// was handed over, and is this realm's. It gives the root's public key.
 pub fn opens(node: &Node, realm: &ObjectId) -> Vec<u8> {
     saved(node, realm).0.public_key().to_vec()
 }
@@ -248,26 +300,65 @@ fn opens_copies(node: &mut Node, realm: &ObjectId) {
     node.secrets.push(emergency.octets().to_vec());
 }
 
-fn saved(node: &Node, realm: &ObjectId) -> (RootFile, RootSecrets) {
+fn saved(node: &Node, realm: &ObjectId) -> SavedKey {
     // It may have been written to the disk that took the other's place.
-    let mut usb = if has_root_key(&node.usb, realm) {
-        node.usb.clone()
+    let usb = if has_root_key(node, &node.usb, realm) {
+        &node.usb
     } else {
-        node.ceremonys_disk().clone()
+        node.ceremonys_disk()
     };
-    let mut body = |area| read(&mut usb, area).unwrap().expect("it is there");
-    let file = RootFile::read(body(Area::RootFile).octets()).expect("a root key's file");
-    let recovery = body(Area::RecoveryKey);
-    let recovery = recovery.as_recovery_key().unwrap();
-    let recovery = aspis_keys::RecoveryKey::new(recovery.octets()).unwrap();
-    let secrets = file.open(&recovery).expect("its recovery key opens it");
-    assert_eq!(file.about().realm, *realm, "another realm's root key");
-    (file, secrets)
+    let saved = saved_on(node, usb).expect("its root key opens with what was handed over");
+    assert_eq!(saved.0.about().realm, *realm, "another realm's root key");
+    saved
+}
+
+/// What the person types when they are asked for the recovery key, if the
+/// realm's root key is on the disk that is there.
+pub fn typed(node: &Node) -> Option<[u8; 32]> {
+    let realm = realm(node)?;
+    let (file, _, handed) = saved_on(node, &node.usb)?;
+    (file.about().realm == realm).then(|| *handed.recovery.octets())
+}
+
+/// The first administrator of the realm can log in on its node with the code
+/// that was handed over, and with nothing else. The row is read here by the
+/// interface's binding, and not by the library.
+fn can_log_in(node: &Node, realm: &ObjectId) {
+    let people = node.watch.tree.iter().filter_map(|(_, record)| {
+        let Ok(Entry::Principal(principal)) = record::decode(record) else {
+            return None;
+        };
+        (principal.kind == PrincipalKind::PERSON).then_some(principal.principal)
+    });
+    let people: Vec<_> = people.collect();
+    let [person] = people[..] else {
+        panic!("a new realm has one person");
+    };
+    let node_of = |record: &[u8]| match record::decode(record) {
+        Ok(Entry::Realm(realm)) => realm.founding_node.map(ObjectId::from_octets),
+        _ => None,
+    };
+    let mut records = node.watch.tree.iter().map(|(_, record)| record);
+    let own = records.find_map(|record| node_of(record)).unwrap();
+    let object = node.logins.get(&own.authority()).expect("no first login");
+    let slot = &object[FIRST_PERSON * SLOT..][..SLOT];
+    let (len, record) = slot.split_first_chunk::<4>().unwrap();
+    let record = &record[..u32::from_be_bytes(*len) as usize];
+    let mut cx = DecodeCx::new(MINOR, Mode::Strict, 0);
+    let row = decode_all(record, &mut cx, stored::StoredPerson::decode).unwrap();
+    let person = ObjectId::from_octets(person);
+    assert_eq!(row.person, person.octets(), "somebody else can log in");
+    assert!(!row.pending && row.credential.is_none());
+    let code = row.code.expect("they have no code");
+    assert!(!code.used && code.ends.is_none() && code.by.is_none());
+    let handed = saved(node, realm).2.code;
+    let hash: Vec<_> = code.hash.iter().collect();
+    assert_eq!(hash, handed.hash(&person), "with another code");
 }
 
 /// The realm is whole, and everything of it is where it should be: the
-/// newest epoch is signed, its three keys are there and no others, the root
-/// key's file opens, and the results are its own.
+/// newest epoch is signed, its five keys are there and no others, the root
+/// key's file opens, somebody can log in, and the results are its own.
 pub fn is_whole(node: &mut Node, realm: &ObjectId) {
     node.idle(node.now() + 5 * super::MINUTE, |node| {
         node.authz.phase() == aspis_authz::service::Phase::Serving
@@ -288,11 +379,12 @@ pub fn is_whole(node: &mut Node, realm: &ObjectId) {
     purposes.sort();
     assert_eq!(
         purposes,
-        [1, 2, 3, 4],
+        [1, 2, 3, 4, 5, 6],
         "the realm's keys, and the node's own"
     );
     let root = opens(node, realm);
     opens_copies(node, realm);
+    can_log_in(node, realm);
 
     let mut usb = node.usb.clone();
     let body = read(&mut usb, Area::Results).unwrap();
@@ -336,32 +428,18 @@ impl Node {
     }
 
     /// After each run.
-    pub fn check(&mut self) {
+    pub fn check(&mut self, outcome: &super::Outcome) {
         if let Some(realm) = realm(self)
             && !self.watch.is_root_elsewhere
         {
             let root = opens(self, &realm);
             assert!(scheme::PUBLIC.contains(&root));
             opens_copies(self, &realm);
+            can_log_in(self, &realm);
         }
-        let hexadecimal = |octets: &[u8]| -> String {
-            octets.iter().map(|octet| format!("{octet:02x}")).collect()
-        };
-        let keys = (0..scheme::PUBLIC.len()).map(|n| scheme::private(n).octets()[..32].to_vec());
-        let secrets: Vec<_> = keys.chain(self.secrets.iter().cloned()).collect();
-        for secret in &secrets {
-            let text = hexadecimal(secret);
-            // Half of one is too much already.
-            let (head, tail) = (&text[..32], &text[32..64]);
-            for line in &self.log {
-                let small = line.to_lowercase();
-                let has = small.contains(head) || small.contains(tail);
-                let raw = |part: &[u8]| line.as_bytes().windows(16).any(|w| w == part);
-                assert!(!has && !raw(&secret[..16]), "a secret in the log");
-            }
-        }
+        secrets::are_in_no_line(self, outcome);
+        secrets::are_on_no_disk(self);
         let open = scheme::most_open();
-        let most = MOST_OPEN + self.watch.more_keys;
-        assert!(open <= most, "{open} keys are open");
+        assert!(open <= MOST_OPEN, "{open} keys are open");
     }
 }

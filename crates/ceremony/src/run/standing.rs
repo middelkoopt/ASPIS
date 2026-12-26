@@ -14,6 +14,7 @@ use aspis_interfaces::aspis::{
     authz::v1::types as authz,
     tree::v1::{MINOR, types as tree},
 };
+use aspis_log::fixed;
 use aspis_object_id::{ObjectId, well_known};
 use aspis_tree::{
     Key, Path, RECORD_MAX, hash,
@@ -231,9 +232,11 @@ pub(super) fn results<W: World>(
     if is_good {
         return Ok(());
     }
-    cx.log(format_args!(
+    fixed!(
+        cx,
+        NOTICE,
         "the results are missing or old, and are written again"
-    ));
+    );
     write(cx, looked, realm, newest)
 }
 
@@ -407,9 +410,11 @@ pub(super) fn newest<W: World>(
     looked: &Looked,
 ) -> Result<Option<Newest>, Stop> {
     if looked.authz.phase == authz::Phase::UNSIGNED {
-        cx.log(format_args!(
+        fixed!(
+            cx,
+            INFO,
             "the realm's newest epoch isn't signed yet, which this run waits for"
-        ));
+        );
     }
     commit::signed(cx)
 }

@@ -5,8 +5,11 @@
 
 mod common;
 
+use std::sync::LazyLock;
+
 use aspis_ceremony::{
-    disk::{Area, Body, Disk, RecoveryKey, SECTOR, digest, write},
+    disk::{Area, Body, Disk, SECTOR, digest, write},
+    hand_over::PrivateKey,
     ids::{IDS, Ids, Place},
     questions::{
         Before, Fate, KeyState, Look, Number, Outcome, Outside, Plan, Purpose, Question, Row, Said,
@@ -19,7 +22,7 @@ use aspis_object_id::{Class, Counter, ObjectId, Uuid, authority};
 use aspis_time::Date;
 use aspis_x509::{RealmDomain, UnixTime};
 use common::{MemDisk, ids, key, node};
-use idl_rt::view::{Bytes, Str};
+use idl_rt::view::{Array, Bytes, Seq, Str};
 
 /// 2027-01-01, midnight.
 const NOW: i64 = 1_798_761_600;
@@ -67,7 +70,7 @@ fn look(rows: &[Row]) -> Look<'_> {
         trusted: false,
         rows,
         root_file: None,
-        recovery_key: None,
+        hand_over: None,
         said: Said::NotAsked,
     }
 }
@@ -167,6 +170,12 @@ impl Person {
     }
 }
 
+/// The public key of a TEST key, which whoever writes the answers puts there.
+static KEY: LazyLock<[u8; 1_216]> = LazyLock::new(|| {
+    let private = PrivateKey::from_bytes(b"TEST key of a person, no secret!").unwrap();
+    private.public_key().to_bytes()
+});
+
 fn nothing() -> types::Answers<'static> {
     types::Answers {
         session: None,
@@ -177,6 +186,7 @@ fn nothing() -> types::Answers<'static> {
         leftovers: None,
         file: None,
         before: None,
+        hand_over: Some(Array(Seq::Slice(&KEY[..]))),
     }
 }
 
@@ -329,28 +339,34 @@ fn a_realm_that_is_there_gets_a_new_list_and_nothing_else() {
     }
 }
 
-/// Somebody moved a realm's root key elsewhere, and its recovery key is still
-/// here. A new one would write over it, and then nobody opens the first.
+/// Somebody moved a realm's root key elsewhere, and what was handed over with it
+/// is still here. A new one would write over it, and perhaps nobody has read it
+/// yet.
 #[test]
-fn a_recovery_key_alone_is_asked_about() {
+fn a_hand_over_alone_is_asked_about() {
     let mut disk = MemDisk::new();
     let rows = [own()];
     let seen = |disk: &mut MemDisk| Look {
         root_file: digest(disk, Area::RootFile).unwrap(),
-        recovery_key: digest(disk, Area::RecoveryKey).unwrap(),
+        hand_over: digest(disk, Area::HandOver).unwrap(),
         ..look(&rows)
     };
-    // A TEST key.
-    let kept = RecoveryKey::copied(&[0x3c; 32]).unwrap();
-    let kept = Body::of_recovery_key(&kept).unwrap();
+    let kept = types::HandOver {
+        format: 1,
+        realm: [1; 32],
+        node: [2; 32],
+        ciphertext: Array(Seq::Slice(&[3; 1_120])),
+        body: Array(Seq::Slice(&[4; 64])),
+    };
+    let kept = Body::of_hand_over(&kept).unwrap();
     write(&mut disk, Area::RootFile, &Body::of_file(b"a file")).unwrap();
-    write(&mut disk, Area::RecoveryKey, &kept).unwrap();
+    write(&mut disk, Area::HandOver, &kept).unwrap();
     let both = seen(&mut disk);
     let file = Area::RootFile;
     let zeros = vec![0; file.sectors() as usize * SECTOR];
     disk.write(file.first(), &zeros).unwrap();
     let alone = seen(&mut disk);
-    assert!(alone.root_file.is_none() && alone.recovery_key.is_some());
+    assert!(alone.root_file.is_none() && alone.hand_over.is_some());
 
     let person = Person::new();
     let no = Person {
@@ -368,11 +384,57 @@ fn a_recovery_key_alone_is_asked_about() {
         assert_eq!(numbers(&questions), [Number::RootFile]);
         assert_eq!(questions[0].why, Why::OtherFacts);
     });
-    let sector = [0; SECTOR];
-    disk.write(Area::RecoveryKey.first(), &sector).unwrap();
+    disk.write(Area::HandOver.first(), &zeros).unwrap();
     let empty = seen(&mut disk);
     assert!(!numbers(&open(&empty, None)).contains(&Number::RootFile));
     assert!(!founding(&empty, &person).replaces_saved);
+}
+
+/// Without a public key there is nobody to encrypt the two secrets to. **The
+/// person hears it once they have answered everything,** and before anything is
+/// done.
+#[test]
+fn without_a_public_key_nothing_is_founded() {
+    let rows = [own()];
+    let look = look(&rows);
+    let zeros = [0; 1_216];
+    // The first half of X-Wing's key, ML-KEM's, has numbers up to 3,328.
+    let mut large = *KEY;
+    large[..3].copy_from_slice(&[0xff; 3]);
+    for (key, stop) in [
+        (None, Stop::HandOver(false)),
+        (Some(&large), Stop::HandOver(true)),
+    ] {
+        answered(&look, &Person::new(), |answers, _| {
+            let mut answers = answers.clone();
+            answers.hand_over = key.map(|key| Array(Seq::Slice(key)));
+            assert_eq!(ask(&look, Some(&answers)), Err(stop));
+            // An open question comes first.
+            answers.time = None;
+            let questions = open(&look, Some(&answers));
+            assert_eq!(numbers(&questions), [Number::Time]);
+        });
+    }
+    // One of zeros has the right form, and only the hand-over itself fails.
+    answered(&look, &Person::new(), |answers, _| {
+        let mut answers = answers.clone();
+        answers.hand_over = Some(Array(Seq::Slice(&zeros)));
+        ready(&look, &answers);
+    });
+    // A new list needs none.
+    let look = Look {
+        standing: Standing::Realm(ids().realm),
+        ..look
+    };
+    let person = Person {
+        kind: types::SessionKind::Crl,
+        ..Person::new()
+    };
+    answered(&look, &person, |answers, _| {
+        let mut answers = answers.clone();
+        answers.hand_over = None;
+        assert!(matches!(ready(&look, &answers), Plan::Crl(_)));
+    });
 }
 
 // ---- What a person reads -------------------------------------------------
@@ -420,7 +482,7 @@ fn every_question_is_in_plain_words() {
         standing: Standing::NotKnown,
         bound: Some(RealmDomain::parse(REALM).unwrap()),
         root_file: Some([0xa7; 32]),
-        recovery_key: Some([0x0b; 32]),
+        hand_over: Some([0x0b; 32]),
         ..look(&rows)
     };
     let (us, them) = (format!("This node: {}", node()), former.to_string());
@@ -504,7 +566,7 @@ fn every_question_is_in_plain_words() {
             Number::RootFile,
             &[
                 &format!("The encrypted root key: there, with the SHA3-256 {file}"),
-                &format!("Its recovery key: there, with the SHA3-256 {key}"),
+                &format!("What opens it, encrypted too: there, with the SHA3-256 {key}"),
                 "the only copy",
                 "nobody can make another one",
                 "Only yes",
@@ -556,7 +618,7 @@ fn a_question_says_what_was_found() {
     let before = Look {
         standing: Standing::NotKnown,
         root_file: None,
-        recovery_key: Some([1; 32]),
+        hand_over: Some([1; 32]),
         ..new
     };
     says(&text(&before, Number::Before), &["No authority is known"]);
@@ -603,6 +665,10 @@ fn what_is_wrong_is_in_plain_words() {
     let stop = Stop::NoRoom(vec![0, 1, 5]).to_string();
     says(&stop, &["these rows: 0, 1, 5.", "nothing was changed"]);
     says(&Stop::Table.to_string(), &["nothing was changed"]);
+    let missing = Stop::HandOver(false).to_string();
+    says(&missing, &["have no public key", "Nothing was changed"]);
+    let bad = Stop::HandOver(true).to_string();
+    says(&bad, &["isn't one", "Nothing was changed"]);
 }
 
 // ---- Which answers count -------------------------------------------------
@@ -640,7 +706,7 @@ fn an_answer_counts_only_for_its_own_facts() {
     let mut file = full.clone();
     file.root_file = Some([8; 32]);
     let mut key = full.clone();
-    key.recovery_key = Some([7; 32]);
+    key.hand_over = Some([7; 32]);
     let mut former = full.clone();
     former.former = None;
     let mut trusted = full.clone();
@@ -661,7 +727,7 @@ fn an_answer_counts_only_for_its_own_facts() {
         ("a trusted clock", trusted, &[Time]),
         ("a bound name", bound(REALM), &[Name]),
         ("another file", file, &[RootFile]),
-        ("a recovery key beside it", key, &[RootFile]),
+        ("a hand-over beside it", key, &[RootFile]),
         ("no former authority", former, &[Before]),
         ("a locked key", with_rows(&locked), &[Leftovers]),
         ("another row", with_rows(&moved), &[Leftovers]),
@@ -1127,21 +1193,21 @@ fn every_kind_of_leftover_is_asked_about_in_the_order_of_the_rows() {
 #[test]
 fn rows_that_stay_must_leave_room() {
     let stay = |n: u8| (1..=n).map(|n| row(n, KeyState::UNKNOWN, None));
-    // The node's own key, 4 that stay, and 3 new ones.
-    let rows: Vec<_> = [own()].into_iter().chain(stay(4)).collect();
+    // The node's own key, 2 that stay, and 5 new ones.
+    let rows: Vec<_> = [own()].into_iter().chain(stay(2)).collect();
     founding(&look(&rows), &Person::new());
-    let rows: Vec<_> = [own()].into_iter().chain(stay(5)).collect();
-    let stop = Err(Stop::NoRoom(vec![0, 1, 2, 3, 4, 5]));
+    let rows: Vec<_> = [own()].into_iter().chain(stay(3)).collect();
+    let stop = Err(Stop::NoRoom(vec![0, 1, 2, 3]));
     assert_eq!(ask(&look(&rows), None), stop);
     // Six, whatever the node's own key.
     let rows: Vec<_> = stay(6).collect();
     let stop = Err(Stop::NoRoom(vec![1, 2, 3, 4, 5, 6]));
     assert_eq!(ask(&look(&rows), None), stop);
     // A node without its operational key needs a row for it as well.
-    let rows: Vec<_> = stay(4).collect();
+    let rows: Vec<_> = stay(2).collect();
     founding(&look(&rows), &Person::new());
-    let rows: Vec<_> = stay(5).collect();
-    let stop = Err(Stop::NoRoom(vec![1, 2, 3, 4, 5]));
+    let rows: Vec<_> = stay(3).collect();
+    let stop = Err(Stop::NoRoom(vec![1, 2, 3]));
     assert_eq!(ask(&look(&rows), None), stop);
 }
 
@@ -1175,6 +1241,7 @@ fn the_ids_are_the_nodes_and_of_their_classes() {
         (ids.administrators, Class::GROUP),
         (ids.service, Class::PRINCIPAL),
         (ids.registry, Class::PRINCIPAL),
+        (ids.dm, Class::PRINCIPAL),
     ];
     for (i, (id, class)) in made.iter().enumerate() {
         assert_eq!((id.authority(), id.class()), (node(), *class));
@@ -1232,12 +1299,12 @@ fn numbers_rise_whatever_was_lost() {
 fn ids_need_numbers_a_node_and_randomness() {
     let block = |size| Counter::new().reserve(size).unwrap().recorded();
     let random = [[1; 5]; IDS];
-    assert!(Ids::make(node(), &mut block(7), &random).is_some());
-    assert!(Ids::make(node(), &mut block(6), &random).is_none());
-    assert!(Ids::make(Uuid::from_octets([1; 16]), &mut block(7), &random).is_none());
+    assert!(Ids::make(node(), &mut block(8), &random).is_some());
+    assert!(Ids::make(node(), &mut block(7), &random).is_none());
+    assert!(Ids::make(Uuid::from_octets([1; 16]), &mut block(8), &random).is_none());
     for zeros in 0..IDS {
         let mut random = random;
         random[zeros] = [0; 5];
-        assert!(Ids::make(node(), &mut block(7), &random).is_none());
+        assert!(Ids::make(node(), &mut block(8), &random).is_none());
     }
 }

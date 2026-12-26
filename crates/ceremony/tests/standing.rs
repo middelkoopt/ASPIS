@@ -17,7 +17,11 @@ use aspis_ceremony::{
 };
 use aspis_object_id::{Class, ObjectId, Random};
 use aspis_tree::record::PrincipalKind;
-use node::{Bound, Call, Fate, MINUTE, Node, Outcome, Service, person::Person, watch::is_whole};
+use node::{
+    Bound, Call, Fate, MINUTE, Node, Outcome, Service,
+    person::Person,
+    watch::{is_whole, typed},
+};
 
 /// A node with a realm.
 fn founded() -> (Node, Person, ObjectId) {
@@ -507,7 +511,7 @@ fn a_new_list() {
     let first = renewed(&node, &end, &realm);
     is_whole(&mut node, &realm);
     assert_eq!(results(&mut node), (types::SessionKind::Crl, first, 2));
-    assert!(node.logged("ceremony: step 5: ") && node.logged("ceremony: step 9: "));
+    assert!(node.logged("ceremony: step 5: ") && node.logged("ceremony: step 10: "));
 
     // The answers still count, so a second start within the hour makes
     // another list, in the same minute. That does no harm.
@@ -529,11 +533,40 @@ fn a_list_after_other_changes() {
     assert_eq!(results(&mut node), (types::SessionKind::Crl, number, 5));
 }
 
-/// The saved root key is gone, was mixed up with another realm's, or its
-/// recovery key is wrong. The realm goes on without a new list.
+/// The ceremony's program can't ask a person for the recovery key yet, and no
+/// disk has it in the open. So the session ends before anything is touched,
+/// and says so.
+#[test]
+fn without_the_recovery_key_no_list_is_made() {
+    let (mut node, _, realm) = ready();
+    let before = node.usb.clone();
+    let clock = node.time.borrow().shown(node.now());
+    node.says_recovery = None;
+    let end = node.run().end();
+    let want = End::Stopped {
+        step: Step::Ask,
+        why: Stop::NoRecovery,
+        realm: Known::There(realm),
+    };
+    assert_eq!(end, want);
+    assert!(
+        node.logged("This build can't renew the revocation list yet. Nothing was changed"),
+        "{}",
+        node.told()
+    );
+    assert!(!node.calls.iter().any(|call| call.changes()));
+    assert!(!node.calls.contains(&Call::Open));
+    assert!(node.usb.durable == before.durable && node.usb.written == before.written);
+    let now = node.time.borrow().shown(node.now());
+    assert_eq!(now.confirmed, clock.confirmed, "nobody vouched for a time");
+    assert_eq!(node.authz.status().crl_number, 1);
+}
+
+/// The saved root key is another realm's, or the person has a wrong recovery
+/// key. The realm goes on without a new list.
 #[test]
 fn a_root_key_that_cant_be_used() {
-    let (mut node, ..) = {
+    let mut other = {
         // The same boot of another node gives another realm.
         let mut node = Node::new(42);
         node.search = 5 * SECOND;
@@ -541,44 +574,22 @@ fn a_root_key_that_cant_be_used() {
         node.idle(20 * SECOND, |_| false);
         node.become_a_copy();
         Person::new().attend(&mut node);
-        (node, ())
+        node
     };
-    let area = |node: &mut Node, area| read(&mut node.usb, area).unwrap().unwrap();
-    let (other_file, other_key) = (
-        area(&mut node, Area::RootFile),
-        area(&mut node, Area::RecoveryKey),
-    );
-    drop(node);
+    let other_key = typed(&other).unwrap();
+    let other_file = read(&mut other.usb, Area::RootFile).unwrap().unwrap();
+    drop(other);
 
-    type Change = Box<dyn Fn(&mut Node)>;
-    let key = other_key.as_recovery_key().unwrap();
-    let key = Body::of_recovery_key(&key).unwrap();
-    let file = Body::of_file(other_file.octets());
-    let wrong: Change = Box::new(move |node| {
-        write(&mut node.usb, Area::RecoveryKey, &key).unwrap();
-    });
-    let other: Change = Box::new(move |node| {
-        write(&mut node.usb, Area::RootFile, &file).unwrap();
-        write(&mut node.usb, Area::RecoveryKey, &other_key).unwrap();
-    });
-    let gone: Change = Box::new(|node| {
-        let zeros = [0; SECTOR];
-        node.usb.write(Area::RecoveryKey.first(), &zeros).unwrap();
-    });
-    for (change, want) in [
-        (wrong, Stop::Root(RootError::BadFile)),
-        (other, Stop::OtherRootKey),
-        (
-            gone,
-            Stop::NotSaved {
-                file: Saved::There,
-                recovery: Saved::Missing,
-            },
-        ),
+    for (file, want) in [
+        (None, Stop::Root(RootError::BadFile)),
+        (Some(&other_file), Stop::OtherRootKey),
     ] {
         let (mut node, mut person, realm) = ready();
         let good = node.usb.clone();
-        change(&mut node);
+        node.says_recovery = Some(other_key);
+        if let Some(file) = file {
+            write(&mut node.usb, Area::RootFile, file).unwrap();
+        }
         node.watch.is_root_elsewhere = true;
         let end = node.run().end();
         let End::Stopped {
@@ -592,7 +603,7 @@ fn a_root_key_that_cant_be_used() {
         assert_eq!((step, why), (Step::Keys, want));
         assert_eq!(known, Known::There(realm));
         assert_eq!(node.authz.status().crl_number, 1);
-        // The person finds the right disk.
+        // The person finds the right disk, and the right key.
         node.usb = good;
         node.watch.is_root_elsewhere = false;
         let end = person.attend(&mut node);
@@ -601,58 +612,30 @@ fn a_root_key_that_cant_be_used() {
     }
 }
 
-/// The file and the recovery key are kept apart, so one of them is missing
-/// quite often. The run says which, and that the other is there. A disk that
-/// doesn't answer has lost nothing.
+/// The root key's file is gone, or damaged, and the run says which. A disk
+/// that doesn't answer has lost nothing. **What was handed over isn't needed:**
+/// the person has read it long ago.
 #[test]
-fn a_part_of_the_saved_root_key_that_is_missing() {
+fn a_root_key_that_isnt_on_the_disk() {
     const FILE: u32 = Area::RootFile.first();
-    const RECOVERY: u32 = Area::RecoveryKey.first();
-    for (gone, damaged, words) in [
-        (
-            vec![RECOVERY],
-            vec![],
-            "file is there, and its recovery key is missing",
-        ),
-        (
-            (FILE..RECOVERY).collect(),
-            vec![],
-            "file is missing, and its recovery key is there",
-        ),
-        (
-            (FILE..=RECOVERY).collect(),
-            vec![],
-            "file is missing, and its recovery key is missing",
-        ),
-        (
-            vec![],
-            vec![FILE],
-            "file is damaged, and its recovery key is there",
-        ),
-        (
-            vec![],
-            vec![RECOVERY],
-            "file is there, and its recovery key is damaged",
-        ),
+    const HAND_OVER: u32 = Area::HandOver.first();
+    let zeros = [0; SECTOR];
+    for (fill, saved, words) in [
+        (0, Saved::Missing, "isn't on the disk: it is missing"),
+        (1, Saved::Damaged, "isn't on the disk: it is damaged"),
     ] {
         let (mut node, _, realm) = ready();
-        for sector in gone {
-            node.usb.write(sector, &[0; SECTOR]).unwrap();
-        }
-        for sector in damaged {
-            node.usb.write(sector, &[1; SECTOR]).unwrap();
+        for sector in FILE..HAND_OVER {
+            node.usb.write(sector, &[fill; SECTOR]).unwrap();
         }
         node.watch.is_root_elsewhere = true;
         let end = node.run().end();
-        let End::Stopped {
-            why: Stop::NotSaved { .. },
-            realm: known,
-            ..
-        } = end
-        else {
-            panic!("{end}");
+        let want = End::Stopped {
+            step: Step::Keys,
+            why: Stop::NotSaved(saved),
+            realm: Known::There(realm),
         };
-        assert_eq!(known, Known::There(realm));
+        assert_eq!(end, want);
         assert!(node.logged(words), "{}", node.told());
     }
     let (mut node, ..) = ready();
@@ -670,6 +653,15 @@ fn a_part_of_the_saved_root_key_that_is_missing() {
     };
     let silent = Stop::Silent(aspis_ceremony::run::Service::Disk);
     assert_eq!((step, why), (Step::Keys, silent));
+    drop(node);
+
+    let (mut node, _, realm) = ready();
+    for sector in HAND_OVER..HAND_OVER + Area::HandOver.sectors() {
+        node.usb.write(sector, &zeros).unwrap();
+    }
+    node.watch.is_root_elsewhere = true;
+    let end = node.run().end();
+    renewed(&node, &end, &realm);
 }
 
 /// A second person confirms a time after the new list was signed with the

@@ -175,6 +175,7 @@ version = "1.0.0-beta.1"
 dependencies = [
  "aspis-crypto",
  "aspis-interfaces",
+ "aspis-log",
  "aspis-names",
  "aspis-object-id",
  "aspis-time",
@@ -445,6 +446,25 @@ dependencies = [
  "cedar-policy",
  "cedar-policy-core",
  "serde_json",
+]
+
+[[package]]
+name = "aspis-provider"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-ceremony",
+ "aspis-crypto",
+ "aspis-interfaces",
+ "aspis-names",
+ "aspis-object-id",
+ "aspis-policy",
+ "aspis-seal",
+ "aspis-token",
+ "aspis-tree",
+ "aspis-tree-replica",
+ "aspis-x509",
+ "idl-rt",
+ "subtle",
 ]
 
 [[package]]
@@ -1546,6 +1566,7 @@ dependencies = [
  "aspis-pci",
  "aspis-policy",
  "aspis-policy-load",
+ "aspis-provider",
  "aspis-public-cert",
  "aspis-quic",
  "aspis-raster",

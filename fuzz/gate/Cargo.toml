@@ -199,6 +199,9 @@ aspis-words = { path = "../../crates/words", features = ["steps"] }
 fuzz-alloc = { path = "../alloc" }
 
 [dev-dependencies]
+# The provider's first contents, which the modeled node of the ceremony's
+# tests stores.
+aspis-provider = { path = "../../crates/provider" }
 # What a block takes in the allocator of the network server's process
 # (`tests/peers_heap.rs`).
 aspis-rt = { path = "../../crates/rt", features = ["heap"] }

@@ -14,7 +14,7 @@
 //! that were checked and numbers are put into it, so nothing in it can pass
 //! for a line of the program's own.
 
-use core::fmt::{self, Display, Formatter, Write};
+use core::fmt::{self, Display, Formatter};
 
 use aspis_interfaces::aspis::ceremony::record::v1::types;
 use aspis_object_id::{ObjectId, Uuid};
@@ -214,7 +214,7 @@ fn leftovers(f: &mut Formatter<'_>, facts: &types::LeftoversFacts<'_>) -> fmt::R
 fn file(f: &mut Formatter<'_>, facts: &types::FileFacts<'_>) -> fmt::Result {
     for (what, hash) in [
         ("The encrypted root key", &facts.file),
-        ("Its recovery key", &facts.recovery_key),
+        ("What opens it, encrypted too", &facts.hand_over),
     ] {
         match hash {
             Some(hash) => writeln!(f, "  {what}: there, with the SHA3-256 {}", Hex(hash))?,
@@ -222,9 +222,11 @@ fn file(f: &mut Formatter<'_>, facts: &types::FileFacts<'_>) -> fmt::Result {
         }
     }
     f.write_str(
-        "  Either may be another realm's, and the only copy. A root key can't be opened without\n  \
-         its own recovery key, and nobody can make another one for it. If either is lost, that\n  \
-         realm can never replace its certificate authorities or renew its revocation list.\n  \
+        "  Either may be another realm's, and the only copy. The first is of use only to\n  \
+         somebody who has its recovery key, and nobody can make another one for it. The second\n  \
+         has that key and the first administrator's code, for the program that founded the\n  \
+         realm and for nobody else. If the root key is lost, that realm can never replace its\n  \
+         certificate authorities or renew its revocation list.\n  \
          Whatever else was locked with this root key and its recovery key can't be opened any\n  \
          more either, such as the realm's crash copies or a saved copy of its access rules.\n  \
          Only yes lets a realm be founded here. There is no default: if you don't know, stop,\n  \
@@ -315,13 +317,25 @@ impl Display for Stop {
                     }
                     write!(f, "{row}")?;
                 }
-                f.write_char('.')?;
+                f.write_str(". ")?;
             }
             Stop::Table => f.write_str(
                 "The key service listed a key table that can't be: it has too many rows, or one \
-                 twice.",
+                 twice. ",
             )?,
+            Stop::HandOver(is_there) => {
+                f.write_str(if *is_there {
+                    "The public key among the answers isn't one"
+                } else {
+                    "The answers have no public key"
+                })?;
+                return f.write_str(
+                    ". The realm's recovery key and the first administrator's code are encrypted \
+                     to it, and without it nobody could ever read them. The program that writes \
+                     the answers puts it there. Nothing was changed",
+                );
+            }
         }
-        f.write_str(" Nothing was asked, and nothing was changed.")
+        f.write_str("Nothing was asked, and nothing was changed")
     }
 }

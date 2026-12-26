@@ -66,7 +66,7 @@ fn a_new_node_founds_a_realm() {
     // Two of the questions name the realm, and wait for its name.
     assert_eq!(person.asked, [1, 2, 3, 4, 5]);
     // Each step has its line, and the run says how it ended.
-    for step in 1..=10 {
+    for step in 1..=11 {
         assert!(node.logged(&format!("ceremony: step {step}: ")), "{step}");
     }
     let last = node.log.last().unwrap();
@@ -190,8 +190,8 @@ fn a_refused_realm_leaves_keys_that_question_6_shows() {
 
 // ---- What others left ----------------------------------------------------
 
-/// A node whose last run ended just before the commit: three keys of a realm
-/// that never was, and its root key's file.
+/// A node whose last run ended just before the commit: five keys of a realm
+/// that never was, its root key's file, and its first login.
 fn with_leftovers() -> (Node, Person) {
     let (mut node, person) = ready();
     node.fates = Box::new(|_, call| match call {
@@ -204,7 +204,7 @@ fn with_leftovers() -> (Node, Person) {
     assert_eq!(node.run(), Outcome::Crashed);
     assert_eq!(rows(&node).len(), 0, "it is starting");
     node.idle(node.now() + 30 * SECOND, |_| false);
-    assert_eq!(rows(&node).len(), 4);
+    assert_eq!(rows(&node).len(), 6);
     (node, person)
 }
 
@@ -249,21 +249,18 @@ fn leftovers_of_every_state() {
     }
 }
 
-/// The keys for a realm's tokens and sessions, which this ceremony doesn't
-/// make, are a realm's keys too. So those of a realm that is gone are shown,
-/// and are destroyed before another one is founded.
+/// The keys for a realm's tokens and logins are a realm's keys too. So those of
+/// a realm that never was are shown, and are destroyed before another one is
+/// founded.
 #[test]
-fn the_keys_of_tokens_and_sessions_are_leftovers() {
+fn the_keys_of_tokens_and_logins_are_leftovers() {
     let (mut node, mut person) = with_leftovers();
-    let mut ids = Vec::new();
-    for purpose in [Purpose::TOKEN, Purpose::SESSION] {
-        node.watch.more_keys += 1;
-        let has_spare = |node: &Node| node.keys.borrow().status().spare;
-        node.idle(node.now() + 5 * node::MINUTE, has_spare);
-        let made = node.keys.borrow_mut().create(node::to_purpose(purpose));
-        ids.push(made.unwrap());
-    }
-    assert_eq!(rows(&node).len(), 6);
+    let ids = [Purpose::TOKEN, Purpose::SESSION].map(|purpose| {
+        let row = row_of(&node, purpose);
+        let all = rows(&node);
+        let row = all.iter().find(|r| usize::from(r.row) == row);
+        row.unwrap().key.unwrap()
+    });
     founds(&mut node, &mut person);
     for (id, is_for) in ids.iter().zip(["a realm's tokens", "a realm's logins"]) {
         let shown = |line: &&String| line.contains(is_for) && line.contains(&id.to_string());
@@ -295,7 +292,7 @@ fn a_row_that_can_be_read_again_is_asked_about_again() {
 /// Rows of a later version stay. With too few others, no question is asked.
 #[test]
 fn rows_of_a_later_version_stay() {
-    for (many, has_room) in [(1, true), (4, true), (5, false)] {
+    for (many, has_room) in [(1, true), (2, true), (3, false)] {
         let (mut node, mut person) = ready();
         {
             let mut sim = node.machine.sim();
@@ -361,7 +358,7 @@ fn a_copy_is_another_node() {
         // question 8 doesn't come.
         assert_eq!(person.asked, [1, 2, 3, 4]);
         // The former identity's own key stays.
-        assert_eq!(rows(&node).len(), 5);
+        assert_eq!(rows(&node).len(), 7);
     }
 }
 
@@ -432,7 +429,7 @@ fn a_realm_under_an_old_authority_is_found() {
         keys
     };
     let keys = realms(&node);
-    assert_eq!(keys.len(), 3);
+    assert_eq!(keys.len(), 5);
     person.was = Some(own);
     person.answer(&mut node);
     person.prepare(&mut node);

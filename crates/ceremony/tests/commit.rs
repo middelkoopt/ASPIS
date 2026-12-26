@@ -31,7 +31,7 @@ fn ready() -> (Node, Person) {
     (node, person)
 }
 
-/// The run stopped in step 9.
+/// The run stopped in step 10.
 #[track_caller]
 fn stopped(node: &mut Node) -> (Stop, Known) {
     match node.run().end() {

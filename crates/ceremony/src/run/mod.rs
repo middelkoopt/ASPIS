@@ -12,18 +12,24 @@
 //! 2. Ask. **Every question comes before anything is changed.**
 //! 3. Confirm the time, and wait until it is stored.
 //! 4. Clear up what a person agreed to.
-//! 5. Make the IDs and four keys.
+//! 5. Make the IDs, the root key, the five keys that the node keeps, and the
+//!    first administrator's code.
 //! 6. Sign the certificates and the first revocation list (CRL).
-//! 7. Save the root key, read it back, compare and erase it. The emergency
-//!    secret goes with it (ADR 0098, rule 3).
+//! 7. Save the root key, and encrypt what opens it and the code to the
+//!    person's key ([`crate::hand_over`]). Read both back, compare them, open
+//!    the root key's file, and erase the root key. The emergency secret goes
+//!    with it (ADR 0098, rule 3).
 //! 8. Certify the node. The same write gives it the emergency public key.
-//! 9. Hand the realm in. **Before that there is no realm, and after it there
-//!    is a whole one.**
-//! 10. Check what was signed, and write the results.
+//! 9. Store what the first administrator logs in with.
+//! 10. Hand the realm in. **Before that there is no realm, and after it there
+//!     is a whole one,** with a root key that the person can open and somebody
+//!     who can log in.
+//! 11. Check what was signed, and write the results.
 //!
 //! **What a step makes is a value that a later one takes.** So the realm
 //! can't be handed in without the proof that its root key was saved and
-//! erased, and no key can be destroyed without a person's answers.
+//! erased and that the first login is stored, and no key can be destroyed
+//! without a person's answers.
 //!
 //! **A run can stop anywhere.** The next one starts from the beginning, finds
 //! what the last one left, and asks before it touches it. There is no state
@@ -39,6 +45,7 @@ mod cx;
 mod end;
 mod keys;
 mod limits;
+mod login;
 mod look;
 mod save;
 mod sign;
@@ -47,6 +54,7 @@ mod tell;
 
 use alloc::boxed::Box;
 
+use aspis_log::fixed;
 use aspis_object_id::ObjectId;
 use aspis_x509::{Certificate, Crl, EnterpriseNumber, fingerprint::Fingerprint};
 
@@ -55,6 +63,7 @@ pub use limits::Limits;
 
 use crate::{
     certificates::Keys,
+    code::Code,
     genesis::{self, Genesis, Material},
     numbers,
     questions::{self, Founding, Outcome, Plan, Vouched},
@@ -162,10 +171,11 @@ enum State {
     Clock(Box<Looked>, Plan),
     Clear(Founded<()>),
     Keys(Founded<()>),
-    Sign(Founded<(Made, Keys)>),
-    Save(Founded<(Made, Signed)>),
-    Node(Founded<Ready>),
-    Commit(Founded<(Ready, Certificate)>),
+    Sign(Founded<(Made, Keys, Code)>),
+    Save(Founded<(Made, Signed, Code)>),
+    Node(Founded<(Ready, Code)>),
+    Login(Founded<(Ready, Certificate, Code)>),
+    Commit(Founded<(Ready, Certificate, login::Stored)>),
     Tell(Box<Stored>),
     Open(Box<Looked>, ObjectId, Confirmed),
     Renew(Renewal<()>),
@@ -185,6 +195,7 @@ impl State {
             Self::Sign(_) | Self::Renew(_) => Step::Sign,
             Self::Save(_) => Step::Save,
             Self::Node(_) => Step::Node,
+            Self::Login(_) => Step::Login,
             Self::Commit(_) | Self::SetCrl(_) => Step::Commit,
             Self::Tell(_) | Self::TellCrl(_) => Step::Tell,
             Self::Over(_) => return None,
@@ -316,7 +327,12 @@ fn next<W: World>(cx: &mut Cx<'_, W>, state: State, network_time: bool) -> Resul
             State::Ask(Box::new(looked))
         }
         State::Ask(looked) => match look::ask(cx, &looked)? {
-            Outcome::Ready(plan) => State::Clock(looked, plan),
+            Outcome::Ready(plan) => {
+                if matches!(plan, Plan::Crl(_)) {
+                    crl::can_open(cx)?;
+                }
+                State::Clock(looked, plan)
+            }
             Outcome::Open(questions) => State::Over(match looked.standing {
                 questions::Standing::Realm(realm) => End::Stands { realm, questions },
                 _ => End::Open(questions),
@@ -359,28 +375,48 @@ fn next<W: World>(cx: &mut Cx<'_, W>, state: State, network_time: bool) -> Resul
                 confirmed,
                 made,
             } = so_far;
-            let (made, keys) = *made;
+            let (made, keys, code) = *made;
             let signed = sign::sign(cx, &founding.domain, cx.number, &made, keys)?;
             State::Save(Founded {
                 looked,
                 founding,
                 confirmed,
-                made: Box::new((made, signed)),
+                made: Box::new((made, signed, code)),
             })
         }
         State::Save(so_far) => {
-            let emergency = so_far.made.0.emergency;
-            let erased = save::save(cx, &so_far.looked, emergency)?;
-            State::Node(so_far.with(|(made, signed)| Ready {
-                made,
-                signed,
-                erased,
+            let (made, _, code) = &*so_far.made;
+            let to = &so_far.founding.hand_over;
+            let erased = save::save(cx, &so_far.looked, made, to, code)?;
+            State::Node(so_far.with(|(made, signed, code)| {
+                let ready = Ready {
+                    made,
+                    signed,
+                    erased,
+                };
+                (ready, code)
             }))
         }
         State::Node(so_far) => {
-            let (ready, domain) = (&so_far.made, &so_far.founding.domain);
+            let (ready, domain) = (&so_far.made.0, &so_far.founding.domain);
             let node = sign::node(cx, &ready.signed, domain, &ready.erased)?;
-            State::Commit(so_far.with(|ready| (ready, node)))
+            State::Login(so_far.with(|(ready, code)| (ready, node, code)))
+        }
+        State::Login(so_far) => {
+            let Founded {
+                looked,
+                founding,
+                confirmed,
+                made,
+            } = so_far;
+            let (ready, node, code) = *made;
+            let login = login::store(cx, &looked, &ready.made.ids, code)?;
+            State::Commit(Founded {
+                looked,
+                founding,
+                confirmed,
+                made: Box::new((ready, node, login)),
+            })
         }
         State::Commit(so_far) => State::Tell(Box::new(commit(cx, so_far)?)),
         State::Tell(stored) => State::Over(tell(cx, &stored)?),
@@ -410,7 +446,7 @@ fn next<W: World>(cx: &mut Cx<'_, W>, state: State, network_time: bool) -> Resul
             so_far.confirmed.check(cx)?;
             let (crl, number) = &so_far.made;
             commit::set_crl(cx, crl.as_der(), *number)?;
-            cx.log(format_args!("the new revocation list is stored"));
+            fixed!(cx, NOTICE, "the new revocation list is stored");
             State::TellCrl(so_far)
         }
         State::TellCrl(so_far) => {
@@ -426,12 +462,12 @@ fn next<W: World>(cx: &mut Cx<'_, W>, state: State, network_time: bool) -> Resul
     })
 }
 
-/// Step 9.
+/// Step 10.
 fn commit<W: World>(
     cx: &mut Cx<'_, W>,
-    so_far: Founded<(Ready, Certificate)>,
+    so_far: Founded<(Ready, Certificate, login::Stored)>,
 ) -> Result<Stored, Halted> {
-    let (ready, node) = *so_far.made;
+    let (mut ready, node, login) = *so_far.made;
     let (ids, signed) = (&ready.made.ids, ready.signed);
     let genesis = genesis::build(&Material {
         domain: &so_far.founding.domain,
@@ -446,6 +482,7 @@ fn commit<W: World>(
         crl: &signed.crl,
         rpc_request: &signed.rpc_request,
         https_request: &signed.https_request,
+        token_key: &ready.made.token_key,
         emergency_key: &ready.made.emergency_key,
     })
     .map_err(Stop::Tree)?;
@@ -454,10 +491,11 @@ fn commit<W: World>(
         &so_far.looked,
         &so_far.confirmed,
         &ready.made.stored,
-        &ready.erased,
+        &mut ready.erased,
     )?;
     let actor = &ids.administrator;
-    commit::found(cx, &ids.realm, &genesis, actor, &ready.erased)?;
+    let proofs = (&ready.erased, &login);
+    commit::found(cx, &ids.realm, &genesis, actor, proofs)?;
     cx.log(format_args!("the realm {} exists", ids.realm));
     Ok(Stored {
         genesis,
@@ -472,7 +510,7 @@ fn commit<W: World>(
     })
 }
 
-/// Step 10. The realm exists, whatever is found here.
+/// Step 11. The realm exists, whatever is found here.
 fn tell<W: World>(cx: &mut Cx<'_, W>, stored: &Stored) -> Result<End, Stop> {
     let realm = stored.objects.realm;
     let signed = &stored.signed;

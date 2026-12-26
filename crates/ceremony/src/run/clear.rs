@@ -6,6 +6,7 @@
 //! certain that there is no realm.
 
 use aspis_interfaces::aspis::authz::v1::types as authz;
+use aspis_log::fixed;
 use aspis_object_id::Uuid;
 
 use super::{
@@ -138,6 +139,6 @@ fn destroy<W: World>(cx: &mut Cx<'_, W>, row: &Row) -> Result<(), Stop> {
         }
     })?;
     done.ok_or(Stop::Late(Awaited::Change))?;
-    cx.log(format_args!("row {}: its key is destroyed", row.row));
+    fixed!(cx, NOTICE, "row {}: its key is destroyed", row.row);
     Ok(())
 }

@@ -181,6 +181,8 @@ pub fn genesis(papers: &Papers, ids: &Ids, keys: &mut Keys<'_>, now: i64) -> Gen
     // Whoever crashes in this test leaves no copy of its memory, so nobody
     // needs the secret of this one.
     let emergency_key = [0xe5; 1_216];
+    // Nobody signs a token in this test.
+    let token_key = genesis_key.to_bytes();
     let material = Material {
         domain: &papers.domain,
         ids,
@@ -194,6 +196,7 @@ pub fn genesis(papers: &Papers, ids: &Ids, keys: &mut Keys<'_>, now: i64) -> Gen
         crl: &papers.crl,
         rpc_request: &papers.rpc_request,
         https_request: &papers.https_request,
+        token_key: &token_key,
         emergency_key: &emergency_key,
     };
     need("the genesis", genesis::build(&material))
