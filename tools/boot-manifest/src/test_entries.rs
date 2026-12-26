@@ -90,8 +90,10 @@
 //!   [`Table::InputShow`] shows a person which keys arrive.
 //! - [`Table::Screen`]: Display SVG with a stand-in for the window manager and
 //!   its clients (`crate::test_screen`; C45a), [`Table::ScreenMemory`], the
-//!   same with the memory server, and [`Table::ScreenInput`], that with the
-//!   drivers of a keyboard and of a tablet.
+//!   its clients (`crate::test_screen`; C45a), [`Table::ScreenMemory`], the
+//!   same with the memory server, [`Table::ScreenInput`], that with the
+//!   drivers of a keyboard and of a tablet, and [`Table::FullScreen`], every
+//!   server of a node with all of that.
 //! - [`Table::Shell`]: the shell with stand-ins for dm and for the node manager,
 //!   and the name service (`crate::test_shell`; C87).
 //! - [`Table::Net`]: the IP server and its clients (`crate::test_net`).
@@ -227,6 +229,7 @@ pub enum Table {
     Chain,
     Shell,
     ScreenInput,
+    FullScreen,
 }
 
 /// The phases of a shutdown of 14 s: 3 s for the servers, 2 s for the
@@ -236,7 +239,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 71] = [
+    pub const ALL: [Table; 72] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -308,6 +311,7 @@ impl Table {
         Table::Chain,
         Table::Shell,
         Table::ScreenInput,
+        Table::FullScreen,
     ];
 
     pub fn name(self) -> &'static str {
@@ -383,6 +387,7 @@ impl Table {
             Table::Chain => "chain",
             Table::Shell => "shell",
             Table::ScreenInput => "screen-input",
+            Table::FullScreen => "full-screen",
         }
     }
 
@@ -448,7 +453,7 @@ impl Table {
             Table::KeysPurposes => test_keys::purposes(),
             Table::KeysWait => test_keys::waits(),
             Table::KeysRoot => test_keys::roots(),
-            Table::Full => Vec::new(),
+            Table::Full | Table::FullScreen => Vec::new(),
             Table::Input => test_input::server(),
             Table::InputShow => test_input::shows(),
             Table::Authz | Table::AuthzMemory => test_authz::clients(),
@@ -591,6 +596,7 @@ impl Table {
             Table::Chain => test_chain::table(self.whole()),
             Table::Shell => test_shell::table(),
             Table::ScreenInput => test_screen::with_input(),
+            Table::FullScreen => test_screen::full(),
             _ => self.whole().into_iter().map(|(_, e)| e).collect(),
         }
     }
@@ -666,6 +672,7 @@ impl Table {
             | Table::Chain
             | Table::Shell
             | Table::ScreenInput => PHASES_MS,
+            Table::FullScreen => test_screen::PHASES_WITH_SCREEN_MS,
             Table::Power => servers(4_500),
             Table::Hang => servers(LONG_FAULTY_MS + 3_000),
             Table::Press | Table::KeyTwice => servers(DEAF_MS),

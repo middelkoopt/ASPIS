@@ -10,6 +10,7 @@ use std::process::{Command, Output};
 use aspis_boot::check::{Cores, Flavor, Inputs, MAX_CORES, MAX_PAGES, Reason, check};
 use aspis_boot::manifest::types::{self, Manifest, OnLate};
 use aspis_boot::{decode, env};
+use aspis_display_svg::shares::{ENDPOINT, FEWEST_CORES};
 use aspis_elf::writer::{Writer, layout};
 use aspis_interfaces::aspis::entropy::source::v1 as source;
 use aspis_interfaces::aspis::entropy::v1::{self as randomness, types::SourceKind};
@@ -140,12 +141,18 @@ fn who_holds_secrets_is_never_debugged() {
         let tables: Vec<_> = all.iter().filter(has).map(|(name, _)| *name).collect();
         if *program == entries::devices::VIRTIO_INPUT {
             // The boot test's alone, until production serves what it calls.
-            assert_eq!(tables, ["input", "input-show", "screen-input"]);
+            assert_eq!(
+                tables,
+                ["input", "input-show", "screen-input", "full-screen"]
+            );
             continue;
         }
         if *program == entries::display_svg::DISPLAY_SVG {
             // The boot test's alone, until there is a window manager.
-            assert_eq!(tables, ["screen", "screen-memory", "screen-input"]);
+            assert_eq!(
+                tables,
+                ["screen", "screen-memory", "screen-input", "full-screen"]
+            );
             continue;
         }
         if *program == entries::shell::SHELL {
@@ -189,70 +196,110 @@ fn the_production_table_passes() {
     }
 }
 
-/// Display SVG's row passes the real check beside every server that a node has so
-/// far, with the share that its driver needs then: production's, those with the
-/// key service, and those with the authorization service and the policy decision
-/// point too. Two things are left to whoever puts it into production's table
-/// (C45a, step D4):
+/// Display SVG, the display driver's larger share and both input drivers pass the
+/// real check beside every server that a node has so far: production's, those
+/// with the key service, and those with the authorization service and the policy
+/// decision point too. **Production has none of the display's** until there is a
+/// window manager (C45a, step D4). Whoever puts them there needs what this test
+/// shows:
 ///
-/// - **The servers' phase of a shutdown has to be longer,** by the 3 s that
-///   Display SVG may take, since all of it is given out: 2 s are the network
-///   server's to come. The authorization service needs 5 s more there, and the
-///   policy decision point another 5, with or without Display SVG.
-/// - **On one core,** which leaves Display SVG out, there is no room for the
-///   driver's larger share. The policy decision point needs three cores.
+/// - The servers' phase of a shutdown needs the 3 s that Display SVG may take,
+///   since all of it is given out: 2 s are the network server's to come. The
+///   authorization service needs 5 s more there, and the policy decision point
+///   another 5, with or without Display SVG.
+/// - On one core, which leaves Display SVG out, there is no room for the
+///   driver's larger share. So the driver has to be left out there too. The
+///   policy decision point needs three cores.
 #[test]
 fn display_svgs_row_fits_beside_all_servers() {
-    // What stands behind the time service, how many milliseconds more the
-    // servers' phase needs with it, and on how many cores it fits.
-    for (table, servers, behind, more, cores) in [
-        ("production", entries::production(), vec![], 3_000, 2),
-        ("full", Table::Full.entries(), vec![], 3_000, 2),
+    let with = |servers: Vec<Entry>, display: &dyn Fn() -> [Entry; 2]| -> Vec<Entry> {
+        let mut all = Vec::new();
+        for e in servers {
+            if e.is(BOOTFB) {
+                all.extend(display());
+                let drivers = test_input::drivers(DISPLAY_SVG, ENDPOINT);
+                all.extend(drivers.map(|e| e.fewest_cores(FEWEST_CORES as u8)));
+            } else {
+                all.push(e);
+            }
+        }
+        all
+    };
+    let everywhere = || [bootfb_with(test_display::QUICK), display_svg()];
+    let behind = |servers: Vec<Entry>, more: &[Entry]| -> Vec<Entry> {
+        let each = |e: Entry| match e.is(TIME) {
+            true => [vec![e], more.to_vec()].concat(),
+            false => vec![e],
+        };
+        servers.into_iter().flat_map(each).collect()
+    };
+    // What stands behind the time service, how many milliseconds the servers'
+    // phase needs for it beside Display SVG's 3 s and the 2 s that are left, and
+    // on how many cores it fits.
+    let pdp = pdp::pdp(authz::AUTHZ, authz::ENDPOINT);
+    for (table, servers, more, more_ms, cores) in [
+        ("production", entries::production(), vec![], 0, 1),
+        ("full", Table::Full.entries(), vec![], 0, 1),
         (
             "with authz",
             Table::Full.entries(),
             vec![authz::server()],
-            8_000,
+            3_000,
             2,
         ),
         (
             "with pdp",
             Table::Full.entries(),
-            vec![authz::server(), pdp::pdp(authz::AUTHZ, authz::ENDPOINT)],
-            13_000,
+            vec![authz::server(), pdp],
+            8_000,
             3,
         ),
     ] {
-        let mut phases = PHASES_MS;
-        // Without the 2 s that the network server is to have.
-        phases[StopPhase::Server as usize - 1] += more - 2_000;
-        let names: Vec<_> = [BOOTFB, DISPLAY_SVG]
+        let servers = behind(servers, &more);
+        let mut phases = test_screen::PHASES_WITH_SCREEN_MS;
+        phases[StopPhase::Server as usize - 1] += more_ms;
+        let names: Vec<_> = [BOOTFB, DISPLAY_SVG, "virtio-input-0", "virtio-input-1"]
             .into_iter()
-            .chain([authz::AUTHZ, pdp::PDP].into_iter().take(behind.len()))
+            .chain([authz::AUTHZ, pdp::PDP].into_iter().take(more.len()))
             .collect();
-        let mut behind = Some(behind);
-        let with = servers.into_iter().flat_map(|e| match e {
-            e if e.is(BOOTFB) => vec![bootfb_with(test_display::QUICK), display_svg()],
-            e if e.is(TIME) => [vec![e], behind.take().unwrap_or_default()].concat(),
-            e => vec![e],
-        });
-        let m = manifest_with(with.collect(), Memory::default(), &phases);
-        for name in names {
-            find(&m, name);
-        }
+        let checks = |entries, cores, flavor| {
+            let m = manifest_with(entries, Memory::default(), &phases);
+            for name in &names {
+                find(&m, name);
+            }
+            let inputs = Inputs {
+                executable: &|_| true,
+                cores: Cores::Online(cores),
+                flavor,
+                spawn: None,
+            };
+            check(&m, &inputs).map(|_| ()).map_err(|e| e.reason)
+        };
         for flavor in [Flavor::Production, Flavor::Test] {
             for n in cores..=MAX_CORES {
-                let inputs = Inputs {
-                    executable: &|_| true,
-                    cores: Cores::Online(n),
-                    flavor,
-                    spawn: None,
-                };
-                let sums = check(&m, &inputs);
-                sums.unwrap_or_else(|e| panic!("{table}, {flavor:?}, {n} cores: {e:?}"));
+                let all = with(servers.clone(), &test_screen::display);
+                assert_eq!(
+                    checks(all, n, flavor),
+                    Ok(()),
+                    "{table}, {flavor:?}, {n} cores"
+                );
             }
+            let all = with(servers.clone(), &everywhere);
+            let one = checks(all, 1, flavor);
+            assert_eq!(one, Err(Reason::CoreFull { core: 0, cores: 1 }), "{table}");
         }
     }
+    // Without the 3 s, with the key service.
+    let all = with(Table::Full.entries(), &test_screen::display);
+    let m = manifest_with(all, Memory::default(), &PHASES_MS);
+    let inputs = Inputs {
+        executable: &|_| true,
+        cores: Cores::Online(4),
+        flavor: Flavor::Test,
+        spawn: None,
+    };
+    let why = check(&m, &inputs).expect_err("refused").reason;
+    assert!(matches!(why, Reason::StopsTooLong), "{why:?}");
 }
 
 /// The longest that each server of production, and the key service, took over
@@ -492,7 +539,12 @@ fn a_driver_has_time_to_get_ready_under_load() {
         Table::DisplaySpeed.entries(),
         Table::InputShow.entries(),
     ];
-    let of_keys = [Table::Input, Table::InputShow, Table::ScreenInput];
+    let of_keys = [
+        Table::Input,
+        Table::InputShow,
+        Table::ScreenInput,
+        Table::FullScreen,
+    ];
     for m in of_keys.map(|t| manifest(t.entries())) {
         for name in ["virtio-input-0", "virtio-input-1"] {
             assert_eq!(find(&m, name).ready_within_ms, 20_000, "{name}");
@@ -576,6 +628,7 @@ fn each_entry_has_a_behavior() {
         (Table::Screen, "draw"),
         (Table::ScreenMemory, "draw"),
         (Table::ScreenInput, "type"),
+        (Table::FullScreen, "fill"),
     ];
     for (table, does) in screens {
         let m = table.manifest();
@@ -884,10 +937,10 @@ fn the_storage_server_draws_from_the_entropy_service() {
         assert!(allows[1].groups.is_none());
     }
     // Production's, `store-start`, the four with stored names, `servers`,
-    // `key`, `full`, `nts-kept`, the key service's four, the authorization
-    // service's two, `chain` and the two in which the name service checks
-    // people; and those that measure, with the time service's `time-kept`.
-    assert_eq!((with, without), (19, 5));
+    // `key`, `full`, `full-screen`, `nts-kept`, the key service's four, the
+    // authorization service's two, `chain` and the two in which the name service
+    // checks people; and those that measure, with the time service's `time-kept`.
+    assert_eq!((with, without), (20, 5));
 }
 
 /// The key service's row (C25; ADR 0086): what a node with its keys can't do
@@ -980,7 +1033,7 @@ fn the_key_services_row() {
         assert_eq!(is("SEQUENCE"), Some(&b"1"[..]));
         assert_eq!(is("NO_TEST_AUTHORITY"), Some(&b"1"[..]));
     }
-    assert_eq!(seen, 8);
+    assert_eq!(seen, 9);
 }
 
 /// The authorization service's row (C30a): that no production image has it,
@@ -1422,6 +1475,7 @@ fn a_display_client_needs_a_driver_with_a_share_for_it() {
         Table::Screen,
         Table::ScreenMemory,
         Table::ScreenInput,
+        Table::FullScreen,
     ] {
         assert!(!draws_too_slowly(&manifest(t.entries())), "{}", t.name());
     }
@@ -1436,7 +1490,12 @@ fn a_display_client_needs_a_driver_with_a_share_for_it() {
 /// so each comes from a device.
 #[test]
 fn the_keyboards_drivers_are_display_svgs_clients() {
-    let m = Table::ScreenInput.manifest();
+    for table in [Table::ScreenInput, Table::FullScreen] {
+        drivers_are_display_svgs_clients(&table.manifest());
+    }
+}
+
+fn drivers_are_display_svgs_clients(m: &Manifest<'_>) {
     let id = aspis_interfaces::aspis::input::source::v1::ID;
     let gives = |e: &types::Entry<'_>| {
         let mut grants = e.grants.iter();
@@ -1447,9 +1506,9 @@ fn the_keyboards_drivers_are_display_svgs_clients() {
     assert_eq!(drivers, ["virtio-input-0", "virtio-input-1"]);
     let names: Vec<_> = m.entries.iter().map(|e| e.name.to_string()).collect();
     let at = |name: &str| names.iter().position(|n| n == name).expect("an entry");
-    let server = find(&m, "display-svg");
+    let server = find(m, "display-svg");
     for name in &drivers {
-        let e = find(&m, name);
+        let e = find(m, name);
         assert_eq!(
             (e.stops, server.stops),
             (StopPhase::Server, StopPhase::Server)

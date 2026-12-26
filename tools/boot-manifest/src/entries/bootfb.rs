@@ -19,7 +19,12 @@ pub const DISPLAY: &str = "main";
 /// for it, and this goes on once that one's time has passed: 30 s for the
 /// PCIe driver, and 20 s for the other.
 pub fn entries() -> Vec<Entry> {
-    vec![bootfb().waits_for(ready(PCIE)).waits_for(ready(VIRTIO_RNG))]
+    vec![waits(bootfb())]
+}
+
+/// The driver with those waits.
+pub fn waits(driver: Entry) -> Entry {
+    driver.waits_for(ready(PCIE)).waits_for(ready(VIRTIO_RNG))
 }
 
 /// In how long it must answer that it still takes calls (ADR 0082, rule 7), more

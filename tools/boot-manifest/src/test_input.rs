@@ -65,13 +65,17 @@ pub fn show() -> Vec<Entry> {
 /// These entries, and then what the drivers need and the drivers, whose server is
 /// `service` with this endpoint.
 pub fn with_drivers(first: Vec<Entry>, service: &str, endpoint: &str) -> Vec<Entry> {
-    let drivers = [
-        virtio_input("virtio-input-0", role::INPUT, service, endpoint),
-        virtio_input("virtio-input-1", role::INPUT_1, service, endpoint),
-    ];
     let first = first.into_iter();
     first
         .chain([device_manager(), pcie()])
-        .chain(drivers)
+        .chain(drivers(service, endpoint))
         .collect()
+}
+
+/// The two drivers alone.
+pub fn drivers(service: &str, endpoint: &str) -> [Entry; 2] {
+    [
+        virtio_input("virtio-input-0", role::INPUT, service, endpoint),
+        virtio_input("virtio-input-1", role::INPUT_1, service, endpoint),
+    ]
 }
