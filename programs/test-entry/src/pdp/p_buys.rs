@@ -44,12 +44,12 @@ const LIFE: u64 = 600;
 const MANY: usize = 7;
 /// How long the shop may take to hear of a tree and to ask about all of them,
 /// if nobody uses one meanwhile.
-const HEARD_MS: u64 = 4_000;
+const HEARD_MS: u64 = 3_000;
 
 /// How long the client waits for a decision point that may have ended, and how
 /// long it uses a session after that.
 const ENDED_MS: u64 = 2_000;
-const GOES_ON_MS: u64 = 10_000;
+const GOES_ON_MS: u64 = 6_000;
 
 fn u() -> Unknown<'static> {
     Unknown::default()

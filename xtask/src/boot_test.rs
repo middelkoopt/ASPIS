@@ -5010,6 +5010,12 @@ const RUNS: &[Run] = &[
     },
     PDP_PRODUCTION,
     ENFORCE,
+    Run {
+        name: "enforce-1-core",
+        smp: 1,
+        when: When::Nightly,
+        ..ENFORCE
+    },
     KEY,
     FULL,
     Run {
@@ -7423,7 +7429,7 @@ const ENFORCE: Run = Run {
     end: End::Line("p-buys: all of it was as it should be"),
     also: &["ended pdp run 1: stopped"],
     limit_s: 240,
-    here_s: 60,
+    here_s: 120,
     ..EMPTY
 };
 
@@ -9894,7 +9900,7 @@ mod tests {
         assert_eq!(both(&PDP_SERVES), (240, 60));
         for r in RUNS
             .iter()
-            .filter(|r| !r.name.starts_with("pdp-") && r.name != "enforce")
+            .filter(|r| !["pdp-", "enforce"].iter().any(|n| r.name.starts_with(n)))
         {
             assert_eq!(limit(r, false), limit(r, true), "{}", r.name);
         }
