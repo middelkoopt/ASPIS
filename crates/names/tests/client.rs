@@ -14,7 +14,7 @@ mod place;
 use aspis_interfaces::aspis::directory::v1::{self as directory, methods, types::MemberKind};
 use aspis_names::{
     client::{self, Directory, Failed, From, LOOKUP, Namespace},
-    resolve::{End, Error},
+    resolve::{End, Error, Variables},
     server::NETWORK_ROLE,
     start as names_start,
     testing::stored::{self, Memory},
@@ -514,4 +514,55 @@ fn a_namespace_that_does_not_fit_the_process() {
         panic!("{r:?}");
     };
     assert_eq!((outcome, key.interface), (Outcome::Refused, rpc::ID));
+}
+
+/// A shell's commands are given the session of `/`, and have no startup block
+/// that names it. Every path and link works as in a process's namespace, and
+/// nobody binds.
+#[test]
+fn a_session_that_somebody_gave_is_the_root() {
+    let l = laid();
+    let c = l.p.client(MOST);
+    let root = c
+        .bind_as(&directory::META, None, Some(&["lookup"]))
+        .unwrap();
+    let variables = Variables {
+        systype: Some(Systype::Posix),
+        ..Variables::default()
+    };
+    let sessions = l.p.kept();
+    let mut n = Namespace::given(&c.process.caller(), root, variables);
+    assert!(size_of_val(&n) < size_of::<Known>() / 4);
+    c.process.k.take_ops();
+    let mut walk = |path: &str| match n.walk(path.as_bytes(), From::Table, true, NEVER) {
+        Ok(f) => String::from_utf8(f.path.to_vec()).unwrap(),
+        Err(Failed::Path(e)) => e.name().into(),
+        Err(e) => panic!("{path}: {e:?}"),
+    };
+    assert_eq!(walk("/"), "/");
+    assert_eq!(walk("/home/up/deep/"), "/etc/deep");
+    assert_eq!(walk("/etc/../../file"), "/file");
+    assert_eq!(walk("/bin"), "/bin.posix");
+    assert_eq!(walk("/none"), "no-such-name");
+    assert_eq!(walk("home"), "no-start");
+    // Here `/tmp` is a name like any other, and there is none of it.
+    assert_eq!(walk("/home/out"), "no-such-name");
+    // Nothing has the realm's names.
+    for path in ["//", "//realm", "/home/net"] {
+        assert_eq!(walk(path), "no-such-name", "{path}");
+    }
+    let mut home = n.open(b"/home", From::Table, NEVER).unwrap();
+    let deep = n.open(b"up/deep", From::Open(&mut home), NEVER).unwrap();
+    assert_eq!(&deep.path[..], b"/etc/deep");
+    // A session that ended stays so, since there is no grant.
+    c.process.k.fault([Fault::Gone]);
+    let r = n.walk(b"/etc", From::Table, true, NEVER);
+    assert!(matches!(r, Err(Failed::Call { .. })), "{r:?}");
+    let binds = |op: &Op| matches!(op, Op::Call(s) if s.on < 128);
+    assert!(!c.process.k.take_ops().iter().any(binds));
+    // Its one session goes with it.
+    drop((home, deep));
+    assert_eq!(l.p.kept(), sessions);
+    drop(n);
+    assert_eq!(l.p.kept(), sessions - 1);
 }

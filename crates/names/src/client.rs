@@ -18,6 +18,10 @@
 //! A `Namespace` has room for the sessions of 8 prefixes, about 28 KiB. That
 //! is a ninth of the main thread's default stack, and nearly half of another
 //! thread's.
+//!
+//! **A shell's commands have no startup block that names a directory:** the
+//! display manager gives them the session of `/` ([`Namespace::given`]). Such a
+//! `Namespace` has room for that one, an eighth of the other.
 
 use aspis_interfaces::aspis::directory::v1::{
     self as directory, errors::Error as Refusal, methods, types, types::MemberKind,
@@ -171,14 +175,16 @@ struct Reach<'a, K: Kernel> {
 }
 
 /// A process's namespace (module docs).
+///
+/// `N` is how many prefixes it has room for.
 #[derive(Debug)]
-pub struct Namespace<'a, K: Kernel> {
+pub struct Namespace<'a, K: Kernel, const N: usize = MAX_PREFIXES> {
     caller: Caller<'a, K>,
     label: &'a str,
     groups: &'a [Str<'a>],
     variables: Variables<'a>,
-    paths: [&'a [u8]; MAX_PREFIXES],
-    reaches: [Option<Reach<'a, K>>; MAX_PREFIXES],
+    paths: [&'a [u8]; N],
+    reaches: [Option<Reach<'a, K>>; N],
     len: usize,
 }
 
@@ -226,7 +232,31 @@ impl<'a, K: Kernel> Namespace<'a, K> {
         }
         Some(n)
     }
+}
 
+impl<'a, K: Kernel> Namespace<'a, K, 1> {
+    /// A namespace whose `/` is this session, which somebody gave. It has no
+    /// other prefix, so a path or a link that begins with `//` leads nowhere.
+    ///
+    /// Nothing here can bind it again: when it has ended, each path fails with
+    /// what its call said. It is closed with the `Namespace`.
+    pub fn given(caller: &Caller<'a, K>, root: Session<'a, K>, variables: Variables<'a>) -> Self {
+        Namespace {
+            caller: caller.clone(),
+            label: "",
+            groups: &[],
+            variables,
+            paths: [b"/"],
+            reaches: [Some(Reach {
+                grant: None,
+                client: Some(directory::Client { channel: root }),
+            })],
+            len: 1,
+        }
+    }
+}
+
+impl<'a, K: Kernel, const N: usize> Namespace<'a, K, N> {
     /// Says what a path leads to. `follow` says whether a link at its end is
     /// followed.
     pub fn walk(
