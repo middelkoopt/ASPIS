@@ -167,8 +167,8 @@ fn what_the_caller_knows() {
     let ld = &SHELL.commands[0];
     let line = |lines: Vec<Line>| lines.iter().map(text).collect::<Vec<_>>().join("\n");
     assert_eq!(
-        line(version(ld, "0.1 (4f2c)").unwrap()),
-        "ld: ASPIS 0.1 (4f2c)"
+        line(version(ld, "ASPIS SR β1.0").unwrap()),
+        "ld: ASPIS SR β1.0"
     );
 
     let rows = [

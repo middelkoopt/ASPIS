@@ -223,10 +223,11 @@ pub fn usage(command: &'static Command) -> Result<Vec<Line>, NoMemory> {
     Ok(page.lines)
 }
 
-/// `-version`. The caller knows which build this is.
+/// `-version`. The caller knows which build this is, by its whole name, such as
+/// `ASPIS SR β1.0`.
 pub fn version(command: &'static Command, build: &str) -> Result<Vec<Line>, NoMemory> {
     let mut page = Page::default();
-    page.text(format_args!("{}: ASPIS {build}", command.name))?;
+    page.text(format_args!("{}: {build}", command.name))?;
     Ok(page.lines)
 }
 
