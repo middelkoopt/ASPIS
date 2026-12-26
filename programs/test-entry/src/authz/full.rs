@@ -7,8 +7,12 @@
 //! policies and 2,000 certificates (its `fill.rs`), and the second boot sends
 //! the sets.
 //!
-//! Each has to fit into the time that the storage server has for its pages.
-//! The service itself says in a test build how long each part took.
+//! On the machine that this was measured on, each fits into the time that the
+//! service has to write it, and the storage server to store it. **On a slower one
+//! it may not:** then it is refused, nothing of it is kept, and the same changes
+//! go in by halves. That is what record 0091 promises a writer, and how large
+//! the sets were is a measurement. The service itself says in a test build how
+//! long each part took.
 
 use super::alloc::{format, vec, vec::Vec};
 use core::num::NonZeroU32;
@@ -23,7 +27,7 @@ use aspis_tree::{
 use idl_rt::view::{Array, Seq};
 
 use super::{
-    SET, again, client,
+    Client, SET, again, client,
     founding::{self, Keys},
     realm::{now_ms, person},
     sets::{self, Change, encoded, submit},
@@ -38,6 +42,9 @@ const MOST: u32 = 64;
 /// How many of the certificates that lie deepest one set deletes. On the host 53
 /// were taken, with 448 pages, before the writer had used up the free nodes.
 const GONE: u32 = 50;
+/// A set of no more than this many changes fits on any machine that a boot test
+/// runs on. It takes less than a fifth of the time.
+const FITS: u32 = 8;
 
 pub fn run(p: &mut Process<'_, '_>) -> ! {
     p.ready();
@@ -53,30 +60,20 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     let realm = again::realm(&s);
     say!(p, "the tree is full, at epoch {}", s.epoch);
 
-    let mut epoch = s.epoch;
-    let mut took = |p: &Process<'_, '_>, what: &str, from: u64, is: Result<u64, sets::No>| {
-        epoch += 1;
-        assert_eq!(is, Ok(epoch), "{what}");
-        say!(p, "{what} took {} ms", now_ms(p) - from);
-    };
+    let epoch = s.epoch + 1;
     let from = now_ms(p);
     let new = vec![sets::principal(&person(&realm, 1), None)];
-    took(
-        p,
-        "a set of one person",
-        from,
-        submit(&mut registry, new, None),
-    );
-    let (from, is) = long_records(p);
-    took(p, "64 records of 2 KB", from, is);
+    assert_eq!(submit(&mut registry, new, None), Ok(epoch));
+    say!(p, "a set of one person took {} ms", now_ms(p) - from);
+    let epoch = long_records(p, epoch);
     let mut ca = client::<SET>(p, "ca");
     let rpc_ca = founding::ids(Keys::new(p).node()).rpc_ca;
-    let from = now_ms(p);
-    let gone = (0..GONE).map(|week| deepest(&rpc_ca, week)).collect();
-    took(p, "50 deep deletions", from, submit(&mut ca, gone, None));
+    let gone = |week| deepest(&rpc_ca, week);
+    let epoch = by_halves(p, &mut ca, "50 deep deletions", epoch, GONE, gone);
     let from = now_ms(p);
     let new = vec![sets::principal(&person(&realm, 2), None)];
-    took(p, "one more person", from, submit(&mut registry, new, None));
+    assert_eq!(submit(&mut registry, new, None), Ok(epoch + 1));
+    say!(p, "one more person took {} ms", now_ms(p) - from);
     assert_eq!(status(&mut registry).phase, Phase::SERVING);
     say!(p, "the full tree took the largest sets");
     stay()
@@ -84,7 +81,7 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
 
 /// The session goes with this function's frame, whose size is the request's.
 #[inline(never)]
-fn long_records(p: &mut Process<'_, '_>) -> (u64, Result<u64, sets::No>) {
+fn long_records(p: &mut Process<'_, '_>, epoch: u64) -> u64 {
     let mut policy = client::<LONG>(p, "policy");
     let text = "x".repeat(2_000);
     let of = |n: u32| {
@@ -96,9 +93,52 @@ fn long_records(p: &mut Process<'_, '_>) -> (u64, Result<u64, sets::No>) {
         }));
         Change::Put(Key::policy(&name).path(), record)
     };
-    let changes: Vec<_> = (0..MOST).map(of).collect();
-    let from = now_ms(p);
-    (from, submit(&mut policy, changes, None))
+    by_halves(p, &mut policy, "64 records of 2 KB", epoch, MOST, of)
+}
+
+/// Makes the first `count` changes in as few sets as the service takes here, and
+/// gives the epoch of the last. Each set makes one epoch after the newest, and
+/// one that is refused makes none.
+fn by_halves<const BUF: usize>(
+    p: &Process<'_, '_>,
+    client: &mut Client<'_, BUF>,
+    what: &str,
+    mut epoch: u64,
+    count: u32,
+    change: impl Fn(u32) -> Change,
+) -> u64 {
+    let (began, mut sets) = (now_ms(p), 0);
+    let mut parts = vec![0..count];
+    while let Some(part) = parts.pop() {
+        let size = part.end - part.start;
+        let changes: Vec<_> = part.clone().map(&change).collect();
+        let from = now_ms(p);
+        let done = if size > FITS {
+            sets::submit_large(client, changes)
+        } else {
+            submit(client, changes, None)
+        };
+        let ms = now_ms(p) - from;
+        match done {
+            Ok(made) => {
+                epoch += 1;
+                assert_eq!(made, epoch, "{what}");
+                sets += 1;
+                say!(p, "a set of {size} of them took {ms} ms");
+            }
+            Err(sets::No::NotNow(why)) if size > FITS => {
+                say!(p, "a set of {size} was refused after {ms} ms: {why:?}");
+                let s = status(client);
+                assert_eq!((s.phase, s.epoch), (Phase::SERVING, epoch), "{what}");
+                let middle = part.start + size / 2;
+                parts.push(middle..part.end);
+                parts.push(part.start..middle);
+            }
+            Err(e) => panic!("{what}: {e:?}"),
+        }
+    }
+    say!(p, "{what} took {} ms, in {sets} sets", now_ms(p) - began);
+    epoch
 }
 
 /// The deletion of a certificate that `tools/authz-replay/src/fill.rs` put

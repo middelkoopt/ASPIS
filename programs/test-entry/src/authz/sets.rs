@@ -111,14 +111,34 @@ pub fn submit<const BUF: usize>(
     changes: Vec<Change>,
     next: Option<u64>,
 ) -> Result<u64, No> {
-    with_changes(changes, |asked, records| send(client, asked, records, next))
+    with_changes(changes, |asked, records| {
+        send(client, asked, records, next, &PERSON)
+    })
 }
+
+/// The same, but it gives back that the service or the storage server had too
+/// little time for a set of this size. The call's own runtime has tried it again
+/// by then, up to three times: `not_now` allows that, and a later try goes
+/// faster, since pages stay in memory.
+pub fn submit_large<const BUF: usize>(
+    client: &mut Client<'_, BUF>,
+    changes: Vec<Change>,
+) -> Result<u64, No> {
+    let given_back = [WaitsFor::TIME, WaitsFor::STORAGE];
+    with_changes(changes, |asked, records| {
+        send(client, asked, records, None, &given_back)
+    })
+}
+
+/// What only a person can bring, so another try is of no use.
+const PERSON: [WaitsFor; 2] = [WaitsFor::REALM, WaitsFor::NEW_KEY];
 
 fn send<const BUF: usize>(
     client: &mut Client<'_, BUF>,
     asked: &[types::Change<'_>],
     records: &[u8],
     next: Option<u64>,
+    given_back: &[WaitsFor],
 ) -> Result<u64, No> {
     let mut options = opts();
     for _ in 0..LOOKS {
@@ -141,9 +161,7 @@ fn send<const BUF: usize>(
             Some(Error::NotYours(_)) => return Err(No::NotYours),
             Some(Error::Covered(_)) => return Err(No::Covered),
             Some(Error::Moved(d)) => return Err(No::Moved(d.epoch)),
-            Some(Error::NotNow(d))
-                if [WaitsFor::REALM, WaitsFor::NEW_KEY].contains(&d.waits_for) =>
-            {
+            Some(Error::NotNow(d)) if given_back.contains(&d.waits_for) => {
                 return Err(No::NotNow(d.waits_for));
             }
             Some(Error::NotNow(_)) => {

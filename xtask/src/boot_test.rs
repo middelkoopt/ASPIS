@@ -3929,9 +3929,11 @@ const AUTHZ_POWER: Run = Run {
 /// the service's own library.
 ///
 /// **It measures.** The client says how long each set took, and the service, in
-/// lines that begin with `measured`, how long each part of a turn did. What must
-/// hold is that no set takes longer than its limits: the service would give it
-/// up. The numbers behind the service's constants come from here.
+/// lines that begin with `measured`, how long each part of a turn did. The
+/// numbers behind the service's constants come from here. A machine that is slower
+/// than the one they were measured on may have too little time for the two largest
+/// sets. That fails nothing: such a set must leave no trace, and its changes must
+/// go in by halves.
 const AUTHZ_FULL: Run = Run {
     name: "authz-full",
     images: Images::AuthzMemory,
@@ -3974,6 +3976,8 @@ const AUTHZ_FULL_SECOND: Run = Run {
     script: &[(TREE_IS_WELL, "jobs"), ("jobs of realm: ", "poweroff")],
     end: End::Off(OPERATOR),
     off_within_s: 60,
+    // It took 95 s here, and a slow machine makes more tries besides.
+    limit_s: LONGER,
     store: None,
     ..AUTHZ
 };
