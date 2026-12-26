@@ -220,6 +220,7 @@ What it says when it can't
   The directory has an entry of this name. Nothing is ever replaced.
   There is no room for more in the directory, or in the store that keeps it.
   What is stored of a directory on the path is damaged, or is too much to read.
+  The target names a variable that there isn't.
   This directory takes no such change from anybody.
   The node has as many directories or links as it can.
   The storage of a directory on the path failed.
