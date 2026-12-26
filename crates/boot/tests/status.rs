@@ -363,7 +363,11 @@ fn the_pages_have_every_entry_once() {
 #[test]
 fn no_answer_is_longer_than_a_message() {
     for m in aspis_interfaces::aspis::status::v1::META.methods {
-        assert!(!m.reply.unwrap().may_spill && !m.request.may_spill, "{}", m.name);
+        assert!(
+            !m.reply.unwrap().may_spill && !m.request.may_spill,
+            "{}",
+            m.name
+        );
     }
 }
 
