@@ -4,7 +4,7 @@
 # 0021. Entropy: no key before the generator is seeded
 
 - **Status:** Accepted
-- **Date:** 2026-11-24, updated 2026-12-24
+- **Date:** 2026-11-24, updated 2026-12-26
 
 ## Context
 
@@ -60,9 +60,9 @@ Facts this decision relies on (details and sources in the [design note](../desig
    - On a first boot the key service mints the genesis key as soon as this rule allows.
    - The genesis key is stored durably before any ID under its authority is written durably, and before enrollment. A crash between minting and storing loses only a key that nothing references, and the next boot mints again.
 6. **Creating a realm is a ceremony.**
-   - Creating a realm mints its CA root and intermediates, its federation keys, if it needs any then, and its tree-signing key. It is never an automatic step of a node's first boot.
+   - Creating a realm mints its CA root and intermediates, its tree-signing key, the key that signs its tokens, the one for login sessions, and its federation keys, if it needs any then. It is never an automatic step of a node's first boot.
    - The key service has no purpose for a federation key yet ([0086](0086-key-records-and-the-key-service.md), rule 7, proposed). One that is made after the ceremony follows rule 5 like any other key, and needs no second ceremony.
-   - It is an explicit ceremony, on a node that meets rule 5.
+   - It is an explicit ceremony, on a node that meets rule 5. [0094](0094-the-realm-ceremony-on-one-node.md), proposed, describes it.
    - The ceremony may mix in entropy from outside, for example from an HSM (hardware security module), but never credits it.
 7. **Each process gets a child generator.**
    - A process that needs randomness gets its own child DRBG, instantiated from the root with 384 bits of seed material. This is SP 800-90C's RBGC tree.
