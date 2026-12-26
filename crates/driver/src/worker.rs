@@ -42,6 +42,7 @@ use aspis_rt::thread::{Builder, Made, Tls};
 use aspis_rt::untyped::Object;
 use aspis_rt::window::Area;
 use aspis_session::manager::Configure;
+use idl_rt::error::CallError;
 use idl_rt::kernel::Slot;
 
 use crate::process::with_area;
@@ -275,6 +276,19 @@ pub fn core_of(core: u16, mut ask: impl FnMut(u16) -> Said) -> Option<u16> {
     None
 }
 
+/// What the root server's answer to a `configure` says, for [`core_of`]. Any
+/// other error ends the process.
+pub fn said(answer: Result<(), CallError<'_, Error<'_>>>) -> Said {
+    match answer {
+        Ok(()) => Said::Given,
+        Err(e) => match e.app() {
+            Some(Error::InvalidArgument(_)) => Said::Invalid,
+            Some(Error::OverShare(_)) => Said::TooMuch,
+            _ => panic!("no share for a thread: {e:?}"),
+        },
+    }
+}
+
 fn share_of(core: u16, b: Budget) -> Configure {
     Configure {
         core,
@@ -295,14 +309,7 @@ fn configure(p: &Process<'_, '_>, core: u16, context: CSlot, b: Budget) {
 /// The same for the main thread's context, the first of all. It returns the
 /// entry's core ([`core_of`]).
 fn configure_first(p: &Process<'_, '_>, core: u16, context: CSlot, b: Budget) -> u16 {
-    let ask = |core| match p.manager().configure(&context, share_of(core, b), limit()) {
-        Ok(()) => Said::Given,
-        Err(e) => match e.app() {
-            Some(Error::InvalidArgument(_)) => Said::Invalid,
-            Some(Error::OverShare(_)) => Said::TooMuch,
-            _ => panic!("no share of {b:?}: {e:?}"),
-        },
-    };
+    let ask = |core| said(p.manager().configure(&context, share_of(core, b), limit()));
     match core_of(core, ask) {
         Some(core) => core,
         None => panic!("no share of {b:?} on core {core}"),
