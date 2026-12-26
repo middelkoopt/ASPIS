@@ -63,7 +63,7 @@ pub fn keys_and_letters(seen: &str, phrase: &str) -> Result<(), String> {
     if own != want {
         return Err(format!("the window manager's keys: {own:#?}"));
     }
-    let of_held = "the second window: 6 down, 6 up, 0 lost, # repeated";
+    let of_held = "the second window: 7 down, 7 up, 0 lost, # repeated";
     let repeats = lines(seen, SCREEN).find_map(|l| numbers(l, of_held));
     match repeats.as_deref() {
         Some([n]) if *n > 0 => Ok(()),

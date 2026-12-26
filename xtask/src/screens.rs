@@ -324,7 +324,8 @@ pub fn the_letters(run: &Path, letters: u32) -> Judged {
 }
 
 /// `q` was held while the focus went from the second window to the first, and
-/// then `x` and `y` were typed there.
+/// then `x` and `y` were typed there. Shift was held too, and pressed again by
+/// nobody, so none of them is a capital.
 fn right_after([first, second]: &[String; 2]) -> bool {
     let held = second.strip_prefix(TYPED[1]).unwrap_or_default();
     held.len() > 1 && held.chars().all(|c| c == 'q') && *first == format!("{}xy", TYPED[0])
@@ -736,6 +737,7 @@ mod tests {
             ("aspenxy", "birch"),
             ("aspenxy", "birchqqx"),
             ("aspenx", "birchqqq"),
+            ("aspenXy", "birchqqq"),
         ] {
             assert!(!of(a, b), "{a} {b}");
         }

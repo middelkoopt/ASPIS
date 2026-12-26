@@ -7205,15 +7205,19 @@ const SCREEN_TYPING: Run = Run {
             "test-screen: the second window: 5 down, 5 up, 0 lost, ",
             dump!("two"),
         ),
-        // The title of the first window. `q` is held for some 4 s.
-        (IS_UP, "keys:1200 +q place:22416,8341 button:left"),
+        // The title of the first window. `q` is held for some 5 s, and Shift,
+        // which counts nowhere after the click until it is pressed again.
+        (
+            IS_UP,
+            "keys:1200 +q +shift place:22416,8341 button:left",
+        ),
         (
             "ever:test-screen: a click in the first window, on element 2",
             "",
         ),
         (
-            "ever:test-screen: the second window: 6 down, 6 up, 0 lost, ",
-            "keys:0 -q x",
+            "ever:test-screen: the second window: 7 down, 7 up, 0 lost, ",
+            "keys:0 -q x -shift",
         ),
         (
             "test-screen: the first window: 6 down, 6 up, 0 lost, 0 repeated",
@@ -7238,10 +7242,13 @@ const SCREEN_TYPING: Run = Run {
             "ever:test-screen: the first window: 9 down, 9 up, 0 lost, 0 repeated",
             "keys:0 +ctrl f12 a b c d e f g h i j k l m n o p q r s t",
         ),
-        // Of the Control key alone.
-        ("test-screen: the first window: 10 down, 10 up, ", ""),
         ("test-screen: the pad is ready", "keys:0 -ctrl"),
-        (IS_UP, "type-letters:0"),
+        // Of the Control key alone. The stand-in reads its up before the pad
+        // comes or after, since it is on another stream than F12.
+        (
+            "ever:test-screen: the first window: 10 down, 10 up, ",
+            "type-letters:0",
+        ),
         (
             "test-screen: the pad: 34 down, 34 up, 0 lost, ",
             dump!("dots"),
