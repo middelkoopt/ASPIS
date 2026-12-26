@@ -401,7 +401,7 @@ fn groups_of(e: &Entry<'_>, served: usize) -> Option<Groups> {
     let named = |(r, at, _): &&(Resource, usize, &str)| *at == served && has(*r);
     let mut named = GROUPS.iter().filter(named).peekable();
     named.peek()?;
-    Groups::named(SERVED[served].meta, named.map(|(_, _, group)| *group))
+    Groups::named(SERVED.get(served)?.meta, named.map(|(_, _, group)| *group))
 }
 
 /// The address of the session of each entry's run, or 0, for each interface.
@@ -411,7 +411,8 @@ static SESSIONS: [[AtomicU64; ENTRIES]; SERVED.len()] =
 /// The route of a session of the interface at `served`, for a run whose
 /// sessions P has made ([`Work::Issue`]).
 pub fn session(served: usize, run: Run) -> Answer {
-    match SESSIONS[served].get(run.entry).map(|s| s.load(Acquire)) {
+    let session = SESSIONS.get(served).and_then(|all| all.get(run.entry));
+    match session.map(|s| s.load(Acquire)) {
         None | Some(0) => Answer::NotYet,
         Some(address) => Answer::Given {
             address,
@@ -518,15 +519,16 @@ impl Root {
         groups: Groups,
         label: &str,
     ) -> bool {
-        let (Some(live), Some(to)) = (
-            self.lives[served].get_mut(run.entry),
-            SESSIONS[served].get(run.entry),
+        let (Some(interface), Some(live), Some(to)) = (
+            SERVED.get(served),
+            (self.lives.get_mut(served)).and_then(|all| all.get_mut(run.entry)),
+            SESSIONS.get(served).and_then(|all| all.get(run.entry)),
         ) else {
             return false;
         };
         let (core, port) = server.split();
         let Some(payer) = live.payer.or_else(|| core.open_account()) else {
-            let name = SERVED[served].meta.name;
+            let name = interface.meta.name;
             log!(ERROR, "no account for {label}'s session of {name}");
             return false;
         };
@@ -544,7 +546,7 @@ impl Root {
                 true
             }
             Err(e) => {
-                let name = SERVED[served].meta.name;
+                let name = interface.meta.name;
                 log!(ERROR, "no session of {name} for {label}: {e:?}");
                 false
             }
@@ -554,7 +556,8 @@ impl Root {
     /// Ends a run's sessions. There is nothing to do for a run that has none.
     fn end(&mut self, server: &mut Tables<'_>, run: Run) {
         for (served, sessions) in SESSIONS.iter().enumerate() {
-            let live = self.lives[served].get_mut(run.entry);
+            let lives = self.lives.get_mut(served);
+            let live = lives.and_then(|all| all.get_mut(run.entry));
             let Some(live) = live.filter(|l| l.run == run.run) else {
                 continue;
             };
