@@ -8912,11 +8912,19 @@ const NAMES_PEOPLE: Run = Run {
         "p-names: the administrator, obty: a session after ",
         "p-names: a guest gets nothing",
         "names: at most ",
+        // Its session with the root server isn't one of a person's.
+        "names run 1 answered after ",
         "trusted: of 100 calls the longest look took ",
     ],
     order: &[
-        ("the condition gate holds", "started pdp run 1"),
-        ("started pdp run 1", "started names run 1"),
+        // The policy decision point needs one that waits for a server with
+        // names, so a node has its names before anybody can check people.
+        ("the condition gate holds", "started names run 1"),
+        (
+            "trusted: has its names without a token",
+            "started tree run 1",
+        ),
+        ("started tree run 1", "started pdp run 1"),
         (
             "names: start: made the root",
             "names: /services has the servers",

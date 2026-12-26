@@ -57,6 +57,8 @@ aspis-key-sessions = { path = "../../crates/key-sessions" }
 aspis-keys = { path = "../../crates/keys" }
 # And of the authorization service.
 aspis-authz-sessions = { path = "../../crates/authz-sessions" }
+# How long the node manager's turns may be.
+aspis-node-manager = { path = "../../crates/node-manager" }
 # Whether the boot stub asks for a passphrase, from the initial image.
 aspis-unlock.workspace = true
 initfs = { workspace = true, features = ["std"] }

@@ -422,7 +422,7 @@ impl Table {
             Table::PdpProduction => test_pdp::production_clients(),
             Table::Enforce => test_pdp::enforce_clients(),
             Table::Node => test_node::clients(),
-            Table::NamesPeople | Table::NamesPeopleSlow => test_people::clients(),
+            Table::NamesPeople | Table::NamesPeopleSlow => test_people::clients().into(),
             Table::PdpSizes => test_pdp::sizes_clients(),
             Table::PdpEnds | Table::PdpLimits | Table::PdpTimes => Vec::new(),
             Table::Net => test_net::clients(),

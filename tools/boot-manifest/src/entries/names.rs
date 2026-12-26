@@ -115,7 +115,9 @@ pub fn server() -> Entry {
 /// - **It has longer than [`server`] for all it does,** since one change may
 ///   take 50 s behind another client's (`aspis_names::kept`). It answers the
 ///   root server's calls for a client's grants after that, and that it is
-///   alive after two such changes.
+///   alive after two such changes. The build that checks people gives a change
+///   35 s, so that its longest turn with the check, 47.5 s, is within the same
+///   limit (`aspis_checked_names::limits`).
 /// - A shutdown stops it before storage, by its phase. A change that is cut is
 ///   there whole or not at all.
 pub fn stored(budget_us: u32, period_us: u32) -> Entry {

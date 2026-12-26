@@ -19,10 +19,12 @@
 //! The variable [`SERVICES`] has the servers of the node that `/services`
 //! names, with commas in between.
 //!
-//! **It starts without the policy decision point,** and calls it only when
+//! **It starts without the policy decision point and the time service**
+//! (`start_without` in its entry; ADR 0073, rule 3), and calls them only when
 //! somebody shows a token or a directory changes. Clients whose grant has the
-//! role `aspis_names::server::TRUSTED_ROLE` are never kept from their names by
-//! it for longer than one such call takes.
+//! role `aspis_names::server::TRUSTED_ROLE` have their names whatever becomes of
+//! the two, and never wait for them longer than one turn may take
+//! (`aspis_checked_names::limits`).
 
 use alloc::{vec, vec::Vec};
 

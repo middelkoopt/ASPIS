@@ -1927,6 +1927,7 @@ fn the_node_managers_row() {
     let roles = std::fs::read_to_string(roles).expect("read");
     let row = format!("pub const NODE_MANAGER: u32 = {};", node::ROLE);
     assert!(roles.contains(&row));
+    assert_eq!(node::LIVENESS_MS, aspis_node_manager::serve::LIVENESS_MS);
     // It reads the log, so nothing may read its memory.
     assert!(e.never_debug);
     // Whoever it calls serves above it.
@@ -1972,6 +1973,7 @@ fn the_checked_name_services_row() {
                 let groups = allowed.groups.as_ref().expect("names its groups");
                 let groups: Vec<_> = groups.iter().map(|g| g.to_string()).collect();
                 assert!(main.contains(&format!("&str = \"{}\";", &*g.name)));
+                assert!(g.start_without, "{}", &*g.name);
                 (g.manager.to_string(), g.role, groups.join(" "))
             })
             .collect();
@@ -1986,10 +1988,12 @@ fn the_checked_name_services_row() {
         for runs in test_people::SERVICES.split(',') {
             find(&m, runs);
         }
-        // Nobody whom it calls needs a name to start: they all come before it,
-        // and none has a grant on it.
+        // The servers that check people come after it, so that a node has its
+        // names without them. None of those that it needs has a grant on it.
+        let place = |name: &str| m.entries.iter().position(|e| *e.name == *name);
         for g in e.grants.iter() {
             let called = find(&m, &g.manager);
+            assert_eq!(g.start_without, place(&g.manager) > place(&e.name));
             assert!(called.grants.iter().all(|g| *g.manager != *e.name));
             assert!(called.thread.priority >= e.thread.priority);
         }

@@ -39,10 +39,11 @@ pub const ROLE: u32 = 6;
 /// Below all that it calls, and above every client.
 const SERVES_AT: u8 = 128;
 /// In how long it must answer that it still takes calls, more than twice its
-/// longest turn. By its limits that is some 25 s: 15 s for the policy decision
-/// point in a bind, or for the same in a use and then its calls to other
-/// servers, of 3 s each.
-const LIVENESS_MS: u32 = 60_000;
+/// longest turn. By its limits that is some 18 s, for a use of a session: the
+/// policy decision point's answer, and 10 s for all its calls to other servers
+/// together (`aspis_node_manager::serve`, whose value a test compares with this
+/// one).
+pub const LIVENESS_MS: u32 = 60_000;
 /// How long it may take over the `stop` of a shutdown. It has nothing to save,
 /// and answers once the turn that it is in is over.
 const STOPS_MS: u32 = 2_000;

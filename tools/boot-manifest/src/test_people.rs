@@ -22,6 +22,10 @@
 //! storage server a row for it, from the variables here and from no kernel
 //! argument.
 //!
+//! **The name service and the server below the line start first,** and the
+//! stand-in, which the policy decision point needs, waits for that server. So
+//! no boot gets further unless the names need nobody that checks people.
+//!
 //! **It needs two cores,** as `crate::test_node`'s does. The runs that boot it
 //! are in `xtask/src/boot_test.rs`.
 
@@ -33,7 +37,7 @@ use aspis_interfaces::aspis::{
 
 use crate::{
     entries::{devices, entropy, names, pdp as decides, storage, time as dates},
-    table::{Entry, Resource, Thread, allows},
+    table::{Entry, Resource, Thread, allows, ready},
     test_entries,
     test_pdp::{TREE, client, orders, stand_in},
 };
@@ -60,8 +64,9 @@ pub const AS_PRODUCTION: (u16, u32) = (names::CORE, 100_000);
 /// The name service, with 1 ms in every period.
 ///
 /// - **Its grant on the policy decision point has the role that may say where
-///   directories are.** That service calls nobody here, so neither waits for
-///   the other.
+///   directories are.**
+/// - **It starts without that service and without the time service,** which come
+///   after it, and whose failures leave a node with its names.
 /// - It starts again by itself, and people bind anew.
 pub fn people((core, period_us): (u16, u32)) -> Entry {
     let read = allows(time::ID, time::META.major, Some(&["read"]));
@@ -79,6 +84,7 @@ pub fn people((core, period_us): (u16, u32)) -> Entry {
             Some(ROLE),
             vec![decides_and_places],
         )
+        .start_without()
         .grant(
             "time",
             dates::TIME,
@@ -86,6 +92,7 @@ pub fn people((core, period_us): (u16, u32)) -> Entry {
             None,
             vec![read],
         )
+        .start_without()
         .env("SERVICES", SERVICES)
         .env("test-node", FOUNDER)
 }
@@ -93,7 +100,7 @@ pub fn people((core, period_us): (u16, u32)) -> Entry {
 const TRUSTED: &str = "t-names";
 
 /// The people's program, and the server that needs no token.
-pub fn clients() -> Vec<(&'static str, Entry)> {
+pub fn clients() -> [(&'static str, Entry); 2] {
     let of_names = || {
         let groups = &["lookup", "list", "change"][..];
         vec![
@@ -129,12 +136,13 @@ pub fn clients() -> Vec<(&'static str, Entry)> {
             .thread(Thread::on(3).budget_us(1_400, 20_000))
             .pages(512, 1_024)
     });
-    vec![(TRUSTED, trusted), people]
+    [(TRUSTED, trusted), people]
 }
 
 /// The whole table.
 pub fn table(share: (u16, u32)) -> Vec<Entry> {
     let tree = stand_in().env("REALM", "founded");
+    let [(_, trusted), (_, of_people)] = clients();
     let mut all = vec![
         entropy::entropy(),
         devices::device_manager(),
@@ -147,11 +155,12 @@ pub fn table(share: (u16, u32)) -> Vec<Entry> {
     all.extend([
         devices::virtio_blk(devices::VIRTIO_BLK, role::BLK).critical(),
         storage::drawing(store),
-        dates::time(),
-        tree.fewest_cores(2),
-        decides::pdp(TREE, TREE).fewest_cores(2),
         people(share),
+        trusted,
+        dates::time(),
+        tree.fewest_cores(2).waits_for(ready(TRUSTED)),
+        decides::pdp(TREE, TREE).fewest_cores(2),
+        of_people,
     ]);
-    all.extend(clients().into_iter().map(|(_, e)| e));
     all
 }

@@ -1793,6 +1793,7 @@ dependencies = [
  "aspis-names",
  "aspis-net",
  "aspis-network-server",
+ "aspis-node-manager",
  "aspis-object-id",
  "aspis-rpc-trial",
  "aspis-spawn",
