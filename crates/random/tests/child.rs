@@ -57,6 +57,27 @@ fn a_seed_lasts() {
     w.check();
 }
 
+/// The service starts again while nobody asks it for anything. Its counts are
+/// gone, so the state is of no use, and the next block gets a seed of the new
+/// run.
+#[test]
+fn a_service_that_starts_again_gives_the_next_seed() {
+    let w = World::new();
+    w.c.open();
+    let mut r = w.random(&Kept::new(&w));
+    let mut out = [0; 64];
+    for _ in 0..3 {
+        assert_eq!(r.fill(&mut out, Some(w.node.now() + 5_000)), Ok(()));
+        w.starts_again();
+        w.c.asked.take();
+        assert_eq!(r.fill(&mut out, Some(w.node.now() + 5_000)), Ok(()));
+        assert_ne!(out, [0; 64]);
+        assert_eq!(w.c.count(Asked::Child), 1);
+    }
+    drop(r);
+    w.check();
+}
+
 /// A reseed of the service takes a new seed before the next block.
 #[test]
 fn a_reseed_takes_a_new_seed() {

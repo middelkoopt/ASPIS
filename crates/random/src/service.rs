@@ -357,8 +357,13 @@ impl<'a, K: Kernel, P: Page> Service<'a, K, P> {
     /// is done.
     pub fn watch_points(&mut self, by: u64) -> Result<(), Error> {
         self.settle();
-        if self.watched.is_some() {
-            return Ok(());
+        if let Some(watched) = &self.watched {
+            if self.link.caller.kernel.count(watched.restore).is_some() {
+                return Ok(());
+            }
+            // The eventcount is gone, and so is the run of the service that had
+            // it, with its sessions. No request has met that yet.
+            self.link.end();
         }
         let watched = self.link.ask(by, |client, opts| {
             let request = methods::watch_points::Request {
