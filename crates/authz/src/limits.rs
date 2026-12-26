@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The bounds of the service: room, pages and time. They are this version's
-//! and not a part of any format. All are Claude's defaults (record 0091, not
-//! written yet).
+//! and not a part of any format (ADR 0091, rules 9 and 12, Proposed).
 
 use aspis_interfaces::aspis::authz::v1::types::Role;
 use aspis_tree::Node;

@@ -3728,8 +3728,8 @@ const REALM_IS_WELL: &str = "realm: the realm is as it should be";
 /// so still when the storage server has started again, and takes the next set.
 ///
 /// **The signature itself isn't compared.** The service stores the body and not
-/// the signature, and has it signed anew at each start (choice E 7 of C30a's
-/// notes). ML-DSA and RSA-PSS as ASPIS uses them draw random numbers, so its
+/// the signature, and has it signed anew at each start (ADR 0091, rule 3,
+/// Proposed). ML-DSA and RSA-PSS as ASPIS uses them draw random numbers, so its
 /// octets differ each time.
 const AUTHZ_AGAIN: Run = Run {
     name: "authz-again",

@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! A program's own copy of the realm's authorization tree (ADR 0016, ADR
-//! 0084), for whoever decides from it. C30a builds it. What no accepted
-//! record says yet is for record 0091, which isn't written; the choices are
-//! Claude's defaults.
+//! 0084, and ADR 0091, rule 11, which is Proposed), for whoever decides from
+//! it. C30a builds it.
 //!
 //! - [`Roots`] knows whom to trust and which signed root is the newest, and
 //!   how long ago that was confirmed.

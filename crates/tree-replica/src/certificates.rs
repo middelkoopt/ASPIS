@@ -9,11 +9,11 @@
 //! [`Roots`] trusts:
 //!
 //! 1. the CA's certificate, under the root's object ID, which is the realm's
-//!    (default 17 of C30a's notes);
+//!    (ADR 0091, rule 5, Proposed);
 //! 2. the leaf, under the CA's object ID, which the first record names;
 //! 3. the leaf's principal, if the certificate names one. If its branch is
 //!    revoked, so is the leaf. If it isn't there or isn't active, the leaf isn't
-//!    listed (default 28).
+//!    listed.
 //!
 //! **An answer stands for as long as the realm lets a node go without a
 //! confirmation** ([`Status::stands_until`]). After that a connection that

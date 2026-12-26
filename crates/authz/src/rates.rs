@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! How often each writer may send a set, and how much in it. It is kept in
-//! memory alone, so a start forgets it. The numbers are Claude's defaults (13
-//! and 97 of C30a's notes).
+//! memory alone, so a start forgets it (ADR 0091, rule 12, Proposed).
 
 use aspis_interfaces::aspis::authz::v1::types::Change;
 use idl_rt::view::Seq;

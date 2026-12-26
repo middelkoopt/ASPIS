@@ -3,8 +3,7 @@
 
 //! The authorization service, but for its threads, its messages and its
 //! files: the only writer of the realm's authorization tree (ADR 0016, ADR
-//! 0084). C30a builds it. What no accepted record says yet is for record
-//! 0091, which isn't written; the choices are Claude's defaults.
+//! 0084, and ADR 0091, which is Proposed). C30a builds it.
 //!
 //! What it does is [`Authz`], which is one thread's. Its program calls it for
 //! each message and whenever a wait ends:
