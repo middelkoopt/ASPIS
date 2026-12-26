@@ -34,7 +34,7 @@ use aspis_interfaces::aspis::people::v1::{
     MINOR,
     types::{self, u1::Date},
 };
-use aspis_object_id::ObjectId;
+use aspis_object_id::{ObjectId, well_known};
 use aspis_seal::SealCost;
 use idl_rt::{
     view::{Array, Seq, Unknown},
@@ -59,6 +59,14 @@ pub const FIRST_PERSON: usize = FIRST_UNKNOWN + UNKNOWN;
 pub const SLOTS: usize = FIRST_PERSON + PEOPLE;
 /// The object's length, in octets.
 pub const OBJECT: usize = SLOTS * SLOT;
+
+/// The role of the provider's grant on storage: the number of its object's
+/// manager, by which the storage server knows whose an object is. It is that of
+/// `aspis.login` among the well-known object IDs, as other servers have the
+/// number of an interface of theirs. **The ceremony's grant has it too,** since
+/// it makes the object (C35), and the provider couldn't open one of another
+/// manager.
+pub const MANAGER: u32 = well_known::LOGIN as u32;
 
 /// The octets of the length.
 const HEAD: usize = 4;
