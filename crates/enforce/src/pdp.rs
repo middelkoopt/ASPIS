@@ -127,4 +127,16 @@ pub trait Things {
     fn changed(&mut self) -> Option<ObjectId> {
         None
     }
+
+    /// Somebody's request on a session goes on, right after this: `subject` is
+    /// the person that the session's tokens named, or the program if they named
+    /// nobody. None for a session without tokens
+    /// ([`Config::trusted`](crate::Config::trusted)).
+    ///
+    /// It is for a manager whose log says who did something, which keeps it
+    /// until the next. **It decides nothing:** whoever comes this far may do
+    /// what the request says.
+    fn uses(&mut self, subject: Option<&ObjectId>) {
+        let _ = subject;
+    }
 }

@@ -1201,6 +1201,64 @@ fn put(
     answer
 }
 
+impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
+    /// Whether the next request on this session goes on
+    /// ([`Authorizer::goes_on`]).
+    fn may_go_on(&mut self, id: SessionId, session: &Session) -> GoesOn {
+        // The minter's sessions are its spawner's, and no bind gives one.
+        if session.of == Of::Minter || self.trusted.contains(&id) {
+            return GoesOn::Yes;
+        }
+        let Some(i) = self.row(id) else {
+            return GoesOn::Over(SessionEnd::UNKNOWN);
+        };
+        let started = self.node.now();
+        if self.rows[i].number.is_none() {
+            // The first use of a session that a method made.
+            let meta = match session.of {
+                Of::Served(place) => self.served.get(usize::from(place)).map(|s| s.meta),
+                Of::Minter => None,
+            };
+            let (Object::Id(object), Some(meta)) = (session.object, meta) else {
+                return GoesOn::Over(SessionEnd::REVOKED);
+            };
+            let row = &mut self.rows[i];
+            row.number = Some(session.number);
+            row.what = Some(What {
+                object: ObjectId::from_octets(object),
+                meta,
+                granted: session.granted,
+            });
+            row.mark(started);
+        }
+        if self.rows[i].number != Some(session.number) {
+            return GoesOn::Over(SessionEnd::UNKNOWN);
+        }
+        if session.remote {
+            return GoesOn::Over(SessionEnd::REVOKED);
+        }
+        for _ in 0..CALLS {
+            let now = self.node.now();
+            self.listen(now);
+            self.time(now);
+            if let Some((why, _)) = self.rows[i].over {
+                return GoesOn::Over(why);
+            }
+            if self.is_heard() && self.rows[i].is_clear(self.tree_number, now) {
+                return GoesOn::Yes;
+            }
+            if let Some((wait, _)) = self.wait(now) {
+                return GoesOn::NotNow(wait.max(SHORTEST_WAIT));
+            }
+            if now >= self.after(started, USE) {
+                break;
+            }
+            self.advance(Some(i));
+        }
+        GoesOn::NotNow(SHORTEST_WAIT)
+    }
+}
+
 impl<N: Node, P: Pdp, T: Things> Authorizer for Enforcer<N, P, T> {
     fn authorize<C>(
         &mut self,
@@ -1301,57 +1359,14 @@ impl<N: Node, P: Pdp, T: Things> Authorizer for Enforcer<N, P, T> {
     }
 
     fn goes_on(&mut self, id: SessionId, session: &Session) -> GoesOn {
-        // The minter's sessions are its spawner's, and no bind gives one.
-        if session.of == Of::Minter || self.trusted.contains(&id) {
-            return GoesOn::Yes;
+        let said = self.may_go_on(id, session);
+        if said == GoesOn::Yes {
+            let login = self.row(id).map(|i| self.rows[i].login);
+            let login = login.and_then(|login| self.logins.get(&login));
+            let subject = login.map(Login::subject);
+            self.things.uses(subject.as_ref());
         }
-        let Some(i) = self.row(id) else {
-            return GoesOn::Over(SessionEnd::UNKNOWN);
-        };
-        let started = self.node.now();
-        if self.rows[i].number.is_none() {
-            // The first use of a session that a method made.
-            let meta = match session.of {
-                Of::Served(place) => self.served.get(usize::from(place)).map(|s| s.meta),
-                Of::Minter => None,
-            };
-            let (Object::Id(object), Some(meta)) = (session.object, meta) else {
-                return GoesOn::Over(SessionEnd::REVOKED);
-            };
-            let row = &mut self.rows[i];
-            row.number = Some(session.number);
-            row.what = Some(What {
-                object: ObjectId::from_octets(object),
-                meta,
-                granted: session.granted,
-            });
-            row.mark(started);
-        }
-        if self.rows[i].number != Some(session.number) {
-            return GoesOn::Over(SessionEnd::UNKNOWN);
-        }
-        if session.remote {
-            return GoesOn::Over(SessionEnd::REVOKED);
-        }
-        for _ in 0..CALLS {
-            let now = self.node.now();
-            self.listen(now);
-            self.time(now);
-            if let Some((why, _)) = self.rows[i].over {
-                return GoesOn::Over(why);
-            }
-            if self.is_heard() && self.rows[i].is_clear(self.tree_number, now) {
-                return GoesOn::Yes;
-            }
-            if let Some((wait, _)) = self.wait(now) {
-                return GoesOn::NotNow(wait.max(SHORTEST_WAIT));
-            }
-            if now >= self.after(started, USE) {
-                break;
-            }
-            self.advance(Some(i));
-        }
-        GoesOn::NotNow(SHORTEST_WAIT)
+        said
     }
 
     fn renew<C>(

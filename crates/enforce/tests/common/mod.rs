@@ -351,6 +351,8 @@ pub struct Town {
     /// How often it did.
     pub garbled: u64,
     pub calls: Vec<&'static str>,
+    /// Who used a session, each time that somebody did.
+    pub used: Vec<Option<ObjectId>>,
     pub told: Vec<Told>,
     pub scopes: Vec<Vec<String>>,
 
@@ -420,6 +422,7 @@ impl Town {
             says: VecDeque::new(),
             garbled: 0,
             calls: Vec::new(),
+            used: Vec::new(),
             told: Vec::new(),
             scopes: Vec::new(),
             epoch: 5,
@@ -889,6 +892,10 @@ impl Things for Eyes {
 
     fn changed(&mut self) -> Option<ObjectId> {
         self.0.borrow_mut().changed.pop_front()
+    }
+
+    fn uses(&mut self, subject: Option<&ObjectId>) {
+        self.0.borrow_mut().used.push(subject.copied());
     }
 }
 

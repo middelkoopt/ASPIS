@@ -153,6 +153,39 @@ fn a_grant_and_its_tokens() {
     assert_eq!(desk.bind(&ask(5)), refused);
 }
 
+/// The manager hears whose request goes on, and of none that doesn't.
+#[test]
+fn a_manager_hears_who_uses_it() {
+    let (town, mut desk) = desk();
+    let used = || std::mem::take(&mut town.borrow_mut().used);
+    let by = |person| Ask {
+        person,
+        ..Ask::new(ANN, file(1))
+    };
+    let ann = desk.bind(&by(Some(ANN))).unwrap();
+    let bob = desk.bind(&by(Some(BOB))).unwrap();
+    let below = Ask {
+        grant: 4,
+        ..by(None)
+    };
+    let below = desk.bind_with(&below, None).unwrap();
+    // A bind isn't a request.
+    assert_eq!(used(), []);
+    for open in [&ann, &bob, &below, &ann] {
+        assert_eq!(desk.call(open), GoesOn::Yes);
+    }
+    let who = [Some(ANN), Some(BOB), None, Some(ANN)];
+    assert_eq!(used(), who.map(|n| n.map(person)));
+    // A session that a method made is for the same person.
+    let made = desk.issue(&bob, Object::Id(file(1).octets())).unwrap();
+    assert_eq!(desk.call(&made), GoesOn::Yes);
+    assert_eq!(used(), [Some(person(BOB))]);
+    town.borrow_mut()
+        .tree(|t| t.revoke(principal(&person(ANN)), false));
+    assert_eq!(desk.call(&ann), REVOKED);
+    assert_eq!(used(), []);
+}
+
 /// Each thing that a proof is for, and the key that it is made with.
 #[test]
 fn a_proof_is_for_this_bind() {
