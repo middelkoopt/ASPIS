@@ -9,11 +9,14 @@ mod common;
 
 use std::{cell::RefCell, rc::Rc};
 
-use aspis_call::{authorize::GoesOn, session::Object};
+use aspis_call::{
+    authorize::{Authorizer as _, GoesOn},
+    session::Object,
+};
 use aspis_enforce::{Away, Bounds, limits, principal};
 use common::{
-    ANN, Ask, BOB, CARL, Desk, EDITOR, FRIENDS, HZ, Mood, NEXT_TOKEN_KEY, SHELL, STAFF, Thing,
-    Town, directory, file, id, many, path, person,
+    ANN, Ask, BOB, CARL, Desk, EDITOR, FRIENDS, HZ, Mood, NEXT_TOKEN_KEY, SHELL, STAFF, Said,
+    Thing, Town, directory, file, id, many, path, person,
 };
 use idl_rt::rpc::v1::types::SessionEnd;
 
@@ -406,6 +409,91 @@ fn a_question_in_batches() {
     town.borrow_mut().batch = 64;
     town.borrow_mut().garbles = true;
     assert_eq!(desk.bind(&ask), refused);
+}
+
+/// The batches of one question may be answered differently. The session has the
+/// earliest end, rests on the oldest tree, and the first no is what is told.
+#[test]
+fn batches_that_differ() {
+    let (town, mut desk) = desk();
+    let ask = Ask {
+        meta: many(),
+        ..Ask::new(ANN, file(1))
+    };
+    let says = |all: [Said; 3]| town.borrow_mut().says = all.into();
+    let date = town.borrow().seconds();
+    says([300, 100, 200].map(|after| Said {
+        expires: Some(date + after),
+        ..Said::default()
+    }));
+    let ann = desk.bind(&ask).unwrap();
+    desk.idle(99);
+    calls(&town);
+    desk.idle(1);
+    let batches = |town| calls(town).iter().filter(|c| **c == "evaluations").count();
+    assert_eq!(batches(&town), 3);
+    assert_eq!(desk.call(&ann), GoesOn::Yes);
+
+    // Ann's right changes when the first batch was answered already.
+    let changes = Some(town.borrow().rights[0].path);
+    let none = Said::default();
+    let second = Said { changes, ..none };
+    says([none, second, none]);
+    let ann = desk.bind(&ask).unwrap();
+    assert_eq!(batches(&town), 3);
+    assert_eq!(desk.call(&ann), GoesOn::Yes);
+    // The first session is asked about because of that too.
+    assert_eq!(batches(&town), 3);
+
+    // She may not know of it, and may not write either.
+    let no = |denies| Said {
+        denies: Some(denies),
+        ..none
+    };
+    says([no(0), no(3), none]);
+    assert_eq!(desk.bind(&ask).unwrap_err(), "no_such_object");
+    says([no(1), no(3), none]);
+    assert_eq!(desk.bind(&ask).unwrap_err(), "bind_refused");
+}
+
+/// A yes from an older tree than the manager knows is none, and neither is one
+/// about another object.
+#[test]
+fn a_yes_that_does_not_count() {
+    let (town, mut desk) = desk();
+    let ann = Ask::new(ANN, file(1));
+    town.borrow_mut().says.push_back(Said {
+        epoch: Some(4),
+        ..Said::default()
+    });
+    assert_eq!(desk.bind(&ann).unwrap_err(), "overloaded");
+    desk.idle(1);
+    town.borrow_mut().now += HZ;
+    assert!(desk.bind(&ann).is_ok());
+    // The manager shows Bob's file as another one, which Ann may read.
+    town.borrow_mut().shows = Some(file(1));
+    town.borrow_mut().things.insert(file(9), Thing::default());
+    let other = Ask::new(ANN, file(9));
+    assert_eq!(desk.bind(&other).unwrap_err(), "no_such_object");
+}
+
+/// A method makes a session on one that is over already, before the server was
+/// told of that.
+#[test]
+fn a_session_on_one_that_is_over() {
+    let (town, mut desk) = desk();
+    let all = [(); 2].map(|()| desk.bind(&Ask::new(ANN, file(1))).unwrap());
+    town.borrow_mut()
+        .tree(|t| t.revoke(principal(&person(ANN)), false));
+    let mut told = None;
+    while told.is_none() {
+        let now = town.borrow().now;
+        told = desk.guard.tend(now);
+    }
+    let (first, _) = told.unwrap();
+    let other = all.iter().find(|s| s.id != first).unwrap();
+    let made = desk.issue(other, Object::Id(file(1).octets())).unwrap();
+    assert_eq!(desk.call(&made), REVOKED);
 }
 
 // ---- The tree --------------------------------------------------------------

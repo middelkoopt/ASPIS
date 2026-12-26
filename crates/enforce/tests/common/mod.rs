@@ -291,6 +291,19 @@ pub struct Told {
     pub writes: bool,
 }
 
+/// What is different about the answer to one batch.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Said {
+    /// It is from this epoch.
+    pub epoch: Option<u64>,
+    /// The right ends at this date.
+    pub expires: Option<u64>,
+    /// The question with this place is denied.
+    pub denies: Option<usize>,
+    /// Another tree comes just before it, in which this path changed.
+    pub changes: Option<TreeKey>,
+}
+
 /// How the policy decision point does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mood {
@@ -333,6 +346,8 @@ pub struct Town {
     pub garbles: bool,
     /// It answers all but questions about what somebody may do.
     pub undecided: Option<Away>,
+    /// What it says to the next batches, one after another.
+    pub says: VecDeque<Said>,
     /// How often it did.
     pub garbled: u64,
     pub calls: Vec<&'static str>,
@@ -359,6 +374,8 @@ pub struct Town {
 
     /// The server's own.
     pub things: BTreeMap<ObjectId, Thing>,
+    /// It shows each as this one.
+    pub shows: Option<ObjectId>,
     pub changed: VecDeque<ObjectId>,
 }
 
@@ -396,6 +413,7 @@ impl Town {
             batch: usize::MAX,
             garbles: false,
             undecided: None,
+            says: VecDeque::new(),
             garbled: 0,
             calls: Vec::new(),
             told: Vec::new(),
@@ -414,6 +432,7 @@ impl Town {
             members: Vec::new(),
             places: BTreeMap::new(),
             things: BTreeMap::new(),
+            shows: None,
             changed: VecDeque::new(),
         };
         let all = [ANN, BOB, CARL, SHELL, EDITOR, THIS_NODE];
@@ -623,6 +642,10 @@ impl Town {
         if let Some(away) = self.undecided {
             return Err(away);
         }
+        let said = self.says.pop_front().unwrap_or_default();
+        if let Some(path) = said.changes {
+            self.tree(|t| t.put(path));
+        }
         let asked = request::evaluations(text).expect("the request can be read");
         assert_eq!(asked.semantic, Semantic::DenyOnFirstDeny);
         if asked.questions.len() > self.batch {
@@ -660,6 +683,7 @@ impl Town {
             if i > 0 {
                 out.push(',');
             }
+            let yes = yes.filter(|_| said.denies != Some(i));
             let Some(basis) = yes else {
                 out.push_str("{\"decision\":false}");
                 is_whole = false;
@@ -676,15 +700,16 @@ impl Town {
                     .collect::<Vec<_>>()
                     .join(",")
             };
-            let expires = basis
+            let expires = said
                 .expires
+                .or(basis.expires)
                 .map_or(String::new(), |e| format!(",\"expires\":\"{e}\""));
             out.push_str(&format!(
                 "{{\"decision\":true,\"context\":{{\"aspis\":{{\"policies\":[{}],\"depends\":[{}],\
                  \"epoch\":\"{}\"{expires}}}}}}}",
                 list(true),
                 list(false),
-                self.epoch,
+                said.epoch.unwrap_or(self.epoch),
             ));
             all.extend(basis.paths);
         }
@@ -830,12 +855,13 @@ impl Things for Eyes {
     fn show(&mut self, object: &ObjectId, see: &mut dyn FnMut(&dyn Resource)) -> bool {
         let thing = self.0.borrow().things.get(object).copied();
         let Some(thing) = thing else { return false };
+        let shows = self.0.borrow().shows;
         let parent = |id| Entity {
             kind: "org.example.directory",
             id,
         };
         see(&Shown {
-            id: *object,
+            id: shows.unwrap_or(*object),
             thing,
             parents: thing.parent.into_iter().map(parent).collect(),
         });
