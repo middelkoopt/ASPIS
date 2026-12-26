@@ -140,6 +140,36 @@ fn the_focus_brings_only_what_is_wholly_covered_to_the_front() {
     assert!(windows.is_seen(n[1]) && !windows.is_clear(n[1]));
 }
 
+/// A window that ends up wholly under others loses the focus to the topmost
+/// one, however that came about.
+#[test]
+fn what_is_wholly_covered_has_no_focus() {
+    // The third lies in the first one's column, lower down.
+    let (mut windows, n) = with(3);
+    windows.push(n[2]);
+    assert!(!windows.is_seen(n[2]));
+    assert_eq!(focus(&windows), Some(n[1]));
+    // The second one is still seen behind the others, and keeps it.
+    windows.push(n[1]);
+    assert_eq!(focus(&windows), Some(n[1]));
+    // Made small, and moved under another one.
+    let (mut windows, n) = with(2);
+    windows.go_to(n[0]);
+    windows.begin(n[0], Change::Size);
+    windows.go(-10_000, -10_000);
+    windows.end(true);
+    assert_eq!(focus(&windows), Some(n[0]));
+    windows.begin(n[0], Change::Move);
+    windows.go(LARGE + 10, 50);
+    windows.end(true);
+    assert!(!windows.is_seen(n[0]));
+    assert_eq!(focus(&windows), Some(n[1]));
+    // It comes back with the focus.
+    windows.go_on(false);
+    assert_eq!(focus(&windows), Some(n[0]));
+    assert!(windows.is_seen(n[0]));
+}
+
 #[test]
 fn one_window_fills_the_room_and_goes_back() {
     let (mut windows, n) = with(2);
@@ -209,7 +239,8 @@ fn check(windows: &Windows, (wide, high): (i32, i32), what: &str) {
     let any = windows.shown().next().is_some();
     assert_eq!(windows.focus().is_some(), any, "{what}");
     if let Some(w) = windows.focus() {
-        assert!(!w.is_hidden(), "{what}");
+        // Or somebody would type into the dark.
+        assert!(windows.is_seen(w.number), "{what}: {w:?} is covered");
     }
     assert!(windows.iter().count() <= WINDOWS);
 }
@@ -232,6 +263,7 @@ fn no_run_brings_a_window_outside() {
             let all: Vec<u32> = windows.iter().map(|w| w.number).collect();
             let one = if all.is_empty() { 7 } else { *r.pick(&all) };
             let by = |r: &mut Rng| r.below(4001) as i32 - 2000;
+            let had = focus(&windows);
             let what = match r.below(16) {
                 0..=2 => match windows.open(Holds::Pad(step)) {
                     Some(_) => "open",
@@ -299,13 +331,12 @@ fn no_run_brings_a_window_outside() {
             };
             reached.add(what);
             check(&windows, size, what);
-            if let Some(w) = windows.focus() {
-                let is = if windows.is_seen(w.number) {
-                    "seen"
-                } else {
-                    "covered"
-                };
-                reached.add(is);
+            if let Some(had) = had
+                && windows.focus().is_some_and(|w| w.number != had)
+                && windows.get(had).is_some_and(|w| !w.is_hidden())
+                && !windows.is_seen(had)
+            {
+                reached.add(format!("covered by {what}"));
             }
         }
         // The slow way agrees, on a screen that is small enough for it.
@@ -333,8 +364,8 @@ fn no_run_brings_a_window_outside() {
             "end",
             "resize",
             "close all",
-            "seen",
-            "covered",
+            "covered by push",
+            "covered by resize",
             "looked at each pixel",
         ],
     );

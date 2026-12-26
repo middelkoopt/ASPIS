@@ -8,6 +8,9 @@
 //! - **One of those that are shown has the focus,** if there is any. It changes
 //!   by a key, a command or a click, and never because the pointer is
 //!   somewhere.
+//! - **Something of the window with the focus can always be seen,** or somebody
+//!   would type into the dark. If it ends up wholly under others, the topmost
+//!   window gets the focus.
 //! - **A pair of colors goes to each new window in turn,** whatever it is, and
 //!   a window keeps it. One that was closed doesn't bring its pair back sooner.
 //!
@@ -333,10 +336,16 @@ impl Windows {
         self.made = 0;
     }
 
-    /// This one can't have the focus any more, so the topmost one gets it.
+    /// This one can't have the focus any more.
     fn lose(&mut self, number: u32) {
         self.hollow = self.hollow.filter(|h| h.window != number);
-        if self.focus == Some(number) {
+        self.heed();
+    }
+
+    /// If nothing can be seen of the window with the focus, the topmost one gets
+    /// it. So this follows whatever covers or takes away a window.
+    fn heed(&mut self) {
+        if self.focus.is_some_and(|number| !self.is_seen(number)) {
             let top = self.shown().next_back().map(|w| w.number);
             self.focus = top;
         }
@@ -357,8 +366,8 @@ impl Windows {
     pub fn show(&mut self, number: u32) {
         if let Some(window) = self.get_mut(number) {
             window.hidden = None;
-            self.pop(number);
             self.focus = Some(number);
+            self.pop(number);
         }
     }
 
@@ -384,15 +393,18 @@ impl Windows {
         {
             rest.rotate_left(1);
         }
+        self.heed();
     }
 
-    /// Puts it behind them. It keeps the focus.
+    /// Puts it behind them. It keeps the focus if something of it can still be
+    /// seen.
     pub fn push(&mut self, number: u32) {
         if let Some(at) = self.all.iter().position(|w| w.number == number)
             && let Some(rest) = self.all.get_mut(..=at)
         {
             rest.rotate_right(1);
         }
+        self.heed();
     }
 
     /// Gives the focus to a window that is shown. One that nothing can be seen
@@ -436,6 +448,7 @@ impl Windows {
             if let (Some(area), Some(window)) = (area, self.get_mut(number)) {
                 window.area = area;
             }
+            self.heed();
         }
     }
 
@@ -480,6 +493,7 @@ impl Windows {
         {
             window.area = hollow.area;
             window.before = None;
+            self.heed();
         }
     }
 
@@ -497,5 +511,6 @@ impl Windows {
                 window.area = if window.is_full() { full } else { area };
             }
         }
+        self.heed();
     }
 }
