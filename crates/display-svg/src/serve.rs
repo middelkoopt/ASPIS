@@ -23,15 +23,16 @@
 //! # Whose account
 //!
 //! All sessions of surfaces are the window manager's to pay for, whoever holds
-//! them. So a client could spend what the window manager needs. [`LIMITS`] has
+//! them. So a client could spend what the window manager needs. [`limits`] has
 //! room for every surface with all the badges and streams that its session may
 //! have, and for the window manager beside them. No method of `aspis.surface`
 //! takes a place among the answers that are kept.
 //!
-//! **That holds while the window manager's grant is the only one.** The
-//! runtime has one maximum for every account. With another grant, that client
-//! could take as much from what all share. Then there have to be slots for
-//! both.
+//! **Each driver of an input device has a grant too.** The runtime has one
+//! maximum for every account, so a driver could take as much as the window
+//! manager from what all share. So [`limits`] counts the drivers, and there is
+//! room for each at that maximum beside everything else. That is 203 slots for
+//! each, which cost nothing but their places in the program's table.
 
 use aspis_call::{
     authorize::{Authorizer, Objects},
@@ -90,9 +91,13 @@ const SESSIONS: u8 = MADE as u8 + 2;
 /// Capabilities that answers hold, until the window manager has them.
 const HELD: u8 = 4;
 
-/// The server's limits (module docs), for the window manager's grant and one
-/// account for the root server.
-pub const LIMITS: Limits = {
+/// Cells of answers that one account may have, and those that are kept for it.
+const CELLS: u8 = 16;
+const OWN_CELLS: u8 = 4;
+
+/// The server's limits (module docs), for the window manager's grant, one for
+/// each of so many input devices' drivers, and one account for the root server.
+pub const fn limits(inputs: u8) -> Limits {
     let badges = Bound {
         floor: 2,
         max: SESSIONS * BADGES,
@@ -106,22 +111,25 @@ pub const LIMITS: Limits = {
         max: SESSIONS * STREAMS,
     };
     let whole = badges.max as u16 + held.max as u16 + streams.max as u16;
-    let floors = (badges.floor + held.floor + streams.floor) as u16;
+    let floors = floors(badges, held, streams);
     let runtime = 16;
+    let grants = 1 + inputs;
     Limits {
-        // The window manager may have its whole, and the root server's account
+        // Whoever has a grant may have its whole, and the root server's account
         // as many badges as its one session.
-        slots: runtime + 1 + whole + floors + BADGES as u16,
+        slots: runtime + grants as u16 * (1 + whole) + floors + BADGES as u16,
         runtime_slots: runtime,
-        grants: 1,
+        grants,
         issued: 1,
         badges,
         held,
         streams,
         cells: Table {
-            total: 24,
-            floor: 4,
-            max: 16,
+            // The same for the cells, and what is kept for the root server and
+            // the server itself.
+            total: grants as u16 * CELLS as u16 + 2 * OWN_CELLS as u16,
+            floor: OWN_CELLS,
+            max: CELLS,
         },
         marks: Table {
             total: 0,
@@ -136,7 +144,36 @@ pub const LIMITS: Limits = {
         spare_replies: 0,
         expiry_per_message: 4,
     }
-};
+}
+
+const fn floors(badges: Bound, held: Bound, streams: Bound) -> u16 {
+    badges.floor as u16 + held.floor as u16 + streams.floor as u16
+}
+
+/// How many badges and streams there can be at one time under such limits: the
+/// lengths of the runtime's tables (`aspis_call::limits::Tables::for_limits`,
+/// which a constant can't use).
+pub const fn rows(l: &Limits) -> (usize, usize) {
+    let accounts = 1 + l.grants as usize + l.issued as usize;
+    let floors = floors(l.badges, l.held, l.streams) as usize;
+    // The server's own account is within its own slots.
+    let kept = l.runtime_slots as usize + l.grants as usize + (accounts - 1) * floors;
+    let shared = l.slots as usize - kept;
+    (
+        least(
+            accounts * l.badges.max as usize,
+            accounts * l.badges.floor as usize + shared,
+        ),
+        least(
+            accounts * l.streams.max as usize,
+            accounts * l.streams.floor as usize + shared,
+        ),
+    )
+}
+
+const fn least(a: usize, b: usize) -> usize {
+    if a < b { a } else { b }
+}
 
 /// What the program does for the interfaces. Its copies are `C`.
 pub trait Around<C> {

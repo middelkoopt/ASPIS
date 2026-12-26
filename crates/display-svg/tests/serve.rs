@@ -13,18 +13,21 @@ mod common;
 use std::{cell::RefCell, rc::Rc};
 
 use aspis_call::{
-    authorize::Bootstrap,
-    limits::{Bound, Limits, Timing},
-    stream::{EndReason, StreamEntry},
+    authorize::{Bootstrap, Objects},
+    limits::{Bound, Limits, Served as Serves, Tables, Timing},
+    server::{Host, Service},
+    stream::{BatchWriter, EndReason, StreamEntry},
+    streams::{Pulled as Filled, Source},
 };
 use aspis_display_svg::{
     Bell, Cursor, Desk, Key, Kind, MANAGER, Mode, Size, Studio, Turn,
     limits::{BATCH, MADE, SURFACES},
-    serve::{Around, LIMITS, SERVED, Screen},
+    serve::{Around, SERVED, Screen, limits, rows},
     testing::{Flat, Op, batch},
 };
 use aspis_interfaces::aspis::{
     bind::grants::v1::{self as grants, methods as minting},
+    input::source::v1::{self as source, errors as wrong, methods as input},
     screen::v1::{self as screen, methods as managing, types as screens},
     surface::v1::{self as surface, methods, types as surfaces},
 };
@@ -40,7 +43,7 @@ use aspis_startup_block::SelfRecord;
 use common::{F12, PATIENCE, Pictures, Told, key, on_screen, on_surface, rect, shows};
 use idl_rt::{
     cap::Rights,
-    channel::{CallOptions, CapOps, Deadline},
+    channel::{CallOptions, CapOps, Ctx, Deadline, Fail, Request, Responder},
     error::{CallError, LocalError, Outcome},
     view::{Bytes, Unknown},
 };
@@ -71,12 +74,12 @@ struct Process {
 impl Process {
     fn new(node: &Node, prefix: Prefix) -> Process {
         let k = node.process();
-        // As a spawner gives them: 128 are its own, and with a table of 512
-        // the rest are free.
+        // As a spawner gives them: 128 are its own, and all of
+        // the rest are free. The server's has 1,024.
         let slots = Slots::from_self(&SelfRecord {
             root_cnode: 1,
-            radix: 9,
-            guard_size: 55,
+            radix: 10,
+            guard_size: 54,
             first_free: 128,
             ..SelfRecord::default()
         });
@@ -148,8 +151,94 @@ impl Around<CSlot> for Program {
     }
 }
 
+/// With one driver beside the window manager, as most tests don't use it.
+const LIMITS: Limits = limits(1);
 /// As many as [`LIMITS`] needs.
-type Svg = Server<'static, Thread, Bootstrap, 1, 3, 256, 210, 24, 0>;
+type Svg =
+    Server<'static, Thread, Bootstrap, 2, 4, { rows(&LIMITS).0 }, { rows(&LIMITS).1 }, 40, 0>;
+
+/// What the server serves here: what the crate does, and what an input
+/// device's driver binds.
+static ALL: [Serves; 3] = [
+    SERVED[0],
+    SERVED[1],
+    Serves {
+        meta: &source::META,
+        highest_minor: source::MINOR,
+    },
+];
+
+/// The program's own service, with that third interface.
+struct Program3<'a>(&'a mut Screen<'static, Program>);
+
+impl Source for Program3<'_> {
+    fn pull(&mut self, cookie: u64, after: u64, out: &mut BatchWriter<'_>) -> Filled {
+        self.0.pull(cookie, after, out)
+    }
+
+    fn ended(&mut self, cookie: u64) {
+        self.0.ended(cookie);
+    }
+}
+
+impl Service<CSlot> for Program3<'_> {
+    fn objects(&self) -> &dyn Objects {
+        self.0.objects()
+    }
+
+    fn dispatch(
+        &mut self,
+        host: &mut dyn Host<CSlot>,
+        served: u8,
+        req: Request<'_, CSlot>,
+        resp: &mut dyn Responder<Cap = CSlot>,
+    ) {
+        match served {
+            2 => source::dispatch(&mut Nothing, req, resp),
+            _ => self.0.dispatch(host, served, req, resp),
+        }
+    }
+}
+
+/// Takes no event.
+struct Nothing;
+
+impl Nothing {
+    fn no<T>() -> Result<T, Fail<'static, wrong::Error<'static>>> {
+        let unknown_ = u();
+        Err(Fail::app(wrong::Error::NotDescribed(
+            wrong::detail::NotDescribed { unknown_ },
+        )))
+    }
+}
+
+impl source::Server for Nothing {
+    type Cap = CSlot;
+
+    fn describe<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: input::describe::Request<'a>,
+    ) -> Result<input::describe::Reply<'a>, Fail<'a, wrong::Error<'a>>> {
+        Nothing::no()
+    }
+
+    fn submit<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: input::submit::Request<'a>,
+    ) -> Result<input::submit::Reply<'a>, Fail<'a, wrong::Error<'a>>> {
+        Nothing::no()
+    }
+
+    fn lost<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: input::lost::Request<'a>,
+    ) -> Result<input::lost::Reply<'a>, Fail<'a, wrong::Error<'a>>> {
+        Nothing::no()
+    }
+}
 
 struct Display {
     screen: Screen<'static, Program>,
@@ -214,7 +303,7 @@ impl Place {
             reply,
             limits,
             epoch: 0,
-            served: &SERVED,
+            served: &ALL,
             long: Some(LongParts {
                 copier: k.copier(PAGES as u64 + 1),
                 room: Vec::leak(vec![0; BATCH + 4_096]),
@@ -263,7 +352,7 @@ impl Place {
             let (mut s, mut d) = (s.borrow_mut(), d.borrow_mut());
             let mut buf = [0; 4_096];
             loop {
-                match s.turn(&mut d.screen, &mut buf) {
+                match s.turn(&mut Program3(&mut d.screen), &mut buf) {
                     Served::Message => {}
                     // The fake's way to say that nothing waits.
                     Served::Stop(Stop::Canceled) => return,
@@ -274,7 +363,14 @@ impl Place {
             }
         });
         let dm = Process::new(&node, || Some(*b"dm000000"));
-        grant(&node, &root, &mut minter, &dm);
+        grant(
+            &node,
+            &root,
+            &mut minter,
+            &dm,
+            1,
+            (screen::ID, screen::MAJOR),
+        );
         let screen = bind(&dm);
         let mut p = Place {
             node,
@@ -405,10 +501,17 @@ impl Place {
     }
 }
 
-/// Gives a process a grant for the screen.
-fn grant(node: &Node, root: &Process, minter: &mut grants::Client<Chan>, to: &Process) {
+/// Gives a process the grant of this number, for one interface.
+fn grant(
+    node: &Node,
+    root: &Process,
+    minter: &mut grants::Client<Chan>,
+    to: &Process,
+    number: u32,
+    (interface, major): ([u8; 32], u16),
+) {
     let req = minting::mint::Request {
-        number: 1,
+        number,
         object: None,
         role: None,
         label: "window manager".into(),
@@ -418,10 +521,10 @@ fn grant(node: &Node, root: &Process, minter: &mut grants::Client<Chan>, to: &Pr
     let mut got = minter.mint(&NOW, req).unwrap();
     let cap = got.caps.take(got.reply.grant).unwrap();
     let req = minting::allow::Request {
-        number: 1,
+        number,
         allows: grants::types::Allowed {
-            interface: screen::ID,
-            major: screen::MAJOR,
+            interface,
+            major,
             groups: None,
             unknown_: u(),
         },
@@ -838,12 +941,72 @@ fn a_refused_stream_costs_nothing() {
     }
 }
 
+#[test]
+fn clients_at_every_bound_leave_the_window_manager_free() {
+    clients_at_every_bound(Place::new());
+}
+
+/// A driver of an input device has a grant of its own. It takes as many sessions
+/// and badges as it gets, and the window manager and its clients have as much
+/// as without it.
+#[test]
+fn a_driver_at_its_bounds_takes_nothing_from_the_window_manager() {
+    let mut p = Place::new();
+    let driver = Process::new(&p.node, || Some(*b"driver00"));
+    let of = (source::ID, source::MAJOR);
+    grant(&p.node, &p.root, &mut p.minter, &driver, 2, of);
+    let caller = driver.caller();
+    let mut b = Binder::new(&caller, driver.k.slot(GRANT));
+    let want = Want::all(&source::META, "driver");
+    let (mut sessions, mut badges, mut refused) = (vec![], 0, 0);
+    // An answer to a bind is kept for a while, and there is room for a few. A
+    // driver that waits goes on.
+    while refused < 2 {
+        assert!(sessions.len() < 200, "nothing bounds it");
+        match b.bind(&want, Until::Never) {
+            Ok(session) => {
+                let mut s: Chan = session;
+                let cap = *s.cap();
+                while s.dup(&cap, Deadline::Inherit).is_ok() {
+                    badges += 1;
+                }
+                badges += 1;
+                sessions.push(s);
+                refused = 0;
+            }
+            Err(_) => {
+                refused += 1;
+                p.node.pass(200_000);
+            }
+        }
+    }
+    // It is at the maximum of every account, which is what the window manager
+    // may have for all its clients.
+    let most = usize::from(LIMITS.badges.max);
+    assert!((most - 1..=most).contains(&badges), "{badges} of {most}");
+    clients_at_every_bound(p);
+    drop(sessions);
+}
+
+/// The tables are as long as the runtime wants them, for as many drivers as
+/// there may be.
+#[test]
+fn the_tables_are_as_long_as_the_limits_say() {
+    for inputs in 0..=3 {
+        let l = limits(inputs);
+        let t = Tables::for_limits(&l).unwrap();
+        assert_eq!(rows(&l), (t.badges, t.streams), "{inputs}");
+        assert_eq!((t.grants, t.marks), (1 + usize::from(inputs), 0));
+        assert!(l.slots <= 1_024 - 128, "{inputs}: {} slots", l.slots);
+    }
+    // With two drivers there is room for the program beside them.
+    assert!(limits(2).slots < 660);
+}
+
 /// Every surface there can be, each with a client that has as many badges and
 /// streams as it gets, and asks for more. The window manager can still do
 /// everything, also after it started again.
-#[test]
-fn clients_at_every_bound_leave_the_window_manager_free() {
-    let mut p = Place::new();
+fn clients_at_every_bound(mut p: Place) {
     let c = client(&p, || Some(*b"client01"));
     let mut all = vec![];
     let mut badges = vec![];
