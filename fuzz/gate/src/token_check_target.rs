@@ -30,7 +30,7 @@
 use std::sync::LazyLock;
 
 use aspis_crypto::composite::CompositeVerifyingKey;
-use aspis_token::{Bind, Checker, Forgotten, Kind, Now, Reason, Refused, testing};
+use aspis_token::{Bind, Checker, Forgotten, Kind, Now, Reason, Refused, Request, Word, testing};
 use aspis_x509::RealmDomain;
 
 use crate::{
@@ -78,6 +78,7 @@ kinds! {
         Reason::OtherProgram => "other-program",
         Reason::OtherWorkloadToken => "other-workload-token",
         Reason::OtherAccessToken => "other-access-token",
+        Reason::OtherRequest => "other-request",
     }
 }
 
@@ -144,6 +145,8 @@ struct World {
     now: Option<(u64, u64)>,
     /// The manager forgot a proof that it had to remember until then.
     forgot: u64,
+    /// What the manager was asked, by its place among [`requests`].
+    asked: usize,
 }
 
 /// The token keys that a checker may have. In the last ones is the program's.
@@ -160,8 +163,10 @@ impl World {
     /// - 1 and 2: the date, in seconds from [`NOW`], signed;
     /// - 3: the clock's uncertainty in seconds;
     /// - 4: no access token is shown (1); the other realm looks (2); which of
-    ///   [`KEY_SETS`] it has (4 and 8); which bind (16 and 32); and there is
-    ///   no date (64).
+    ///   [`KEY_SETS`] it has (4 and 8); which bind (16 and 32); there is no
+    ///   date (64); and the manager has another word than the good proof's
+    ///   (128);
+    /// - 5: what else the manager was asked (64 and 128), beside who signs.
     fn of(head: &[u8; HEAD]) -> Self {
         let offset = i64::from(i16::from_be_bytes([head[1], head[2]]));
         Self {
@@ -169,6 +174,7 @@ impl World {
             keys: KEY_SETS[usize::from(head[4] >> 2 & 3)],
             now: date(NOW.saturating_add_signed(offset), head[3]).filter(|_| head[4] & 64 == 0),
             forgot: 0,
+            asked: usize::from(head[5] >> 6 | head[4] >> 7 << 2),
         }
     }
 
@@ -191,6 +197,7 @@ impl World {
                 date(then, uncertainty)
             }),
             forgot: 0,
+            asked: self.asked,
         }
     }
 
@@ -223,6 +230,44 @@ fn bind(which: u8) -> (String, Bind) {
     let id = |text: &str| text.parse().expect("an ID");
     let bind = Bind::new(id(object), id(interface), 1, minor).expect("a bind");
     (format!("{object}/{interface}/1.{minor}"), bind)
+}
+
+/// The words that a manager may have.
+const WORDS: [[u8; 16]; 2] = [[0x77; 16], [0x78; 16]];
+
+/// The hash of what a manager may be asked, as the model works it out (rule
+/// 6): the good bind, one that leaves the groups out, one with another label,
+/// and a renewal; then the same with the second word.
+fn requests() -> &'static [String] {
+    static ALL: LazyLock<Vec<String>> = LazyLock::new(|| {
+        let of = |word: &[u8; 16]| {
+            let word = base64url(word);
+            [
+                format!("bind\n{word}\nread\nexample"),
+                format!("bind\n{word}\n*\nexample"),
+                format!("bind\n{word}\nread\n"),
+                format!("renew\n{word}\n1"),
+            ]
+        };
+        let all = WORDS.iter().flat_map(of);
+        all.map(|text| hash(text.as_bytes())).collect()
+    });
+    &ALL
+}
+
+/// The same request as the library takes it, and the memory of a manager that
+/// has its word.
+fn request(bind: Bind, asked: usize) -> (Request, Forgotten) {
+    let word = Word::from_random(WORDS[asked / 4]);
+    let read = &["read"][..];
+    let (groups, label) = match asked % 4 {
+        0 => (Some(read), "example"),
+        1 => (None, "example"),
+        2 => (Some(read), ""),
+        _ => return (Request::renew(bind, word, 1), Forgotten::at_start(word)),
+    };
+    let request = Request::bind(bind, word, groups, label).expect("a group's name");
+    (request, Forgotten::at_start(word))
 }
 
 // ---- The second checker ---------------------------------------------------
@@ -375,6 +420,10 @@ fn proof(
             find(&said, "oth.access_token") == other.as_deref(),
             Reason::OtherAccessToken,
         )?;
+        must(
+            get(&said, "rqh") == requests()[world.asked],
+            Reason::OtherRequest,
+        )?;
         signed(text, &wit.checked.1)?;
         Ok(said)
     };
@@ -419,7 +468,7 @@ const GOOD: [&str; 6] = [
         r#"{"aud":"5a5a5a5a-5a5a-8a5a-9a5a-5a5a5a5a5a5a-0000000000010003-01-0008-0102030405"#,
         r#"/5a5a5a5a-5a5a-8a5a-9a5a-5a5a5a5a5a5a-0000000000011001-01-0006-0102030405/1.0","#,
         r#""exp":1797940860,"jti":"gYGBgYGBgYGBgYGBgYGBgQ","#,
-        r#""oth":{"access_token":"$H"},"wth":"$W"}"#
+        r#""oth":{"access_token":"$H"},"rqh":"$R0","wth":"$W"}"#
     ),
 ];
 
@@ -428,7 +477,9 @@ const GOOD: [&str; 6] = [
 /// - `$K0` to `$K3`: a key's thumbprint, by its place in [`KEYS`];
 /// - `$P0` to `$P3`: its `pub`, and `$X` one of that length that is no key;
 /// - `$H` and `$W`: the hash of the access token and of the WIT, where they
-///   are known.
+///   are known;
+/// - `$R0` to `$R7`: that of what a proof is for, by its place in
+///   [`requests`].
 ///
 /// Another `$` stays. A line that gets too long ends there.
 fn fill(line: &[u8], hashes: [&str; 2]) -> Vec<u8> {
@@ -443,9 +494,14 @@ fn fill(line: &[u8], hashes: [&str; 2]) -> Vec<u8> {
             let at = at.first()?.checked_sub(b'0')?;
             KEYS.get(usize::from(at))
         };
+        let asked = |at: &[u8]| {
+            let at = at.first()?.checked_sub(b'0')?;
+            requests().get(usize::from(at))
+        };
         let found = match (octet, tail) {
             (b'$', [b'K', at @ ..]) => key(at).map(|key| (&*key.name, 2)),
             (b'$', [b'P', at @ ..]) => key(at).map(|key| (&*key.text, 2)),
+            (b'$', [b'R', at @ ..]) => asked(at).map(|hash| (&**hash, 2)),
             (b'$', [b'X', ..]) => Some((&*zeros, 1)),
             (b'$', [b'H', ..]) => Some((hashes[0], 1)),
             (b'$', [b'W', ..]) => Some((hashes[1], 1)),
@@ -534,6 +590,11 @@ const EDITS: &[(usize, &str, To)] = &[
     ),
     (5, "\"exp\":", To::Date),
     (5, "\"access_token\":\"", To::Texts(&["$W", "$K0"])),
+    (
+        5,
+        "\"rqh\":\"",
+        To::Texts(&["$R1", "$R2", "$R3", "$R4", "$W"]),
+    ),
     (5, "\"wth\":\"", To::Texts(&["$H", "$K0"])),
     // The last one takes `oth` away, whatever the second octet is.
     (5, "\"oth\":", To::Texts(&[""])),
@@ -745,9 +806,16 @@ fn run(data: &[u8], alter: Alter<'_>) -> Vec<&'static str> {
     let Some(wit) = wit else { return kinds };
     let person = person.filter(|_| head[4] & 1 == 0);
     let shown = person.as_ref().map(|person| &person.checked);
-    let mut forgotten = testing::nothing_forgotten();
+    let (request, mut forgotten) = request(bind, world.asked);
     let got = cost(Kind::Proof, proof_text.len(), || {
-        checker.proof(&proof_text, &wit.checked.0, shown, &bind, &forgotten, now)
+        checker.proof(
+            &proof_text,
+            &wit.checked.0,
+            shown,
+            &request,
+            &forgotten,
+            now,
+        )
     });
     let want = proof(&world, &proof_text, &wit, person.as_ref(), &bound);
     let proven = agree(&mut kinds, got, want, alter);
@@ -774,7 +842,14 @@ fn run(data: &[u8], alter: Alter<'_>) -> Vec<&'static str> {
         assert!(until <= date + 180, "{until} is far from {date}");
         let again = |forgotten: &Forgotten, date, uncertainty| {
             let then = Now::new(date, uncertainty);
-            let again = checker.proof(&proof_text, &wit.checked.0, shown, &bind, forgotten, then);
+            let again = checker.proof(
+                &proof_text,
+                &wit.checked.0,
+                shown,
+                &request,
+                forgotten,
+                then,
+            );
             again.is_ok()
         };
         for uncertainty in [0, 60] {
@@ -808,7 +883,14 @@ fn run(data: &[u8], alter: Alter<'_>) -> Vec<&'static str> {
     let got = checker.workload_token_holds(&wit.checked.0, now);
     let want = holds(&later, &wit.said).map_err(|reason| (Kind::Workload, reason));
     agree(&mut kinds, got, want, alter);
-    let got = checker.proof(&proof_text, &wit.checked.0, shown, &bind, &forgotten, now);
+    let got = checker.proof(
+        &proof_text,
+        &wit.checked.0,
+        shown,
+        &request,
+        &forgotten,
+        now,
+    );
     let want = proof(&later, &proof_text, &wit, person.as_ref(), &bound);
     let remembered = World {
         forgot: 0,
@@ -893,8 +975,19 @@ pub fn check_seeds() -> Vec<(String, Vec<u8>)> {
         head
     };
     add("good".into(), with(&[]), &[]);
-    for bits in [1, 2, 4, 8, 12, 16, 32, 48, 64] {
+    for bits in [1, 2, 4, 8, 12, 16, 32, 48, 64, 128] {
         add(format!("look-{bits}"), with(&[(4, bits)]), &[]);
+    }
+    // Everything that a manager may be asked, each with its own proof.
+    for asked in 1..8u8 {
+        let head = with(&[(0, 1), (4, asked >> 2 << 7), (5, asked << 6)]);
+        add(format!("asked-{asked}"), head, &[]);
+        let line = format!(
+            "\n\n\n\n\n{}",
+            GOOD[5].replace("$R0", &format!("$R{asked}"))
+        );
+        let head = with(&[(4, asked >> 2 << 7), (5, asked << 6)]);
+        add(format!("asked-right-{asked}"), head, line.as_bytes());
     }
     for uncertainty in [5, 6, 60, 61, 255] {
         let name = format!("uncertain-{uncertainty}");
@@ -972,6 +1065,7 @@ pub fn check_seeds() -> Vec<(String, Vec<u8>)> {
         for (whole, short) in [
             (hash(whole("access").expect("it").as_bytes()), "$H"),
             (hash(whole("workload").expect("it").as_bytes()), "$W"),
+            (requests()[0].clone(), "$R0"),
         ] {
             text = text.replace(&whole, short);
         }

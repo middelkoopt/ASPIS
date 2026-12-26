@@ -17,8 +17,8 @@ use std::sync::LazyLock;
 use aspis_crypto::composite::{CompositeSigningKey, CompositeVerifyingKey, RANDOMNESS_LEN};
 use aspis_object_id::{Class, ObjectId, Random, Uuid};
 use aspis_token::{
-    AccessSpec, AccessToken, Bind, Checker, Login, Now, ProofSpec, Refused, Scopes, Thumbprint,
-    Token, TokenId, Unsigned, WorkloadSpec, WorkloadToken,
+    AccessSpec, AccessToken, Bind, Checker, Login, Now, ProofSpec, Refused, Request, Scopes,
+    Thumbprint, Token, TokenId, Unsigned, WorkloadSpec, WorkloadToken,
     testing::{self, nothing_forgotten},
 };
 use aspis_x509::{Identity, RealmDomain};
@@ -102,6 +102,8 @@ pub struct Story {
     pub access_key: &'static str,
     pub access_program: ObjectId,
     pub bind: Bind,
+    pub groups: Option<&'static [&'static str]>,
+    pub label: &'static str,
     pub issued: u64,
     pub lives: [u64; 3],
     pub number: u8,
@@ -118,6 +120,8 @@ impl Default for Story {
             access_key: PROGRAM_KEY,
             access_program: id(Class::PRINCIPAL, 2),
             bind: Bind::new(id(Class::DIRECTORY, 3), interface(1), 1, 0).unwrap(),
+            groups: Some(&["read"]),
+            label: "example",
             issued: NOW,
             lives: [600, 3_600, 60],
             number: 1,
@@ -159,9 +163,14 @@ impl Story {
         .unwrap()
     }
 
+    /// What the program asks for.
+    pub fn request(&self) -> Request {
+        Request::bind(self.bind, testing::WORD, self.groups, self.label).unwrap()
+    }
+
     pub fn proof(&self, workload: &Token, access: Option<&Token>) -> Unsigned {
         ProofSpec {
-            bind: &self.bind,
+            request: &self.request(),
             workload_token: workload.hash(),
             access_token: access.map(Token::hash),
             issued: self.issued,
@@ -217,10 +226,15 @@ pub struct Tokens {
 
 impl Tokens {
     /// Checks all three, as a manager does that saw none of them before.
-    pub fn check(&self, checker: &Checker, bind: &Bind, now: Option<Now>) -> Result<(), Refused> {
+    pub fn check(
+        &self,
+        checker: &Checker,
+        asked: &Request,
+        now: Option<Now>,
+    ) -> Result<(), Refused> {
         let access = checker.access_token(self.access.as_str().as_bytes(), now)?;
         let workload = checker.workload_token(self.workload.as_str().as_bytes(), now)?;
-        self.check_proof(checker, &workload, Some(&access), bind, now)
+        self.check_proof(checker, &workload, Some(&access), asked, now)
     }
 
     pub fn check_proof(
@@ -228,12 +242,12 @@ impl Tokens {
         checker: &Checker,
         workload: &WorkloadToken,
         access: Option<&AccessToken>,
-        bind: &Bind,
+        asked: &Request,
         now: Option<Now>,
     ) -> Result<(), Refused> {
         let proof = self.proof.as_str().as_bytes();
         checker
-            .proof(proof, workload, access, bind, &nothing_forgotten(), now)
+            .proof(proof, workload, access, asked, &nothing_forgotten(), now)
             .map(|_| ())
     }
 }

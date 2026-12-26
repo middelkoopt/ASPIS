@@ -7,7 +7,7 @@ Everything here is public. The tokens are signed by [aspis-x509's test keys](../
 
 | File | What it holds |
 |---|---|
-| `others.json` | 86 tokens that the library didn't write, 7 good ones and 79 bad ones, each with its name, its kind, and whether it is good. They are judged as of 2026-12-22T12:00:00Z |
+| `others.json` | 93 tokens that the library didn't write, 7 good ones and 86 bad ones, each with its name, its kind, and whether it is good. They are judged as of 2026-12-22T12:00:00Z |
 | `ours.json` | Four tokens that the library wrote: an access token, a WIT, a proof for both, and a proof of the program alone |
 | `make-tokens.py` | Makes the first, and checks both |
 

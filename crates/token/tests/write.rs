@@ -9,7 +9,7 @@ mod common;
 use aspis_object_id::{Class, ObjectId, Random, Uuid};
 use aspis_token::{
     AccessSpec, Bind, Checker, Kind, Login, MAX_DATE, MAX_SCOPE_TEXT, Now, ProofSpec, Reason,
-    Scopes, Thumbprint, Token, TokenId, Unsigned, WorkloadSpec, WriteError,
+    Request, Scopes, Thumbprint, Token, TokenId, Unsigned, WorkloadSpec, WriteError,
     testing::{self, nothing_forgotten},
 };
 use aspis_x509::Identity;
@@ -132,9 +132,17 @@ fn what_is_written_is_read() {
         let interface = s.id(Class::INTERFACE);
         let object = s.id(Class::FILE);
         let bind = Bind::new(object, interface, s.next() as u16, s.next() as u16).unwrap();
+        let request = if s.below(4) == 0 {
+            Request::renew(bind, testing::WORD, s.next())
+        } else {
+            let names = ["read", "write", "discover"];
+            let groups: Vec<_> = (0..s.below(4)).map(|_| s.pick(&names)).collect();
+            let groups = (s.below(4) > 0).then_some(&groups[..]);
+            Request::bind(bind, testing::WORD, groups, s.pick(&["", "dm", "\n*"])).unwrap()
+        };
         let with_person = s.below(2) == 0;
         let proof = ProofSpec {
-            bind: &bind,
+            request: &request,
             workload_token: workload_text.hash(),
             access_token: with_person.then(|| access_text.hash()),
             issued,
@@ -147,7 +155,7 @@ fn what_is_written_is_read() {
             text.as_bytes(),
             &program,
             with_person.then_some(&token),
-            &bind,
+            &request,
             &nothing_forgotten(),
             now,
         );
@@ -193,8 +201,9 @@ fn the_longest_tokens_are_as_long_as_allowed() {
     };
     let workload = testing::sign(workload.unsigned(public(TOKEN_KEY)).unwrap()).unwrap();
     let bind = Bind::new(id(Class::FILE, 3), interface(1), u16::MAX, u16::MAX).unwrap();
+    let request = Request::renew(bind, testing::WORD, u64::MAX);
     let proof = ProofSpec {
-        bind: &bind,
+        request: &request,
         workload_token: workload.hash(),
         access_token: Some(access.hash()),
         issued,
@@ -215,7 +224,7 @@ fn the_longest_tokens_are_as_long_as_allowed() {
         shown,
         &program,
         Some(&person),
-        &bind,
+        &request,
         &nothing_forgotten(),
         at(issued),
     );
@@ -229,7 +238,7 @@ fn the_longest_tokens_are_as_long_as_allowed() {
                 &longer(&proof),
                 &program,
                 Some(&person),
-                &bind,
+                &request,
                 &nothing_forgotten(),
                 at(issued),
             )
@@ -320,7 +329,7 @@ fn nothing_is_written_that_would_be_refused() {
 
     let token = testing::sign(good.unsigned(signer).unwrap()).unwrap();
     let good = ProofSpec {
-        bind: &story.bind,
+        request: &story.request(),
         workload_token: token.hash(),
         access_token: None,
         issued: NOW,

@@ -4209,7 +4209,7 @@ fn token_check_model_catches_a_wrong_checker() {
     // Each reason that the library has for each of the three.
     let of = |kind: &str| met.iter().filter(|m| m.starts_with(kind)).count();
     let counts = [of("Access"), of("Workload"), of("Proof")];
-    assert_eq!(counts, [13, 14, 12], "{met:?}");
+    assert_eq!(counts, [13, 14, 13], "{met:?}");
 
     // A good token refused.
     for name in ["good", "alone", "later-1"] {

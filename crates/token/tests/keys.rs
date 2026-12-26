@@ -13,10 +13,10 @@ use aspis_keys::scheme::Composite;
 use aspis_keys::service::{Keys, Phase};
 use aspis_keys::{PrivateKey, Purpose};
 use aspis_object_id::{Class, ObjectId, Random, Uuid};
-use aspis_token::testing::nothing_forgotten;
+use aspis_token::testing::{self, nothing_forgotten};
 use aspis_token::{
-    AccessSpec, Bind, Checker, Login, Now, ProofSpec, Scopes, Thumbprint, TokenId, Unsigned,
-    WorkloadSpec,
+    AccessSpec, Bind, Checker, Login, Now, ProofSpec, Request, Scopes, Thumbprint, TokenId,
+    Unsigned, WorkloadSpec,
 };
 use aspis_x509::{Identity, RealmDomain};
 use common::{key, model::*};
@@ -102,9 +102,10 @@ fn a_login(keys: &mut Service) {
 
     // dm has the session key sign the proof.
     let bind = Bind::new(id(Class::DIRECTORY, 3), id(Class::INTERFACE, 0x1001), 1, 0).unwrap();
+    let request = Request::bind(bind, testing::WORD, Some(&["read"]), "dm").unwrap();
     let proof = |by: &CompositeVerifyingKey| {
         let spec = ProofSpec {
-            bind: &bind,
+            request: &request,
             workload_token: workload_text.hash(),
             access_token: Some(access_text.hash()),
             issued: NOW,
@@ -118,7 +119,7 @@ fn a_login(keys: &mut Service) {
     let text = what.finish(&signature).unwrap();
     let check = |text: &str| {
         let text = text.as_bytes();
-        checker.proof(text, &w, Some(&a), &bind, &nothing_forgotten(), now)
+        checker.proof(text, &w, Some(&a), &request, &nothing_forgotten(), now)
     };
     let _proof = check(text.as_str()).unwrap();
 

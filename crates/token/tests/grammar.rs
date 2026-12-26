@@ -41,7 +41,7 @@ fn the_reader_and_the_grammar_agree_on_every_vector() {
         *rules.entry((vector.rule.clone(), good)).or_insert(0) += 1;
     }
     // Every rule that the library has a parser of has good and bad ones.
-    assert_eq!(rules.len(), 24, "{rules:?}");
+    assert_eq!(rules.len(), 26, "{rules:?}");
 }
 
 /// What the library writes matches the grammar, each part by its rule.
@@ -66,6 +66,25 @@ fn what_is_written_matches_the_grammar() {
             assert!(matched.unwrap(), "{text}");
         }
     }
+    // What a proof is for, whose hash it has.
+    let story = Story::default();
+    let bind = |groups, label| testing::bind_request(&testing::WORD, groups, label).unwrap();
+    let asked = bind(story.groups, story.label);
+    for text in [
+        &asked,
+        &bind(None, ""),
+        &bind(Some(&[]), "a\nb \u{e9}"),
+        &bind(Some(&["read", "write_2"]), "*"),
+        &testing::renew_request(&testing::WORD, u64::MAX),
+    ] {
+        let rule = grammar.rule("proof-request").unwrap();
+        let matched = grammar.matches_constrained(rule, text.as_bytes(), &Context::default());
+        assert!(matched.unwrap(), "{text}");
+        assert_eq!(testing::reads("proof-request", text.as_bytes()), Some(true));
+    }
+    let hash = aspis_crypto::hash::sha256(asked.as_bytes());
+    let (_, claims) = opened(tokens.proof.as_str());
+    assert!(claims.contains(&format!(r#""rqh":"{}""#, base64url(&hash))));
 }
 
 /// Every header, all claims and a key end with their last brace. And each

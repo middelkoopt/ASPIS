@@ -1,6 +1,6 @@
 ; SPDX-FileCopyrightText: 2026 Nicole Roy
 ; SPDX-License-Identifier: MPL-2.0
-; uses: identity-uri, json, names, object-id
+; uses: core, identity-uri, json, names, object-id
 ;
 ; The realm's three signed tokens (ADR 0099): an access token, which says who
 ; a person is; a workload identity token (WIT), which says which program this
@@ -14,8 +14,8 @@
 ; What this grammar doesn't say, because the parts are in base64url or belong
 ; to another token: that a token's header and claims are of one kind; how long
 ; a token may live, and that its dates are in order; the class of an object
-; ID; that a key is one; and that the hashes, the names and the keys of the
-; three agree.
+; ID; that a key is one; that the hashes, the names and the keys of the three
+; agree; and that rqh is the hash of the request that came with the proof.
 
 ; ---- The compact form (RFC 7515, section 7.1) ------------------------
 ; The header, the claims and the signature, in base64url without padding.
@@ -52,6 +52,7 @@ wit-claims      = "{" %x22 %s"cnf" %x22 ":{" %x22 %s"jwk" %x22 ":" token-jwk "}"
 proof-claims    = "{" %x22 %s"aud" %x22 ":" %x22 proof-audience %x22
                   "," token-exp "," token-jti
                   [ "," %x22 %s"oth" %x22 ":{" %x22 %s"access_token" %x22 ":" %x22 token-hash %x22 "}" ]
+                  "," %x22 %s"rqh" %x22 ":" %x22 token-hash %x22
                   "," %x22 %s"wth" %x22 ":" %x22 token-hash %x22 "}"
 
 token-exp       = %x22 %s"exp" %x22 ":" token-date
@@ -70,7 +71,8 @@ token-issuer    = %s"https://" realm-domain
 token-realm     = %s"spiffe://" realm-domain
 token-scope     = scope-token *63( SP scope-token )
     ; constraint: length at most 4096
-; 32 octets of SHA-256: a key's thumbprint (RFC 7638), or a token's hash.
+; 32 octets of SHA-256: a key's thumbprint (RFC 7638), a token's hash, or
+; that of what a proof is for.
 token-hash      = 10json-b64-4 json-b64-3
 ; 16 random octets.
 token-id        = 5json-b64-4 json-b64-2
@@ -82,3 +84,21 @@ token-jwk       = "{" %x22 %s"alg" %x22 ":" %x22 %s"urn:oid:1.3.6.1.5.5.7.6.41" 
 token-pub       = 783json-b64-4 json-b64-2
 ; The object, the interface, and the version that a bind asks for.
 proof-audience  = object-id-text "/" object-id-text "/" major "." minor
+
+; ---- What a proof is for -------------------------------------------------
+; Nobody sends this text. Who makes a proof and who checks it each write it
+; from the call that the proof goes with, a bind or a renewal of
+; aspis.bind/1, and rqh is its SHA-256.
+proof-request   = %s"bind" LF manager-word LF request-groups LF request-label
+                / %s"renew" LF manager-word LF request-session
+; The 16 octets that the manager drew when it started.
+manager-word    = token-id
+; "*": the bind leaves the groups out, and so asks for every method. Else the
+; groups that it names, in its order. It may name none.
+request-groups  = "*" / [ member-name *( SP member-name ) ]
+; The bind's label, just as it is. It comes last, since it may hold any
+; character.
+request-label   = *text-char
+; The session's number.
+request-session = json-uint
+    ; constraint: at most 18446744073709551615

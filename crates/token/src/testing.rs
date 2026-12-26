@@ -20,6 +20,7 @@ use crate::form::{
     AccessClaims, Cursor, ProofClaims, WorkloadClaims, read_header, read_jwk, split,
 };
 use crate::names::{Bind, Thumbprint, TokenHash, TokenId};
+use crate::request::{Word, bind_text, renew_text};
 use crate::scopes::Scopes;
 use crate::{Checker, Forgotten, KeysError, Kind, Reason, Token, Unsigned, WriteError};
 
@@ -56,6 +57,7 @@ pub fn reads(rule: &str, text: &[u8]) -> Option<bool> {
             read_jwk(&mut at).is_ok_and(|_| at.is_at_end())
         }
         "proof-audience" => Bind::parse(text).is_some(),
+        "proof-request" => is_request(text),
         "token-hash" => Thumbprint::parse(text).is_some() && TokenHash::parse(text).is_some(),
         "token-id" => TokenId::parse(text).is_some(),
         // The kind with the longest texts.
@@ -109,6 +111,7 @@ pub fn said(kind: Kind, text: &[u8]) -> Result<Vec<(&'static str, String)>, Reas
                 ("jti", claims.id.text()),
             ];
             said.extend(claims.access_token.map(|h| ("oth.access_token", h.text())));
+            said.push(("rqh", crate::base64url::encode(&claims.request)));
             said.push(("wth", claims.workload_token.text()));
             said
         }
@@ -121,9 +124,52 @@ pub fn checker(realm: RealmDomain, keys: &[CompositeVerifyingKey]) -> Result<Che
     Checker::with(realm, keys, Signatures::StandIn)
 }
 
-/// A manager's memory that never forgot a proof.
+/// The word of the tests' manager.
+pub const WORD: Word = Word::from_random([0x77; 16]);
+
+/// The memory of a manager that never forgot a proof, with [`WORD`].
 pub fn nothing_forgotten() -> Forgotten {
-    Forgotten::nothing()
+    Forgotten::at_start(WORD)
+}
+
+/// The text whose hash a proof of a bind has, or `None` if a group has no
+/// group's name.
+pub fn bind_request(word: &Word, groups: Option<&[&str]>, label: &str) -> Option<String> {
+    bind_text(word, groups, label)
+}
+
+/// The text whose hash a proof of a renewal has.
+pub fn renew_request(word: &Word, session: u64) -> String {
+    renew_text(word, session)
+}
+
+/// Whether the library writes `text` as the text of some request. It has no
+/// reader of one, so this takes the text apart and has it written again.
+fn is_request(text: &[u8]) -> bool {
+    let Ok(text) = core::str::from_utf8(text) else {
+        return false;
+    };
+    let mut lines = text.splitn(4, '\n');
+    let mut line = || lines.next();
+    let (kind, word) = (line(), line());
+    let word = word.and_then(|word| crate::base64url::decode_array(word.as_bytes()));
+    let Some(word) = word.map(Word::from_random) else {
+        return false;
+    };
+    let written = match (kind, line(), line()) {
+        (Some("bind"), Some(groups), Some(label)) => {
+            let list: Vec<_> = groups.split(' ').collect();
+            let groups = match groups {
+                "*" => None,
+                "" => Some(&[][..]),
+                _ => Some(&list[..]),
+            };
+            bind_text(&word, groups, label)
+        }
+        (Some("renew"), Some(session), None) => session.parse().ok().map(|s| renew_text(&word, s)),
+        _ => None,
+    };
+    written.as_deref() == Some(text)
 }
 
 /// The stand-in for `key`'s signature over `signed`. Anybody can make it.

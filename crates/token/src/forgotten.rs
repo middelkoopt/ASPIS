@@ -5,9 +5,13 @@
 //! 6). It remembers each for a while, so that none counts twice. A date may
 //! step back, and a proof that had ended then holds again. So a forgotten
 //! proof is refused by its end, whatever the date is.
+//!
+//! Proofs from before the manager's start, which it never knew, are refused
+//! by its word.
 
-use crate::date::{MAX_LEEWAY, Now};
-use crate::{Kind, Proof, Reason};
+use crate::date::MAX_LEEWAY;
+use crate::request::Word;
+use crate::{Proof, Reason};
 
 /// The date until which a proof that ends at `end` is remembered.
 pub(crate) const fn remember_until(end: u64) -> u64 {
@@ -15,35 +19,30 @@ pub(crate) const fn remember_until(end: u64) -> u64 {
     end + MAX_LEEWAY
 }
 
-/// The proofs that a manager can't tell from used ones, because it forgot
-/// them or never knew them. [`Checker::proof`](crate::Checker::proof) refuses
-/// them all. A manager has one of these beside its memory of proofs, for as
-/// long as it runs.
+/// A manager's word, and the proofs for it that the manager can't tell from
+/// used ones any more. [`Checker::proof`](crate::Checker::proof) refuses them
+/// all. A manager has one of these beside its memory of proofs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Forgotten {
+    word: Word,
     /// Each proof that is to be remembered until then, or for less.
     until: u64,
 }
 
 impl Forgotten {
-    /// For a manager that starts at `now`, the first date that it gets. It
-    /// doesn't know which proofs were used before, so it takes none that may
-    /// have been made by then. A program's new proofs, of the longest life,
-    /// are taken once [`MAX_LEEWAY`] and the leeway of `now` are over: 65
-    /// seconds, if the clock is sure.
-    pub const fn at_start(now: Now) -> Self {
-        // A program whose clock was as unsure as may be made it just before,
-        // and this clock may be behind.
-        let end = now.latest() + MAX_LEEWAY + Kind::Proof.max_life();
-        Self {
-            until: remember_until(end),
-        }
+    /// For a manager that starts, or that begins anew with an empty memory of
+    /// proofs. `word` is one that it has just drawn: nobody can have made a
+    /// proof for it yet, so none was used, and new ones are taken at once.
+    ///
+    /// **Never with a word that was used before.** Then used proofs would be
+    /// taken again.
+    pub const fn at_start(word: Word) -> Self {
+        Self { word, until: 0 }
     }
 
-    /// For tests: a manager that never forgot any.
-    #[cfg(feature = "testing")]
-    pub(crate) const fn nothing() -> Self {
-        Self { until: 0 }
+    /// The word that a proof is made for.
+    pub const fn word(&self) -> &Word {
+        &self.word
     }
 
     /// Call this whenever a used proof is forgotten. It is best forgotten at

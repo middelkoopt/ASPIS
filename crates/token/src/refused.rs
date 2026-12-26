@@ -59,6 +59,10 @@ pub enum Reason {
     /// The proof was made for another access token, or for none, or for one
     /// that wasn't shown.
     OtherAccessToken,
+    /// The proof was made for other action groups, another label, another
+    /// session, or a renewal instead of a bind; or for a word that the
+    /// manager no longer has.
+    OtherRequest,
 }
 
 /// A refusal: which token, and why. **It always means no.**
@@ -140,6 +144,7 @@ impl fmt::Display for Reason {
             Self::OtherProgram => "issued to another program",
             Self::OtherWorkloadToken => "made for another workload identity token",
             Self::OtherAccessToken => "made for another access token",
+            Self::OtherRequest => "made for another request, or before the manager started",
         })
     }
 }

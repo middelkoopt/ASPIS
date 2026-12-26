@@ -21,6 +21,7 @@ use aspis_x509::{Identity, RealmDomain};
 use crate::base64url::{self, decode, decode_array, text_len};
 use crate::date::{Dates, MAX_DATE};
 use crate::names::{Bind, Login, Thumbprint, TokenHash, TokenId, jwk};
+use crate::request::RequestHash;
 use crate::scopes::Scopes;
 use crate::work::step;
 use crate::{Kind, Reason};
@@ -40,7 +41,7 @@ impl Kind {
         match self {
             Self::Access => 11_770,
             Self::Workload => 10_295,
-            Self::Proof => 5_456,
+            Self::Proof => 5_526,
         }
     }
 
@@ -347,6 +348,7 @@ pub(crate) struct ProofClaims {
     pub(crate) end: u64,
     pub(crate) id: TokenId,
     pub(crate) access_token: Option<TokenHash>,
+    pub(crate) request: RequestHash,
     pub(crate) workload_token: TokenHash,
 }
 
@@ -356,10 +358,11 @@ impl ProofClaims {
             format!(r#""oth":{{"access_token":"{}"}},"#, hash.text())
         });
         format!(
-            r#"{{"aud":"{}","exp":{},"jti":"{}",{other}"wth":"{}"}}"#,
+            r#"{{"aud":"{}","exp":{},"jti":"{}",{other}"rqh":"{}","wth":"{}"}}"#,
             self.bind.text(),
             self.end,
             self.id.text(),
+            base64url::encode(&self.request),
             self.workload_token.text(),
         )
     }
@@ -379,6 +382,8 @@ impl ProofClaims {
         } else {
             None
         };
+        at.expect(r#","rqh":""#)?;
+        let request = at.parsed(decode_array)?;
         at.expect(r#","wth":""#)?;
         let workload_token = at.parsed(TokenHash::parse)?;
         at.expect("}")?;
@@ -388,6 +393,7 @@ impl ProofClaims {
             end,
             id,
             access_token,
+            request,
             workload_token,
         })
     }

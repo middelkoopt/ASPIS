@@ -89,12 +89,14 @@ const PROOF: Members = &[
     ("exp", What::Date),
     ("jti", What::Name),
     ("oth", What::Object(&[("access_token", What::Hash)])),
+    ("rqh", What::Hash),
     ("wth", What::Hash),
 ];
 const ALONE: Members = &[
     ("aud", What::Bind),
     ("exp", What::Date),
     ("jti", What::Name),
+    ("rqh", What::Hash),
     ("wth", What::Hash),
 ];
 
@@ -104,7 +106,7 @@ pub fn kind(kind: Kind) -> (&'static str, usize, &'static str, &'static str) {
     match kind {
         Kind::Access => ("at+jwt", 11_770, "access-header", "access-claims"),
         Kind::Workload => ("wit+jwt", 10_295, "wit-header", "wit-claims"),
-        Kind::Proof => ("wpt+jwt", 5_456, "proof-header", "proof-claims"),
+        Kind::Proof => ("wpt+jwt", 5_526, "proof-header", "proof-claims"),
     }
 }
 

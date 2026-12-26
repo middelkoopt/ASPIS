@@ -11,7 +11,7 @@ use aspis_object_id::class::REGISTRY;
 use aspis_object_id::{Class, ObjectId, Random, Uuid, well_known};
 use aspis_token::{
     Bind, Checker, Forgotten, KeysError, Kind, Login, MAX_DATE, MAX_LEEWAY, Now, Problem, Proof,
-    Reason, Refused, Thumbprint, Token, WorkloadToken,
+    ProofSpec, Reason, Refused, Request, Thumbprint, Token, TokenId, Word, WorkloadToken,
     testing::{self, nothing_forgotten},
 };
 use common::*;
@@ -41,7 +41,7 @@ fn proof(story: &Story, text: &[u8], now: Option<Now>) -> Result<(), Refused> {
             text,
             &program.unwrap(),
             Some(&shown.unwrap()),
-            &story.bind,
+            &story.request(),
             &nothing_forgotten(),
             now,
         )
@@ -105,7 +105,7 @@ fn good_tokens_say_what_they_were_given() {
         text,
         &program,
         Some(&token),
-        &story.bind,
+        &story.request(),
         &nothing_forgotten(),
         at(NOW),
     );
@@ -125,7 +125,7 @@ fn good_tokens_say_what_they_were_given() {
         alone,
         &program,
         None,
-        &story.bind,
+        &story.request(),
         &nothing_forgotten(),
         at(NOW),
     );
@@ -253,10 +253,16 @@ fn no_realm_passes_as_another() {
     let program = checked.workload_token(same_key.workload.as_str().as_bytes(), at(NOW));
     let (person, program) = (person.unwrap(), program.unwrap());
     let here = story.checker();
-    let found = same_key.check_proof(&here, &program, Some(&person), &story.bind, at(NOW));
+    let found = same_key.check_proof(&here, &program, Some(&person), &story.request(), at(NOW));
     assert_eq!(found, refused(Kind::Workload, Reason::Issuer));
     let ours = here.workload_token(tokens.workload.as_str().as_bytes(), at(NOW));
-    let found = tokens.check_proof(&here, &ours.unwrap(), Some(&person), &story.bind, at(NOW));
+    let found = tokens.check_proof(
+        &here,
+        &ours.unwrap(),
+        Some(&person),
+        &story.request(),
+        at(NOW),
+    );
     assert_eq!(found, refused(Kind::Access, Reason::Issuer));
 }
 
@@ -290,7 +296,12 @@ fn a_proof_is_for_one_bind() {
             } else {
                 refused(Kind::Proof, Reason::Audience)
             };
-            assert_eq!(tokens.check(&checker, &asked, at(NOW)), expected);
+            let story = Story {
+                bind: asked,
+                ..story.clone()
+            };
+            let found = tokens.check(&checker, &story.request(), at(NOW));
+            assert_eq!(found, expected);
         }
     }
     // The two IDs can't be mixed up: only one is an interface's.
@@ -376,7 +387,7 @@ fn no_key_passes_as_another() {
     let checker = testing::checker(story.realm.clone(), &both).unwrap();
     for story in [&story, &next] {
         let tokens = story.tokens();
-        assert_eq!(tokens.check(&checker, &story.bind, at(NOW)), Ok(()));
+        assert_eq!(tokens.check(&checker, &story.request(), at(NOW)), Ok(()));
         for (kind, token) in [
             (Kind::Access, &tokens.access),
             (Kind::Workload, &tokens.workload),
@@ -439,7 +450,7 @@ fn the_three_agree() {
     let with = |change: fn(&mut Story)| {
         let mut story = Story::default();
         change(&mut story);
-        story.tokens().check(&checker, &story.bind, at(NOW))
+        story.tokens().check(&checker, &story.request(), at(NOW))
     };
     assert_eq!(with(|_| {}), Ok(()));
     assert_eq!(
@@ -474,7 +485,7 @@ fn the_three_agree() {
                 proof,
                 &program,
                 access,
-                &story.bind,
+                &story.request(),
                 &nothing_forgotten(),
                 at(NOW),
             )
@@ -513,7 +524,7 @@ fn the_three_agree() {
             &text,
             &program,
             Some(&person),
-            &story.bind,
+            &story.request(),
             &nothing_forgotten(),
             at(NOW),
         );
@@ -673,7 +684,7 @@ fn the_last_dates_hold() {
     };
     let tokens = story.tokens();
     let checker = story.checker();
-    let found = |now| tokens.check(&checker, &story.bind, Now::new(now, 60));
+    let found = |now| tokens.check(&checker, &story.request(), Now::new(now, 60));
     assert_eq!(found(story.issued), Ok(()));
     assert_eq!(found(MAX_DATE), refused(Kind::Proof, Reason::Expired));
     assert_eq!(Now::new(MAX_DATE + 1, 0), None);
@@ -734,7 +745,14 @@ impl Alone {
 
     fn check(&self, text: &[u8], forgotten: &Forgotten, now: Option<Now>) -> Result<Proof, Reason> {
         self.checker
-            .proof(text, &self.program, None, &self.story.bind, forgotten, now)
+            .proof(
+                text,
+                &self.program,
+                None,
+                &self.story.request(),
+                forgotten,
+                now,
+            )
             .map_err(|refused| refused.reason)
     }
 }
@@ -810,40 +828,134 @@ fn a_step_back_stops_no_new_proof() {
 }
 
 /// A manager that starts anew knows of no proof that was used. It takes none
-/// that was made before, by a clock that said how unsure it was.
+/// that was made before, whatever the clocks say, because it has a new word.
+/// **And it takes new ones at once.**
 #[test]
 fn a_new_manager_takes_no_older_proof() {
     let alone = Alone::new();
+    let new = Word::from_random([0x78; 16]);
+    let anew = Forgotten::at_start(new);
+    let old = alone.story.request();
+    let asked = Request::bind(alone.story.bind, new, alone.story.groups, alone.story.label);
+    let asked = asked.unwrap();
     let mut blind = true;
-    for uncertainty in [0u64, 5, 6, 30, 60] {
-        // Now is the true time. The program made its proof at this moment, by
-        // a clock that was ahead, and the manager's is behind.
-        for ahead in [0, 5, 60] {
-            for behind in [0, uncertainty] {
-                let text = alone.ends(NOW + ahead + 60);
-                let start = NOW - behind;
-                let forgotten = Forgotten::at_start(Now::new(start, uncertainty).unwrap());
-                for later in 0..300 {
-                    let now = Now::new(start + later, uncertainty);
-                    assert!(alone.check(&text, &forgotten, now).is_err());
-                    blind &= alone.check(&text, &nothing_forgotten(), now).is_err();
+    for ahead in [0, 5, 60] {
+        let text = alone.ends(NOW + ahead + 60);
+        for uncertainty in [0u64, 5, 6, 30, 60] {
+            for later in 0..300 {
+                let now = Now::new(NOW - uncertainty + later, uncertainty);
+                blind &= alone.check(&text, &nothing_forgotten(), now).is_err();
+                // The manager says what it was asked with the word that it
+                // has. If it mixed the two up, the proof is refused too.
+                for asked in [&asked, &old] {
+                    let found = alone
+                        .checker
+                        .proof(&text, &alone.program, None, asked, &anew, now);
+                    assert!(found.is_err());
                 }
             }
         }
-        // New ones are taken as soon as they must have been made later.
-        let forgotten = Forgotten::at_start(Now::new(NOW, uncertainty).unwrap());
-        let wait = 60 + uncertainty.max(5);
-        for (later, expected) in [(wait, Some(Reason::Expired)), (wait + 1, None)] {
-            let text = alone.ends(NOW + later + 60);
-            let found = alone.check(&text, &forgotten, Now::new(NOW + later, uncertainty));
-            assert_eq!(found.err(), expected, "{later}");
-        }
     }
     assert!(!blind);
-    // At the end of time nothing overflows.
-    let last = Forgotten::at_start(Now::new(MAX_DATE, 60).unwrap());
-    let found = alone.check(&alone.ends(NOW + 60), &last, at(NOW));
+    let spec = |request, issued| {
+        let spec = ProofSpec {
+            request,
+            workload_token: alone.tokens.workload.hash(),
+            access_token: None,
+            issued,
+            life: 60,
+            id: TokenId::from_random([9; 16]),
+        };
+        testing::sign(spec.unsigned(public(PROGRAM_KEY)).unwrap()).unwrap()
+    };
+    let check = |text: &Token, forgotten: &Forgotten, now| {
+        let text = text.as_str().as_bytes();
+        let checked = alone
+            .checker
+            .proof(text, &alone.program, None, &asked, forgotten, now);
+        checked.map_err(|refused| refused.reason)
+    };
+    let after = NOW + 1_000;
+    let used = check(&spec(&asked, after), &anew, at(after)).unwrap();
+    // The date steps back by 1,000 seconds. The manager forgot what it took, and
+    // so refuses new proofs too; with another new word it takes them.
+    let mut forgotten = anew.clone();
+    forgotten.forget(&used);
+    let found = check(&spec(&asked, NOW), &forgotten, at(NOW));
     assert_eq!(found.err(), Some(Reason::Expired));
+    assert!(check(&spec(&asked, NOW), &anew, at(NOW)).is_ok());
+    // A proof for the old word is refused for that alone.
+    let found = check(&spec(&old, NOW), &anew, at(NOW));
+    assert_eq!(found.err(), Some(Reason::OtherRequest));
+}
+
+/// Whoever passes a bind on can change nothing of it: the action groups, the
+/// label and the kind of call are those that the program signed.
+#[test]
+fn a_proof_is_for_one_request() {
+    let story = Story::default();
+    let bind = |bind, word, groups, label| Request::bind(bind, word, groups, label).unwrap();
+    let (word, label) = (testing::WORD, "example");
+    let other_word = Word::from_random([0x76; 16]);
+    let all = [
+        story.request(),
+        bind(story.bind, word, None, label),
+        bind(story.bind, word, Some(&[]), label),
+        bind(story.bind, word, Some(&["write"]), label),
+        bind(story.bind, word, Some(&["read", "write"]), label),
+        bind(story.bind, word, Some(&["write", "read"]), label),
+        bind(story.bind, word, Some(&["read", "read"]), label),
+        bind(story.bind, word, Some(&["read_write"]), label),
+        bind(story.bind, word, Some(&["read"]), ""),
+        bind(story.bind, word, Some(&["read"]), "Example"),
+        bind(story.bind, word, Some(&[]), "read\nexample"),
+        bind(story.bind, other_word, Some(&["read"]), label),
+        Request::renew(story.bind, word, 1),
+        Request::renew(story.bind, word, 11),
+        Request::renew(story.bind, other_word, 1),
+    ];
+    let checker = story.checker();
+    let tokens = story.tokens();
+    let program = checker.workload_token(tokens.workload.as_str().as_bytes(), at(NOW));
+    let program = program.unwrap();
+    for (i, made) in all.iter().enumerate() {
+        let spec = ProofSpec {
+            request: made,
+            workload_token: tokens.workload.hash(),
+            access_token: None,
+            issued: NOW,
+            life: 60,
+            id: TokenId::from_random([9; 16]),
+        };
+        let proof = testing::sign(spec.unsigned(public(PROGRAM_KEY)).unwrap()).unwrap();
+        for (j, asked) in all.iter().enumerate() {
+            for has in [word, other_word] {
+                let forgotten = Forgotten::at_start(has);
+                let text = proof.as_str().as_bytes();
+                let found = checker.proof(text, &program, None, asked, &forgotten, at(NOW));
+                let asked_with = match j {
+                    11 | 14 => other_word,
+                    _ => word,
+                };
+                let expected = if i == j && asked_with == has {
+                    Ok(())
+                } else {
+                    refused(Kind::Proof, Reason::OtherRequest)
+                };
+                assert_eq!(found.map(|_| ()), expected, "{i} for {j}");
+            }
+        }
+    }
+    // What is no group's name has no request: else two lists had one text.
+    for groups in [
+        &["read write"][..],
+        &["*"],
+        &[""],
+        &["read", "@write"],
+        &["a\nb"],
+    ] {
+        assert!(Request::bind(story.bind, word, Some(groups), label).is_none());
+    }
 }
 
 #[test]
@@ -915,7 +1027,7 @@ fn a_checked_token_is_asked_again() {
         proof,
         &program,
         Some(&person),
-        &story.bind,
+        &story.request(),
         &nothing_forgotten(),
         at(late.issued),
     );
@@ -928,7 +1040,7 @@ fn a_checked_token_is_asked_again() {
     let key = [public(NEXT_TOKEN_KEY).clone()];
     let rotated = testing::checker(story.realm.clone(), &key).unwrap();
     assert_eq!(holds(&rotated, at(NOW)), [Err(Reason::UnknownKey); 2]);
-    let found = tokens.check_proof(&rotated, &program, Some(&person), &story.bind, at(NOW));
+    let found = tokens.check_proof(&rotated, &program, Some(&person), &story.request(), at(NOW));
     assert_eq!(found, refused(Kind::Workload, Reason::UnknownKey));
     // Another realm, with the same key.
     let key = [public(TOKEN_KEY).clone()];
@@ -1021,6 +1133,7 @@ fn reasons_become_token_problems() {
             Reason::OtherProgram,
             Reason::OtherWorkloadToken,
             Reason::OtherAccessToken,
+            Reason::OtherRequest,
         ] {
             let expected = match kind {
                 Kind::Proof => Problem::BadProof,
@@ -1045,7 +1158,7 @@ fn nothing_of_a_token_is_printed() {
         text,
         &program,
         Some(&person),
-        &story.bind,
+        &story.request(),
         &nothing_forgotten(),
         at(NOW),
     );
@@ -1062,6 +1175,8 @@ fn nothing_of_a_token_is_printed() {
         (format!("{:?}", person.key()), "Thumbprint(..)"),
         (format!("{:?}", person.login()), "Login(..)"),
         (format!("{:?}", story.bind), "Bind(..)"),
+        (format!("{:?}", story.request()), "Request(..)"),
+        (format!("{:?}", testing::WORD), "Word(..)"),
         (format!("{checker:?}"), "Checker(realm.test, 1 keys)"),
         (
             checker

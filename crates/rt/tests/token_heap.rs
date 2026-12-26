@@ -14,8 +14,8 @@ use std::cell::Cell;
 use aspis_crypto::composite::{CompositeSigningKey, CompositeVerifyingKey, RANDOMNESS_LEN};
 use aspis_object_id::{Class, ObjectId, Random, Uuid};
 use aspis_token::{
-    AccessSpec, Bind, Checker, Forgotten, Kind, Login, Now, ProofSpec, Scopes, Thumbprint, Token,
-    TokenId, Unsigned, WorkloadSpec,
+    AccessSpec, Bind, Checker, Forgotten, Kind, Login, Now, ProofSpec, Request, Scopes, Thumbprint,
+    Token, TokenId, Unsigned, Word, WorkloadSpec,
 };
 use aspis_x509::{Identity, RealmDomain};
 
@@ -137,8 +137,15 @@ fn a_check_has_a_bounded_heap() {
     let workload = workload.unsigned(token_key.verifying_key()).unwrap();
     let workload = sign(workload, &token_key);
     let bind = Bind::new(id(Class::FILE, 3), id(Class::INTERFACE, 4), 1, 0).unwrap();
+    let word = Word::from_random([4; 16]);
+    // The most groups and the longest label that a bind has.
+    let name = "a".repeat(63);
+    let groups = [&*name; 8];
+    let request = || Request::bind(bind, word, Some(&groups), &"b".repeat(64)).unwrap();
+    let (request, asked, _) = heap(request);
+    assert!(asked <= 4 << 10, "{asked}");
     let proof = ProofSpec {
-        bind: &bind,
+        request: &request,
         workload_token: workload.hash(),
         access_token: Some(access.hash()),
         issued,
@@ -148,8 +155,7 @@ fn a_check_has_a_bounded_heap() {
     let proof = proof.unsigned(program_key.verifying_key()).unwrap();
     let proof = sign(proof, &program_key);
 
-    // A manager that started long before.
-    let forgotten = Forgotten::at_start(Now::new(issued - 1_000, 0).unwrap());
+    let forgotten = Forgotten::at_start(word);
     let checker = Checker::new(realm, &[token_key.verifying_key().clone()]).unwrap();
     let text = access.as_str().as_bytes();
     let (person, first, kept_access) = heap(|| checker.access_token(text, now));
@@ -158,7 +164,7 @@ fn a_check_has_a_bounded_heap() {
     let (person, program) = (person.unwrap(), program.unwrap());
     let text = proof.as_str().as_bytes();
     let (checked, third, kept) =
-        heap(|| checker.proof(text, &program, Some(&person), &bind, &forgotten, now));
+        heap(|| checker.proof(text, &program, Some(&person), &request, &forgotten, now));
     assert!(checked.is_ok());
     eprintln!("heap: {first}, {second}, {third}; kept: {kept_access}, {kept_workload}, {kept}");
     assert!(first.max(second).max(third) <= MOST);
@@ -176,7 +182,7 @@ fn a_check_has_a_bounded_heap() {
                     Kind::Access => checker.access_token(text, now).is_err(),
                     Kind::Workload => checker.workload_token(text, now).is_err(),
                     Kind::Proof => checker
-                        .proof(text, &program, Some(&person), &bind, &forgotten, now)
+                        .proof(text, &program, Some(&person), &request, &forgotten, now)
                         .is_err(),
                 });
                 assert!(refused);

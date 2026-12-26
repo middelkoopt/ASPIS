@@ -217,6 +217,17 @@ DIRECTORY, GROUP, FACE, PRINCIPAL = 8, 13, 6, 3
 PERSON, PROGRAM = object_id(PRINCIPAL, 1), object_id(PRINCIPAL, 2)
 OBJECT, INTERFACE = object_id(DIRECTORY, 3), object_id(FACE, 0x1001)
 BIND = f"{OBJECT}/{INTERFACE}/1.0"
+# The manager's word, which it drew when it started.
+WORD = b64(b"\x77" * 16)
+
+
+def request(*lines):
+    """What a proof is for: the hash of a text that nobody sends."""
+    return b64(hashlib.sha256("\n".join(lines).encode()).digest())
+
+
+# A bind with one action group and a label.
+REQUEST = request("bind", WORD, "read", "example")
 
 
 def header(typ, key=None):
@@ -257,6 +268,7 @@ def proof_claims(workload, access, **changes):
         "aud": BIND,
         "exp": NOW + 60,
         "jti": b64(bytes(range(32, 48))),
+        "rqh": REQUEST,
         "wth": hashed(workload),
     } | ({"oth": {"access_token": hashed(access)}} if access else {}) | changes
 
@@ -435,6 +447,15 @@ def make():
     bad_proof("a proof beside another WIT", wth=hashed(access))
     bad_proof("a proof beside another access token", oth={"access_token": hashed(workload)})
     bad_proof("a proof with ath too", ath=hashed(access))
+    bad_proof("a proof for every method", rqh=request("bind", WORD, "*", "example"))
+    bad_proof("a proof for another group", rqh=request("bind", WORD, "write", "example"))
+    bad_proof("a proof for one more group", rqh=request("bind", WORD, "read write", "example"))
+    bad_proof("a proof with another label", rqh=request("bind", WORD, "read", "Example"))
+    old = b64(b"\x76" * 16)
+    bad_proof("a proof from before the start", rqh=request("bind", old, "read", "example"))
+    bad_proof("a proof for a renewal", rqh=request("renew", WORD, "1"))
+    unnamed = proof_claims(workload, access)
+    bad("a proof without rqh", wpt, without(unnamed, "rqh"), program, kind="proof")
     bad_proof("a proof that holds too long", exp=NOW + 66)
     bad_proof("a proof that ended", exp=NOW - 5)
     case(False, "proof", "a proof without oth", alone)

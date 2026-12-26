@@ -63,7 +63,14 @@ fn hostile(kind: Kind, len: usize) -> Vec<(String, Vec<u8>)> {
     let after: &[&str] = match kind {
         Kind::Access => &["{", r#""acr":""#, r#""aud":""#, r#""exp":"#, r#""scope":""#],
         Kind::Workload => &["{", r#""pub":""#, r#""iss":""#, r#""iat":"#, r#""sub":""#],
-        Kind::Proof => &["{", r#""aud":""#, r#""exp":"#, r#""jti":""#, r#""wth":""#],
+        Kind::Proof => &[
+            "{",
+            r#""aud":""#,
+            r#""exp":"#,
+            r#""jti":""#,
+            r#""rqh":""#,
+            r#""wth":""#,
+        ],
     };
     for after in after {
         for piece in ["a", "1", "\"", " ", "a.b/1/c ", "a.", "{\"a\":", "\\u0061"] {
@@ -97,6 +104,7 @@ fn a_hostile_token_has_its_price() {
     let person = checker.access_token(tokens.access.as_str().as_bytes(), at(NOW));
     let program = checker.workload_token(tokens.workload.as_str().as_bytes(), at(NOW));
     let (person, program) = (person.unwrap(), program.unwrap());
+    let request = story.request();
     let check = |kind, text: &[u8]| {
         let before = (testing::steps(), testing::signature_checks());
         let found = match kind {
@@ -107,7 +115,7 @@ fn a_hostile_token_has_its_price() {
                     text,
                     &program,
                     Some(&person),
-                    &story.bind,
+                    &request,
                     &nothing_forgotten(),
                     at(NOW),
                 )
@@ -172,6 +180,7 @@ fn real_signatures_are_checked_once(story: &Story) {
     let workload = tokens.workload.as_str().as_bytes();
     let person = checker.access_token(access, at(NOW)).unwrap();
     let program = checker.workload_token(workload, at(NOW)).unwrap();
+    let request = story.request();
     let count = |kind, text: &[u8], now| {
         let before = testing::signature_checks();
         let found = match kind {
@@ -181,7 +190,7 @@ fn real_signatures_are_checked_once(story: &Story) {
                 let forgotten = nothing_forgotten();
                 let person = Some(&person);
                 checker
-                    .proof(text, &program, person, &story.bind, &forgotten, now)
+                    .proof(text, &program, person, &request, &forgotten, now)
                     .map(|_| ())
             }
         };

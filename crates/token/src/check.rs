@@ -17,7 +17,8 @@ use aspis_x509::{Identity, RealmDomain};
 use crate::date::Now;
 use crate::forgotten::{Forgotten, remember_until};
 use crate::form::{self, AccessClaims, Parts, ProofClaims, WorkloadClaims};
-use crate::names::{Bind, Login, Thumbprint, TokenHash, TokenId, quiet};
+use crate::names::{Login, Thumbprint, TokenHash, TokenId, quiet};
+use crate::request::Request;
 use crate::scopes::Scopes;
 use crate::{Kind, Reason, Refused};
 
@@ -253,20 +254,21 @@ impl Checker {
         self.key(signer).map(|_| ())
     }
 
-    /// Checks a proof for `bind`, with the WIT and the access token that were
+    /// Checks a proof for `request`, with the WIT and the access token that were
     /// shown beside it. Both are looked at again, since they may have been
     /// checked some time ago.
     ///
     /// **A proof is for one use.** The caller remembers its
     /// [`id`](Proof::id) and [`key`](Proof::key) until
     /// [`remember_until`](Proof::remember_until), refuses a second one, and
-    /// says in `forgotten` what it no longer remembers.
+    /// says in `forgotten` what it no longer remembers. The request is made
+    /// with the word that `forgotten` has.
     pub fn proof(
         &self,
         text: &[u8],
         workload_token: &WorkloadToken,
         access_token: Option<&AccessToken>,
-        bind: &Bind,
+        request: &Request,
         forgotten: &Forgotten,
         now: Option<Now>,
     ) -> Result<Proof, Refused> {
@@ -281,7 +283,7 @@ impl Checker {
                 return Err(of_proof(Reason::OtherProgram));
             }
         }
-        self.read_proof(text, workload_token, access_token, bind, forgotten, now)
+        self.read_proof(text, workload_token, access_token, request, forgotten, now)
             .map_err(of_proof)
     }
 
@@ -290,7 +292,7 @@ impl Checker {
         text: &[u8],
         workload_token: &WorkloadToken,
         access_token: Option<&AccessToken>,
-        bind: &Bind,
+        request: &Request,
         forgotten: &Forgotten,
         now: Option<Now>,
     ) -> Result<Proof, Reason> {
@@ -298,7 +300,7 @@ impl Checker {
         let parts = form::split(Kind::Proof, text)?;
         form::read_header(Kind::Proof, &parts.header)?;
         let claims = ProofClaims::read(&parts.claims)?;
-        if claims.bind != *bind {
+        if claims.bind != request.bind {
             return Err(Reason::Audience);
         }
         now.before(claims.end)?;
@@ -309,6 +311,10 @@ impl Checker {
         }
         if claims.access_token != access_token.map(|token| token.hash) {
             return Err(Reason::OtherAccessToken);
+        }
+        // One word goes with one memory of proofs, whatever the caller mixed up.
+        if claims.request != request.hash || request.word != *forgotten.word() {
+            return Err(Reason::OtherRequest);
         }
         self.signatures
             .hold(&workload_token.key, parts.signed, &parts.signature)?;

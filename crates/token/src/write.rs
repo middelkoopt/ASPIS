@@ -23,7 +23,8 @@ use aspis_x509::{Identity, RealmDomain};
 use crate::check::{Signatures, signed};
 use crate::date::Dates;
 use crate::form::{self, AccessClaims, ProofClaims, WorkloadClaims};
-use crate::names::{Bind, Login, Thumbprint, TokenHash, TokenId, quiet};
+use crate::names::{Login, Thumbprint, TokenHash, TokenId, quiet};
+use crate::request::Request;
 use crate::scopes::Scopes;
 use crate::{Kind, Reason};
 
@@ -142,8 +143,8 @@ impl WorkloadSpec<'_> {
 /// What may vary in a proof.
 #[derive(Clone, Copy)]
 pub struct ProofSpec<'a> {
-    /// What the program binds to.
-    pub bind: &'a Bind,
+    /// What the program asks for.
+    pub request: &'a Request,
     /// The WIT that goes with it.
     pub workload_token: TokenHash,
     /// The access token that goes with it, if one does.
@@ -163,10 +164,11 @@ impl ProofSpec<'_> {
         let dates = Dates::from(self.issued, self.life);
         dates.sound(Kind::Proof)?;
         let claims = ProofClaims {
-            bind: *self.bind,
+            bind: self.request.bind,
             end: dates.end,
             id: self.id,
             access_token: self.access_token,
+            request: self.request.hash,
             workload_token: self.workload_token,
         };
         let unsigned = Unsigned::new(Kind::Proof, &claims.write(), signer);

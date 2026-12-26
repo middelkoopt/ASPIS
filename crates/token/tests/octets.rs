@@ -71,7 +71,7 @@ fn a_changed_octet_anywhere_is_refused() {
                 text,
                 &workload,
                 Some(&access),
-                &story.bind,
+                &story.request(),
                 &nothing_forgotten(),
                 now,
             )
@@ -88,17 +88,21 @@ fn a_proof_holds_beside_the_exact_texts_alone() {
     let checker = story.real_checker();
     let tokens = story.signed_tokens();
     let key = private(story.token_key);
-    tokens.check(&checker, &story.bind, at(NOW)).unwrap();
+    tokens.check(&checker, &story.request(), at(NOW)).unwrap();
     let mut other = tokens.clone();
     other.access = sign_with(story.access(), &key, 7);
-    let refused = other.check(&checker, &story.bind, at(NOW)).unwrap_err();
+    let refused = other
+        .check(&checker, &story.request(), at(NOW))
+        .unwrap_err();
     assert_eq!(
         refused.to_string(),
         "workload proof token: made for another access token"
     );
     let mut other = tokens;
     other.workload = sign_with(story.workload(), &key, 8);
-    let refused = other.check(&checker, &story.bind, at(NOW)).unwrap_err();
+    let refused = other
+        .check(&checker, &story.request(), at(NOW))
+        .unwrap_err();
     assert_eq!(
         refused.to_string(),
         "workload proof token: made for another workload identity token"
