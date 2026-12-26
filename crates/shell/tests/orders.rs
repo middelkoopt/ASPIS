@@ -129,6 +129,10 @@ fn whatever_is_typed_and_happens_seeded() {
             for answer in answers {
                 desk.shared.answers(desk.pad, answer);
             }
+            // `shut -nq` can become `shut`, which waits as long as nobody answers.
+            if answers.is_empty() && line != *own {
+                desk.shared.answers(desk.pad, "n");
+            }
             desk.enter(&line);
             desk.run();
             let case = format!("seed {seed}, {event:?} at {step}: {line}");
