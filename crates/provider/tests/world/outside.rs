@@ -1197,7 +1197,7 @@ pub const BAD: &str = "this one is not right at all";
 
 /// A function of its own, since it takes much stack.
 #[inline(never)]
-fn signed(key: &str, digest: &[u8; PREHASH_LEN]) -> Vec<u8> {
+pub fn signed(key: &str, digest: &[u8; PREHASH_LEN]) -> Vec<u8> {
     let (private, public) = &KEYS[key];
     let key = CompositeSigningKey::from_bytes(private, public).unwrap();
     let signature = key.sign_prehashed(digest, b"", &[9; RANDOMNESS_LEN]);

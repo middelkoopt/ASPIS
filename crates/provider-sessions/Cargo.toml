@@ -35,5 +35,34 @@ aspis-time.workspace = true
 aspis-tree-replica = { path = "../tree-replica", features = ["client"] }
 idl-rt = { workspace = true, features = ["alloc", "rpc"] }
 
+[dev-dependencies]
+# The provider's world, whose realm the tests have, and the weak cost, so that
+# runs take milliseconds. It is the disk's own, with its marker. xtask has the
+# list of who may turn it on.
+aspis-seal = { workspace = true, features = ["passphrase", "testing"] }
+aspis-ceremony = { path = "../ceremony" }
+aspis-policy = { path = "../policy" }
+aspis-tree = { path = "../tree" }
+aspis-token = { path = "../token" }
+# The real authorization service, and the machine of its own tests.
+aspis-authz = { path = "../authz" }
+aspis-authz-sessions = { path = "../authz-sessions" }
+# The fake kernel, and the call runtime's ledger, which the enforcer's town has.
+aspis-session = { workspace = true, features = ["testing"] }
+aspis-call = { workspace = true, features = ["testing"] }
+# The room for long messages, which the storage server's tests give a server.
+aspis-storage.workspace = true
+# The enterprise number for documentation, with which the tests found a realm.
+# xtask has the list of who may turn it on.
+aspis-x509 = { path = "../x509", features = ["example-number"] }
+
 [lints]
 workspace = true
+
+[[test]]
+name = "each"
+path = "tests/each.rs"
+
+[[test]]
+name = "whole"
+path = "tests/whole.rs"

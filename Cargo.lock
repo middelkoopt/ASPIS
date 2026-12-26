@@ -1069,18 +1069,27 @@ dependencies = [
 name = "aspis-provider-sessions"
 version = "1.0.0-beta.1"
 dependencies = [
+ "aspis-authz",
+ "aspis-authz-sessions",
  "aspis-authzen",
  "aspis-call",
+ "aspis-ceremony",
  "aspis-crypto",
  "aspis-enforce",
  "aspis-interfaces",
  "aspis-object-id",
+ "aspis-policy",
  "aspis-provider",
  "aspis-random",
  "aspis-rt",
+ "aspis-seal",
  "aspis-session",
+ "aspis-storage",
  "aspis-time",
+ "aspis-token",
+ "aspis-tree",
  "aspis-tree-replica",
+ "aspis-x509",
  "idl-rt",
 ]
 
