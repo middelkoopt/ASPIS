@@ -3750,7 +3750,7 @@ const KEYS_ROOT: Run = Run {
     name: "keys-root",
     images: Images::KeysRoot,
     require: &[
-        "keys: has identity 1 of this disk, at its start 1",
+        NODE_IS_NEW,
         "leaves: its root key is ",
         "roots: its root key is ",
         "ended leaves run 1: stopped",
@@ -3781,10 +3781,11 @@ const KEYS_ROOT: Run = Run {
         "keys: the searches find no key",
         "the node starts again, for a new identity",
     ],
-    // The first step waits for the boot and for three keys, one after the
-    // other.
-    script_step: LONG - 10,
+    // A step on the way: the first waits for the boot, and the second for the
+    // two keys after the node's own.
+    script_step: WHOLE_BOOT,
     script: &[
+        (NODE_IS_NEW, ""),
         (IS_REFUSED, ""),
         (HAS_A_KEY, "stop leaves"),
         (HOLDS, "restart keys"),
@@ -3825,6 +3826,7 @@ const KEYS_ROOT_MEMORY: Run = Run {
     name: "keys-root-memory",
     when: When::Nightly,
     script: &[
+        (NODE_IS_NEW, ""),
         (IS_REFUSED, ""),
         (HAS_A_KEY, "stop leaves"),
         (HOLDS, "qemu:stop"),
@@ -3867,6 +3869,8 @@ const HAS_DONE: &str = "ever:roots: all of it is done, after ";
 /// Writes the machine's memory down, as [`DUMP_UP`] does.
 const DUMP_OPEN: &str =
     r#"qemu:pmemsave {"val": 1073741824, "size": 1073741824, "filename": "open.mem"}"#;
+/// What the service says before it makes a key for any client.
+const NODE_IS_NEW: &str = "keys: has identity 1 of this disk, at its start 1";
 const ROOTS_DONE: &str = "roots: all of it is done, after ";
 const HELD: &str = "leaves: has a root key, and keeps it";
 const IS_REFUSED: &str = "roots: is refused everything while somebody has a root key";
