@@ -51,6 +51,32 @@ fn calls(town: &Rc<RefCell<Town>>) -> Vec<&'static str> {
     std::mem::take(&mut town.borrow_mut().calls)
 }
 
+/// A server can ask about whoever a session is for. The person and what their
+/// token says come from the tokens, and one that a method made has the same.
+#[test]
+fn whom_a_session_is_for() {
+    let (_, mut desk) = desk();
+    let ann = desk.bind(&Ask::new(ANN, file(1))).unwrap();
+    let bearer = desk.guard.bearer(ann.id).unwrap();
+    assert_eq!(bearer.subject, person(ANN));
+    assert_eq!(bearer.issuer, "https://realm.test");
+    let token = bearer.token.unwrap();
+    assert_eq!(*token.person(), person(ANN));
+    assert_eq!(token.scopes().as_str(), "org.example.file/1/*");
+    let made = desk.issue(&ann, Object::Id(file(1).octets())).unwrap();
+    assert_eq!(desk.guard.bearer(made.id).unwrap().subject, person(ANN));
+    // A client below the bootstrap line shows no tokens.
+    let below = Ask {
+        grant: 4,
+        ..Ask::new(ANN, file(1))
+    };
+    let below = desk.bind_with(&below, None).unwrap();
+    assert!(desk.guard.bearer(below.id).is_none());
+    // Once it is over nobody is known by it.
+    desk.end(ann.id, SessionEnd::CLOSED);
+    assert!(desk.guard.bearer(ann.id).is_none());
+}
+
 // ---- Binds -----------------------------------------------------------------
 
 /// The first bind right after a start has everything to ask. The second has

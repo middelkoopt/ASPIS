@@ -56,7 +56,7 @@ mod paths;
 mod pdp;
 mod tokens;
 
-pub use enforcer::{Config, Counts, Enforcer};
+pub use enforcer::{Bearer, Config, Counts, Enforcer};
 pub use limits::Bounds;
 pub use paths::principal;
 pub use pdp::{Away, Fates, Heard, Newest, Node, Pdp, Placer, Realm, Things};

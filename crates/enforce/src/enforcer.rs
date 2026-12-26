@@ -108,6 +108,17 @@ impl Login {
     }
 }
 
+/// Whom a session is for, by the tokens that it was bound or last renewed with.
+#[derive(Clone, Copy, Debug)]
+pub struct Bearer<'e> {
+    /// The person, or the program if it acts for itself.
+    pub subject: ObjectId,
+    /// The person's token, or None if the program acts for itself.
+    pub token: Option<&'e AccessToken>,
+    /// The realm that issued it, as a URL.
+    pub issuer: &'e str,
+}
+
 /// What a session may do, and on what.
 #[derive(Clone, Copy, Debug)]
 struct What {
@@ -384,6 +395,20 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
     pub fn sizes(&self) -> [usize; 4] {
         let (paths, tags) = self.paths.len();
         [self.rows.len(), paths, tags, self.tokens.used.len()]
+    }
+
+    /// Whom a session is for, for a server that asks a question of its own about
+    /// them. **It says nothing of whether the session may be used now:** only
+    /// [`goes_on`](Authorizer::goes_on) does. None for a session that this
+    /// enforcer doesn't know, or that came without tokens.
+    pub fn bearer(&self, id: SessionId) -> Option<Bearer<'_>> {
+        let row = self.rows.get(self.row(id)?)?;
+        let login = self.logins.get(&row.login)?;
+        Some(Bearer {
+            subject: login.subject(),
+            token: login.person.as_deref(),
+            issuer: &self.issuer,
+        })
     }
 
     pub const fn pdp(&self) -> &P {
