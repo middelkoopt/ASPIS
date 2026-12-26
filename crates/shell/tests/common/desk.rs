@@ -222,6 +222,25 @@ pub struct Desk {
     pub ends: Vec<(End, u64)>,
 }
 
+thread_local! {
+    /// Whether the shell's own code runs, and not dm's or a server's: what it
+    /// allocates then is the shell's. A test outside this crate looks at that
+    /// (`crates/rt/tests/shell_secrets.rs`).
+    pub static IN_SHELL: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Does something as the shell, or as somebody else.
+fn is_shells<R>(yes: bool, does: impl FnOnce() -> R) -> R {
+    struct Before(bool);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            IN_SHELL.set(self.0);
+        }
+    }
+    let _before = Before(IN_SHELL.replace(yes));
+    does()
+}
+
 /// What a test wants to happen.
 type Happens = Box<dyn FnOnce(&Rc<Shared>)>;
 
@@ -237,14 +256,16 @@ const KEYS: &[Key<'static>] = &[Key {
 impl Shared {
     /// Something on dm's side, and what follows from it.
     pub fn dm<R>(self: &Rc<Self>, f: impl FnOnce(&mut Pads1) -> R) -> R {
-        let done = {
-            let mut pads = self.pads.borrow_mut();
-            let done = f(&mut pads);
-            pads.ring();
+        is_shells(false, || {
+            let done = {
+                let mut pads = self.pads.borrow_mut();
+                let done = f(&mut pads);
+                pads.ring();
+                done
+            };
+            self.follows();
             done
-        };
-        self.follows();
-        done
+        })
     }
 
     /// Whoever has something to do now gets it soon.
@@ -348,13 +369,20 @@ impl Shared {
             return;
         }
         run.due.set(u64::MAX);
-        let next = run.watch.borrow_mut().turn(|| run.second.cancel());
+        let next = is_shells(true, || run.watch.borrow_mut().turn(|| run.second.cancel()));
         self.follows();
         match next {
             Next::Wait(Some(at)) => self.turn_at(at.max(self.node.now() + 1)),
             Next::Wait(None) => {}
             Next::End(end) => {
                 run.end.set(Some(end));
+                if end != End::Closed {
+                    is_shells(true, || run.watch.borrow_mut().leave());
+                    self.follows();
+                    // Before the root server has done anything.
+                    let said = self.dm(|p| p.pads.programs());
+                    assert!(said.iter().all(Option::is_none), "dm knows of the end");
+                }
                 self.dies(run);
             }
         }
@@ -649,22 +677,24 @@ impl Desk {
         let of = shared.clone();
         let mut buf = vec![0; pages(LONGEST_ANSWER as usize) * PAGE];
         node.serve(&shared.dm.k, endpoint, move || {
-            loop {
-                {
-                    let mut p = of.pads.borrow_mut();
-                    match runtime.turn(&mut *p, &mut buf) {
-                        Served::Message => {}
-                        // The fake's way to say that nothing waits.
-                        Served::Stop(Stop::Canceled) => break,
-                        other => panic!("{other:?}"),
+            is_shells(false, || {
+                loop {
+                    {
+                        let mut p = of.pads.borrow_mut();
+                        match runtime.turn(&mut *p, &mut buf) {
+                            Served::Message => {}
+                            // The fake's way to say that nothing waits.
+                            Served::Stop(Stop::Canceled) => break,
+                            other => panic!("{other:?}"),
+                        }
+                        p.after(runtime.split().0);
+                        if p.takes_log_out() {
+                            p.log_out();
+                        }
                     }
-                    p.after(runtime.split().0);
-                    if p.takes_log_out() {
-                        p.log_out();
-                    }
+                    of.follows();
                 }
-                of.follows();
-            }
+            })
         });
         let grant = shells_grant(&mut minter);
         let mut desk = Desk {
@@ -737,6 +767,7 @@ impl Desk {
             work,
             said,
             bells,
+            another,
         });
         let run = Rc::new(Run {
             held: process.k.full().len(),
@@ -793,9 +824,11 @@ impl Desk {
             rests(&run);
             let mut worker = self.worker.take().unwrap();
             let went = catch_unwind(AssertUnwindSafe(|| {
-                worker.turn(|line| {
-                    run.in_line.set(true);
-                    line == LOOPS && loops(&self.shared.node)
+                is_shells(true, || {
+                    worker.turn(|line| {
+                        run.in_line.set(true);
+                        line == LOOPS && loops(&self.shared.node)
+                    });
                 });
                 worker
             }));
@@ -929,6 +962,12 @@ impl Desk {
     pub fn holds(&self) -> usize {
         let run = self.shared.run().expect("a shell");
         run.process.k.full().len() - run.held
+    }
+
+    /// The fake kernel forgets what the threads sent, as a real one does.
+    pub fn forgets(&self) {
+        let run = self.shared.run().expect("a shell");
+        run.second.forget_messages();
     }
 
     /// The free slots of its second thread.

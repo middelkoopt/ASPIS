@@ -193,6 +193,14 @@ impl<'a, K: Kernel + 'a> Pad<'a, K> {
         self.client.channel.dup(&cap, until).ok()
     }
 
+    /// Closes this session and `another`, the last ones, so that dm knows at
+    /// once that the shell has ended. Whether dm said so.
+    pub fn leave(&mut self, another: CSlot) -> bool {
+        let mut other: Session<'_, _> = Session::borrowed(&self.caller, another, pad::MINOR);
+        let is_closed = other.close_now();
+        self.client.channel.close_now() && is_closed
+    }
+
     /// Makes this the shell's current session.
     pub fn open(&mut self) -> Result<(), Trouble> {
         let (opts, req) = (self.opts(), methods::open::Request { unknown_: u() });

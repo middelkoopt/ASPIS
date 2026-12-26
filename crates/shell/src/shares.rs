@@ -25,25 +25,26 @@ pub struct Share {
     pub priority: u8,
 }
 
-/// The period of every thread. A command that needs less than its thread's
+/// The period of every thread. In the boot test a line takes 1 ms of the first
+/// thread, 2 ms of the second and 0.4 ms of dm's waker. A command that needs less than its thread's
 /// budget isn't interrupted.
 pub const PERIOD_US: u32 = 100_000;
 
 /// The one that waits: lines, STOPs, the root server's questions.
 pub const FIRST: Share = Share {
-    budget_us: 800,
+    budget_us: 1_500,
     period_us: PERIOD_US,
     priority: 100,
 };
 /// The one that runs commands.
 pub const SECOND: Share = Share {
-    budget_us: 4_000,
+    budget_us: 3_000,
     period_us: PERIOD_US,
     priority: 90,
 };
 /// The one that waits for dm's eventcount, and rings the first one's bell.
 pub const WAKER: Share = Share {
-    budget_us: 200,
+    budget_us: 500,
     period_us: PERIOD_US,
     priority: 100,
 };

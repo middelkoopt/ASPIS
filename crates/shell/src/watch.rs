@@ -23,6 +23,7 @@
 use alloc::{collections::VecDeque, string::String};
 
 use aspis_commands::limits::DEADLINE;
+use aspis_rt::slots::CSlot;
 use aspis_session::{Caller, Kernel};
 
 use crate::{
@@ -40,6 +41,8 @@ pub struct Parts<'a, K: Kernel + 'a> {
     pub work: Sends<Work>,
     pub said: Receives<Said>,
     pub bells: Bells,
+    /// The second thread's session with dm.
+    pub another: CSlot,
 }
 
 /// Why the process ends. The root server starts the shell anew each time.
@@ -107,6 +110,14 @@ impl<'a, K: Kernel + 'a> Watch<'a, K> {
             tabs: 0,
             owes_stops: false,
         }
+    }
+
+    /// After [`End::Stopped`] and [`End::Late`], once the second thread is
+    /// suspended for good: gives the pad back. Without this dm would know of the
+    /// end only from the root server, when all of the process is torn down.
+    pub fn leave(&mut self) {
+        // If dm doesn't answer, it hears of it in that way.
+        let _ = self.parts.pad.leave(self.parts.another);
     }
 
     /// Whether the second thread is at something.
