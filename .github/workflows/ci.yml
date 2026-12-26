@@ -224,8 +224,8 @@ jobs:
   # that is founded, 65 to 80 s, most of it the servers' start and the keys,
   # and the same again in two boots of one disk, 107 to 130 s. The three with
   # that service and the policy decision point together are such a realm whose
-  # servers start again one after the other, 90 to 102 s, two boots of one
-  # disk, 91 to 129 s, and a node with one core, 62 to 76 s (ADR 0036, rules
+  # servers start again one after the other, 90 to 105 s, two boots of one
+  # disk, 91 to 129 s, and a node with one core, 58 to 76 s (ADR 0036, rules
   # 3, 5 and 8; ADR 0061, rules 1 and 2; ADR 0073). The two production boots
   # end by the power key too.
   #
