@@ -615,7 +615,9 @@ impl<'r, 'a, K: Kernel, W: World<'a, K>> Run<'r, 'a, K, W> {
         let rest = self.settle(why != Why::Stopped).err();
         let end = self.out.chain.output().and_then(|pipe| pipe.end());
         let end = end.filter(|_| rest.is_none()).unwrap_or(End::Cut);
-        let rest = rest.or(self.end_table(end).err());
+        // The help is no table, and has nothing to count.
+        let is_run = matches!(self.asked.wants, Wants::Run);
+        let rest = rest.or(is_run.then(|| self.end_table(end)).and_then(Result::err));
 
         let Run {
             world,

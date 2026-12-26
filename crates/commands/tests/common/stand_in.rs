@@ -1,0 +1,596 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+
+//! One server that stands in for two: `aspis.node/1` and `aspis.people/1`, with
+//! fixed answers in small pages. It allocates nothing and needs no `std`, so the
+//! programs of the in-QEMU tests include this same file.
+//!
+//! What it says is made up: the people, the addresses and the lines of a log.
+//! Every answer fits a kernel message.
+
+use core::array::from_fn;
+
+use aspis_call::{
+    authorize::Objects,
+    limits::Served,
+    server::{Host, Service},
+    session::Object,
+    stream::BatchWriter,
+    streams::{Pulled, Source},
+};
+use aspis_interfaces::aspis::{
+    node::v1::{
+        self as node,
+        errors::{Error, detail},
+        methods as m,
+        types::{
+            Date, Ip, Kind, Level, Line, OwnAddress, Place, Reason, Server, ServerKind,
+            ServerState, State, u2::AddressState,
+        },
+    },
+    people::v1::{
+        self as people,
+        errors::Error as PeopleError,
+        methods as p,
+        types::{Account, AccountState, OpenLogin, OwnLogin},
+    },
+};
+use aspis_rt::slots::CSlot;
+use idl_rt::{
+    channel::{Ctx, Fail, Request, Responder},
+    error::RpcError,
+    rpc::v1::errors::detail::{Internal, MethodNotGranted},
+    view::{Array, Seq, Unknown},
+};
+
+/// What it serves. A session of the first is one of the node, and of the second
+/// one of the realm's people.
+pub static SERVED: [Served; 2] = [
+    Served {
+        meta: &node::META,
+        highest_minor: node::MINOR,
+    },
+    Served {
+        meta: &people::META,
+        highest_minor: people::MINOR,
+    },
+];
+const PEOPLE: u8 = 1;
+
+/// 2026-12-24 14:02:11 UTC.
+pub const NOW: i64 = 1_798_120_931;
+/// 09:00:00 of the day before.
+pub const FLOOR: i64 = 1_798_016_400;
+
+/// What it does with a call instead of what the interface says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Instead {
+    /// The caller may not do that.
+    Forbids,
+    /// It fails, and nobody knows how far it came.
+    Fails,
+    /// Its pages lead back to themselves.
+    Circles,
+}
+
+/// The server (module docs). A test sets what it is to say.
+pub struct StandIn {
+    pub instead: Option<Instead>,
+    pub state: State,
+    /// The date, if it has one.
+    pub now: Option<i64>,
+    pub floor: i64,
+    /// How many lines of the log are lost on each page.
+    pub lost: u64,
+    /// A shutdown runs already.
+    pub under_way: bool,
+    /// The last time that somebody vouched for, with its count.
+    pub set: Option<(i64, u64)>,
+    pub shut: Option<Kind>,
+    // The answer that is out, since a reply only borrows its lists.
+    servers: [Server<'static>; PAGE],
+    lines: [Line<'static>; PAGE],
+    addresses: [OwnAddress<'static>; 3],
+    dns: [Ip<'static>; 1],
+    logins: [OpenLogin<'static>; PAGE],
+    own: [OwnLogin<'static>; 2],
+    accounts: [Account<'static>; PAGE],
+}
+
+/// How many are on a page.
+const PAGE: usize = 2;
+
+fn u() -> Unknown<'static> {
+    Unknown::default()
+}
+
+fn date(seconds: i64) -> Date {
+    Date { seconds, nanos: 0 }
+}
+
+/// A server's name, its kind, its state, when that began before now, its note,
+/// its run, how often it was started again, and how it ended.
+type Row = (
+    &'static str,
+    ServerKind,
+    ServerState,
+    Option<i64>,
+    Option<&'static str>,
+    u16,
+    Option<&'static str>,
+);
+static SERVERS: [Row; 5] = [
+    (
+        "storage",
+        ServerKind::SERVER,
+        ServerState::RUNNING,
+        Some(249),
+        None,
+        1,
+        None,
+    ),
+    (
+        "names",
+        ServerKind::SERVER,
+        ServerState::RUNNING,
+        Some(248),
+        None,
+        2,
+        Some("it no longer answered"),
+    ),
+    (
+        "network-time",
+        ServerKind::SERVER,
+        ServerState::WAITING,
+        Some(0),
+        Some("network"),
+        1,
+        None,
+    ),
+    (
+        "clock-face",
+        ServerKind::PROGRAM,
+        ServerState::RUNNING,
+        Some(100_000),
+        None,
+        1,
+        None,
+    ),
+    (
+        "printer",
+        ServerKind::SERVER,
+        ServerState::NOT_STARTED,
+        None,
+        None,
+        0,
+        None,
+    ),
+];
+
+/// When it was written before now, how bad it is, who wrote it, and what it
+/// says.
+type Said = (Option<i64>, Level, &'static str, &'static str);
+static LOG: [Said; 6] = [
+    (None, Level::INFO, "kernel", "4 cores are up"),
+    (Some(249), Level::NOTICE, "storage", "the store is open"),
+    (
+        Some(200),
+        Level::ERROR,
+        "names",
+        "a tab\tand a turn \u{202e}",
+    ),
+    (
+        Some(60),
+        Level::WARNING,
+        "network-time",
+        "no answer from the network",
+    ),
+    (Some(30), Level::DEBUG, "storage", "a storage running well"),
+    (
+        Some(0),
+        Level::WARNING,
+        "network-time",
+        "no answer from the network",
+    ),
+];
+
+const FIRST: [u8; 16] = [
+    0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0x4c, 0xde, 0x8f, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd,
+];
+const SECOND: [u8; 16] = [
+    0x77, 0x23, 0x45, 0x67, 0x89, 0xab, 0x4c, 0xde, 0x8f, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd,
+];
+
+/// A person's ID: a principal of the first node's.
+pub const fn person(n: u8) -> [u8; 32] {
+    let mut id = [0; 32];
+    let mut i = 0;
+    while i < 16 {
+        id[i] = FIRST[i];
+        i += 1;
+    }
+    id[17] = 3;
+    id[23] = n;
+    id[31] = n;
+    id
+}
+
+static PERSONS: [([u8; 32], Option<&str>, AccountState); 3] = [
+    (person(1), Some("ada"), AccountState::ACTIVE),
+    (person(2), Some("ben"), AccountState::SUSPENDED),
+    (person(3), None, AccountState::WAITING),
+];
+/// Who is logged in, where, and since when before now.
+static LOGINS: [(usize, [u8; 16], Option<i64>); 3] = [
+    (0, FIRST, Some(151)),
+    (2, FIRST, None),
+    (0, SECOND, Some(100_000)),
+];
+
+fn server(n: usize, now: Option<i64>) -> Server<'static> {
+    let (name, kind, state, before, note, run, ended) = SERVERS[n % SERVERS.len()];
+    Server {
+        name: name.into(),
+        kind,
+        state,
+        since: now.zip(before).map(|(now, before)| date(now - before)),
+        note: note.map(Into::into),
+        run,
+        restarts: run.saturating_sub(1),
+        ended: ended.map(Into::into),
+        unknown_: u(),
+    }
+}
+
+fn line(n: usize) -> Line<'static> {
+    let (before, level, writer, text) = LOG[n % LOG.len()];
+    Line {
+        time: before.map(|before| date(NOW - before)),
+        level,
+        writer: writer.into(),
+        text: text.into(),
+        unknown_: u(),
+    }
+}
+
+fn login(n: usize) -> OpenLogin<'static> {
+    let (who, node, before) = LOGINS[n % LOGINS.len()];
+    let (person, name, _) = PERSONS[who];
+    OpenLogin {
+        person,
+        name: name.map(Into::into),
+        node,
+        since: before.map(|before| people::types::Date {
+            seconds: NOW - before,
+            nanos: 0,
+        }),
+        unknown_: u(),
+    }
+}
+
+fn account(n: usize) -> Account<'static> {
+    let (person, name, state) = PERSONS[n % PERSONS.len()];
+    Account {
+        person,
+        name: name.map(Into::into),
+        state,
+        unknown_: u(),
+    }
+}
+
+const fn ip(first: [u8; 2], last: [u8; 6]) -> [u8; 16] {
+    let mut all = [0; 16];
+    all[0] = first[0];
+    all[1] = first[1];
+    if first[0] == 0x20 {
+        all[2] = 0x0d;
+        all[3] = 0xb8;
+    }
+    let mut i = 0;
+    while i < 6 {
+        all[10 + i] = last[i];
+        i += 1;
+    }
+    all
+}
+static ADDRESSES: [([u8; 16], AddressState); 3] = [
+    (
+        ip([0x20, 0x01], [0, 0, 0, 0, 0, 0x52]),
+        AddressState::PREFERRED,
+    ),
+    (
+        ip([0xfe, 0x80], [0, 0, 0, 0, 0, 0x52]),
+        AddressState::TENTATIVE,
+    ),
+    // An IPv4 address, as IPv6 writes it.
+    (ip([0, 0], [0xff, 0xff, 192, 0, 2, 7]), AddressState(9)),
+];
+
+static DNS: [u8; 16] = ip([0x20, 0x01], [0, 0, 0, 0, 0, 1]);
+
+impl StandIn {
+    pub fn new() -> StandIn {
+        StandIn {
+            instead: None,
+            state: State::SYNCHRONIZED,
+            now: Some(NOW),
+            floor: FLOOR,
+            lost: 0,
+            under_way: false,
+            set: None,
+            shut: None,
+            servers: from_fn(|n| server(n, None)),
+            lines: from_fn(line),
+            addresses: from_fn(|n| OwnAddress {
+                address: Array(Seq::Slice(&ADDRESSES[n].0)),
+                state: ADDRESSES[n].1,
+            }),
+            dns: [Array(Seq::Slice(&DNS))],
+            logins: from_fn(login),
+            own: from_fn(|n| OwnLogin {
+                node: LOGINS[2 * n].1,
+                since: login(2 * n).since,
+                unknown_: u(),
+            }),
+            accounts: from_fn(account),
+        }
+    }
+
+    /// Before each call: what it does instead, if that is no answer.
+    fn answers<'a, E>(&self) -> Result<(), Fail<'a, E>> {
+        Err(Fail::rpc(match self.instead {
+            Some(Instead::Forbids) => {
+                RpcError::MethodNotGranted(MethodNotGranted { unknown_: u() })
+            }
+            Some(Instead::Fails) => RpcError::Internal(Internal { unknown_: u() }),
+            Some(Instead::Circles) | None => return Ok(()),
+        }))
+    }
+
+    fn circles(&self) -> bool {
+        self.instead == Some(Instead::Circles)
+    }
+}
+
+impl Source for StandIn {
+    fn pull(&mut self, _: u64, _: u64, _: &mut BatchWriter<'_>) -> Pulled {
+        Pulled::Batch
+    }
+
+    fn ended(&mut self, _: u64) {}
+}
+
+/// The one object of both interfaces, which has no ID.
+struct Itself;
+
+impl Objects for Itself {
+    fn resolve(&self, object: Option<&[u8; 32]>) -> Option<Object> {
+        object.is_none().then_some(Object::Unnamed)
+    }
+}
+
+impl Service<CSlot> for StandIn {
+    fn objects(&self) -> &dyn Objects {
+        &Itself
+    }
+
+    fn dispatch(
+        &mut self,
+        _: &mut dyn Host<CSlot>,
+        served: u8,
+        req: Request<'_, CSlot>,
+        resp: &mut dyn Responder<Cap = CSlot>,
+    ) {
+        if served == PEOPLE {
+            people::dispatch(self, req, resp);
+        } else {
+            node::dispatch(self, req, resp);
+        }
+    }
+}
+
+type Answer<'a, T> = Result<T, Fail<'a, Error<'a>>>;
+
+impl node::Server for StandIn {
+    type Cap = CSlot;
+
+    fn time<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: m::time::Request<'a>,
+    ) -> Answer<'a, m::time::Reply<'a>> {
+        self.answers()?;
+        Ok(m::time::Reply {
+            state: self.state,
+            time: self.now.map(date),
+            uncertainty: self.now.map(|_| 119_000_001),
+            floor: date(self.floor),
+            unknown_: u(),
+        })
+    }
+
+    /// No command asks for this one.
+    fn clock<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: m::clock::Request<'a>,
+    ) -> Answer<'a, m::clock::Reply<'a>> {
+        Err(Fail::rpc(RpcError::Internal(Internal { unknown_: u() })))
+    }
+
+    fn set_time<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: m::set_time::Request<'a>,
+    ) -> Answer<'a, m::set_time::Reply<'a>> {
+        self.answers()?;
+        if req.time.seconds < self.floor && !req.go_back {
+            return Err(Fail::app(Error::BeforeFloor(detail::BeforeFloor {
+                floor: date(self.floor),
+                unknown_: u(),
+            })));
+        }
+        self.set = Some((req.time.seconds, req.at));
+        Ok(m::set_time::Reply {
+            number: 1,
+            unknown_: u(),
+        })
+    }
+
+    fn network<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: m::network::Request<'a>,
+    ) -> Answer<'a, m::network::Reply<'a>> {
+        self.answers()?;
+        Ok(m::network::Reply {
+            link_up: true,
+            addresses: Seq::Slice(&self.addresses),
+            dns: Seq::Slice(&self.dns),
+            unknown_: u(),
+        })
+    }
+
+    fn servers<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: m::servers::Request<'a>,
+    ) -> Answer<'a, m::servers::Reply<'a>> {
+        self.answers()?;
+        let from = usize::from(req.from).min(SERVERS.len());
+        let now = self.now;
+        self.servers = from_fn(|n| server(from + n, now));
+        let to = (from + PAGE).min(SERVERS.len());
+        let next = (to < SERVERS.len()).then_some(to as u16);
+        Ok(m::servers::Reply {
+            servers: Seq::Slice(&self.servers[..to - from]),
+            next: if self.circles() { Some(0) } else { next },
+            unknown_: u(),
+        })
+    }
+
+    fn logs<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: m::logs::Request<'a>,
+    ) -> Answer<'a, m::logs::Reply<'a>> {
+        self.answers()?;
+        if req.since.is_some() && self.now.is_none() {
+            return Err(Fail::app(Error::NoDate(detail::NoDate { unknown_: u() })));
+        }
+        let since = req.since.map(|since| since.seconds);
+        let fits = |n: &usize| {
+            let (before, level, writer, _) = LOG[*n];
+            req.writer.as_deref().is_none_or(|w| w == writer)
+                && req.level.is_none_or(|least| level.0 >= least.0)
+                && since.is_none_or(|t| before.is_some_and(|before| NOW - before >= t))
+        };
+        let from = match req.from {
+            Some(place) => place.after as usize,
+            None => {
+                let mut all = (0..LOG.len()).rev().filter(fits);
+                let last = usize::from(req.last).saturating_sub(1);
+                // With fewer than that, the first that there is.
+                all.nth(last).unwrap_or(0)
+            }
+        };
+        let mut next = None;
+        let mut len = 0;
+        for n in (from..LOG.len()).filter(fits) {
+            match self.lines.get_mut(len) {
+                Some(to) => *to = line(n),
+                None => {
+                    next = Some(n);
+                    break;
+                }
+            }
+            len += 1;
+        }
+        let next = if self.circles() { Some(0) } else { next };
+        Ok(m::logs::Reply {
+            lines: Seq::Slice(&self.lines[..len]),
+            next: next.map(|next| Place {
+                after: next as u64,
+                line: next as u64,
+                until: LOG.len() as u64,
+            }),
+            lost: self.lost,
+            unknown_: u(),
+        })
+    }
+
+    fn shutdown<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: m::shutdown::Request<'a>,
+    ) -> Answer<'a, m::shutdown::Reply<'a>> {
+        self.answers()?;
+        if self.under_way {
+            return Err(Fail::app(Error::UnderWay(detail::UnderWay {
+                kind: Kind::Off,
+                reason: Reason::POWER_KEY,
+                unknown_: u(),
+            })));
+        }
+        self.shut = Some(req.kind);
+        Ok(m::shutdown::Reply { unknown_: u() })
+    }
+}
+
+type Told<'a, T> = Result<T, Fail<'a, PeopleError<'a>>>;
+
+impl people::Server for StandIn {
+    type Cap = CSlot;
+
+    fn logins<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: p::logins::Request<'a>,
+    ) -> Told<'a, p::logins::Reply<'a>> {
+        self.answers()?;
+        let from = (req.after as usize).min(LOGINS.len());
+        self.logins = from_fn(|n| login(from + n));
+        let to = (from + PAGE).min(LOGINS.len());
+        let more = (to < LOGINS.len()).then_some(to as u64);
+        Ok(p::logins::Reply {
+            logins: Seq::Slice(&self.logins[..to - from]),
+            more: if self.circles() { Some(0) } else { more },
+            unknown_: u(),
+        })
+    }
+
+    fn accounts<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: p::accounts::Request<'a>,
+    ) -> Told<'a, p::accounts::Reply<'a>> {
+        self.answers()?;
+        let after = req.after.filter(|_| !self.circles());
+        let mut all = PERSONS.iter();
+        let from = all.position(|one| after.is_none_or(|after| one.0 > after));
+        let from = from.unwrap_or(PERSONS.len());
+        self.accounts = from_fn(|n| account(from + n));
+        let to = (from + PAGE).min(PERSONS.len());
+        Ok(p::accounts::Reply {
+            accounts: Seq::Slice(&self.accounts[..to - from]),
+            more: self.circles() || to < PERSONS.len(),
+            unknown_: u(),
+        })
+    }
+
+    fn me<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: p::me::Request<'a>,
+    ) -> Told<'a, p::me::Reply<'a>> {
+        self.answers()?;
+        Ok(p::me::Reply {
+            person: PERSONS[0].0,
+            name: PERSONS[0].1.map(Into::into),
+            logins: Seq::Slice(&self.own),
+            groups: Seq::Slice(&[]),
+            more: false,
+            unknown_: u(),
+        })
+    }
+}

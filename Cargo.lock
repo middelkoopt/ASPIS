@@ -239,9 +239,11 @@ dependencies = [
 name = "aspis-commands"
 version = "1.0.0-beta.1"
 dependencies = [
+ "aspis-call",
  "aspis-interfaces",
  "aspis-names",
  "aspis-object-id",
+ "aspis-rt",
  "aspis-session",
  "aspis-words",
  "idl-rt",

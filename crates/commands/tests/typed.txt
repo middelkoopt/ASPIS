@@ -1,0 +1,1037 @@
+# SPDX-FileCopyrightText: 2026 Nicole Roy
+# SPDX-License-Identifier: MPL-2.0
+#
+# What a person types, and exactly what the pad shows then (ADR 0105).
+#
+#   == text   a node that has just started, with the working directory `/`
+#   ! text    something about the node, for every line from here on, but `call`
+#             and `stop`, which are for the next line alone (tests/typed.rs)
+#   $ text    a line that is typed
+#   < text    what the person answers, if the line asks
+#             and below, indented, what the pad shows
+#   = text    how each command of the line ended
+#
+# The node has `/services` with `entropy` and `names` in it. The rest of what it
+# says is in `tests/common/stand_in.rs`. A character that can't be seen in a file
+# is written \u{..}.
+
+== the guide's walk through the names
+$ ld /services
+  name      kind
+  entropy   object
+  names     object
+  2 entries
+= ok
+$ crd /lab /lab/notes
+= ok, changed
+$ ld /lab
+  name    kind
+  notes   collection
+  1 entry
+= ok
+! wd /lab
+$ chn notes drafts
+= ok, changed
+$ ld
+  name     kind
+  drafts   collection
+  1 entry
+= ok
+$ dlt -l /lab/drafts
+  /lab/drafts
+= ok, changed
+$ crl /lab/s /services
+= ok, changed
+$ ld -lt /lab
+  name   kind            target
+  s      symbolic_link   /services
+  1 entry
+= ok
+$ dll /lab/s
+= ok, changed
+$ obty /lab
+  path   type
+  /lab   aspis.directory
+= ok
+$ ld
+  0 entries
+= ok
+
+== what ld shows
+$ crd lab lab/a lab/b "lab/my notes" 'lab/@:0a@:e2@:80@:ae' lab/@@x
+= ok, changed
+$ crl lab/to-a a
+= ok, changed
+$ crl lab/node "/$(NODE)"
+= ok, changed
+$ ld lab
+  name                     kind
+  "@@:0a@@:e2@@:80@@:ae"   collection
+  @x                       collection
+  a                        collection
+  b                        collection
+  "my notes"               collection
+  node                     variant_link
+  to-a                     symbolic_link
+  7 entries
+= ok
+$ ld -a lab
+  name                     kind            object   position
+  "@@:0a@@:e2@@:80@@:ae"   collection      -        5008
+  @x                       collection      -        5009
+  a                        collection      -        5005
+  b                        collection      -        5006
+  "my notes"               collection      -        5007
+  node                     variant_link    -        5011
+  to-a                     symbolic_link   -        5010
+  7 entries
+= ok
+$ ld -c lab
+  name
+  "@@:0a@@:e2@@:80@@:ae"
+  @x
+  a
+  b
+  "my notes"
+  node
+  to-a
+  7 entries
+= ok
+$ ld -lt lab
+  name                     kind            target
+  "@@:0a@@:e2@@:80@@:ae"   collection      -
+  @x                       collection      -
+  a                        collection      -
+  b                        collection      -
+  "my notes"               collection      -
+  node                     variant_link    "/$(NODE)"
+  to-a                     symbolic_link   a
+  7 entries
+= ok
+$ ld -nhd lab
+  "@@:0a@@:e2@@:80@@:ae"   collection
+  @x                       collection
+  a                        collection
+  b                        collection
+  "my notes"               collection
+  node                     variant_link
+  to-a                     symbolic_link
+  7 entries
+= ok
+$ ld -tab -col name lab
+  @@:0a@@:e2@@:80@@:ae
+  @@x
+  a
+  b
+  my notes
+  node
+  to-a
+= ok
+$ ld -ent lab lab/a lab/to-a
+  name       kind
+  lab        collection
+  lab/a      collection
+  lab/to-a   symbolic_link
+  3 entries
+= ok
+$ ld lab/a lab
+  name                         kind
+  "lab/@@:0a@@:e2@@:80@@:ae"   collection
+  lab/@x                       collection
+  lab/a                        collection
+  lab/b                        collection
+  "lab/my notes"               collection
+  lab/node                     variant_link
+  lab/to-a                     symbolic_link
+  7 entries
+= ok
+$ ld lab/to-a
+  0 entries
+= ok
+$ ld lab/to-a/
+  0 entries
+= ok
+$ ld lab/node
+  ? (ld) "lab/node" - One of the path's names isn't there. (aspis.directory)
+= error
+$ crd /first /first/x
+= ok, changed
+$ ld lab/node
+  name   kind
+  x      collection
+  1 entry
+= ok
+$ dlt /first/x /first
+= ok, changed
+$ ld services/names
+  name             kind
+  services/names   object
+  1 entry
+= ok
+$ ld -a services/names
+  name             kind     object                                     position
+  services/names   object   ffffffff-ffff-ffff-ffff-ffffffffffff-0000000000008004-01-000c-0000000000   -
+  1 entry
+= ok
+$ ld -col kind,target lab
+  kind            target
+  collection      -
+  collection      -
+  collection      -
+  collection      -
+  collection      -
+  variant_link    "/$(NODE)"
+  symbolic_link   a
+  7 entries
+= ok
+$ ld lab/nothing
+  ? (ld) "lab/nothing" - One of the path's names isn't there. (aspis.directory)
+= error
+$ ld lab/a lab/nothing lab/b
+  ? (ld) "lab/nothing" - One of the path's names isn't there. (aspis.directory)
+= error
+$ ld lab/../services/./names
+  name                      kind
+  lab/../services/./names   object
+  1 entry
+= ok
+$ ld //
+  ? (ld) "//" - One of the path's names isn't there. (aspis.directory)
+= error
+$ ld ..
+  name       kind
+  lab        collection
+  services   collection
+  2 entries
+= ok
+$ ld lab | fpat -c link
+  2
+= ok | ok
+$ ld lab | flen -l
+  7
+= ok | ok
+$ ld -c lab | srf -r
+  to-a
+  node
+  "my notes"
+  b
+  a
+  @x
+  "@@:0a@@:e2@@:80@@:ae"
+= ok | ok
+$ ld lab | fpat -x directory
+  "@@:0a@@:e2@@:80@@:ae"   collection
+  @x                       collection
+  a                        collection
+  b                        collection
+  "my notes"               collection
+  node                     variant_link
+  to-a                     symbolic_link
+= ok | ok
+$ ld -help
+  ld [path ...] [-a] [-c] [-ent] [-lt] [-nhd] [-col name,name] [-tab]
+  Lists a directory, or describes what isn't one. Without a path it lists the working directory.
+  
+  Words
+    path   A directory
+  
+  Options
+    -a               Shows all columns.
+    -c               Shows the names alone.
+    -ent             Shows the entry itself, and not what is in it.
+    -lt              Shows where links lead.
+    -nhd             Leaves the header out.
+    -col name,name   Shows these columns, in this order.
+    -tab             Shows what a pipe would get: a tab between two fields, and no header.
+    Every command has -help, -usage and -version.
+  
+  Columns
+    name       The entry's name in its directory.
+    kind       What a member is.
+    object     Its ID, where it has one. With -a or -col.
+    position   The position of its last change. With -a or -col.
+    target     Where a link leads. With -lt or -col.
+  
+  What it says when it can't
+    One of the path's names isn't there.
+    Something on the path has to be a directory, and isn't one.
+    No name, path or link can be written so.
+    What is stored of a directory on the path is damaged, or is too much to read.
+    The storage of a directory on the path failed.
+    The server isn't ready yet. It may work later.
+    It isn't there, or you may not see it.
+    You may not do this.
+    No answer came in time.
+    The server can't be reached.
+    The server has too much to do. It may work later.
+  
+  Examples
+    ld /services
+    ld -col name,kind | fpat collection
+= ok
+
+== what goes wrong with names
+$ crd lab lab/a
+= ok, changed
+$ crd lab
+  ? (crd) "lab" - The directory has an entry of this name. Nothing is ever replaced. (aspis.directory)
+    nothing happened
+= error
+$ crd new lab other
+  ? (crd) "lab" - The directory has an entry of this name. Nothing is ever replaced. (aspis.directory)
+    nothing more happened
+    done: "new"
+    not tried: "other"
+= error, changed
+$ ld
+  name       kind
+  lab        collection
+  new        collection
+  services   collection
+  3 entries
+= ok
+$ crd lab/none/x
+  ? (crd) "lab/none/x" - One of the path's names isn't there. (aspis.directory)
+    nothing happened
+= error
+$ crd /
+  ? (crd) "/" - No name, path or link can be written so. (aspis.directory)
+    nothing happened
+= error
+$ crd ..
+  ? (crd) ".." - No name, path or link can be written so. (aspis.directory)
+    nothing happened
+= error
+$ crd services/names/x
+  ? (crd) "services/names/x" - Something on the path has to be a directory, and isn't one. (aspis.directory)
+    nothing happened
+= error
+$ crd lab/b/
+= ok, changed
+$ dlt lab
+  ? (dlt) "lab" - The directory still has entries. (aspis.directory)
+    nothing happened
+= error
+$ dlt lab/a/ lab/b lab
+= ok, changed
+$ dlt services/names
+  ? (dlt) "services/names" - Something on the path has to be a directory, and isn't one. (aspis.directory)
+    nothing happened
+= error
+$ dlt gone
+  ? (dlt) "gone" - One of the path's names isn't there. (aspis.directory)
+    nothing happened
+= error
+$ crl l services
+= ok, changed
+$ crl l services
+  ? (crl) "l" - The directory has an entry of this name. Nothing is ever replaced. (aspis.directory)
+    nothing happened
+= error
+$ dlt l
+  ? (dlt) "l" - Something on the path has to be a directory, and isn't one. (aspis.directory)
+    nothing happened
+= error
+$ dll l
+= ok, changed
+$ dll l
+  ? (dll) "l" - One of the path's names isn't there. (aspis.directory)
+    nothing happened
+= error
+$ dll services
+  ? (dll) "services" - It is a directory. dlt deletes one. (aspis.directory)
+    nothing happened
+= error
+$ dll services/names
+  ? (dll) "services/names" - It isn't a link.
+    nothing happened
+= error
+$ ld services
+  name      kind
+  entropy   object
+  names     object
+  2 entries
+= ok
+$ crd a b
+= ok, changed
+$ chn a b
+  ? (chn) "a" - The directory has an entry of this name. Nothing is ever replaced. (aspis.directory)
+    nothing happened
+= error
+$ chn a c
+= ok, changed
+$ chn a d
+  ? (chn) "a" - One of the path's names isn't there. (aspis.directory)
+    nothing happened
+= error
+$ crl round round
+= ok, changed
+$ ld round/x
+  ? (ld) "round/x" - The path leads through more than 40 links. They may go in a circle.
+= error
+$ crl v '/$(NOTHING)'
+  ? (crl) "v" - The target names a variable that there isn't. (aspis.directory)
+    nothing happened
+= error
+$ ld v
+  ? (ld) "v" - One of the path's names isn't there. (aspis.directory)
+= error
+
+== what things are
+$ obty services
+  path       type
+  services   aspis.directory
+= ok
+$ obty -a services
+  path       type              object   interfaces
+  services   aspis.directory   -        -
+= ok
+$ obty services/names
+  path             type
+  services/names   -
+= ok
+$ obty -a services/names
+  path             type   object                                     interfaces
+  services/names   -      ffffffff-ffff-ffff-ffff-ffffffffffff-0000000000008004-01-000c-0000000000   aspis.base/1.0
+= ok
+$ obty services/entropy
+  ? (obty) "services/entropy" - It doesn't describe itself yet.
+= warning
+$ obty services services/entropy services/names
+  path       type
+  services   aspis.directory
+  ? (obty) "services/entropy" - It doesn't describe itself yet.
+= warning
+$ obty nothing
+  ? (obty) "nothing" - One of the path's names isn't there. (aspis.directory)
+= error
+
+== the date
+$ date
+  2026-12-24 14:02:11 UTC
+= ok
+$ date -d
+  2026-12-24
+= ok
+$ date -t
+  14:02:11 UTC
+= ok
+$ date -d -t
+  2026-12-24 14:02:11 UTC
+= ok
+$ date -a
+  2026-12-24 14:02:11 UTC
+  It may be wrong by 0.120 s.
+  A clock that the node trusts agreed a moment ago.
+  It isn't before 2026-12-23 09:00:00 UTC.
+= ok
+! clock alone
+$ date -a
+  2026-12-24 14:02:11 UTC
+  It may be wrong by 0.120 s.
+  No clock confirms the time now, so it gets less sure.
+  It isn't before 2026-12-23 09:00:00 UTC.
+= ok
+! clock unsure
+$ date
+  2026-12-24 14:02:11 UTC
+  ? (date) - The time is too unsure to rely on.
+= warning
+$ date -a
+  2026-12-24 14:02:11 UTC
+  It may be wrong by 0.120 s.
+  The time is no longer confirmed, or other clocks say another one.
+  It isn't before 2026-12-23 09:00:00 UTC.
+  ? (date) - The time is too unsure to rely on.
+= warning
+! clock unset
+$ date
+  ? (date) - The node has no date.
+= warning
+$ date -a
+  Nobody has vouched for a time since the node started.
+  It isn't before 2026-12-23 09:00:00 UTC.
+  ? (date) - The node has no date.
+= warning
+
+== the calendar
+$ calendar 2026-12-24 14:05:00
+= ok, changed
+$ calendar 2020-01-01 00:00
+< no
+  The node's clock was at 2026-12-23 09:00:00 UTC already. If it goes back, dates that it gave since then lie in the future. Go back?
+  ? (calendar) - You didn't say yes.
+    nothing happened
+= warning
+$ calendar 2020-01-01T00:00:00Z
+< y
+  The node's clock was at 2026-12-23 09:00:00 UTC already. If it goes back, dates that it gave since then lie in the future. Go back?
+= ok, changed
+
+== the network
+$ netstat
+  what          value          state
+  link          up             -
+  address       2001:db8::52   preferred
+  address       fe80::52       tentative
+  address       192.0.2.7      9
+  name server   2001:db8::1    -
+= ok
+$ netstat -col value,state | fpat -x preferred
+  up              -
+  fe80::52        tentative
+  "192.0.2.7"     9
+  "2001:db8::1"   -
+= ok | ok
+
+== what runs
+$ pst
+  name           state         since                 note
+  storage        running       13:58:02              -
+  names          running       13:58:03              -
+  network-time   waiting       14:02:11              network
+  clock-face     running       2026-12-23 10:15:31   -
+  printer        not_started   -                     -
+  5 processes
+= ok
+$ pst -s
+  name           state         since      note
+  storage        running       13:58:02   -
+  names          running       13:58:03   -
+  network-time   waiting       14:02:11   network
+  printer        not_started   -          -
+  4 processes
+= ok
+$ pst -a
+  name           state         since                 note      kind      run   restarts   ended
+  storage        running       13:58:02              -         server    1     0          -
+  names          running       13:58:03              -         server    2     1          it no longer answered
+  network-time   waiting       14:02:11              network   server    1     0          -
+  clock-face     running       2026-12-23 10:15:31   -         program   1     0          -
+  printer        not_started   -                     -         server    0     0          -
+  5 processes
+= ok
+$ pst -s -col name,state | fpat -x running
+  network-time   waiting
+  printer        not_started
+= ok | ok
+$ pst | flen -l
+  5
+= ok | ok
+! rounds 2
+$ pst -s -r 5 -col name,state
+  name           state
+  storage        running
+  names          running
+  network-time   waiting
+  printer        not_started
+  4 processes
+  name           state
+  storage        running
+  names          running
+  network-time   waiting
+  printer        not_started
+  4 processes
+  ? (pst) - You stopped it.
+= warning
+! rounds 2
+$ pst -r 5 -col name,note | fpat network
+  network-time   network
+  network-time   network
+  ? (pst) - You stopped it.
+= warning | ok
+! clock unset
+$ pst
+  name           state         since   note
+  storage        running       -       -
+  names          running       -       -
+  network-time   waiting       -       network
+  clock-face     running       -       -
+  printer        not_started   -       -
+  5 processes
+= ok
+
+== the log
+$ logs
+  time       level     writer         text
+  -          info      kernel         4 cores are up
+  13:58:02   notice    storage        the store is open
+  13:58:51   error     names          a tab@:09and a turn @:e2@:80@:ae
+  14:01:11   warning   network-time   no answer from the network
+  14:01:41   debug     storage        a storage running well
+  14:02:11   warning   network-time   no answer from the network
+= ok
+$ logs network-time -last 1
+  time       level     writer         text
+  14:02:11   warning   network-time   no answer from the network
+= ok
+$ logs -last 1
+  time       level     writer         text
+  14:02:11   warning   network-time   no answer from the network
+= ok
+$ logs -level warning
+  time       level     writer         text
+  13:58:51   error     names          a tab@:09and a turn @:e2@:80@:ae
+  14:01:11   warning   network-time   no answer from the network
+  14:02:11   warning   network-time   no answer from the network
+= ok
+$ logs -since 14:02
+  time       level     writer         text
+  14:02:11   warning   network-time   no answer from the network
+= ok
+$ logs -since 2026-12-24T14:01:41Z
+  time       level     writer         text
+  14:01:41   debug     storage        a storage running well
+  14:02:11   warning   network-time   no answer from the network
+= ok
+$ logs -since 2026-12-24
+  time       level     writer         text
+  13:58:02   notice    storage        the store is open
+  13:58:51   error     names          a tab@:09and a turn @:e2@:80@:ae
+  14:01:11   warning   network-time   no answer from the network
+  14:01:41   debug     storage        a storage running well
+  14:02:11   warning   network-time   no answer from the network
+= ok
+$ logs -since 2026-12-25
+= ok
+$ logs nobody
+= ok
+$ logs -tab -last 4
+  2026-12-24T13:58:51Z\u{9}error\u{9}names\u{9}a tab@:09and a turn @:e2@:80@:ae
+  2026-12-24T14:01:11Z\u{9}warning\u{9}network-time\u{9}no answer from the network
+  2026-12-24T14:01:41Z\u{9}debug\u{9}storage\u{9}a storage running well
+  2026-12-24T14:02:11Z\u{9}warning\u{9}network-time\u{9}no answer from the network
+= ok
+$ logs -last 200 | fpat -i -c STORAGE
+  2
+= ok | ok
+! rounds 2
+$ logs storage -last 1 -r 60
+  time       level   writer    text
+  14:01:41   debug   storage   a storage running well
+  time       level   writer    text
+  14:01:41   debug   storage   a storage running well
+  ? (logs) - You stopped it.
+= warning
+! lost 3
+$ logs -last 3
+  time       level     writer         text
+  14:01:11   warning   network-time   no answer from the network
+  14:01:41   debug     storage        a storage running well
+  14:02:11   warning   network-time   no answer from the network
+  ? (logs) - Some lines of the log were overwritten before they could be read.
+= warning
+$ logs | flen -l
+  ? (logs) - Some lines of the log were overwritten before they could be read.
+  ? (flen) - What it got was cut, so it shows nothing.
+= warning | output invalid
+! clock unset
+$ logs -since 14:02
+  ? (logs) - A time alone means one of today, and the node has no date that you may see. Write the date too.
+= error
+$ logs -since 2026-12-24T14:01:41Z
+  ? (logs) - The node has no date, so it can't tell which lines are that new. (aspis.node)
+= error
+
+== who is there
+$ lusr
+  name                                       node                                   since
+  ada                                        01234567-89ab-4cde-8f01-23456789abcd   13:59:40
+  01234567-89ab-4cde-8f01-23456789abcd-0003000000000003-00-0000-0000000003   01234567-89ab-4cde-8f01-23456789abcd   -
+  ada                                        77234567-89ab-4cde-8f01-23456789abcd   2026-12-23 10:15:31
+  3 people
+= ok
+$ lusr -me
+  name   node                                   since
+  ada    01234567-89ab-4cde-8f01-23456789abcd   13:59:40
+  ada    77234567-89ab-4cde-8f01-23456789abcd   2026-12-23 10:15:31
+  2 people
+= ok
+$ lusr -all
+  name                                       state
+  ada                                        active
+  ben                                        suspended
+  01234567-89ab-4cde-8f01-23456789abcd-0003000000000003-00-0000-0000000003   waiting
+  3 people
+= ok
+$ lusr -all -col name | srf
+  01234567-89ab-4cde-8f01-23456789abcd-0003000000000003-00-0000-0000000003
+  ada
+  ben
+= ok | ok
+$ lusr -all -col name | flen -l
+  3
+= ok | ok
+
+== shutting down
+$ shut
+  This node starts again only when somebody types its passphrase. Shut down?
+  ? (shut) - You didn't say yes.
+    nothing happened
+= warning
+$ shut
+< n
+  This node starts again only when somebody types its passphrase. Shut down?
+  ? (shut) - You didn't say yes.
+    nothing happened
+= warning
+$ shut
+< yes
+  This node starts again only when somebody types its passphrase. Shut down?
+= ok, changed
+$ shut -r
+< y
+  This node then starts again, and waits until somebody types its passphrase. Shut down?
+= ok, changed
+$ shut -nq
+= ok, changed
+$ shut -r -nq
+= ok, changed
+! under-way
+$ shut -nq
+  ? (shut) - Another shutdown runs already, and goes on. (aspis.node)
+    nothing happened
+= error
+
+== somebody who may not
+! forbids
+$ date
+  ? (date) - You may not do this here. (aspis.rpc)
+= error
+$ calendar 2026-12-24 14:05
+  ? (calendar) - You may not do this here. (aspis.rpc)
+    nothing happened
+= error
+$ netstat
+  ? (netstat) - You may not do this here. (aspis.rpc)
+= error
+$ pst
+  ? (pst) - You may not do this here. (aspis.rpc)
+= error
+$ pst | srf
+  ? (pst) - You may not do this here. (aspis.rpc)
+  ? (srf) - What it got was cut, so it shows nothing.
+= error | output invalid
+$ pst -r 5
+  ? (pst) - You may not do this here. (aspis.rpc)
+= error
+$ logs
+  ? (logs) - You may not do this here. (aspis.rpc)
+= error
+$ lusr
+  ? (lusr) - You may not do this here. (aspis.rpc)
+= error
+$ lusr -me
+  ? (lusr) - You may not do this here. (aspis.rpc)
+= error
+$ lusr -all
+  ? (lusr) - You may not do this here. (aspis.rpc)
+= error
+$ shut
+< y
+  This node starts again only when somebody types its passphrase. Shut down?
+  ? (shut) - You may not do this here. (aspis.rpc)
+    nothing happened
+= error
+
+== a server that fails
+! fails
+$ date
+  ? (date) - Something went wrong in the server. (aspis.rpc)
+= error
+$ calendar 2026-12-24 14:05
+  ? (calendar) - Something went wrong in the server. (aspis.rpc)
+    it may have changed something. Look with: date -a
+= error, nobody knows whether changed
+$ netstat
+  ? (netstat) - Something went wrong in the server. (aspis.rpc)
+= error
+$ pst
+  ? (pst) - Something went wrong in the server. (aspis.rpc)
+= error
+$ logs
+  ? (logs) - Something went wrong in the server. (aspis.rpc)
+= error
+$ lusr
+  ? (lusr) - Something went wrong in the server. (aspis.rpc)
+= error
+$ lusr -me
+  ? (lusr) - Something went wrong in the server. (aspis.rpc)
+= error
+$ lusr -all
+  ? (lusr) - Something went wrong in the server. (aspis.rpc)
+= error
+$ shut -nq
+  ? (shut) - Something went wrong in the server. (aspis.rpc)
+    it may have changed something
+= error, nobody knows whether changed
+
+== a server that leads in circles
+! circles
+$ pst
+  name      state     since      note
+  storage   running   13:58:02   -
+  names     running   13:58:03   -
+  ? (pst) - The server's answer makes no sense.
+= error
+$ pst | flen -l
+  ? (pst) - The server's answer makes no sense.
+  ? (flen) - What it got was cut, so it shows nothing.
+= error | output invalid
+$ logs
+  time       level    writer    text
+  -          info     kernel    4 cores are up
+  13:58:02   notice   storage   the store is open
+  -          info     kernel    4 cores are up
+  13:58:02   notice   storage   the store is open
+  ? (logs) - The server's answer makes no sense.
+= error
+$ lusr
+  name                                       node                                   since
+  ada                                        01234567-89ab-4cde-8f01-23456789abcd   13:59:40
+  01234567-89ab-4cde-8f01-23456789abcd-0003000000000003-00-0000-0000000003   01234567-89ab-4cde-8f01-23456789abcd   -
+  ? (lusr) - The server's answer makes no sense.
+= error
+$ lusr -all
+  name   state
+  ada    active
+  ben    suspended
+  ? (lusr) - The server's answer makes no sense.
+= error
+
+== a node's server that is silent
+! silent node
+$ date
+  ? (date) - No answer came in time. (aspis.rpc)
+= error
+$ calendar 2026-12-24 14:05
+  ? (calendar) - No answer came in time. (aspis.rpc)
+    nothing happened
+= error
+$ netstat
+  ? (netstat) - No answer came in time. (aspis.rpc)
+= error
+$ pst
+  ? (pst) - No answer came in time. (aspis.rpc)
+= error
+$ pst | srf
+  ? (pst) - No answer came in time. (aspis.rpc)
+  ? (srf) - What it got was cut, so it shows nothing.
+= error | output invalid
+$ logs
+  ? (logs) - No answer came in time. (aspis.rpc)
+= error
+$ lusr
+  ? (lusr) - No answer came in time. (aspis.rpc)
+= error
+$ lusr -me
+  ? (lusr) - No answer came in time. (aspis.rpc)
+= error
+$ lusr -all
+  ? (lusr) - No answer came in time. (aspis.rpc)
+= error
+$ shut -nq
+  ? (shut) - No answer came in time. (aspis.rpc)
+    nothing happened
+= error
+
+== a name service that is silent
+! silent names
+$ ld
+  ? (ld) - No answer came in time. (aspis.rpc)
+= error
+$ crd a
+  ? (crd) "a" - No answer came in time. (aspis.rpc)
+    nothing happened
+= error
+$ chn a b
+  ? (chn) "a" - No answer came in time. (aspis.rpc)
+    nothing happened
+= error
+$ dlt a
+  ? (dlt) "a" - No answer came in time. (aspis.rpc)
+    nothing happened
+= error
+$ crl a b
+  ? (crl) "a" - No answer came in time. (aspis.rpc)
+    nothing happened
+= error
+$ dll a
+  ? (dll) "a" - No answer came in time. (aspis.rpc)
+    nothing happened
+= error
+$ obty a
+  ? (obty) "a" - No answer came in time. (aspis.rpc)
+= error
+
+== a change without an answer
+! call 3 unanswered
+$ crd a
+  ?? (crd) "a" - No answer came in time. (aspis.rpc)
+     it may or may not have happened. Look with: ld
+= unknown, nobody knows whether changed
+$ ld
+  name       kind
+  a          collection
+  services   collection
+  2 entries
+= ok
+! call 6 unanswered
+$ crd b c d
+  ?? (crd) "c" - No answer came in time. (aspis.rpc)
+     it may or may not have happened. Look with: ld
+     done: "b"
+     not tried: "d"
+= unknown, nobody knows whether changed
+$ ld
+  name       kind
+  a          collection
+  b          collection
+  c          collection
+  services   collection
+  4 entries
+= ok
+! call 6 ends
+$ crd e f g
+  ?? (crd) "f" - No answer came. (aspis.rpc)
+     it may or may not have happened. Look with: ld
+     done: "e"
+     not tried: "g"
+= unknown, nobody knows whether changed
+$ ld
+  name       kind
+  a          collection
+  b          collection
+  c          collection
+  e          collection
+  f          collection
+  services   collection
+  6 entries
+= ok
+! call 3 ends
+$ chn a z
+  ?? (chn) "a" - No answer came. (aspis.rpc)
+     it may or may not have happened. Look with: ld
+= unknown, nobody knows whether changed
+! call 3 unanswered
+$ dlt -l b
+  ?? (dlt) "b" - No answer came in time. (aspis.rpc)
+     it may or may not have happened. Look with: ld
+= unknown, nobody knows whether changed
+! call 3 ends
+$ crl l z
+  ?? (crl) "l" - No answer came. (aspis.rpc)
+     it may or may not have happened. Look with: ld
+= unknown, nobody knows whether changed
+! call 4 unanswered
+$ dll l
+  ?? (dll) "l" - No answer came in time. (aspis.rpc)
+     it may or may not have happened. Look with: ld
+= unknown, nobody knows whether changed
+! call 2 unanswered
+$ calendar 2026-12-24 14:05
+  ?? (calendar) - No answer came in time. (aspis.rpc)
+     it may or may not have happened. Look with: date -a
+= unknown, nobody knows whether changed
+! call 2 ends
+$ shut -nq
+  ?? (shut) - No answer came. (aspis.rpc)
+     it may or may not have happened
+= unknown, nobody knows whether changed
+! call 2 unanswered
+$ shut -nq
+  ?? (shut) - No answer came in time. (aspis.rpc)
+     it may or may not have happened
+= unknown, nobody knows whether changed
+
+== a reading that ends in the middle
+! call 3 ends
+$ pst
+  name      state     since      note
+  storage   running   13:58:02   -
+  names     running   13:58:03   -
+  ? (pst) - No answer came. (aspis.rpc)
+= error
+! call 3 ends
+$ pst | flen -l
+  ? (pst) - No answer came. (aspis.rpc)
+  ? (flen) - What it got was cut, so it shows nothing.
+= error | output invalid
+! call 3 unanswered
+$ logs
+  time       level    writer    text
+  -          info     kernel    4 cores are up
+  13:58:02   notice   storage   the store is open
+  ? (logs) - No answer came in time. (aspis.rpc)
+= error
+! call 3 ends
+$ lusr
+  name                                       node                                   since
+  ada                                        01234567-89ab-4cde-8f01-23456789abcd   13:59:40
+  01234567-89ab-4cde-8f01-23456789abcd-0003000000000003-00-0000-0000000003   01234567-89ab-4cde-8f01-23456789abcd   -
+  ? (lusr) - No answer came. (aspis.rpc)
+= error
+! call 3 unanswered
+$ lusr -all
+  name   state
+  ada    active
+  ben    suspended
+  ? (lusr) - No answer came in time. (aspis.rpc)
+= error
+! call 4 ends
+$ ld services
+  ? (ld) "services" - No answer came. (aspis.rpc)
+= error
+! call 2 ends
+$ date
+  ? (date) - No answer came. (aspis.rpc)
+= error
+! call 2 ends
+$ netstat
+  ? (netstat) - No answer came. (aspis.rpc)
+= error
+! call 2 ends
+$ lusr -me
+  ? (lusr) - No answer came. (aspis.rpc)
+= error
+! call 2 ends
+$ obty services
+  ? (obty) "services" - No answer came. (aspis.rpc)
+= error
+
+== stopped
+! stop 3
+$ pst
+  name      state     since      note
+  storage   running   13:58:02   -
+  names     running   13:58:03   -
+  ? (pst) - You stopped it.
+= warning
+! stop 3
+$ pst | srf
+  ? (pst) - You stopped it.
+  ? (srf) - What it got was cut, so it shows nothing.
+= warning | output invalid
+! stop 5
+$ crd a b c
+  ? (crd) - You stopped it.
+    nothing more happened
+    done: "a"
+    not tried: "b" "c"
+= warning, changed
+$ ld
+  name       kind
+  a          collection
+  services   collection
+  2 entries
+= ok
+! stop 2
+$ shut -nq
+  ?? (shut) - You stopped it.
+     it may or may not have happened
+= unknown, nobody knows whether changed
+! stop 1
+$ shut -nq
+  ? (shut) - You stopped it.
+    nothing happened
+= warning

@@ -31,3 +31,14 @@ aspis-session.workspace = true
 # IDs, their text, and the names of interfaces.
 aspis-object-id.workspace = true
 idl-rt = { workspace = true, features = ["rpc"] }
+
+[dev-dependencies]
+# The fake kernel, the call runtime under the servers, and the name service.
+aspis-session = { workspace = true, features = ["testing"] }
+aspis-names = { workspace = true, features = ["client", "server"] }
+aspis-call.workspace = true
+aspis-rt.workspace = true
+
+[[test]]
+name = "typed"
+path = "tests/typed.rs"
