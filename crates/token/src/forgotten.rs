@@ -53,6 +53,13 @@ impl Forgotten {
         self.until = self.until.max(proof.remember_until());
     }
 
+    /// Whether a proof that ends at `end` can still be told from a forgotten
+    /// one. If not even one that a program makes now can, then the date has
+    /// stepped back far, and the manager begins anew with another word.
+    pub const fn takes(&self, end: u64) -> bool {
+        self.knows(end).is_ok()
+    }
+
     /// Refuses a proof that ends at `end`, if it may be a forgotten one.
     pub(crate) const fn knows(&self, end: u64) -> Result<(), Reason> {
         if remember_until(end) > self.until {

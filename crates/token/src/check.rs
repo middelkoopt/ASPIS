@@ -153,6 +153,12 @@ impl Checker {
         &self.realm
     }
 
+    /// Whether the realm still has the token key with this name. If not, what
+    /// that key signed is worth nothing.
+    pub fn has_key(&self, name: &Thumbprint) -> bool {
+        self.key(name).is_ok()
+    }
+
     /// The realm's token key with this name.
     fn key(&self, name: &Thumbprint) -> Result<&CompositeVerifyingKey, Reason> {
         self.keys
@@ -389,6 +395,11 @@ impl AccessToken {
         &self.claims.key
     }
 
+    /// The name of the realm's key that signed it.
+    pub fn signer(&self) -> &Thumbprint {
+        &self.signer
+    }
+
     /// The hash of the token's text.
     pub fn hash(&self) -> &TokenHash {
         &self.hash
@@ -426,6 +437,11 @@ impl WorkloadToken {
     /// The name of the program's key.
     pub fn key(&self) -> &Thumbprint {
         &self.key_name
+    }
+
+    /// The name of the realm's key that signed it.
+    pub fn signer(&self) -> &Thumbprint {
+        &self.signer
     }
 
     /// The hash of the token's text.

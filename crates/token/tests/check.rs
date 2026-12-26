@@ -827,6 +827,39 @@ fn a_step_back_stops_no_new_proof() {
     );
 }
 
+/// A manager learns without a proof that its date stepped back too far for
+/// new ones, and how long a token still holds. Both agree with the checks.
+#[test]
+fn a_manager_can_ask_beforehand() {
+    let alone = Alone::new();
+    let proof = alone
+        .check(&alone.ends(NOW + 60), &nothing_forgotten(), at(NOW))
+        .unwrap();
+    let mut forgotten = nothing_forgotten();
+    assert!(forgotten.takes(0));
+    forgotten.forget(&proof);
+    for now in NOW - 200..=NOW + 200 {
+        let new = alone.check(&alone.ends(now + 60), &forgotten, at(now));
+        assert_eq!(new.is_ok(), forgotten.takes(now + 60), "{now}");
+    }
+    for uncertainty in [0, 5, 30, 60] {
+        for now in NOW..=NOW + 130 {
+            let now = Now::new(now, uncertainty).unwrap();
+            let left = now.left(NOW + 60);
+            let holds = |seconds| {
+                let later = Now::new(now.seconds() + seconds, uncertainty);
+                alone
+                    .check(&alone.ends(NOW + 60), &nothing_forgotten(), later)
+                    .is_ok()
+            };
+            assert!(!holds(left), "{left}");
+            if left > 0 && now.seconds() + left > NOW + 60 {
+                assert!(holds(left - 1), "{left}");
+            }
+        }
+    }
+}
+
 /// A manager that starts anew knows of no proof that was used. It takes none
 /// that was made before, whatever the clocks say, because it has a new word.
 /// **And it takes new ones at once.**
@@ -1039,6 +1072,9 @@ fn a_checked_token_is_asked_again() {
     // The realm no longer has the key that signed them.
     let key = [public(NEXT_TOKEN_KEY).clone()];
     let rotated = testing::checker(story.realm.clone(), &key).unwrap();
+    for signer in [person.signer(), program.signer()] {
+        assert!(checker.has_key(signer) && !rotated.has_key(signer));
+    }
     assert_eq!(holds(&rotated, at(NOW)), [Err(Reason::UnknownKey); 2]);
     let found = tokens.check_proof(&rotated, &program, Some(&person), &story.request(), at(NOW));
     assert_eq!(found, refused(Kind::Workload, Reason::UnknownKey));

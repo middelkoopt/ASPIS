@@ -50,6 +50,19 @@ impl Now {
         Some(Self { seconds, leeway })
     }
 
+    /// The date, in seconds since 1970, as the clock says it.
+    pub const fn seconds(self) -> u64 {
+        self.seconds
+    }
+
+    /// The seconds until a token that ends at `end` is refused, if the clock
+    /// runs right and stays as sure as it is. 0 if it is over. So a manager
+    /// that takes a token now knows how long what it gives for it lasts.
+    pub const fn left(self, end: u64) -> u64 {
+        // As in `before`. A token's end is at most MAX_DATE.
+        end.saturating_add(self.leeway).saturating_sub(self.seconds)
+    }
+
     /// The latest that the date may be.
     pub(crate) const fn latest(self) -> u64 {
         // At most MAX_DATE + 60.

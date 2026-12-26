@@ -178,7 +178,8 @@ pub enum Login {
 impl Login {
     const TABLE: &[(Self, &str)] = &[(Self::Passphrase, "passphrase")];
 
-    pub(crate) fn text(self) -> &'static str {
+    /// Its text, as `acr` has it.
+    pub fn text(self) -> &'static str {
         Self::TABLE
             .iter()
             .find(|(login, _)| *login == self)
