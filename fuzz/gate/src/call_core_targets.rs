@@ -222,6 +222,8 @@ tables![
     aspis_interfaces::aspis::input::source::v1,
     // And C46a's.
     aspis_interfaces::aspis::pad::v1,
+    // And C39a's.
+    aspis_interfaces::aspis::status::v1,
 ];
 
 /// A channel whose every call an error reply answers.

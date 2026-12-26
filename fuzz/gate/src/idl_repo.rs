@@ -379,6 +379,8 @@ pub const INTERFACES: &[RepoInterface] = &[
     // object store (C22).
     repo_interface!("aspis.sequence", "interfaces/aspis/sequence", 1, [0]),
     repo_interface!("aspis.store", "interfaces/aspis/store", 1, [0]),
+    // How the servers are doing, `[local]`, from the root server (C39a).
+    repo_interface!("aspis.status", "interfaces/aspis/status", 1, [0]),
     // The watchdog driver's `[local]` interface (C20b).
     repo_interface!("aspis.watchdog", "interfaces/aspis/watchdog", 1, [0]),
     // The genesis slot, which the storage server serves to the key service

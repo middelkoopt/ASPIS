@@ -1,0 +1,99 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+edition 2026;
+
+//! How a node's servers are doing, as the root server knows it, which starts
+//! them, watches them and starts them again (ADR 0073; ADR 0082).
+//!
+//! **It only reads, and only what the command `pst` shows.** The session is the
+//! whole authority, as with [aspis.root/1], whose thread serves both: an entry
+//! of the boot manifest gets one with its route `status`, and the node manager
+//! alone has that route. A session of this interface can't shut anything down.
+//!
+//! **An answer never waits for a server.** It is what the root server wrote
+//! down last. A server that ends while somebody goes through the pages may be
+//! shown as it was before.
+//!
+//! C39a writes and serves it. It stays unpublished until C74's third step, which
+//! adds a summary and something to wait on, has used it.
+//!
+//! It is [local], since `since` is a value of the node's virtual count (ADR
+//! 0051, rule 5).
+//!
+//! Its object ID is `reserved(0x0223)`, its number in ADR 0070's well-known
+//! table (rule 5).
+
+[id(aspis.status), object_id(reserved(0x0223)), version(1.0), local, groups(read)]
+interface status {
+    /// Most entries in one answer.
+    const max_page: u32 = 16;
+    /// The longest name of an entry, in octets: a boot manifest's longest.
+    const max_name: u32 = 32;
+    /// The longest `note` and `ended`, in octets.
+    const max_note: u32 = 96;
+
+    /// How an entry is doing. A reader shows a state that it doesn't know by
+    /// its number.
+    enum server_state: u8 {
+        /// Its turn hasn't come, or it starts on request and nobody asked.
+        not_started = 1,
+        /// It waits for something, before its start or before it is ready.
+        waiting = 2,
+        /// It starts, or it runs and isn't ready yet.
+        starting = 3,
+        /// It runs, and is ready.
+        running = 4,
+        /// It is being ended.
+        ending = 5,
+        /// It ended by itself or was stopped, and nothing is wrong with that.
+        ended = 6,
+        /// It ended because something was wrong, or couldn't be started.
+        failed = 7,
+    }
+
+    /// What an entry is.
+    enum server_kind: u8 {
+        /// A server of the system, which the boot manifest names.
+        server = 1,
+        /// A program that somebody started. None is shown yet: the process
+        /// manager will have them.
+        program = 2,
+    }
+
+    /// One entry.
+    struct entry {
+        /// The server's name.
+        name: string<max_name>,
+        /// Whether it is a server or a program.
+        kind: server_kind,
+        /// How it is doing.
+        state: server_state,
+        /// Since when it is in this state.
+        ///
+        /// It is a value of the node's count. Absent if the root server hasn't
+        /// looked at the entry yet.
+        since: u64?,
+        /// What it waits for, or why it ended.
+        note: string<max_note>?,
+        /// Which run of it this is, counted from 1.
+        ///
+        /// 0 if it had none.
+        run: u16,
+        /// How often it was started again.
+        restarts: u16,
+        /// How its last run ended.
+        ///
+        /// Absent if none has. For an entry that runs it is the one before.
+        ended: string<max_note>?,
+    }
+
+    /// The entries from the place `from` on, in the boot manifest's order,
+    /// which is the same as long as the node runs. The first place is 0.
+    ///
+    /// `next` is the place to go on from, and absent at the end. An answer has
+    /// `max_page` entries at most, and fewer if their texts are long: it always
+    /// fits a message without memory of its own. From a place behind the last
+    /// there is nothing, which is no error.
+    [group(read), readonly, idempotent]
+    @1 entries(from: u16) -> (entries: seq<entry, max_page>, next: u16?);
+}

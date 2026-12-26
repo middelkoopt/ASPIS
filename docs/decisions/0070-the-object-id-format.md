@@ -162,7 +162,7 @@ Claude drafted this record from the options set out for the project owner, who a
    | 0x0220 | reserved | interface | interface | `aspis.ca` | The realm's certificate authority for calls between nodes, asked for a node's certificate ([0020](0020-realm-certificate-authority.md), rule 6). C36 writes it |
    | 0x0221 | reserved | interface | interface | `aspis.registry` | The realm's registry, through which nodes are approved, listed and removed ([0095](0095-admission-enrollment-and-the-rpc-ca.md), proposed). C36 writes it |
    | 0x0222 | reserved | interface | interface | `aspis.log` | What a server writes into its log ([0042](0042-log-ring-and-panic-path.md), rule 5), and reading the kept logs. C74a writes it |
-   | 0x0223 | reserved | interface | spare | — | System interfaces |
+   | 0x0223 | reserved | interface | interface | `aspis.status` | How a node's servers are doing, from the root server ([0096](0096-logs-crash-records-and-health-on-one-node.md), rule 11, proposed). C39a writes it |
    | 0x0224 | reserved | interface | interface | `aspis.tree.record` | The records of the authorization tree ([0084](0084-the-authorization-trees-format.md), rule 9, proposed). It has no methods. C27 writes it, and it is published once C35 has founded the first realm that is kept |
    | 0x0225 | reserved | interface | interface | `aspis.block` | A disk driver's interface ([0075](0075-the-device-manager-the-smmuv3-and-dma.md), rule 6). C20b writes it, for C22 |
    | 0x0226 | reserved | interface | interface | `aspis.devices` | The device manager's interface for the PCIe driver ([0075](0075-the-device-manager-the-smmuv3-and-dma.md), rule 1). C20b writes it |

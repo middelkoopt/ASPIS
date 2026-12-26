@@ -237,6 +237,9 @@ pub const CRASH_RECORD: u16 = 0x022f;
 /// `aspis.log`, the record that a server writes into its log, and later the
 /// log service's interface (ADR 0042, rule 5). C74a names it.
 pub const LOG: u16 = 0x0222;
+/// `aspis.status`, how a node's servers are doing, which the root server
+/// serves (ADR 0096, rule 11). C39a names it.
+pub const STATUS: u16 = 0x0223;
 /// `aspis.ca`, the realm's certificate authority for calls between nodes (ADR
 /// 0020, rule 6). C36 names it. The type of the same name is [`CA_TYPE`].
 pub const CA: u16 = 0x0220;
@@ -488,7 +491,7 @@ pub const TABLE: &[Assignment] = &[
     bound(CA, "aspis.ca"),
     bound(REGISTRY, "aspis.registry"),
     bound(LOG, "aspis.log"),
-    spare(0x0223, 0x0223),
+    bound(STATUS, "aspis.status"),
     bound(TREE_RECORD, "aspis.tree.record"),
     bound(BLOCK, "aspis.block"),
     bound(DEVICES, "aspis.devices"),

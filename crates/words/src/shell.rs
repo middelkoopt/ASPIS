@@ -452,62 +452,61 @@ const COMMANDS: &[Command] = &[
                 Column {
                     name: "name",
                     holds: Holds::Name,
-                    means: Means::Until(STATUS, "The server's name."),
+                    means: Means::Item("aspis.status/1.entry.name"),
                     ..COLUMN
                 },
                 Column {
                     name: "state",
                     holds: Holds::Word,
-                    means: Means::Until(STATUS, "How it is doing."),
+                    means: Means::Item("aspis.status/1.entry.state"),
                     ..COLUMN
                 },
                 Column {
                     name: "since",
                     may_lack: true,
                     holds: Holds::Time,
-                    means: Means::Until(STATUS, "Since when it is in this state."),
+                    means: Means::Item("aspis.status/1.entry.since"),
                     ..COLUMN
                 },
                 Column {
                     name: "note",
                     may_lack: true,
-                    means: Means::Until(STATUS, "What it waits for, or why it ended."),
+                    means: Means::Item("aspis.status/1.entry.note"),
                     ..COLUMN
                 },
                 Column {
                     name: "kind",
                     shown: Shown::WithAll,
                     holds: Holds::Word,
-                    means: Means::Until(STATUS, "Whether it is a server or a program."),
+                    means: Means::Item("aspis.status/1.entry.kind"),
                     ..COLUMN
                 },
                 Column {
                     name: "run",
                     shown: Shown::WithAll,
                     holds: Holds::Number,
-                    means: Means::Until(STATUS, "Which run of it this is, counted from 1."),
+                    means: Means::Item("aspis.status/1.entry.run"),
                     ..COLUMN
                 },
                 Column {
                     name: "restarts",
                     shown: Shown::WithAll,
                     holds: Holds::Number,
-                    means: Means::Until(STATUS, "How often it was started again."),
+                    means: Means::Item("aspis.status/1.entry.restarts"),
                     ..COLUMN
                 },
                 Column {
                     name: "ended",
                     shown: Shown::WithAll,
                     may_lack: true,
-                    means: Means::Until(STATUS, "How its last run ended."),
+                    means: Means::Item("aspis.status/1.entry.ended"),
                     ..COLUMN
                 },
             ],
         }],
         calls: &[Call {
             through: NODE,
-            is_there: false,
-            ..call(STATUS, &[])
+            ..call("aspis.status/1", &["entries"])
         }],
         examples: &["pst -s", "pst -s -col name,state | fpat -x running"],
         ..COMMAND
@@ -852,10 +851,6 @@ const COMMANDS: &[Command] = &[
         ..COMMAND
     },
 ];
-
-/// An interface that isn't in the tree yet. The texts that it is to give stand
-/// here until then.
-const STATUS: &str = "aspis.status/1";
 
 const PERSON: Column = Column {
     name: "name",

@@ -157,17 +157,8 @@ fn texts_that_wait() {
             }
         }
     }
-    let expected = "\
-aspis.status/1 pst.name
-aspis.status/1 pst.state
-aspis.status/1 pst.since
-aspis.status/1 pst.note
-aspis.status/1 pst.kind
-aspis.status/1 pst.run
-aspis.status/1 pst.restarts
-aspis.status/1 pst.ended";
-    assert_eq!(waits.join("\n"), expected);
-    assert_eq!(ITEMS.len(), 6);
+    assert_eq!(waits, [""; 0]);
+    assert_eq!(ITEMS.len(), 14);
 }
 
 #[test]

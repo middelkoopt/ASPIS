@@ -164,6 +164,7 @@ pub const FRAGMENTS: &[Fragment] = fragments! {
     "aspis.rpc.peers", rpc::peers, "rpc/peers";
     "aspis.screen", screen, "screen";
     "aspis.sequence", sequence, "sequence";
+    "aspis.status", status, "status";
     "aspis.store", store, "store";
     "aspis.store.genesis", store::genesis, "store/genesis";
     "aspis.surface", surface, "surface";
