@@ -22,12 +22,11 @@
 //! can't have run, is made once more on the new one. No other failure is
 //! tried again here: the key service has its own rule for when to.
 //!
-//! **Secrets.** The slot's pieces and the entropy service's octets go through
-//! message buffers in the open. After each, the session's copy and the
-//! thread's IPC buffer are cleared. The stack is the program's to clear: it
-//! passes a function that does, which runs after each piece. The storage
-//! server and the disk's driver have the slot in the open too, and so has the
-//! disk.
+//! **Secrets.** The entropy service's octets go through message buffers in the
+//! open. After each, the session's copy and the thread's IPC buffer are
+//! cleared. So they are after a piece of the slot, though it is sealed. The
+//! stack is the program's to clear: it passes a function that does, which runs
+//! after each piece.
 
 #![no_std]
 #![forbid(unsafe_code)]

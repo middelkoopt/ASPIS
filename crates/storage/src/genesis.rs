@@ -4,16 +4,17 @@
 //! The genesis slot, for the key service: `aspis.store.genesis/1` (ADR 0077,
 //! rule 4; ADR 0086, rule 12).
 //!
-//! The slot is in the volume's root record, **in the open:** the volume's key
-//! doesn't cover it, and nothing else does yet. Whoever copies the disk has
-//! what is in it.
+//! The slot is in the volume's root record. **The volume's key doesn't encrypt
+//! it:** the key service seals it under a key of its own, which this server
+//! never has (ADR 0086, rule 6). What is in it is nothing to this server, which
+//! stores any octets.
 //!
 //! **Only the key service gets the slot.** The interface's name on a grant
 //! isn't enough: the grant's role has to be [`ROLE`]. Every other session hears
 //! `method_not_granted`, whatever it asks.
 //!
-//! **The pieces hold private keys.** The server never prints one, and keeps
-//! them in one place, the [`Staging`]. That is cleared
+//! **The server never prints a piece,** and keeps them in one place, the
+//! [`Staging`]. That is cleared
 //!
 //! - after every `replace` and `renew`, whatever came of it;
 //! - when a client starts over at 0;
@@ -245,7 +246,7 @@ impl<'m, M: Machine> Storage<'m, M> {
             slot.staging.whole(len).and_then(|record| {
                 let kept = match authority {
                     // No change asks for the new lock yet: that comes with the
-                    // slot's own sealing.
+                    // change of the passphrase.
                     None => slot.relock.keep(&mut self.store, record, false),
                     Some(new) => slot.relock.renew(&mut self.store, record, new, false),
                 };
