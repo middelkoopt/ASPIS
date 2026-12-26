@@ -25,10 +25,12 @@
 //! | `flood` | The attention key 20 times, while three clients ask for as much as they can ([`flood`]) |
 //! | `fill` | Every limit reached: all surfaces, pixels and memory ([`full`]) |
 //! | `times` | Measures, and judges nothing ([`times`]) |
+//! | `echo` | Measures how long a letter takes from a keyboard to the screen ([`echo`]) |
 //! | `hold` | The picture, which it goes on changing, and draws again after its server's restart ([`hold`]) |
 //! | `large` | The same picture, with a batch of exactly 64 KiB for the first window, and then one that is 64 octets longer |
 //!
-//! **It presses the attention key itself,** but for `type` and `trick`, through the endpoint that only a
+//! **It presses the attention key itself,** but for `type`, `trick` and `echo`, and
+//! in a table where it has no grant for keys, through the endpoint that only a
 //! test build of Display SVG has: the screen starts locked, and shows no
 //! client's window and no console until a person has pressed that key.
 
@@ -44,6 +46,7 @@ compile_error!("test-screen is a test program: `cargo xtask boot-test` builds it
 extern crate alloc;
 
 mod ears;
+mod echo;
 mod flood;
 mod full;
 mod hold;
@@ -131,6 +134,7 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
         "trick" => trick::trick(p),
         "fill" => full::full(p),
         "times" => times::times(p),
+        "echo" => echo::echo(p),
         "hold" => hold::hold(p),
         "large" => draw::<WIDE>(p, large),
         "wait" => wait(p),

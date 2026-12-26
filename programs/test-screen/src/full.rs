@@ -125,7 +125,9 @@ pub fn full(p: &mut Process<'_, '_>) -> u64 {
     let took = expected(picture.attention());
     expected(picture.leaves());
     say!(p, "the pad came after {took} us");
-    expected(picture.keyboard.press(crate::screen::ASKS));
+    if picture.keyboard.is_there() {
+        expected(picture.keyboard.press(crate::screen::ASKS));
+    }
     say!(p, "every limit is reached");
     stay()
 }

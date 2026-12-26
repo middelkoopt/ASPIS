@@ -4,11 +4,13 @@
 //! The window manager's calls, and a keyboard's.
 
 use aspis_call::stream::StreamEntry;
+use aspis_driver::process::Log;
 use aspis_driver::{Process, limit, opts};
 use aspis_interfaces::aspis::input::source::v1::{
     self as source, types::Event as Input, types::Lights,
 };
 use aspis_interfaces::aspis::screen::v1::{self as screen, errors::Error, methods, types};
+use aspis_log::fixed;
 use aspis_rt::time;
 use aspis_session::{Binder, NotBound, Rt, Session, Want};
 use idl_rt::error::CallError;
@@ -41,6 +43,10 @@ pub struct Screen<'p> {
     pub size: (u32, u32),
     /// The console's surface, if there is one.
     pub console: Option<u64>,
+    /// Where this one reads its events, once it has waited for one.
+    heard: Option<Listening>,
+    /// How often it has waited for the attention key.
+    waited: u32,
 }
 
 impl<'p> Screen<'p> {
@@ -79,6 +85,8 @@ impl<'p> Screen<'p> {
             client,
             size,
             console,
+            heard: None,
+            waited: 0,
         })
     }
 
@@ -188,6 +196,27 @@ impl<'p> Screen<'p> {
         })
     }
 
+    /// Waits until a person, or a run's script, has pressed the attention key once
+    /// more. The log asks for it once this one listens, and counts.
+    pub fn waits_for_attention(&mut self, log: &Log) -> Got<()> {
+        let mut heard = match self.heard {
+            Some(l) => l,
+            None => self.listens()?,
+        };
+        self.waited += 1;
+        fixed!(log, INFO, "it waits for F12, time {}", self.waited);
+        let patience = Patience::new();
+        let mut pressed = false;
+        while !pressed {
+            self.reads(&mut heard, |_, e| {
+                pressed |= matches!(e, Event::Is(types::Happening::Attention(_)));
+            })?;
+            patience.wait("the attention key");
+        }
+        self.heard = Some(heard);
+        Ok(())
+    }
+
     /// Overwrites what was read or sent last.
     pub fn forgets(&mut self) {
         self.client.channel.clear_messages();
@@ -278,6 +307,11 @@ impl<'p> Keyboard<'p> {
             client: Some(client),
             sequence: 0,
         })
+    }
+
+    /// Whether it can press anything.
+    pub const fn is_there(&self) -> bool {
+        self.client.is_some()
     }
 
     /// Presses the attention key and lets it go.

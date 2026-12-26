@@ -12,9 +12,10 @@ use aspis_driver::{Calls, Process, limit, now_ms, opts, sleep_ms};
 use aspis_interfaces::aspis::surface::v1::{self as surface, errors::Error, methods, types};
 use aspis_rt::kernel::Memory;
 use aspis_rt::slots::CSlot;
+use aspis_rt::time::Deadline;
 use aspis_rt::window::{Area, Copier, Rw};
 use aspis_session::stream::Pulled;
-use aspis_session::{Buffer, Long, Pull, Rt, Session};
+use aspis_session::{Buffer, Kernel, Long, Pull, Rt, Session};
 use aspis_svg::Op;
 use idl_rt::channel::{Errors, call};
 use idl_rt::error::{CallError, RpcError};
@@ -348,6 +349,36 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
         })
     }
 
+    /// The same, but it waits until something has come, for a tenth of a second at
+    /// the most.
+    pub fn awaits(&mut self, l: &mut Listening, mut hears: impl FnMut(Told)) -> Got<()> {
+        const WAITS_NS: u64 = 100_000_000;
+        let Some(kernel) = Rt::new() else {
+            panic!("no kernel for this thread");
+        };
+        let ready = match l.ready {
+            Some(ec) => ec,
+            None => match self.client.channel.stream_ready(l.id, limit().deadline()) {
+                Ok(ec) => *l.ready.insert(ec),
+                Err(e) if is_over(Some(&e.error)) => return Err(Lost),
+                Err(e) => panic!("no eventcount: {:?}", e.error),
+            },
+        };
+        // Read before the pull, so that nothing which comes after that is missed.
+        let count = kernel.count(ready).unwrap_or(0);
+        let any = self.reads(l, |_, e| {
+            if let Event::Is(what) = e {
+                hears(told(&what));
+            }
+        })?;
+        if !any {
+            let until = Deadline::after(WAITS_NS).map(|d| d.counts()).ok();
+            // Whatever comes of it, the next pull says what there is.
+            let _ = kernel.wait_count(ready, count + 1, until);
+        }
+        Ok(())
+    }
+
     /// Overwrites what was read or sent last.
     pub fn forgets(&mut self) {
         self.client.channel.clear_messages();
@@ -394,7 +425,7 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
                 Ok(Pulled::Batch(b)) => {
                     for entry in b.iter() {
                         if let StreamEntry::Item { position, item } = entry
-                            && is(told(item))
+                            && is(told(&happening(item)))
                         {
                             return Ok(position);
                         }
@@ -416,6 +447,8 @@ pub struct Listening {
     id: u32,
     /// The position that was read last.
     start: u64,
+    /// What counts the events, once somebody waited for one.
+    ready: Option<CSlot>,
 }
 
 /// How many events a holder that doesn't wait reads at a time.
@@ -423,7 +456,11 @@ const AT_ONCE: u32 = 16;
 
 impl Listening {
     pub fn new(id: u32, start: u64) -> Self {
-        Listening { id, start }
+        Listening {
+            id,
+            start,
+            ready: None,
+        }
     }
 
     /// The position behind which it reads on.
@@ -468,8 +505,8 @@ fn happening(octets: &[u8]) -> types::Happening<'_> {
     }
 }
 
-fn told(octets: &[u8]) -> Told {
-    match happening(octets) {
+fn told(what: &types::Happening<'_>) -> Told {
+    match what {
         types::Happening::Shown(s) => Told::Shown(s.change),
         types::Happening::Focus(f) => Told::Focus(f.held),
         types::Happening::Key(k) if k.action == types::KeyAction::DOWN => {

@@ -6,6 +6,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use aspis_driver::process::Log;
 use aspis_driver::{Process, say, sleep_ms};
 use aspis_rt::time;
 use aspis_svg::Op;
@@ -50,6 +51,7 @@ pub struct Picture<'p, const BUF: usize> {
     pub pad: Surface<'p, ROOM>,
     pub a: Surface<'p, BUF>,
     pub b: Surface<'p, ROOM>,
+    log: Log,
 }
 
 impl<'p, const BUF: usize> Picture<'p, BUF> {
@@ -80,6 +82,7 @@ impl<'p, const BUF: usize> Picture<'p, BUF> {
             pad,
             a,
             b,
+            log: p.log(),
         })
     }
 
@@ -111,10 +114,19 @@ impl<'p, const BUF: usize> Picture<'p, BUF> {
             .hears("the root document", |t| t == Told::Shown(drawn))
     }
 
+    /// Presses the attention key. Without a keyboard of its own it asks for that in
+    /// the log, and waits.
+    fn presses_attention(&mut self) -> Got<()> {
+        if self.keyboard.is_there() {
+            return self.keyboard.attention();
+        }
+        self.screen.waits_for_attention(&self.log)
+    }
+
     /// Opens the screen, as a login does: the attention key, the pad, and then
     /// the first window.
     pub fn opens(&mut self) -> Got<()> {
-        self.keyboard.attention()?;
+        self.presses_attention()?;
         self.screen.focus(self.pad.number)?;
         self.pad
             .hears("the pad's focus", |t| t == Told::Focus(true))?;
@@ -129,7 +141,7 @@ impl<'p, const BUF: usize> Picture<'p, BUF> {
         let mut ops = vec![];
         shows(&mut ops, SHOWS_PAD, self.pad.number, look::PAD);
         let from = now_us();
-        self.keyboard.attention()?;
+        self.presses_attention()?;
         self.root.sends_once(&ops)?;
         self.screen.focus(self.pad.number)?;
         self.pad

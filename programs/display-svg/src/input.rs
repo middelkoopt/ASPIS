@@ -356,6 +356,11 @@ impl source::Server for Call<'_, '_> {
         if req.events.iter().any(is_asked) {
             meter::ask();
         }
+        let is_letter =
+            |e: &source::types::Event| (e.page, e.value) == (7, 1) && (4..=0x1d).contains(&e.usage);
+        for _ in req.events.iter().filter(is_letter) {
+            meter::letter(req.at);
+        }
         let lights: Lights = self
             .inputs
             .with(self.desk, self.payer, |d, input, now, mut out| {

@@ -27,9 +27,9 @@ use crate::{ROOM, expected};
 const TIMES: usize = 20;
 
 /// A window full of text, as a terminal has it: 43 rows of 128 letters.
-const TERMINAL: Rect = [0, 34, 1024, 700];
-const ROWS: u32 = 43;
-const LETTERS: usize = 128;
+pub const TERMINAL: Rect = [0, 34, 1024, 700];
+pub const ROWS: u32 = 43;
+pub const LETTERS: usize = 128;
 /// Of each row, and of its letters.
 const HEIGHT: u32 = 16;
 const SIZE: u32 = 13;
@@ -39,18 +39,18 @@ const REST_MS: u64 = 100;
 /// And around a question to the servers.
 const QUIET_MS: u64 = 500;
 
-fn row_of(n: usize, letters: usize) -> String {
+pub fn row_of(n: usize, letters: usize) -> String {
     let all = (0..letters).map(|i| char::from(b'!' + ((n * 7 + i) % 90) as u8));
     all.collect()
 }
 
-fn texts(rows: &[String]) -> Vec<Op<'_>> {
+pub fn texts(rows: &[String]) -> Vec<Op<'_>> {
     let each = (1..).zip(rows);
     each.map(|(element, text)| Op::Text { element, text })
         .collect()
 }
 
-fn terminal(w: &mut Surface<'_, ROOM>) -> Got<()> {
+pub fn terminal(w: &mut Surface<'_, ROOM>) -> Got<()> {
     let [_, _, width, height] = TERMINAL;
     let mut ops = vec![];
     rect(
@@ -76,7 +76,7 @@ fn terminal(w: &mut Surface<'_, ROOM>) -> Got<()> {
 }
 
 /// The time from a change to the frame that shows it.
-fn change(w: &mut Surface<'_, ROOM>, ops: &[Op<'_>]) -> Got<u64> {
+pub fn change(w: &mut Surface<'_, ROOM>, ops: &[Op<'_>]) -> Got<u64> {
     let heard = w.listens()?;
     let from = now_us();
     let number = w.sends_once(ops)?;

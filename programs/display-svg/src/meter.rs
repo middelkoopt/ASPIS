@@ -98,11 +98,26 @@ static WORKED: [Count; STEPS] = [const { Count::new() }; STEPS];
 /// Of the thread that draws: the slots of its context and its stack.
 static DRAWING: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
+/// Of each letter since the last answer: when its driver took it from the device,
+/// and when it was here, in nanoseconds. Never which letter it was. The run
+/// `screen-echo` joins them with what the stand-in says.
+static LETTERS: [[AtomicU64; 2]; 32] = [const { [const { AtomicU64::new(0) }; 2] }; 32];
+static LETTERED: Count = Count::new();
+
 /// The stand-in asks.
 static ASKED: AtomicBool = AtomicBool::new(false);
 
 pub fn ask() {
     ASKED.store(true, Relaxed);
+}
+
+/// A letter went down, which its driver took from the device at this count.
+pub fn letter(at: u64) {
+    let place = LETTERED.0.fetch_add(1, Relaxed) as usize;
+    if let Some([taken, here]) = LETTERS.get(place) {
+        taken.store(time::to_nanos(at).unwrap_or(0), Relaxed);
+        here.store(now(), Relaxed);
+    }
 }
 
 pub fn drawing_thread(context: u64, stack: u64) {
@@ -290,6 +305,16 @@ impl Meter {
             units2,
             shown2
         );
+        for [taken, here] in LETTERS.iter().take(LETTERED.take() as usize) {
+            let (taken, here) = (taken.load(Relaxed), here.load(Relaxed));
+            fixed!(
+                log,
+                INFO,
+                "measured: a letter came from its device at {} us, and was here after {} us",
+                us(taken),
+                us(here.saturating_sub(taken))
+            );
+        }
         let (longest, long) = (us(KEYS_PASS.take()), LONG_PASSES.take());
         fixed!(
             log,

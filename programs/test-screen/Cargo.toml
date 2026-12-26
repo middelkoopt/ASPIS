@@ -29,6 +29,8 @@ bench = false
 [dependencies]
 # The process, as the drivers have it.
 aspis-driver.workspace = true
+# Lines of the picture, which has no process to say them.
+aspis-log = { path = "../../crates/log" }
 # How a batch is written, and the attention key.
 aspis-display-svg = { path = "../../crates/display-svg" }
 # The order of keys that come on several streams.

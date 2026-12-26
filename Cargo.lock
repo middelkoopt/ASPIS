@@ -1558,6 +1558,7 @@ dependencies = [
  "aspis-dm",
  "aspis-driver",
  "aspis-interfaces",
+ "aspis-log",
  "aspis-raster",
  "aspis-rt",
  "aspis-session",
