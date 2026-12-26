@@ -121,11 +121,11 @@ These come from the project brief and aren't re-decided here:
 | [0081](0081-shutdown-reboot-and-power.md) | Shutdown, reboot and power | Accepted | 2026-12-14, updated 2026-12-25 |
 | [0082](0082-supervision-of-system-servers.md) | Supervision of system servers | Accepted | 2026-12-14, updated 2026-12-25 |
 | [0083](0083-the-certificate-profile-and-its-library.md) | The certificate profile and its library | Proposed | 2026-12-21, updated 2026-12-24 |
-| [0084](0084-the-authorization-trees-format.md) | The authorization tree's format | Proposed | 2026-12-21, updated 2026-12-24 |
+| [0084](0084-the-authorization-trees-format.md) | The authorization tree's format | Proposed | 2026-12-21, updated 2026-12-26 |
 | [0085](0085-cedar-schemas-and-the-authzen-profile.md) | Cedar schemas from the IDL, and the ASPIS AuthZEN profile | Proposed | 2026-12-21, updated 2026-12-26 |
-| [0086](0086-key-records-and-the-key-service.md) | Key records and the key service | Proposed | 2026-12-22, updated 2026-12-25 |
-| [0087](0087-restores-copies-and-a-nodes-new-authority.md) | Restores, copies and a node's new authority | Proposed | 2026-12-22, updated 2026-12-25 |
-| [0088](0088-time-on-a-node-and-between-nodes.md) | Time on a node and between nodes | Proposed | 2026-12-22, updated 2026-12-25 |
+| [0086](0086-key-records-and-the-key-service.md) | Key records and the key service | Proposed | 2026-12-22, updated 2026-12-26 |
+| [0087](0087-restores-copies-and-a-nodes-new-authority.md) | Restores, copies and a node's new authority | Proposed | 2026-12-22, updated 2026-12-26 |
+| [0088](0088-time-on-a-node-and-between-nodes.md) | Time on a node and between nodes | Proposed | 2026-12-22, updated 2026-12-26 |
 | [0089](0089-node-networking.md) | Node networking | Proposed | 2026-12-22, updated 2026-12-25 |
 | [0090](0090-a-small-std-for-the-policy-engine.md) | A small std for the policy engine | Proposed | 2026-12-23, updated 2026-12-25 |
 | [0091](0091-the-authorization-service-and-signed-roots.md) | The authorization service and signed roots | Proposed | 2026-12-26 |

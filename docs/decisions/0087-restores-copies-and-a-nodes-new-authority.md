@@ -4,7 +4,7 @@
 # 0087. Restores, copies and a node's new authority
 
 - **Status:** Proposed
-- **Date:** 2026-12-22, updated 2026-12-25
+- **Date:** 2026-12-22, updated 2026-12-26
 
 ## Context
 
@@ -34,7 +34,7 @@ Claude drafted this record. **The project owner decided one thing in it,** on 20
 
 ### What is built
 
-The decisions of rules 3 to 7 are built in `crates/keys`, and tested on the host against models. The key service's program makes them on a node, in test images alone. **No boot has shown a restore, a copy or a resume yet:** the tests in QEMU have a first boot, and starts of the same machine. The steps are [0086](0086-key-records-and-the-key-service.md)'s.
+The decisions of rules 3 to 7 are built in `crates/keys`, and tested on the host against models. The key service's program makes them on a node, in test images alone. In QEMU the boot test has a first boot, starts of the same machine, and one disk that comes back in another machine, by its serial number (C30a's `authz-locked`). **No boot has shown a volume without its slot, a noticed copy of a running machine, or a resume of the key service yet.** The steps are [0086](0086-key-records-and-the-key-service.md)'s.
 
 | Rule | State |
 |---|---|
@@ -42,7 +42,8 @@ The decisions of rules 3 to 7 are built in `crates/keys`, and tested on the host
 | 1, the disk's serial number, and 5, a new identity and its counter in one change | Built (step 3). The storage server asks the disk's driver for the number |
 | 1, the VM's generation | The entropy service doesn't give it yet |
 | 3, a first boot and a later start of the same machine, on a node in QEMU | Built (step 4), and shown by the boot test |
-| 3 to 7, a restore, a copy and a resume on a node in QEMU | The program has it all. The tests wait (step 5) |
+| 3 to 6, a disk with another serial number, on a node in QEMU | Built, and shown by the boot test `authz-locked`: a new identity, the realm's keys locked, and `confirm` |
+| 3 to 7, a volume without its slot, a machine that changes while it runs, and a resume, on a node in QEMU | The program has it all. The tests wait (step 5) |
 | 2 | Holds by itself so far, since ASPIS makes no backups. C80 must keep it |
 | 8 | The slot counts the starts, and `status` gives the count and the last authority. The rest is C36's |
 | 9 | A duty of whoever stores references ([0078](0078-the-realm-namespace-and-path-resolution.md), rule 11). C23 is the first |
@@ -93,6 +94,7 @@ The decisions of rules 3 to 7 are built in `crates/keys`, and tested on the host
    - **From the first request on, however long it takes, no stored key signs:** not while the case is undecided, not during the search, and not if the search fails or no physical entropy comes. In memory every key belongs to an older identity from the moment the case is decided.
    - *The order.* The slot, if it holds an identity, is marked "must renew", so that the decision outlasts a crash, or a disk that goes back to its old machine. Then come the random octets and the search. Then the entropy service looks once more for a new machine, since a copy made during the search has the same key. **If the machine was resumed since the random octets were drawn, the key is dropped, and the search starts again** (rule 7). Then the new slot and the new authority's counter are stored in one change ([0086](0086-key-records-and-the-key-service.md), rule 12). Only then does the service tell the node's universally unique identifier (UUID).
    - *What the new slot takes over:* the wrapping keys, since the locked keys must stay readable; the key table; the emergency public key ([0098](0098-encrypted-copies-of-crashed-servers.md), rule 3, proposed), since the node's crash copies are for the same people until it joins another realm, and then the key goes ([0086](0086-key-records-and-the-key-service.md), rule 10); and the old authority, as the first of at most 16 former ones. The incarnation goes up by one. The realm's name is cleared, so that the identity can be certified again. The signs are those seen now.
+   - ***Lost slot.*** If the slot was empty and the volume has counters, there is no old authority to name. The new slot then has the incarnation 1, as on a first boot, and says `lost_slot`. Every later identity keeps that, and `status` says it. Without it nobody could tell this disk from a new one ([0091](0091-the-authorization-service-and-signed-roots.md), rule 6, proposed).
    - The old authority's counter stays ([0077](0077-the-object-store-and-the-storage-servers.md), rule 4). A volume has room for the counters of 64 authorities. If it is full, the service has failed for this boot.
    - A disk that was marked and goes back to its old machine loses its identity there too, although it signed nothing elsewhere. That is the cost of one path for every case.
 6. **What becomes of the old identity's keys.** Each row of the key table names the incarnation it belongs to, and the slot the present one.
@@ -113,19 +115,19 @@ The decisions of rules 3 to 7 are built in `crates/keys`, and tested on the host
 8. **What only other nodes can notice** is C36's.
    - The slot counts how often its machine has started. The key service's `status` gives the count to whoever enrolls or renews the node, and says whether this start is in it (rule 3). The node sends it with its request. A lower count than the registry remembers shows a restore, and one identity on two live nodes a copy.
    - **A statement of succession,** signed with the *old operational* key, tells the administrator which node a new one was before. It is evidence, and never admits anybody by itself. The key service makes it and chooses the key. Its format is in [0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 2 (proposed), and is used at each renewal too, where it shows which key the node had before. *Built, on the host.* The realm's certificate authority checks it, in `crates/registry`, on the host too. No program runs that yet.
-9. **Old IDs aren't rewritten.** IDs made under the old authority keep their values ([0001](0001-object-identifiers.md), rule 5). The node's own well-known IDs change with its authority. So nothing that is stored refers to a node's own well-known object by its ID. It stores the role, such as "this node's root directory".
+9. **Old IDs aren't rewritten.** IDs made under the old authority keep their values ([0001](0001-object-identifiers.md), rule 5). The node's own well-known IDs change with its authority. So nothing that is stored refers to a node's own well-known object by its ID. It stores the role, such as "this node's root directory". The authorization service does keep its state under such an ID. So after a new identity it looks for it under the former authorities, moves it, and marks a realm in it as restored ([0091](0091-the-authorization-service-and-signed-roots.md), rules 6 and 7, proposed).
 10. **A disk that is moved to another machine on purpose** looks like a copy, and gets a new identity. There is no way yet to say so in advance. It would need a record that an operator writes, which C35 or C36 may define.
 
 ## Consequences
 
 - **D48 is answered for M4** once this record is accepted, but for what C36 adds.
-- **The usual development setup is built to notice a copied disk file,** since `cargo xtask` makes the disk's serial number from the file's path. The cost: a disk file that is moved gets a new identity too. `--disk-serial` sets another number, or none. No boot has shown it yet (step 5).
+- **The usual development setup is built to notice a copied disk file,** since `cargo xtask` makes the disk's serial number from the file's path. The cost: a disk file that is moved gets a new identity too. `--disk-serial` sets another number, or none. The boot test `authz-locked` shows it.
 - **Two twins without a sign are the largest gap.** They sign as one node, and make object IDs with the same authority and sequence numbers, which only the 40 random bits keep apart ([0001](0001-object-identifiers.md), rule 5). A site that copies images should give each copy's disk a serial number of its own, or copy an image from before its first boot, which holds no key.
 - **A mistake in the signs costs an identity, not data.** The node enrolls again, and somebody confirms the realm's keys.
-- **Tested on the host alone:** every row of both tables, a machine that changes before each step of a signature, two copies that are resumed at each moment of a first boot, and a crash at each operation with a start after it. In QEMU the boot test has shown a first boot and later starts of the same machine alone.
+- **Tested on the host:** every row of both tables, a machine that changes before each step of a signature, two copies that are resumed at each moment of a first boot, and a crash at each operation with a start after it. In QEMU the boot test has shown a first boot, later starts of the same machine, and a disk with another serial number.
 - **Accepted records change with this one:** [0001](0001-object-identifiers.md), rule 5 cites it, and [0077](0077-the-object-store-and-the-storage-servers.md), rule 4 says what "brings back together" means. [0078](0078-the-realm-namespace-and-path-resolution.md), rule 11 has rule 9 of this record. [0076](0076-the-entropy-service.md), rule 9 changes with step 5.
 
 ## References
 
-- [0001](0001-object-identifiers.md), [0021](0021-entropy-before-keys.md), [0070](0070-the-object-id-format.md), [0076](0076-the-entropy-service.md), [0077](0077-the-object-store-and-the-storage-servers.md), [0081](0081-shutdown-reboot-and-power.md), [0086](0086-key-records-and-the-key-service.md)
+- [0001](0001-object-identifiers.md), [0021](0021-entropy-before-keys.md), [0070](0070-the-object-id-format.md), [0076](0076-the-entropy-service.md), [0077](0077-the-object-store-and-the-storage-servers.md), [0081](0081-shutdown-reboot-and-power.md), [0086](0086-key-records-and-the-key-service.md), [0091](0091-the-authorization-service-and-signed-roots.md)
 - `crates/keys/src/decide.rs`, and its test against a second table, `crates/keys/tests/machine.rs`

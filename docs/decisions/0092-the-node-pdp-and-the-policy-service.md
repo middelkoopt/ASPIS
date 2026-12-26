@@ -24,7 +24,7 @@ Accepted records leave open how the PDP knows that a manager manages an object, 
 - `std-programs/pdp` (`aspis-pdp`), the PDP itself: one decision, a whole call, and the server of `aspis.pdp/1` around them. It runs in tests, on a model of the kernel.
 - `std-programs/policy-service` (`aspis-policy-service`), the policy service itself, over small traits for what is outside of it.
 
-**The PDP runs on ASPIS,** as the program `pdp`, in boot tests (C32). They have a stand-in for the authorization service, and a realm whose keys everybody has. No production image has the PDP, since no node has an authorization service yet. The policy service has no program.
+**The PDP runs on ASPIS,** as the program `pdp`, in boot tests (C32). They have a stand-in for the authorization service, and a realm whose keys everybody has. The authorization service has a program now ([0091](0091-the-authorization-service-and-signed-roots.md), proposed), in boot tests of its own, and the two haven't run together yet. No production image has the PDP, since none has the authorization service. The policy service has no program.
 
 **Terms.** A **static policy** names everything itself. A **template** has blanks for a principal and an object. A **grant** is a template with the blanks filled in ([0018](0018-cedar-policy-language.md), rule 2). A **fragment** is the Cedar schema of one interface major ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 1).
 
@@ -198,7 +198,7 @@ Options weighed:
 
 ## Consequences
 
-- **The PDP's program gives every answer that `aspis.pdp/1` can give.** Left of C32: its entry in production's boot manifest, once a node has an authorization service, and publishing the interface.
+- **The PDP's program gives every answer that `aspis.pdp/1` can give.** Left of C32: boot tests with the real authorization service in the stand-in's place, its entry in production's boot manifest, once production has that service, and publishing the interface.
 - **D75 and D76 have a proposed answer.** They are settled when this record is accepted.
 - **Nobody can use either server as a person in M4.** The token ceiling refuses each request without a token, and tokens come with C38.
 - **Measured on ASPIS, on 2026-12-24:** the PDP in QEMU on the development Mac, with 40 % of a core, and in the last column with 66 %. The Mac has 18 cores. "Quiet" is with a load of 3 to 10 on it, from other builds and boots, and "busy" with 11 to 38. The boots `pdp-times` and `pdp-sizes` repeat it ([0036](0036-qemu-configuration-and-test-builds.md), rule 5):

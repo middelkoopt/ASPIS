@@ -4,11 +4,11 @@
 # 0084. The authorization tree's format
 
 - **Status:** Proposed
-- **Date:** 2026-12-21, updated 2026-12-24
+- **Date:** 2026-12-21, updated 2026-12-26
 
 ## Context
 
-[0016](0016-authorization-sparse-merkle-tree.md) keeps a realm's permissions in an authorization tree: a Merkle tree over a sparse map with 256-bit keys, hashed with SHA3-256 (a Secure Hash Algorithm 3 hash of 256 bits). It revokes by marking a branch, and signs a root for each batch of changes. It left the format open: its rule 2 gave a strawman of two trees, "to be refined in the design session". The [design backlog](../design/design-backlog.md) asks for the rest:
+[0016](0016-authorization-sparse-merkle-tree.md) keeps a realm's permissions in an authorization tree: a Merkle tree over a sparse map with 256-bit keys, hashed with SHA3-256 (a Secure Hash Algorithm 3 hash of 256 bits). It revokes by marking a branch, and signs a root for each set of changes. It left the format open: its rule 2 gave a strawman of two trees, "to be refined in the design session". The [design backlog](../design/design-backlog.md) asks for the rest:
 
 - **D61** asks how grants, principals, policies, certificates and catalog entries share one signed root, how deep and how wide delegation goes, whether a grant's key keeps the object's authority as a raw prefix, and how an object whose branch was revoked gets fresh keys.
 - **D62** asks for the encoding of a grant's and a principal's record, and where group memberships are kept.
@@ -153,7 +153,7 @@ Every integer here is unsigned and big-endian unless a rule says otherwise. ‖ 
    - **Then hashed.** The verifier hashes the end. It cuts a marker's prefix in end `02` from its own path. Then, from the last step to the first, it hashes a branch whose prefix it cuts from its own path, with the sibling on the side that the path's bit doesn't take. The result must be the root.
    - Exactly one proof fits a given tree and path. A proof is at most 8,876 octets.
 9. **Records are IDL structs.**
-   - One stored record is one `entry`, a union of the interface `aspis.tree.record/1`, at the reserved number `0x0224` ([0070](0070-the-object-id-format.md), rule 5). It is at most 65,536 octets, and a text in it at most 49,152. C27 writes the interface. It stays unpublished until C35 founds the first realm that is kept.
+   - One stored record is one `entry`, a union of the interface `aspis.tree.record/1`, at the reserved number `0x0224` ([0070](0070-the-object-id-format.md), rule 5). It is at most 65,536 octets, and a text in it at most 49,152. C27 wrote the interface. It stays unpublished until C35 founds the first realm that is kept.
    - **A leaf commits to the stored octets.** So a reader keeps what it doesn't know, and never encodes a record again to check it.
    - **A template never changes.** Its key and every grant's reference are its record's hash, so an edit can't silently change old grants. A new version is a new template. A static policy's key is its name's, so an edit replaces it.
    - Dates are seconds since 1970 in UTC, as a signed 64-bit integer, and nanoseconds below 10^9.
@@ -200,7 +200,7 @@ Every integer here is unsigned and big-endian unless a rule says otherwise. ‖ 
 
     **`check` doesn't show that a head or a grant is about the object that was asked for.** It compares the 24 octets that the key holds, and two IDs can share them. So a reader also compares the whole ID with the head's and the grant's (rule 6). A reader that leaves this out would give one object's grants on another. The library's `are_about` makes the comparison, and C30a and C32 use it.
 
-    What one record can't show is the writer's to check (C30a): that the grant above is live, that an index is fresh, and that a grantee exists.
+    What one record can't show is the authorization service's to check: that the grant above is live, that an index is fresh, and that a grantee exists ([0091](0091-the-authorization-service-and-signed-roots.md), rule 4, proposed).
 11. **The signed root** is a body of 193 or 205 octets, then a composite signature of 3,693.
 
     | Offset | Length | Field |
@@ -220,7 +220,7 @@ Every integer here is unsigned and big-endian unless a rule says otherwise. ‖ 
 
     - **The first epoch is 1.** Its previous hash is 32 zeros.
     - **The signature covers the whole body,** with the context string `aspis.tree.root/1`. A new algorithm or a new field takes a new format number.
-    - **The generation** is that of the tree certificate, which names the signing key. The root certifies that key, and the root's CRL revokes it ([0083](0083-the-certificate-profile-and-its-library.md), rule 7, proposed). What a node keeps of the two, and what an expired CRL means to it, is for C30a's record.
+    - **The generation** is that of the tree certificate, which names the signing key. The root certifies that key, and the root's CRL revokes it ([0083](0083-the-certificate-profile-and-its-library.md), rule 7, proposed). What a node keeps of the two, and what an expired CRL means to it, is [0091](0091-the-authorization-service-and-signed-roots.md)'s, rules 5 and 11 (proposed).
     - **The date is optional,** so a revocation never waits for a clock. It says how old a root is, and never orders two roots.
     - **A body's hash names a root.** Its signature's octets don't: one body can have many valid signatures.
 12. **The order of roots.**
@@ -236,7 +236,7 @@ Every integer here is unsigned and big-endian unless a rule says otherwise. ‖ 
     - `crates/tree/tests/data/golden.txt` holds inputs and results for rules 3, 4, 8 and 11, and stored records of four of rule 9's kinds. A change to a committed result is a change of format.
     - `tools/ci/check-tree-golden.py` recomputes the results from this record's text, and the stored records from the interface's IDL file, with no code from the library. It has no signature algorithm, so the library's tests verify the one signed root in the file, and make it again.
     - The library's tests hold it to rules 2, 5, 10 and 12 as well. The fuzz targets compare it with a second model, written from this record, of rules 3, 5, 8 and 10 to 12.
-    - How a node is stored isn't part of the format. No hash covers it, and C30a may choose another layout.
+    - How a node is stored isn't part of the format. No hash covers it. The authorization service stores this library's nodes as they are, 128 octets each, and a record's octets apart from them.
 
 These values are fixed. A record's octets are in quotation marks, in ASCII:
 
@@ -258,12 +258,11 @@ These values are fixed. A record's octets are in quotation marks, in ASCII:
 - **Shortened hashes.** The keys of tree 3 keep 248 bits of a hash, so finding two texts with one key takes about 2^124 attempts. An issuer part keeps 96, so making one that matches a given issuer takes about 2^96, and the issuer's head, which holds the full ID, then fails closed.
 - **A proof shows what the tree says, not that the tree is right.** The signer is trusted to have followed rules 2, 5 and 10. A node with a whole replica recomputes the root and would see a broken rule. A client with one proof wouldn't.
 - **A thief of the signing key isn't always seen.** A node sees a fork only when a root of the service comes within one epoch of the last root that the node took from the thief. A thief who signs further ahead is seen when the service catches up, and one who stays two or more epochs ahead isn't seen this way at all. Meanwhile the node follows the thief's tree. A new key generation ends it either way.
-- **A node that never hears of a new key generation** still follows a thief's roots. The staleness bound doesn't catch it, since those roots look fresh. A reader that asks the service for the root's CRL learns of it (C30a). How it reaches another node is C30b's.
+- **A node that never hears of a new key generation** still follows a thief's roots. The staleness bound doesn't catch it, since those roots look fresh. A reader that asks the service for the root's CRL learns of it ([0091](0091-the-authorization-service-and-signed-roots.md), rule 11, proposed). How it reaches another node is C30b's.
 - **It needs two accepted records edited:** [0016](0016-authorization-sparse-merkle-tree.md), rules 1, 2 and 4, and [0070](0070-the-object-id-format.md), rules 3 and 5.
 - **Still open, each with its owner:**
-  - how the audit log is kept and erased, and collecting old records (C30a), and how roots reach other nodes (C30b). The log's hashes are rule 3's;
-  - how the tree certificate and the root's CRL reach a node, what the node keeps of them, and what an expired CRL means to it (C30a, and C30b for other nodes). How the root certifies and revokes the key is [0083](0083-the-certificate-profile-and-its-library.md), rule 7's;
-  - whom a certificate's record names as the principal when the certificate is the tree-signing key's (C30a, C35) or an HTTPS server's (C36, C52), since neither certificate holds an object ID;
+  - how roots, the tree certificate and the root's CRL reach other nodes (C30b). For the founding node, [0091](0091-the-authorization-service-and-signed-roots.md) (proposed) says so, and how the audit log is kept and erased, and how old records are collected. The log's hashes are rule 3's. How the root certifies and revokes the key is [0083](0083-the-certificate-profile-and-its-library.md), rule 7's;
+  - whom a certificate's record names as the principal when the certificate is an HTTPS server's (C36, C52), since it holds no object ID. The tree-signing key's names the realm ([0091](0091-the-authorization-service-and-signed-roots.md), rule 5, proposed);
   - how a node gets its root's object ID with its trust anchor (C35, C36), and how a realm learns the object ID of a CA that it cross-certifies, which the CA's request doesn't hold (C62);
   - the catalog's keys (C51);
   - how a decision picks grants, and the rules for passing one on (C32, C33).
@@ -275,6 +274,6 @@ These values are fixed. A record's octets are in quotation marks, in ASCII:
 - [RFC 5234, ABNF](https://www.rfc-editor.org/rfc/rfc5234) (STD 68), and [RFC 7405](https://www.rfc-editor.org/rfc/rfc7405), which updates it
 - [draft-ietf-keytrans-protocol-06](https://www.ietf.org/archive/id/draft-ietf-keytrans-protocol-06.txt), 2 November 2026, sections 3.3 and 11.9 (a draft)
 - [Dahlberg, Pulls and Peeters, "Efficient Sparse Merkle Trees"](https://eprint.iacr.org/2016/683), 2016
-- [0001](0001-object-identifiers.md), [0003](0003-hybrid-post-quantum-cryptography.md), [0013](0013-abnf-for-protocols-and-calls.md), [0016](0016-authorization-sparse-merkle-tree.md), [0017](0017-openid-federation-membership.md), [0018](0018-cedar-policy-language.md), [0020](0020-realm-certificate-authority.md), [0026](0026-realm-as-cloud-provider.md), [0028](0028-discovery-and-realm-catalog.md), [0029](0029-founding-node-self-signed-certificate.md), [0062](0062-core-rules-big-endian-fixed-width.md), [0067](0067-the-aspis-idl.md), [0069](0069-cryptography-libraries.md), [0070](0070-the-object-id-format.md), [0083](0083-the-certificate-profile-and-its-library.md), [0099](0099-the-token-profile-and-login.md)
+- [0001](0001-object-identifiers.md), [0003](0003-hybrid-post-quantum-cryptography.md), [0013](0013-abnf-for-protocols-and-calls.md), [0016](0016-authorization-sparse-merkle-tree.md), [0017](0017-openid-federation-membership.md), [0018](0018-cedar-policy-language.md), [0020](0020-realm-certificate-authority.md), [0026](0026-realm-as-cloud-provider.md), [0028](0028-discovery-and-realm-catalog.md), [0029](0029-founding-node-self-signed-certificate.md), [0062](0062-core-rules-big-endian-fixed-width.md), [0067](0067-the-aspis-idl.md), [0069](0069-cryptography-libraries.md), [0070](0070-the-object-id-format.md), [0083](0083-the-certificate-profile-and-its-library.md), [0091](0091-the-authorization-service-and-signed-roots.md), [0099](0099-the-token-profile-and-login.md)
 - [Authorization tree design note](../design/authorization-tree.md)
 - [Design backlog](../design/design-backlog.md): D61, D62

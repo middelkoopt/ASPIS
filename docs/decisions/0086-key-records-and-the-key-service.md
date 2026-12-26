@@ -4,7 +4,7 @@
 # 0086. Key records and the key service
 
 - **Status:** Proposed
-- **Date:** 2026-12-22, updated 2026-12-25
+- **Date:** 2026-12-22, updated 2026-12-26
 
 ## Context
 
@@ -30,7 +30,7 @@ Building it showed these numbers, on a developer's laptop.
 |---|---|
 | A signature | 3,693 octets, about 3 ms |
 | A search for a key | 147 ms at the median, 1,082 ms at the slowest seen |
-| The slot's record | 2,820 octets at first, and 5,172 at most, up to 1,479 of them for the emergency public key and its realm |
+| The slot's record | 2,821 octets at first, and 5,180 at most, up to 1,479 of them for the emergency public key and its realm |
 | A row of the key table | 2,848 octets, or 2,866 with a date |
 | The file of a saved root key (C35, C85) | 2,879 octets |
 | An open key in memory | 158,824 octets |
@@ -66,7 +66,7 @@ C25's work has six steps, and the first four are built. **A node in QEMU makes i
 | 3 | The interface files of rules 11 and 12 | Built, unpublished |
 | 3 | The storage server's half of rule 12 | Built, in test images |
 | 4 | The program, `programs/key-service`, and `crates/key-sessions` between the logic and the other servers (rules 1, 8, 11 and 13 to 16). It serves `aspis.keys` and `aspis.keys.manage` | Built, in test images |
-| 5 | Restores, copies and resumes on a node, and a test with a real search. Real searches were run by hand alone | Waits |
+| 5 | Restores, copies and resumes on a node, and a test with a real search. Real searches were run by hand alone | Waits, but for a disk with another serial number, which the boot test `authz-locked` shows (C30a) |
 | 6 | The gates of rule 18, and the edits of accepted records | Waits, but for the edits that the running service needs |
 | C35 | The realm's root key for one session: its file, its logic and its interface file (rule 11). `public_key` of `aspis.keys.manage` (rule 11) | Built, unpublished. The ceremony's run uses both, on the host |
 | L4 | The purposes `token` and `session` (rule 7), with room for a client of each purpose (rule 11) and for seven open keys (rule 16) | Built, in test images. Nothing makes the two keys in a real realm yet: the ceremony is to (L6b) |
@@ -91,6 +91,7 @@ C25's work has six steps, and the first four are built. **A node in QEMU makes i
    | The mark "must renew" | [0087](0087-restores-copies-and-a-nodes-new-authority.md), rule 5 |
    | At most 16 former authorities, the newest first | [0087](0087-restores-copies-and-a-nodes-new-authority.md), rule 5 |
    | The key table's ID | Rule 3 |
+   | `lost_slot`: whether this volume had an authority that nobody can name any more | [0087](0087-restores-copies-and-a-nodes-new-authority.md), rule 5 |
    | The realm that the identity was first certified for | Rule 10 |
    | The emergency public key, if the node has one, with the domain name of the realm it was given for | What copies of crashed servers' memory are encrypted to ([0098](0098-encrypted-copies-of-crashed-servers.md), rule 3, proposed; C85) |
 
@@ -176,6 +177,7 @@ C25's work has six steps, and the first four are built. **A node in QEMU makes i
     | `emergency` | `take_emergency` | `node-identity`: the emergency key from the realm's record, for the realm in the slot alone |
     | `renounce` | `renounce` | `node-identity`: ends the node's identity, by a person's word. Refused while a key of a realm is in the table (`has_realm_key`), or a row that can't be read and may be one (`unreadable_key`) |
 
+    - **`status` says how the node came by its identity:** its former authority, the incarnation, and `lost_slot`. The authorization service says that there is no realm on a disk only if all three speak for a first identity ([0091](0091-the-authorization-service-and-signed-roots.md), rule 6, proposed).
     - `wait_points` gives an eventcount ([0053](0053-eventcounts.md)) that advances whenever `status` or `list` would say something else.
     - **`public_key` gives the public half of a key in the table, also a locked one's, and without an ID the genesis key's,** which no other method gives. Whoever writes a certificate or a record about a key needs it, and must not need a session of `aspis.keys`, which can also sign. A public key is no secret. Until the service is `serving` the method refuses with `not_now`, since a key would otherwise look as if it were gone. A damaged row shows no key, so its key is `no_such_key`. This is Claude's default (C35).
     - A damaged key doesn't hold its purpose: `create` makes another. If two live keys have one purpose, because a row couldn't be read for a while, the newer one counts, and the other shows as damaged. A key made under the present authority is newer than a confirmed one from an earlier authority. Sequence numbers are compared within one authority alone, since each authority has a counter of its own.
