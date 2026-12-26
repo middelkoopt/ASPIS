@@ -25,7 +25,7 @@ use aspis_call::{
 use aspis_enforce::{
     Away, Heard, Newest, Node as _, Pdp,
     client::{BODY, Client, Clock, REQUEST, ROOM},
-    limits::{CALL, SECOND},
+    limits::{CONNECT, SECOND},
 };
 use aspis_interfaces::aspis::{
     bind::grants::v1::{self as grants, methods as minting},
@@ -725,7 +725,7 @@ fn another_run_is_another_session() {
     assert_eq!(pdp.connect(), Err(Away::Gone));
     assert_eq!(pdp.connect(), Err(Away::Gone));
     let took = w.node.now() - before;
-    assert!(took <= 2 * CALL / 1_000_000 + 2 * S, "{took}");
+    assert!(took <= 2 * CONNECT / 1_000_000 + S, "{took}");
     w.start();
     pdp.connect().unwrap();
     pdp.newest().unwrap();

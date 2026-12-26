@@ -760,6 +760,39 @@ fn a_dead_policy_decision_point() {
     assert!(desk.bind(&ask).is_ok());
 }
 
+/// A call to a policy decision point that has ended waits for its next run. The
+/// manager serves nobody meanwhile, so it doesn't call all the time: whoever
+/// binds hears that at once, and an open session can be used.
+#[test]
+fn a_dead_policy_decision_point_takes_a_fifth_of_the_time() {
+    let (town, mut desk) = desk();
+    let ask = Ask::new(ANN, file(1));
+    let ann = desk.bind(&ask).unwrap();
+    {
+        let mut town = town.borrow_mut();
+        (town.mood, town.slow) = (Mood::Dead, HZ);
+        town.link = None;
+    }
+    let began = town.borrow().now;
+    let before = calls(&town).len();
+    desk.idle(100);
+    let tried = (calls(&town).len() - before) as u64;
+    let took = town.borrow().now - began;
+    assert!((15..=20).contains(&tried), "{tried} calls in {took}");
+    // One call may be made for it, and then none for four seconds.
+    let _ = desk.bind(&ask);
+    let now = town.borrow().now;
+    for _ in 0..10 {
+        assert_eq!(desk.bind(&ask), Err("overloaded".to_string()));
+        assert_eq!(desk.call(&ann), GoesOn::Yes);
+    }
+    assert_eq!(town.borrow().now, now);
+    town.borrow_mut().mood = Mood::Well;
+    town.borrow_mut().slow = 0;
+    desk.idle(5);
+    assert!(desk.bind(&ask).is_ok());
+}
+
 /// A policy decision point that starts again has a session of its own with
 /// the manager. What was open goes on, and only what is in a directory waits
 /// until the server has said where that is.

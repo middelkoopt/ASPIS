@@ -29,14 +29,23 @@ pub const LISTEN: u64 = SECOND;
 
 /// The wait after a call that got no answer at all.
 pub const AGAIN: u64 = SECOND;
-/// The shortest wait that is told to anybody, and the longest that is taken
-/// from the policy decision point.
+/// It is so many times as long as the call took, if that is more, and never
+/// longer than [`LONGEST_WAIT`]. A call to a policy decision point that has
+/// ended waits for its next run, and the manager serves nobody meanwhile. So its
+/// clients have four fifths of its time.
+pub const FOR_OTHERS: u64 = 4;
+/// The shortest wait that is told to anybody, and the longest that there is,
+/// also if the policy decision point says a longer one.
 pub const SHORTEST_WAIT: u64 = SECOND / 100;
 pub const LONGEST_WAIT: u64 = 5 * SECOND;
 
 /// How long one call to the policy decision point may take. A hard question
 /// takes it up to 4 seconds.
 pub const CALL: u64 = 5 * SECOND;
+/// The same for a new session with it. That is no work, but it may have to
+/// wait until a hard question of somebody else's is answered, and then a later
+/// try gets it.
+pub const CONNECT: u64 = SECOND;
 /// A bind or a renewal makes no further call after so long, and is told to
 /// come again.
 pub const BIND: u64 = 10 * SECOND;

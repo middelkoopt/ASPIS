@@ -8,7 +8,8 @@
 //! **Every call here is the manager's own.** Most are made while it serves a
 //! request, and that request's deadline doesn't bound them. Otherwise a client
 //! that gives a manager no time would make it think that nobody answers, and
-//! keep all other clients waiting. [`CALL`] and [`DATE`] bound them.
+//! keep all other clients waiting. [`CALL`], [`CONNECT`] and [`DATE`]
+//! bound them.
 //!
 //! **One session is kept,** and [`Pdp::connect`] alone makes one. It asks for
 //! the groups `decide` and `follow`. The session comes with an eventcount of
@@ -18,7 +19,7 @@
 //! **Nothing is tried twice.** The enforcer knows when to ask again, and has
 //! other work until then.
 
-use alloc::{string::String, vec::Vec};
+use alloc::{boxed::Box, string::String, vec::Vec};
 
 use aspis_authzen::TreeKey;
 use aspis_call::{MAX_HEADER_WORDS, header::WORD};
@@ -39,15 +40,14 @@ use idl_rt::{
 };
 
 use crate::{
-    limits::{AGAIN, CALL, SECOND},
+    limits::{AGAIN, CALL, CONNECT, SECOND},
     pdp::{Away, Fates, Heard, Newest, Node, Pdp, Realm},
 };
 
 /// The longest request without its header, in octets: 512 paths. A batch of
 /// questions that is longer is halved, down to one question.
 pub const BODY: usize = pdp::consts::MAX_PATHS as usize * 33 + 64;
-/// The same with its header. It lies in the session, so wherever the program
-/// puts the [`Client`].
+/// The same with its header. It lies in the session, which is on the heap.
 pub const REQUEST: usize = BODY + MAX_HEADER_WORDS as usize * WORD;
 /// The longest answer in octets: the room that a [`Client`] needs.
 pub const ROOM: usize = pdp::consts::MAX_ANSWER as usize + 8;
@@ -69,7 +69,9 @@ type Asks<'a, K> = pdp::Client<Session<'a, K, REQUEST>>;
 pub struct Client<'a, K: Kernel> {
     caller: Caller<'a, K>,
     grant: CSlot,
-    session: Option<Asks<'a, K>>,
+    /// On the heap, since it has a request's 17 KiB, and an enforcer that is
+    /// moved into its server would take them along.
+    session: Option<Box<Asks<'a, K>>>,
     /// The session's eventcount.
     changed: Option<CSlot>,
     /// Which session it is.
@@ -168,7 +170,7 @@ impl<'a, K: Kernel> Client<'a, K> {
             groups: Some(&GROUPS),
             ..Want::all(&pdp::META, LABEL)
         };
-        let end = self.caller.timing.counts(CALL);
+        let end = self.caller.timing.counts(CONNECT);
         let until = Until::At(self.caller.kernel.now().saturating_add(end));
         let mut channel = match binder.bind_with::<REQUEST>(&want, until) {
             Ok(channel) => channel,
@@ -187,7 +189,7 @@ impl<'a, K: Kernel> Client<'a, K> {
         };
         channel.set_auto_retries(0);
         channel.set_long(self.long.take());
-        self.session = Some(pdp::Client { channel });
+        self.session = Some(Box::new(pdp::Client { channel }));
         self.link += 1;
         Ok(())
     }

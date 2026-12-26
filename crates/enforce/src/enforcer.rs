@@ -41,8 +41,8 @@ use idl_rt::{
 use crate::{
     ask::{No, Question, Who, Yes},
     limits::{
-        AFTER_EXPIRY, AGAIN, ANSWER, BIND, Bounds, CALLS, LISTEN, LONGEST_WAIT, REFRESH, SECOND,
-        SHORTEST_WAIT, UNCONFIRMED, USE,
+        AFTER_EXPIRY, AGAIN, ANSWER, BIND, Bounds, CALLS, FOR_OTHERS, LISTEN, LONGEST_WAIT,
+        REFRESH, SECOND, SHORTEST_WAIT, UNCONFIRMED, USE,
     },
     paths::{Paths, Place, principal},
     pdp::{Away, Heard, Newest, Node, Pdp, Realm, Things},
@@ -396,13 +396,19 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
         now.saturating_add(self.config.timing.counts(nanoseconds))
     }
 
-    /// Notes that nobody may ask for a while, and gives the wait.
-    fn put_off(&mut self, away: Away) {
+    /// Notes that nobody may ask for a while after a call that began at this
+    /// count. If the caller has waited long for nothing, it is a longer while
+    /// ([`FOR_OTHERS`]).
+    fn put_off(&mut self, away: Away, began: u64) {
+        let now = self.node.now();
         let wait = match away {
             Away::Stale(wait) | Away::Overloaded(wait) => wait.clamp(SHORTEST_WAIT, LONGEST_WAIT),
-            Away::Limit | Away::Refused | Away::Gone => AGAIN,
+            Away::Limit | Away::Refused | Away::Gone => {
+                let took = self.config.timing.nanoseconds(now.saturating_sub(began));
+                took.saturating_mul(FOR_OTHERS).clamp(AGAIN, LONGEST_WAIT)
+            }
         };
-        self.not_before = Some((self.after(self.node.now(), wait), away));
+        self.not_before = Some((self.after(now, wait), away));
     }
 
     /// The wait until somebody may ask, in nanoseconds, and why.
@@ -794,7 +800,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
             done = self.ask(i);
         }
         done.unwrap_or_else(|away| {
-            self.put_off(away);
+            self.put_off(away, now);
             true
         })
     }
@@ -818,7 +824,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
             }
             self.is_in_time(started)?;
             if let Err(away) = self.hear(now) {
-                self.put_off(away);
+                self.put_off(away, now);
             }
         }
         Err(later(Away::Gone, AGAIN))
@@ -921,6 +927,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
         for _ in 0..CALLS {
             self.is_in_time(started)?;
             self.counts.batches += 1;
+            let began = self.node.now();
             let answer = put(
                 &mut self.things,
                 &mut self.pdp,
@@ -936,7 +943,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
                 Ok(Some(answer)) => return answer.map_err(no),
                 Err(away) => {
                     self.again |= matches!(away, Away::Overloaded(AGAIN));
-                    self.put_off(away);
+                    self.put_off(away, began);
                     let (wait, why) = self.wait(self.node.now()).unwrap_or((AGAIN, away));
                     return Err(later(why, wait));
                 }
@@ -949,6 +956,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
     /// decision point isn't told of it, so it can't say.
     fn is_principal(&mut self, tree: Tree, program: &ObjectId) -> Result<(), Denied> {
         self.counts.looks += 1;
+        let began = self.node.now();
         match self.pdp.fates(0, &[principal(program)]) {
             Ok(got) => match got.fates.first() {
                 Some(&Fate::SAME | &Fate::CHANGED) if got.epoch == tree.epoch.get() => Ok(()),
@@ -959,7 +967,7 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
                 _ => Err(refused(None)),
             },
             Err(away) => {
-                self.put_off(away);
+                self.put_off(away, began);
                 let (wait, why) = self.wait(self.node.now()).unwrap_or((AGAIN, away));
                 Err(later(why, wait))
             }
@@ -1106,8 +1114,9 @@ impl<N: Node, P: Pdp, T: Things> Enforcer<N, P, T> {
                 break tree;
             }
             self.is_in_time(started)?;
+            let began = self.node.now();
             if let Err(away) = self.look(Some(i)) {
-                self.put_off(away);
+                self.put_off(away, began);
             }
         };
         let (new, _) = self.check(shown, |word| {
