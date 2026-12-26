@@ -230,7 +230,7 @@ jobs:
   # end by the power key too.
   # C39a's last two, people at the node manager and at the name service, take
   # 42 to 51 and about 110 s there. They haven't run here.
-  # The shell's (C87), in which a program types a list of 219 lines, takes 90 to
+  # The shell's (C87), in which a program types a list of 226 lines, takes 90 to
   # 145 s, with a limit of 420.
   #
   # Four jobs share them (`Images::shard` in `xtask/src/boot_test.rs`), and a

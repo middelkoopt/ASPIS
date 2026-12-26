@@ -110,8 +110,9 @@ For the default that shapes the most others, how text passes through a pipe:
 
 10. **A command ends with one of eight severities.** Seven are the ones Claude noted as Apollo's (see the References): `ok`, `true`, `false`, `warning`, `error`, `output invalid` and `internal fatal`. **`unknown` is ours.**
     - On ASPIS a command is often a call to a server, perhaps on another node. If no answer comes, "error" would be a guess, and people try again after an error. `unknown` says that it may have happened. This is the outcome *indeterminate* of [0065](0065-typed-errors-and-minor-versions-on-the-wire.md), shown to a person.
-    - Its message begins with `??` and not with `?`, says "it may or may not have happened", and names the command that shows whether it did. `shut` and `lo` have none to name. Nothing is tried again by itself. No other way to end hides it: not a stop by the person, and not a later failure.
+    - Its message begins with `??` and not with `?`, says "it may or may not have happened", and names the command that shows whether it did. `shut` and `lo` have none to name. Nothing is tried again by itself, but for `lo` (rule 12). No other way to end hides it: not a stop by the person, and not a later failure.
     - **It is only for a change that was sent.** If a call that only looks has no answer, nothing has changed. That is an `error` with one `?`, so `??` always means that somebody has to look.
+    - An answer can say the same as none: `aspis.node/1.no_answer`, where the node manager got none from the server behind it. For a change that ends in `??` too.
     - Every other message of a command that changes something says whether anything did. With several names it lists what was done and what wasn't tried. A command that only reads has nothing to say of that.
     - A command that says nothing worked.
 
@@ -120,12 +121,15 @@ For the default that shapes the most others, how text passes through a pipe:
 12. **The first commands are parts of the shell, and become programs later.** Starting a program for each needs a process manager that a login can use, stored programs, and their input and output. Waiting for those would put the first command much further away.
     - Each is built as if it were a program already: it gets checked words, the working directory, its rights and streams, and it returns an ending. It reads nothing of the shell's. In `crates/commands` it has one trait for all of that, and the crate doesn't know the shell.
     - `wd`, `help`, `stcode` and `lo` stay in the shell, because they are about the shell itself.
-    - A command has only the rights of the person who is logged in. This record gives none. The shell asks dm for each session, and only for the interfaces and the groups of methods that the command's row names. All of them end with the line. Its one other right is its place in the pad.
-    - **A change is announced before it is sent** ([0106](0106-dm-pads-and-keys.md), rule 11). If nobody takes the news, it isn't sent, and the command says so.
-    - **Nothing is sent twice by itself,** not even a call that only looks. A command has 10 seconds in all. They begin anew when a person has answered a question, and with each round of `-r`.
+    - A command has only the rights of the person who is logged in. This record gives none. The shell asks dm for each session, and only for the interfaces and the groups of methods that the command's row names. **Beyond that it asks for the date,** with the group `time` of `aspis.node/1`: for a table that shows times, for `stcode`, and for a time without a date behind `-since`. All of them end with the line. Its one other right is its place in the pad.
+    - **A change is announced before it is sent** ([0106](0106-dm-pads-and-keys.md), rule 11). If nobody takes the news, it isn't sent, and the command says so. If only dm's answer is lost, the shell says it to dm once more: that sends nothing to anybody else.
+    - **No command's call is sent twice by itself,** not even one that only looks. **`lo` is the exception:** if its answer is lost, it is sent once more. The end of a login is the same however often it is asked for. A command has 10 seconds in all. They begin anew when a person has answered a question, and with each round of `-r`.
+    - **A time that a person types is that of the moment when they pressed Enter.** So `calendar` counts from there if its line waited for the one before it. If the shell didn't see the line come, as after its own restart, `calendar` sets nothing and asks for the line once more.
+    - **`dll` looks at a link and takes it away in one open directory,** so nobody can lead it elsewhere by a link on the path. Whoever may change that directory can still put an object in the link's place between the two calls. `aspis.directory/1`'s `unlink` can't be told to take a link alone.
+    - **Tab completes only from a whole list.** If it didn't hear of all names in time, it shows what it has found, and leaves the input line alone.
     - **A stopped command that doesn't end within 2 seconds ends with its shell.** The next one takes the same pad.
     - **A person starts at `/`.** `wd` shows where the working directory really is, with no link in it, so `..` is always the directory above.
-    - **The shell keeps no text of a line that it couldn't read,** since that may be a passphrase. For `stcode` it keeps the last error and the last 32 changes that nobody knows of, each with the command and the names that it worked on.
+    - **The shell keeps no text of a line that it couldn't read,** since that may be a passphrase. For `stcode` it keeps the last error and the last 32 changes that nobody knows of, each with the command, its options without a value, and the names that it worked on. A path is kept whole, since the working directory may be another one later. One without room is left out and not cut, and only a command from which nothing is missing can be chosen there and typed again.
 
 13. **This record, the table and the example list specify the language.** ABNF doesn't ([0031](0031-abnf-is-not-a-command-language.md)).
     - The table is `crates/words/src/shell.rs`: each command with its options, values, columns and calls. The check, the help, Tab and the screen all read it, so they can't disagree.
@@ -138,12 +142,12 @@ For the default that shapes the most others, how text passes through a pipe:
 - **All 21 commands are built, and nobody can type them yet.** `crates/words` holds the reading and checking of a line, the pipe's text, the filters, the screen's tables, the endings, Tab and the help, tested on the host and by a fuzz target. `crates/commands` has the commands that ask a server, and `crates/shell` the shell. dm's table and its line are in `crates/dm`, on the host alone.
   - **The shell's program runs in test images alone,** in the boot test `shell` ([0036](0036-qemu-configuration-and-test-builds.md), rule 5). A test program stands in for dm, without a screen, and types `crates/commands/tests/typed.txt`, a list of lines with exactly what has to come of each. The host's tests type the same list.
   - The commands about names ask the name service there. Those about the node, and `lusr`, get fixed answers from a stand-in: the node manager and the login service come later, and with them the rights of a person who is really logged in.
-- **A command that takes longer than 10 seconds ends in `??`,** though it may still happen. The name service can take up to 50 seconds for a change of a stored directory when the disk is slow.
+- **A change that takes longer than 10 seconds ends in `??`,** though it may still happen. The name service can take up to 50 seconds for a change of a stored directory when the disk is slow.
 - **People have to learn the names.** Nobody guesses `ld` or `chn`.
 - **A changed column can still break a kept line** that doesn't use `-col`. Rule 7 makes such a change a deliberate one.
 - **No line can use files, variables, patterns or several commands.** Each can come later without changing what an old line does, since all of them are errors today.
 - **Names from other systems can need escapes** (rule 3).
-- One text of ours stands in for an interface that isn't there yet, the end of a pad. A test fails when the interface comes, so that its comments replace it. Six commands go through the node manager ([0107](0107-the-node-manager.md), proposed), whose interface gives their help.
+- Six commands go through the node manager ([0107](0107-the-node-manager.md), proposed), whose interface gives their help.
 - The interpreter takes two more libraries, `unicode-segmentation` and `unicode-width`, both MIT or Apache-2.0, without unsafe code and without libraries of their own. They say what a person sees as one character, and how wide it is.
 - **Still open:**
   - A command that calls any method of any object (L33 in the backlog).

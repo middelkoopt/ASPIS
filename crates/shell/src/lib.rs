@@ -19,16 +19,18 @@
 //!
 //! - **The shell has no right of its own.** Its one session is dm's, and dm gives
 //!   it what the person who is logged in may have. Whatever is typed, it never
-//!   asks for more than the command's row in the table says, and it holds
-//!   nothing once the line has ended.
+//!   asks for more than the command's row in the table says, but for the date
+//!   where it shows times (`aspis.node`'s group `time`). It holds nothing once
+//!   the line has ended.
 //! - **No change ends without a word.** dm hears of it before it is sent, and
 //!   hears that it ended once that stands in the pad. If the shell dies between,
 //!   dm says that nobody knows.
 //! - **The first thread never waits for a line.** So a STOP is always seen.
 //! - **What was typed isn't kept.** `stcode` keeps the names that a command
-//!   worked on, and nothing at all of a line that couldn't be read, since that
-//!   may be a passphrase. Freed memory is cleared by the program's heap, and
-//!   messages by [`Hands::end`](hands::Hands::end).
+//!   worked on and its options without a value, and nothing at all of a line
+//!   that couldn't be read, since that may be a passphrase. Freed memory is
+//!   cleared by the program's heap, and messages by
+//!   [`Hands::end`](hands::Hands::end) and [`Pad::wipe`](pad::Pad::wipe).
 
 #![no_std]
 #![forbid(unsafe_code)]

@@ -557,7 +557,7 @@ Press Tab at the end of a word to complete it. If several fit, it adds what they
 
 It completes command names, options after `-`, values from a list, column names after `-col`, servers' names and paths. It only looks, and never changes anything. It shows only what you may see. If the line before the cursor has a mistake, it does nothing: press Enter, and the message says what is wrong.
 
-**It takes at most a third of a second,** and uses what it has found by then. If a busy node was too slow, nothing changes. Press Tab again. While a command runs, Tab does nothing.
+**It takes at most a third of a second.** If a busy node was too slow, Tab doesn't know all the names. Then it shows those that it has found, with "There may be more. Press Tab again." below them, and changes nothing in your line. While a command runs, Tab does nothing.
 
 ### Help (first)
 
@@ -733,6 +733,8 @@ $ calendar 2026-12-24 14:05:00
 
 The date is the year, the month and the day, and the time has 24 hours. You may leave out the seconds, as in `calendar 2026-12-24 14:05`. One word as in a pipe works too: `calendar 2026-12-24T14:05:00Z`. All of it is in UTC. Only administrators may do it.
 
+The time is that of the moment when you press Enter, also if the line then has to wait for the one before it. If the shell didn't see you enter it, because it has just been started again, it says so and sets nothing. Type the line once more.
+
 #### `netstat`: the network (first)
 
 Shows the network connection, the node's addresses and its name servers. It has no options of its own at first. *Name: Apollo's, where it showed statistics.*
@@ -854,7 +856,8 @@ $ stcode -u
 ```
 
 - It keeps the last 32 of them, and says how many older ones are gone.
-- **It keeps no line that couldn't be read,** and no other words of a command than the names that it worked on. You may have typed a passphrase at the wrong place.
+- **It keeps no line that couldn't be read,** and no other words of a command than its options and the names that it worked on. You may have typed a passphrase at the wrong place.
+- A path is written in full, so it means the same wherever you are. You can choose a command there and enter it again, if nothing is missing from it. The value of an option, such as `20` in `-last 20`, isn't kept.
 - **It knows only what this shell has seen.** After a new login, or if the shell ended, it begins anew.
 - Without a date it says how many seconds ago it was.
 
