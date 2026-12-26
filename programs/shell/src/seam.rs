@@ -6,28 +6,40 @@
 //! | Line | Does |
 //! |---|---|
 //! | `test-loop` | takes its thread for good, and calls nobody |
-//! | `test-die` | the process ends in the middle of the next line that isn't empty, [`DIES_NS`] after it began |
-//! | `test-call N HOW` | after N more of the commands' calls, one goes wrong ([`crate::spoiled`]) |
+//! | `test-die` | the process ends in the middle of the next line's first call of a command's: the manager has done it, and nobody here hears of it |
+//! | `test-call N HOW` | after N more of the commands' calls, one goes wrong, or only tells that it begins ([`crate::spoiled`]) |
 //! | `test-measure` | logs how full the heap and the stacks were |
+//!
+//! **What it tells the test.** The stand-in for dm presses its keys at the moment
+//! that it means, on any machine, since the pad's title says that it has come:
+//! `asks`, `in a call`, `loops` or `measured`, each with a number of its own. No
+//! person's shell sets a title.
 //!
 //! **A stack's depth** is where the zeros that nobody touched begin. What was
 //! overwritten with zeros after a line counts as untouched, so what is said is
 //! at least [`crate::first`]'s bound of that if it went deeper.
 
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use core::sync::atomic::{
+    AtomicBool, AtomicU8, AtomicU64,
+    Ordering::{AcqRel, Acquire, Relaxed, Release},
+};
 
-use aspis_driver::Process;
+use alloc::format;
+
 use aspis_driver::process::Log;
 use aspis_driver::worker::made;
+use aspis_driver::{Process, opts};
+use aspis_interfaces::aspis::pad::v1 as pad;
 use aspis_log::fixed;
 use aspis_names::resolve::Variables;
-use aspis_rt::interfaces::sched_context::v1 as sched_context;
-use aspis_rt::kernel::{Memory, SchedContext};
+use aspis_rt::interfaces::{eventcount::v1 as eventcount, sched_context::v1 as sched_context};
+use aspis_rt::kernel::{Eventcount, Memory, SchedContext};
 use aspis_rt::slots::CSlot;
 use aspis_rt::time;
 use aspis_rt::window::{Area, Shared};
-use aspis_shell::watch::Next;
+use aspis_session::{Rt, Session};
 use idl_rt::kernel::Slot;
+use idl_rt::view::Unknown;
 
 use crate::first::PAGE;
 use crate::shared::{FIRST_ARENA, HEAP, SECOND_ARENA};
@@ -40,33 +52,67 @@ pub const VARIABLES: Variables<'static> = Variables {
     realm: None,
 };
 
-/// A change that nobody answers is under way by then.
-const DIES_NS: u64 = 1_000_000_000;
-
-/// How often the first thread looks for that line.
-const LOOKS_NS: u64 = 100_000_000;
-
 /// `test-die` was typed.
 static ARMED: AtomicBool = AtomicBool::new(false);
-/// And that line has begun.
+/// And that line's call is over.
 static DIES: AtomicBool = AtomicBool::new(false);
 static MEASURES: AtomicBool = AtomicBool::new(false);
 
 /// Of the second thread: the slots of its context and its stack.
 static SECOND: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
-pub fn second_thread(context: u64, stack: u64) {
+pub fn second_thread(context: u64, stack: u64, bell: CSlot) {
     let [c, s] = &SECOND;
     c.store(context, Relaxed);
     s.store(stack, Relaxed);
+    BELL.store(bell.address, Relaxed);
+}
+
+/// The first thread's bell, for the second one.
+static BELL: AtomicU64 = AtomicU64::new(0);
+
+/// What the first thread is to tell next: one of [`TOLD`], and one more. 0 is
+/// nothing.
+static TELLS: AtomicU8 = AtomicU8::new(0);
+const TOLD: [&str; 2] = ["in a call", "loops"];
+pub const IN_A_CALL: u8 = 1;
+const LOOPS: u8 = 2;
+
+/// The second thread is about to do this.
+pub fn tells(what: u8) {
+    TELLS.store(what, Release);
+    ring();
+}
+
+fn ring() {
+    let bell = Eventcount::from(Slot(BELL.load(Relaxed)));
+    assert!(
+        eventcount::Calls::advance(&bell).is_ok(),
+        "the first thread's bell"
+    );
+}
+
+/// The second thread, after each call of a command's. Behind the one that
+/// `test-die` means it goes no further.
+pub fn called() {
+    if ARMED.load(Relaxed) {
+        DIES.store(true, Release);
+        ring();
+        loop {
+            core::hint::spin_loop();
+        }
+    }
 }
 
 /// The second thread, with each line. True if it was one of these.
 pub fn line(text: &str) -> bool {
     match text.trim() {
-        "test-loop" => loop {
-            core::hint::spin_loop();
-        },
+        "test-loop" => {
+            tells(LOOPS);
+            loop {
+                core::hint::spin_loop();
+            }
+        }
         "test-die" => ARMED.store(true, Relaxed),
         "test-measure" => MEASURES.store(true, Relaxed),
         other if let Some(words) = other.strip_prefix("test-call ") => {
@@ -75,56 +121,66 @@ pub fn line(text: &str) -> bool {
                 "nothing goes wrong like that"
             );
         }
-        other => {
-            if !other.is_empty() && ARMED.load(Relaxed) {
-                DIES.store(true, Relaxed);
-            }
-            return false;
-        }
+        _ => return false,
     }
     true
 }
 
 /// The first thread's part.
-pub struct First {
+pub struct First<'s> {
     log: Log,
     area: Option<Area>,
     main: u64,
     main_thread: CSlot,
-    /// The process ends then.
-    dies: Option<u64>,
+    /// The first thread's session with dm once more, for the title.
+    pad: pad::Client<Session<'s, Rt>>,
+    /// How much it has told.
+    told: u32,
+    was_asked: bool,
 }
 
-impl First {
-    pub fn new(p: &mut Process<'_, '_>, main_thread: CSlot) -> First {
+impl<'s> First<'s> {
+    pub fn new(p: &mut Process<'s, '_>, main_thread: CSlot, dm: CSlot) -> First<'s> {
         First {
             log: p.log(),
             area: Some(p.addresses(first::STACK.max(second::STACK) / PAGE)),
             main: p.start.block.self_.main_sc,
             main_thread,
-            dies: None,
+            pad: pad::Client {
+                channel: Session::borrowed(p.caller, dm, pad::MINOR),
+            },
+            told: 0,
+            was_asked: false,
         }
     }
 
-    /// After each turn of the watch.
-    pub fn turn(&mut self, next: Next, is_busy: bool) -> Next {
-        if !is_busy && MEASURES.swap(false, Relaxed) {
-            self.measure();
-        }
-        let after = |ns| time::Deadline::after(ns).map(|d| d.counts()).ok();
-        if self.dies.is_none() && DIES.load(Relaxed) {
-            self.dies = after(DIES_NS);
-        }
-        let looks = || after(LOOKS_NS).filter(|_| is_busy && ARMED.load(Relaxed));
-        let Some(dies) = self.dies.or_else(looks) else {
-            return next;
+    fn says(&mut self, what: &str) {
+        self.told += 1;
+        let text = format!("{what} {}", self.told);
+        let req = pad::methods::title::Request {
+            text: text.as_bytes().into(),
+            unknown_: Unknown::default(),
         };
-        if self.dies.is_some() && time::now().is_ok_and(|now| now >= dies) {
+        // It is refused if the pad is gone, and then nobody waits for it.
+        let _ = self.pad.title(&opts(), req);
+    }
+
+    /// After each turn of the watch.
+    pub fn turn(&mut self, is_busy: bool, is_asked: bool) {
+        if DIES.load(Acquire) {
             waker::end(self.main_thread, 1);
         }
-        match next {
-            Next::Wait(until) => Next::Wait(Some(until.map_or(dies, |at| at.min(dies)))),
-            end => end,
+        if !is_busy && MEASURES.swap(false, Relaxed) {
+            self.measure();
+            self.says("measured");
+        }
+        let was_asked = core::mem::replace(&mut self.was_asked, is_asked);
+        if is_asked && !was_asked {
+            self.says("asks");
+        }
+        let what = usize::from(TELLS.swap(0, AcqRel));
+        if let Some(what) = what.checked_sub(1).and_then(|n| TOLD.get(n)) {
+            self.says(what);
         }
     }
 

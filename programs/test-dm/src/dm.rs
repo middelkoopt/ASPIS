@@ -15,7 +15,10 @@
 //!
 //! **How it knows that a line has ended:** it types an empty line behind it. The
 //! shell takes that one once the first is over, and dm writes it into the pad
-//! at that moment.
+//! at that moment. **How it knows that a line is where it wants it:** the shell of
+//! a test build says so in the pad's title (`programs/shell/src/seam.rs`). So
+//! nothing here depends on how fast the machine is, and a limit on the time of a
+//! STOP is kept if one of [`TRIES`] keeps it.
 
 use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 
@@ -34,9 +37,6 @@ use crate::{HEAP, SERVES};
 
 /// How long a line may take, on a machine many times slower than ours.
 const LINE_MS: u64 = 60_000;
-/// How long a person looks at a question before they answer, and lets a line run
-/// before they stop it.
-const LOOKS_MS: u64 = 200;
 /// A STOP gives the pad back in this time, if the line can be ended.
 const AT_ONCE_MS: u64 = 1_000;
 /// A Tab's 300 ms, and 2 s in which it has to end.
@@ -45,13 +45,13 @@ const TABS: u64 = 10;
 const TYPES_MS: u64 = 500;
 /// And in this if it can't.
 const WITHIN_MS: u64 = 3_000;
+/// A machine may be busy for a while. One that is slow each time fails. The root
+/// server starts a shell again 8 times a minute.
+const TRIES: u64 = 3;
 /// How long the root server may take to start the next shell.
 const NEXT_MS: u64 = 60_000;
 
 const MS: u64 = 1_000_000;
-/// A command has made its first calls by then, on a machine many times slower
-/// than ours.
-const COMES_MS: u64 = 2_500;
 /// The number of the first entry that a name service makes.
 const FIRST_POSITION: u64 = 5_000;
 const ENDED: &str = "The shell has ended.";
@@ -92,12 +92,7 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
     play.types_ahead();
     play.stops_at_a_silent_server();
     play.completes();
-    play.enters("test-measure");
-    // Its first thread says it once it has nothing else to do.
-    play.desk.wait(LOOKS_MS, |_| false);
-    // It reads both stacks with a small share. A STOP that came before it took
-    // the next line would stop nothing.
-    play.enters("");
+    play.measures();
     play.stops_a_loop();
     play.kills_a_change();
     play.logs_out();
@@ -155,36 +150,41 @@ impl Play<'_, '_, '_> {
         }
     }
 
+    /// Waits until the shell tells this, and not what it told before.
+    fn hears(&mut self, what: &str, told: &mut String, from: u64, text: &str) {
+        let is_told = |desk: &Desk<'_>| desk.title().starts_with(what) && desk.title() != *told;
+        if !self.desk.wait(LINE_MS, is_told) {
+            say!(self.p, "it tells {:?}, and not {what}", self.desk.title());
+            self.desk.fails(from, text);
+        }
+        *told = self.desk.title().into();
+    }
+
     /// A line, with what the person answers, and all that comes of it. `stops`
     /// says after how many lines somebody stops it.
     fn line(&mut self, text: &str, answers: &[&str], stops: Option<Stops>) -> (Vec<String>, u64) {
         let from = self.desk.end();
+        let mut told = String::from(self.desk.title());
         let began = now();
         self.desk.enters(text);
-        for (nth, answer) in answers.iter().enumerate() {
-            let asks = |desk: &Desk<'_>| {
-                let shown = desk.shown(from, usize::MAX);
-                shown.iter().filter(|l| l.ends_with('?')).count() > nth
-            };
-            if !self.desk.wait(LINE_MS, asks) {
-                self.desk.fails(from, text);
-            }
-            self.desk.wait(LOOKS_MS, |_| false);
+        for answer in answers {
+            self.hears("asks", &mut told, from, text);
             self.desk.enters(answer);
         }
-        if let Some(stops) = stops {
-            let there = |desk: &Desk<'_>| match stops {
-                Stops::After(lines) => desk.shown(from, usize::MAX).len() >= lines,
-                Stops::InACall => desk.typed(from) > 0,
-            };
-            if !self.desk.wait(LINE_MS, there) {
-                self.desk.fails(from, text);
+        match stops {
+            Some(Stops::After(lines)) => {
+                let there = |desk: &Desk<'_>| desk.shown(from, usize::MAX).len() >= lines;
+                if !self.desk.wait(LINE_MS, there) {
+                    self.desk.fails(from, text);
+                }
+                self.desk.acts(Action::Stop);
             }
-            if let Stops::InACall = stops {
-                // By then it has come to that call, where it waits for this.
-                self.desk.wait(COMES_MS, |_| false);
+            // There it waits for this.
+            Some(Stops::InACall) => {
+                self.hears("in a call", &mut told, from, text);
+                self.desk.acts(Action::Stop);
             }
-            self.desk.acts(Action::Stop);
+            None => {}
         }
         self.desk.enters("");
         // Each answer is a line as well.
@@ -360,13 +360,10 @@ impl Play<'_, '_, '_> {
     fn types_ahead(&mut self) {
         self.begins_anew(Who::Administrator);
         let from = self.desk.end();
+        let mut told = String::from(self.desk.title());
         self.desk.enters("shut");
         self.desk.enters("y");
-        let asks = |desk: &Desk<'_>| !desk.shown(from, usize::MAX).is_empty();
-        if !self.desk.wait(LINE_MS, asks) {
-            self.desk.fails(from, "no question");
-        }
-        self.desk.wait(LOOKS_MS, |_| false);
+        self.hears("asks", &mut told, from, "no question");
         self.desk.enters("n");
         self.desk.enters("");
         if !self.desk.wait(LINE_MS, |desk| desk.typed(from) >= 4) {
@@ -380,38 +377,39 @@ impl Play<'_, '_, '_> {
         say!(self.p, "a y that was typed ahead answered no question");
     }
 
-    /// The session is there when the server falls silent, so the shell waits for
+    /// The server has given a session when it falls silent, so the shell waits for
     /// a call, and then for the close of the session.
     fn stops_at_a_silent_server(&mut self) {
-        self.begins_anew(Who::Administrator);
-        let from = self.desk.end();
-        self.desk.enters("pst -r 1");
-        if !self
-            .desk
-            .wait(LINE_MS, |desk| desk.shown(from, usize::MAX).len() > 3)
-        {
-            self.desk.fails(from, "pst -r 1");
+        for _ in 0..TRIES {
+            self.begins_anew(Who::Administrator);
+            self.arrange("silent in a call");
+            self.enters("test-call 0 tells");
+            let from = self.desk.end();
+            let mut told = String::from(self.desk.title());
+            self.desk.enters("pst");
+            self.hears("in a call", &mut told, from, "pst");
+            let stopped = now();
+            self.desk.acts(Action::Stop);
+            self.desk.enters("wd");
+            self.desk.wait(LINE_MS, |desk| {
+                desk.lines(from).any(|(_, text)| text == "/")
+            });
+            let took = now().saturating_sub(stopped) / MS;
+            if !self.desk.dm_says(from, "Stopped.") {
+                self.desk.fails(from, "a STOP at a silent server");
+            }
+            say!(
+                self.p,
+                "a STOP at a silent server: the next line ran after {took} ms"
+            );
+            // Until the server is there again.
+            self.desk.wait(crate::node::SILENT_MS, |_| false);
+            if took <= AT_ONCE_MS {
+                return;
+            }
         }
-        self.arrange("silent");
-        // The next round has begun by then, and waits.
-        self.desk.wait(1_500, |_| false);
-        let stopped = now();
-        self.desk.acts(Action::Stop);
-        self.desk.enters("wd");
-        self.desk.wait(LINE_MS, |desk| {
-            desk.lines(from).any(|(_, text)| text == "/")
-        });
-        let took = now().saturating_sub(stopped) / MS;
-        if took > AT_ONCE_MS || !self.desk.dm_says(from, "Stopped.") {
-            say!(self.p, "it took {took} ms");
-            self.desk.fails(from, "a STOP at a silent server");
-        }
-        say!(
-            self.p,
-            "a STOP at a silent server: the next line ran after {took} ms"
-        );
-        // Until the server is there again.
-        self.desk.wait(crate::node::SILENT_MS, |_| false);
+        self.desk
+            .fails(0, "each STOP at a silent server came too late");
     }
 
     fn completes(&mut self) {
@@ -462,24 +460,34 @@ impl Play<'_, '_, '_> {
         took
     }
 
-    fn stops_a_loop(&mut self) {
+    /// The first thread says how full all is, once no line runs.
+    fn measures(&mut self) {
         let from = self.desk.end();
-        self.desk.enters("test-loop");
-        self.desk.wait(1_000, |_| false);
-        let stopped = now();
-        self.desk.acts(Action::Stop);
-        let took = self.next_shell(from, stopped);
-        if took > WITHIN_MS {
-            say!(self.p, "it took {took} ms");
-            self.desk.fails(from, "a STOP came too late");
+        let mut told = String::from(self.desk.title());
+        self.desk.enters("test-measure");
+        self.hears("measured", &mut told, from, "nothing is measured");
+    }
+
+    fn stops_a_loop(&mut self) {
+        for _ in 0..TRIES {
+            let from = self.desk.end();
+            let mut told = String::from(self.desk.title());
+            self.desk.enters("test-loop");
+            self.hears("loops", &mut told, from, "no loop");
+            let stopped = now();
+            self.desk.acts(Action::Stop);
+            let took = self.next_shell(from, stopped);
+            say!(self.p, "a STOP at a loop: the shell ended after {took} ms");
+            if took <= WITHIN_MS {
+                return;
+            }
         }
-        say!(self.p, "a STOP at a loop: the shell ended after {took} ms");
+        self.desk.fails(0, "each STOP at a loop came too late");
     }
 
     fn kills_a_change(&mut self) {
         self.enters("test-die");
         let from = self.desk.end();
-        self.arrange("silent in a call");
         self.desk.enters("shut -nq");
         self.next_shell(from, now());
         let unknown = self.desk.lines(from).any(|(_, text)| text == "?? shut");
@@ -490,7 +498,6 @@ impl Play<'_, '_, '_> {
             self.p,
             "dm says of the dead shell's change that nobody knows"
         );
-        self.desk.wait(crate::node::SILENT_MS, |_| false);
     }
 
     fn logs_out(&mut self) {

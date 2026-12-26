@@ -316,6 +316,12 @@ impl<'s> Desk<'s> {
         assert!(matches!(typed, Some(Ok(()))), "nothing can be typed");
     }
 
+    /// What the test's shell tells (`programs/shell/src/seam.rs`).
+    pub fn title(&self) -> &str {
+        let pad = self.pads.pads.get(self.pad);
+        pad.map_or("", |pad| pad.title())
+    }
+
     pub fn input(&self) -> &str {
         let pad = self.pads.pads.get(self.pad);
         let input = pad.and_then(|pad| pad.text().input());

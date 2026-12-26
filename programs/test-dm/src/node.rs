@@ -33,7 +33,7 @@ use crate::stand_in::{ACCOUNTS, BADGES, CELLS, GRANTS, Instead, LIMITS, SERVED, 
 use crate::{HEAP, SERVES};
 
 const PAGE: u64 = 4_096;
-/// How long it answers nobody, after `silent`. Longer than a line that was
+/// How long it answers nobody, after `silent in a call`. Longer than a line that was
 /// stopped may go on, and than all that the other entry waits for then.
 pub const SILENT_MS: u64 = 4_000;
 
@@ -97,9 +97,8 @@ pub fn buffers<'s>(p: &mut Process<'s, '_>, count: u16, octets: u64) -> Vec<Buff
 
 struct Node {
     stand: StandIn,
-    /// It answers nothing for a while, from now on.
-    silent: bool,
-    /// And from the next call of a method on, so that a session is still given.
+    /// The next call of a method gets no answer for a while, and nobody gets one
+    /// meanwhile. A session is still given.
     silent_in_a_call: bool,
 }
 
@@ -145,7 +144,10 @@ impl arranges::Server for Node {
     ) -> Result<arranges::methods::arrange::Reply<'a>, Fail<'a, arranges::errors::Error<'a>>> {
         let stand = &mut self.stand;
         match &*req.what {
-            "new" => *stand = StandIn::new(),
+            "new" => {
+                *stand = StandIn::new();
+                self.silent_in_a_call = false;
+            }
             "clock unset" => (stand.state, stand.now) = (State::UNSET, None),
             "clock unsure" => stand.state = State::UNSYNCHRONIZED,
             "clock alone" => stand.state = State::HOLDOVER,
@@ -155,7 +157,6 @@ impl arranges::Server for Node {
             "fails" => stand.instead = Some(Instead::Fails),
             "circles" => stand.instead = Some(Instead::Circles),
             "no-answer" => stand.instead = Some(Instead::NoAnswer),
-            "silent" => self.silent = true,
             "silent in a call" => self.silent_in_a_call = true,
             other => panic!("nothing is arranged as {other}"),
         }
@@ -203,7 +204,6 @@ pub fn run(p: &mut Process<'_, '_>) -> u64 {
     say!(p, "ready");
     let mut node = Node {
         stand: StandIn::new(),
-        silent: false,
         silent_in_a_call: false,
     };
     let mut buf = vec![0; LONGEST as usize + PAGE as usize];
@@ -211,9 +211,6 @@ pub fn run(p: &mut Process<'_, '_>) -> u64 {
         match server.turn(&mut node, &mut buf) {
             Turn::Message | Turn::Advance(_) | Turn::TimedOut => {}
             Turn::Stop(why) => panic!("the server stopped: {why:?}"),
-        }
-        if core::mem::take(&mut node.silent) {
-            sleep_ms(SILENT_MS);
         }
     }
 }

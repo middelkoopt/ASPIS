@@ -12,7 +12,7 @@ edition 2026;
 [id(org.example.arranges), object_id(0e8a3c1f-5b7d-8e2a-9c4f-6d1b3a5e7c90-0000000000010ca5-01-0006-ca11ca11ca), version(1.0), local]
 interface arranges {
     /// `what` is what a line of `typed.txt` has behind its `!`, or `new` for a
-    /// node that has just started, or `silent` for no answer to anybody for
-    /// some seconds, from the answer to this on.
+    /// node that has just started, or `silent in a call` for no answer to
+    /// anybody for some seconds, from the next call of the node's on.
     @1 arrange(what: string<32>);
 }

@@ -88,6 +88,8 @@ static GIVEN: Handoff<Start> = Handoff::new();
 /// Makes the thread, and lets it run. The slot of its thread is for the cancel.
 pub fn start(p: &mut Process<'_, '_>, given: impl FnOnce(&mut Process<'_, '_>) -> Given) -> CSlot {
     let given = given(p);
+    #[cfg(aspis_test_build)]
+    let bell = given.bells.first;
     let block = &p.start.block;
     let builder = Builder::new(block.self_, 0)
         .stack(STACK)
@@ -111,7 +113,7 @@ pub fn start(p: &mut Process<'_, '_>, given: impl FnOnce(&mut Process<'_, '_>) -
         panic!("its thread or its context is in no slot");
     };
     #[cfg(aspis_test_build)]
-    crate::seam::second_thread(context.address, made.stack.slot().0);
+    crate::seam::second_thread(context.address, made.stack.slot().0, bell);
     share(p, context);
     let Some(slots) = space.with(|s| s.split_off(SLOTS)) else {
         panic!("no {SLOTS} slots, of {}", space.available());

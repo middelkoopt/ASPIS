@@ -22,6 +22,7 @@ use idl_rt::cap::Rights;
 use idl_rt::error::LocalError;
 use idl_rt::meta::Identity;
 
+use crate::seam;
 use crate::shared::BETWEEN;
 
 /// How long the call waits for the person who stops it. It is less than a line's
@@ -32,7 +33,15 @@ const STOPPED_NS: u64 = 8_000_000_000;
 static CALL: AtomicU64 = AtomicU64::new(0);
 static HOW: AtomicU8 = AtomicU8::new(0);
 
-const WAYS: [&str; 5] = ["unanswered", "ends", "unreadable", "stop", "stop-before"];
+/// The last one goes as it goes. The test hears that it begins.
+const WAYS: [&str; 6] = [
+    "unanswered",
+    "ends",
+    "unreadable",
+    "stop",
+    "stop-before",
+    "tells",
+];
 
 /// `test-call`'s words: how many calls come before, and what happens. False if
 /// they make no sense.
@@ -70,6 +79,7 @@ impl Spoiled {
 
     /// The person stops the line: the first thread cancels this wait.
     fn is_stopped(&self) {
+        seam::tells(seam::IN_A_CALL);
         let counts = aspis_rt::time::to_counts(STOPPED_NS).unwrap_or(0);
         let until = self.0.now().saturating_add(counts);
         assert!(!self.0.sleep_until(until), "nobody stops the line");
@@ -94,9 +104,17 @@ impl Kernel for Spoiled {
             self.is_stopped();
             return Err(Stopped::CanceledBefore);
         }
-        let answer = self.0.call(on, message, caps, receive, deadline)?;
+        if way == Some("tells") {
+            seam::tells(seam::IN_A_CALL);
+        }
+        let is_commands = BETWEEN.is_open();
+        let answer = self.0.call(on, message, caps, receive, deadline);
+        if is_commands {
+            seam::called();
+        }
+        let answer = answer?;
         let lost = match way {
-            None => return Ok(answer),
+            None | Some("tells") => return Ok(answer),
             // Its capabilities stay where they are, as the trait says.
             Some("unreadable") => return Ok(Delivered::default()),
             Some("unanswered") => Stopped::TimedOutAfter,

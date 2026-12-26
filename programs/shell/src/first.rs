@@ -158,7 +158,7 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
         "ASPIS-TEST-SEAM!: it has lines that no person's shell has"
     );
     #[cfg(aspis_test_build)]
-    let mut seam = crate::seam::First::new(p, main);
+    let mut seam = crate::seam::First::new(p, main, cap);
 
     let mut buf = [0; MAX_INLINE];
     loop {
@@ -167,7 +167,7 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
         let next = watch.turn(|| _ = thread::Calls::cancel(&its));
         wipe(&mut buf);
         #[cfg(aspis_test_build)]
-        let next = seam.turn(next, watch.is_busy());
+        seam.turn(watch.is_busy(), watch.is_asked());
         let until = match next {
             Next::Wait(until) => until,
             Next::End(End::Closed) => {
