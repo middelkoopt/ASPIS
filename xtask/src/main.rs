@@ -169,6 +169,7 @@ mod power;
 mod ppm;
 mod programs;
 mod qemu;
+mod root_key;
 mod rpc_peer;
 mod screen_text;
 mod secret_packages;

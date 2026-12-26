@@ -65,6 +65,7 @@ use crate::link_peer::outside::Servers;
 use crate::link_peer::{self, FAR, NEIGHBOR, Tally};
 use crate::phrase::{self, FIXED, Secrets};
 use crate::ppm::Ppm;
+use crate::root_key;
 use crate::store_disk::{Change, Numbers, Unlocked, Volume};
 use crate::{
     Flavor, KEY_ENDS, KEY_ENDS_DISKLESS, KEY_ENDS_STORELESS, build, build_dir, esp, fail, image,
@@ -3727,7 +3728,7 @@ const KEYS_ROOT: Run = Run {
         (IS_REFUSED, "stop leaves"),
         (HOLDS, "restart keys"),
         ("ready keys run 2", ""),
-        ("roots: all of it is done, after ", "poweroff"),
+        (ROOTS_DONE, "poweroff"),
     ],
     times: &[
         ("keys: a realm's root key is open", 6),
@@ -3740,6 +3741,45 @@ const KEYS_ROOT: Run = Run {
     same: &[],
     ..KEYS_FIRST
 };
+/// What the boot of [`KEYS_ROOT`] leaves of a root key and of a recovery key in
+/// the machine's memory, on both disks and in the log (C35;
+/// [`root_key::nowhere`]). The memory is written down twice: while `roots`
+/// holds its key, and after the last session, when the node is still up.
+///
+/// - **While the key is open,** pieces of it are there, and of its recovery
+///   key, which `roots` holds. Nothing is there of the key that `leaves` had.
+/// - **After that** there is nothing of either key, whether its session ended,
+///   its client was stopped or the service was started again, and nothing of
+///   the recovery keys, whose copies `roots` clears itself.
+///
+/// Whose pages the finds are in while the key is open isn't shown: the
+/// machine's memory doesn't say it. No method of the service gives a root
+/// key's octets.
+const KEYS_ROOT_MEMORY: Run = Run {
+    name: "keys-root-memory",
+    when: When::Nightly,
+    script: &[
+        (IS_REFUSED, "stop leaves"),
+        (HOLDS, "qemu:stop"),
+        (HAS_HELD, DUMP_OPEN),
+        (HAS_HELD, "qemu:cont"),
+        (HAS_HELD, "restart keys"),
+        ("ready keys run 2", ""),
+        (ROOTS_DONE, "qemu:stop"),
+        (HAS_DONE, DUMP_ENDED),
+        (HAS_DONE, "qemu:cont"),
+        (HAS_DONE, "poweroff"),
+    ],
+    look: Some(|seen| root_key::nowhere(seen, &out().join("run-keys-root-memory"))),
+    ..KEYS_ROOT
+};
+/// [`HOLDS`] and [`ROOTS_DONE`] once more, for more than one command.
+const HAS_HELD: &str = "ever:roots: holds its root key, open";
+const HAS_DONE: &str = "ever:roots: all of it is done, after ";
+/// Writes the machine's memory down, as [`DUMP_UP`] does.
+const DUMP_OPEN: &str =
+    r#"qemu:pmemsave {"val": 1073741824, "size": 1073741824, "filename": "open.mem"}"#;
+const ROOTS_DONE: &str = "roots: all of it is done, after ";
 const HELD: &str = "leaves: has a root key, and keeps it";
 const IS_REFUSED: &str = "roots: is refused everything while somebody has a root key";
 const SAVED: &str = "octets is on the disk, and the root key is closed";
@@ -5431,6 +5471,7 @@ const RUNS: &[Run] = &[
     KEYS_ROOT,
     keys("keys-root-1-core", 1, KEYS_ROOT),
     keys("keys-root-8-cores", 8, KEYS_ROOT),
+    KEYS_ROOT_MEMORY,
     AUTHZ,
     keys("authz-1-core", 1, AUTHZ),
     keys("authz-8-cores", 8, AUTHZ),
@@ -9565,14 +9606,22 @@ fn no_key_in(seen: &str, keys: &Unlocked) -> Result<(), String> {
 }
 
 /// The first line of `seen` with eight octets of `key` in a row, written in
-/// hexadecimal digits: as octets, or as the word that a register has of them.
-fn shows<'s>(seen: &'s str, key: &[u8; 32]) -> Option<&'s str> {
+/// hexadecimal digits, as octets or as the word that a register has of them,
+/// or as Rust's `Debug` has octets.
+pub fn shows<'s>(seen: &'s str, key: &[u8]) -> Option<&'s str> {
     let digits = |octets: &mut dyn Iterator<Item = &u8>| -> String {
         octets.map(|o| format!("{o:02x}")).collect()
     };
+    let numbers = |octets: &[u8]| {
+        let each: Vec<String> = octets.iter().map(u8::to_string).collect();
+        each.join(", ")
+    };
     let parts: Vec<String> = key
         .windows(8)
-        .flat_map(|w| [digits(&mut w.iter()), digits(&mut w.iter().rev())])
+        .flat_map(|w| {
+            let back = digits(&mut w.iter().rev());
+            [digits(&mut w.iter()), back, numbers(w)]
+        })
         .collect();
     seen.lines().find(|line| {
         let line = line.to_lowercase();
@@ -9925,6 +9974,7 @@ mod tests {
             format!("x0 {:#x}", u64::from_be_bytes(word)),
             format!("page: {}", hex(&key[5..13]).to_uppercase()),
             format!("boot: arguments: root.disk={} a=b", hex(&key)),
+            format!("key: {:?}", &key[7..15]),
         ] {
             let seen = format!("{clean}{bad}\nmore\n");
             assert_eq!(shows(&seen, &key), Some(bad.as_str()));
@@ -10111,7 +10161,7 @@ mod tests {
             longest = longest.max(1 + rest.len());
         }
         // The eleven that boot production's own table draw too.
-        assert_eq!((draw, given, longest), (61, 10, 3));
+        assert_eq!((draw, given, longest), (62, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");
