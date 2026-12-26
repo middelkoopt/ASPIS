@@ -14,5 +14,40 @@ rust-version.workspace = true
 # otherwise be built as test targets. Declare each new file in tests/ here.
 autotests = false
 
+[dependencies]
+# The service's logic, whose needs this fulfills.
+aspis-authz = { path = "../authz" }
+# The lengths of keys and signatures.
+aspis-crypto = { workspace = true, features = ["composite"] }
+aspis-interfaces.workspace = true
+aspis-object-id.workspace = true
+# The clients of the entropy service and of the time service.
+aspis-random.workspace = true
+aspis-rt.workspace = true
+aspis-session.workspace = true
+aspis-time.workspace = true
+aspis-tree = { path = "../tree" }
+idl-rt = { workspace = true, features = ["rpc"] }
+
+[dev-dependencies]
+aspis-call.workspace = true
+aspis-object-id = { workspace = true, features = ["authority"] }
+# The fake kernel.
+aspis-session = { workspace = true, features = ["testing"] }
+# The room for long messages, which the storage server's tests give a server.
+aspis-storage.workspace = true
+
 [lints]
 workspace = true
+
+[[test]]
+name = "files"
+path = "tests/files.rs"
+
+[[test]]
+name = "lost"
+path = "tests/lost.rs"
+
+[[test]]
+name = "keys"
+path = "tests/keys.rs"

@@ -59,7 +59,8 @@ const LIMITS: Limits = Limits {
 const OFFERED: u64 = 20;
 /// The slots of a server's objects for long answers, from here on.
 const BUFFERS: u64 = 30;
-/// The pages of each, and of a long request with one more at its start.
+/// The pages of each, unless a test says otherwise ([`Site::buffers`]), and of
+/// a long request with one more at its start.
 const PAGES: usize = wire::LONG / 4096;
 
 /// The server is one object, itself.
@@ -101,6 +102,8 @@ pub struct Site {
     run: RefCell<Option<Thread>>,
     /// Which of the interfaces each run offers the root server a session of.
     offers: Cell<Option<u8>>,
+    /// The pages of each run's buffers for long messages.
+    pages: Cell<usize>,
 }
 
 impl Site {
@@ -116,7 +119,14 @@ impl Site {
             epoch: Cell::new(0),
             run: RefCell::new(None),
             offers: Cell::new(None),
+            pages: Cell::new(PAGES),
         }
+    }
+
+    /// Each run from now on has buffers of so many pages.
+    pub fn buffers(self, pages: usize) -> Site {
+        self.pages.set(pages);
+        self
     }
 
     /// Each run from now on offers a session of the interface at this place.
@@ -174,7 +184,7 @@ impl Site {
             limits,
             epoch: self.epoch.get(),
             served: self.served,
-            long: Some(long_parts(&k, space, A as u16)),
+            long: Some(long_parts(&k, space, A as u16, self.pages.get())),
         };
         let mut server = Server::<'static, Thread, Bootstrap, G, A, N, S, CELLS, MARKS>::start(
             parts, &caller, Bootstrap,
@@ -197,7 +207,7 @@ impl Site {
             self.node.give((&k, session), to, Rights(15), 0);
             space.discard(&k, session);
         }
-        let mut buf = vec![0; wire::LONG];
+        let mut buf = vec![0; self.pages.get() * 4096];
         self.node.serve(&k, endpoint, move || {
             loop {
                 match server.turn(&mut service, &mut buf) {
@@ -318,6 +328,7 @@ fn long_parts(
     k: &Thread,
     space: &'static Space,
     accounts: u16,
+    pages: usize,
 ) -> LongParts<'static, 'static, Thread> {
     // One for each client's account, and two for all.
     let shares = Table {
@@ -326,14 +337,14 @@ fn long_parts(
     };
     let buffers = (0..u64::from(shares.total)).map(|i| {
         let at = k.slot(BUFFERS + i);
-        k.memory(at, PAGES);
-        let window = k.map(at, 0, PAGES as u64, true).unwrap();
+        k.memory(at, pages);
+        let window = k.map(at, 0, pages as u64, true).unwrap();
         Buffer::new(k, space, at, window).unwrap()
     });
     let buffers: Vec<_> = buffers.collect();
     LongParts {
-        copier: k.copier(PAGES as u64 + 1),
-        room: Vec::leak(vec![0; wire::LONG]),
+        copier: k.copier(pages as u64 + 1),
+        room: Vec::leak(vec![0; pages * 4096]),
         loans: Vec::leak(vec![Default::default(); buffers.len()]),
         buffers: Vec::leak(buffers),
         shares,

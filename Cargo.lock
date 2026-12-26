@@ -114,6 +114,20 @@ dependencies = [
 [[package]]
 name = "aspis-authz-sessions"
 version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-authz",
+ "aspis-call",
+ "aspis-crypto",
+ "aspis-interfaces",
+ "aspis-object-id",
+ "aspis-random",
+ "aspis-rt",
+ "aspis-session",
+ "aspis-storage",
+ "aspis-time",
+ "aspis-tree",
+ "idl-rt",
+]
 
 [[package]]
 name = "aspis-authzen"
