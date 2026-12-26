@@ -214,7 +214,7 @@ interface node {
         /// The number of the line that should come next. What is missing before
         /// the line that comes is lost.
         line: u64,
-        /// The position at which the search ends.
+        /// The number of the line after which the search ends.
         until: u64,
     }
 
