@@ -21,7 +21,7 @@ use crate::surface::{Got, Surface, Told};
 const BEFORE_MS: u64 = 3_000;
 
 /// The element that shows the pad.
-const SHOWS_PAD: u32 = 20;
+pub const SHOWS_PAD: u32 = 20;
 /// The first that a program may use for more.
 pub const FREE: u32 = 30;
 

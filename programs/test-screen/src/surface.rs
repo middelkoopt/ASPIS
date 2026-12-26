@@ -59,6 +59,8 @@ pub enum Told {
     /// A frame that shows this change is on the screen, with all before it.
     Shown(u64),
     Focus(bool),
+    /// A key went down that types this letter.
+    Typed(char),
     Other,
 }
 
@@ -308,8 +310,14 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
 
     /// Has the server keep its events for this holder from now on.
     pub fn listens(&mut self) -> Got<Listening> {
+        self.listens_after(None)
+    }
+
+    /// The same for the events behind this position. Without one, those that
+    /// were read come again.
+    pub fn listens_after(&mut self, after: Option<u64>) -> Got<Listening> {
         let req = methods::events::Request {
-            after: None,
+            after,
             unknown_: Unknown::default(),
         };
         match self.client.events(&opts(), req) {
@@ -325,21 +333,22 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
     /// Reads its events until `is` says that this was the one.
     pub fn hears(&mut self, what: &str, is: impl Fn(Told) -> bool) -> Got<()> {
         let l = self.listens()?;
-        self.hears_on(l, what, is)
+        self.hears_on(l, what, is).map(|_| ())
     }
 
-    /// The same, for whoever listened before the event could come.
-    pub fn hears_on(&mut self, l: Listening, what: &str, is: impl Fn(Told) -> bool) -> Got<()> {
+    /// The same, for whoever listened before the event could come. The event's
+    /// position.
+    pub fn hears_on(&mut self, l: Listening, what: &str, is: impl Fn(Told) -> bool) -> Got<u64> {
         let mut pull = Pull::new(&mut self.client.channel, l.id, l.start, 16);
         let patience = Patience::new();
         loop {
             match pull.next(limit()) {
                 Ok(Pulled::Batch(b)) => {
                     for entry in b.iter() {
-                        if let StreamEntry::Item { item, .. } = entry
+                        if let StreamEntry::Item { position, item } = entry
                             && is(told(item))
                         {
-                            return Ok(());
+                            return Ok(position);
                         }
                     }
                 }
@@ -375,6 +384,9 @@ fn told(octets: &[u8]) -> Told {
     match e.what {
         types::Happening::Shown(s) => Told::Shown(s.change),
         types::Happening::Focus(f) => Told::Focus(f.held),
+        types::Happening::Key(k) if k.action == types::KeyAction::DOWN => {
+            k.text.chars().next().map_or(Told::Other, Told::Typed)
+        }
         _ => Told::Other,
     }
 }

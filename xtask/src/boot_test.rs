@@ -5227,8 +5227,11 @@ const RUNS: &[Run] = &[
     SCREEN_RESTARTS,
     SCREEN_PANIC,
     SCREEN_FLOOD,
+    SCREEN_KEYS,
     SCREEN_FULL,
     SCREEN_TIMES,
+    SCREEN_8_CORES,
+    SCREEN_RESTARTS_8_CORES,
     // The IP server on QEMU's user network, on a node with no card, and on a
     // link with two routers and a neighbor.
     Run {
@@ -6696,6 +6699,42 @@ const SCREEN_FLOOD: Run = Run {
     off_within_s: 0,
     qemu: &[],
     ..SCREEN
+};
+
+/// Letters come in as a keyboard's driver hands them in. Each reaches the
+/// surface that has the keys, and no other. The one right after the attention
+/// key reaches nobody.
+const SCREEN_KEYS: Run = Run {
+    name: "screen-keys",
+    when: When::Nightly,
+    args: "root.test-screen.does=keys",
+    require: &["ready test-screen run 1"],
+    script: &[],
+    look: None,
+    end: End::Line("test-screen: each letter reached its reader, and no other"),
+    off_within_s: 0,
+    qemu: &[],
+    ..SCREEN
+};
+
+/// The same picture on the second configuration, with 8 cores.
+const SCREEN_8_CORES: Run = Run {
+    name: "screen-8-cores",
+    config: "max-v3",
+    smp: 8,
+    when: When::Nightly,
+    look: Some(|_| screens::the_picture(&out().join("run-screen-8-cores"))),
+    ..SCREEN
+};
+
+/// And the restarts.
+const SCREEN_RESTARTS_8_CORES: Run = Run {
+    name: "screen-restarts-8-cores",
+    config: "max-v3",
+    smp: 8,
+    when: When::Nightly,
+    look: Some(|_| screens::the_restarts(&out().join("run-screen-restarts-8-cores"))),
+    ..SCREEN_RESTARTS
 };
 
 /// Every limit of Display SVG's reached, on a node whose memory server lends its

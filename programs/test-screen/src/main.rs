@@ -17,6 +17,7 @@
 //! | `draw` | The picture, which then stays |
 //! | `wait` | Opens the screen and makes a window, but no root document |
 //! | `busy` | The picture, then the whole screen in one color after the other without a pause, and then the kernel panics |
+//! | `keys` | The picture, and then letters for the window and the pad ([`keys`]) |
 //! | `flood` | The attention key 20 times, while three clients ask for as much as they can ([`flood`]) |
 //! | `fill` | Every limit reached: all surfaces, pixels and memory ([`full`]) |
 //! | `times` | Measures, and judges nothing ([`times`]) |
@@ -41,6 +42,7 @@ extern crate alloc;
 mod flood;
 mod full;
 mod hold;
+mod keys;
 mod look;
 mod ops;
 mod picture;
@@ -110,6 +112,7 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
         "draw" => draw::<ROOM>(p, |_, w| w.draws(&window(0)).map(|_| ())),
         "busy" => busy(p),
         "flood" => flood::flood(p),
+        "keys" => keys::keys(p),
         "fill" => full::full(p),
         "times" => times::times(p),
         "hold" => hold::hold(p),
