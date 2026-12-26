@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Nicole Roy
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "aspis-provider-sessions"
+description = "What the realm's provider serves, and what it asks of its servers, over the call protocol's sessions (ADR 0099, proposed)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+# Tests are declared below, not discovered: iCloud's conflict copies would
+# otherwise be built as test targets. Declare each new file in tests/ here.
+autotests = false
+
+[dependencies]
+# The provider's logic, whose needs this fulfills.
+aspis-provider = { path = "../provider" }
+# Memory that is cleared, and the lengths of keys and signatures.
+aspis-crypto = { workspace = true, features = ["composite"] }
+aspis-call.workspace = true
+# Who may ask about people, and the client of the policy decision point.
+aspis-authzen = { path = "../authzen" }
+aspis-enforce = { path = "../enforce", features = ["client"] }
+# The purpose that the key service knows a token key by.
+aspis-interfaces = { workspace = true, features = ["alloc"] }
+aspis-object-id = { workspace = true, features = ["authority"] }
+# The clients of the entropy service and of the time service.
+aspis-random.workspace = true
+aspis-rt.workspace = true
+aspis-session.workspace = true
+aspis-time.workspace = true
+# The realm's tree, as this node reads it.
+aspis-tree-replica = { path = "../tree-replica", features = ["client"] }
+idl-rt = { workspace = true, features = ["alloc", "rpc"] }
+
+[lints]
+workspace = true

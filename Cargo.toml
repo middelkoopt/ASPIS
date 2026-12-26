@@ -75,6 +75,7 @@ members = [
     "crates/checked-names",
     "crates/registry",
     "crates/provider",
+    "crates/provider-sessions",
     "crates/node-identity",
     "crates/crash-copy",
     "crates/net",

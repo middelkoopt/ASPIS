@@ -1066,6 +1066,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-provider-sessions"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-authzen",
+ "aspis-call",
+ "aspis-crypto",
+ "aspis-enforce",
+ "aspis-interfaces",
+ "aspis-object-id",
+ "aspis-provider",
+ "aspis-random",
+ "aspis-rt",
+ "aspis-session",
+ "aspis-time",
+ "aspis-tree-replica",
+ "idl-rt",
+]
+
+[[package]]
 name = "aspis-public-cert"
 version = "1.0.0-beta.1"
 dependencies = [
