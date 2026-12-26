@@ -28,7 +28,7 @@ bench = false
 [features]
 # The key service's clients, which verify its signatures, and the heap that
 # this takes (C25). Only the images with the key service have it.
-keys = ["dep:aspis-x509", "aspis-crypto/composite", "aspis-rt/heap"]
+keys = ["dep:aspis-ceremony", "dep:aspis-x509", "aspis-crypto/composite", "aspis-rt/heap"]
 # A manager that checks tokens, with a client that signs its own by keys that
 # everybody can read, and the heap that both take (C39a). Only the images of
 # the boot test `enforce` have it, never with `keys`: each has its heap.
@@ -71,7 +71,8 @@ aspis-entropy = { workspace = true, features = ["hook"] }
 aspis-crypto = { workspace = true, features = ["sha2"] }
 # The node's first certificate (C25).
 aspis-x509 = { workspace = true, optional = true }
-# The realm's first tree, the records of others, and a copy of it (C30a).
+# Where the ceremony saves the file of a realm's root key, and how (C35), and
+# the realm's first tree; the records of others, and a copy of it (C30a).
 aspis-ceremony = { path = "../../crates/ceremony", optional = true }
 aspis-tree = { path = "../../crates/tree", optional = true }
 aspis-tree-replica = { path = "../../crates/tree-replica", features = [

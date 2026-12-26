@@ -405,6 +405,10 @@ fn main(start: &mut Start<'_>) -> u64 {
         #[cfg(feature = "keys")]
         b"keys/dry" => keys::dry::run(p),
         #[cfg(feature = "keys")]
+        b"keys/leaves" => keys::leaves::run(p),
+        #[cfg(feature = "keys")]
+        b"keys/roots" => keys::roots::run(p),
+        #[cfg(feature = "keys")]
         b"keys/purposes" => keys::purposes::run(p),
         #[cfg(feature = "keys")]
         b"keys/signs" => keys::signs::run(p),

@@ -6,7 +6,11 @@
 //! So they are in the program only with its feature `keys`.
 
 pub mod dry;
+pub mod leaves;
 pub mod purposes;
+mod root_key;
+pub mod roots;
+mod scratch;
 pub mod signs;
 pub mod waits;
 
@@ -34,6 +38,9 @@ use crate::{Calls, Process, limit, opts, sleep_ms, until_ms};
 /// as the storage server's clients do (`crate::stored`).
 const EVERY_MS: u64 = 500;
 const TRIES: u32 = 80;
+/// How long a client waits for what `status` is to say. A key takes 2 s, and
+/// on a slow machine the first ones take more than a minute.
+const WITHIN_MS: u64 = 180_000;
 
 /// For what verifies a signature. The entry has one thread, so nobody takes
 /// the second arena.
@@ -147,6 +154,8 @@ struct Status {
     counted: bool,
     incarnation: u32,
     detects: u8,
+    spare: bool,
+    root_key: bool,
 }
 
 /// None if the service has another run by now, or none.
@@ -163,7 +172,31 @@ fn status(manager: &mut Manager<'_>) -> Option<Status> {
         counted: r.counted,
         incarnation: r.incarnation,
         detects: r.detects.0,
+        spare: r.spare,
+        root_key: r.root_key,
     })
+}
+
+/// Waits until `status` says `what`, for [`WITHIN_MS`] at the most. None if the
+/// service ended meanwhile.
+fn until(
+    manager: &mut Manager<'_>,
+    changes: &Changes<'_>,
+    what: &str,
+    is_so: impl Fn(&Status) -> bool,
+) -> Option<Status> {
+    let began = signs::now_ms();
+    loop {
+        // The count is read first, so no change is missed.
+        let seen = changes.now()?;
+        let s = status(manager)?;
+        if is_so(&s) {
+            return Some(s);
+        }
+        let waited = signs::now_ms() - began;
+        assert!(waited < WITHIN_MS, "waited in vain for {what}: {s:?}");
+        changes.wait(seen, 5_000);
+    }
 }
 
 /// How many keys there are.
