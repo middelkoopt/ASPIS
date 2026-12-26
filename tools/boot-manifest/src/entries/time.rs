@@ -83,7 +83,7 @@ pub fn time() -> Entry {
 ///
 /// At the boot it starts once storage is ready, as every entry with a grant
 /// waits for the one that serves it. From then on it needs storage for nothing but
-/// the record. The server has room for four grants
+/// the record. The server has room for eight grants
 /// (`aspis_storage::wire::LIMITS`), and this is one.
 pub fn kept() -> Entry {
     time().share(0, 1_200, 100_000).grant(

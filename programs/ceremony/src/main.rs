@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The realm ceremony's program (ADR 0029; C36): it founds a realm on the node
+//! The realm ceremony's program (ADR 0094; C35): it founds a realm on the node
 //! that it runs on. What a run does is `crates/ceremony`'s, which is tested on
 //! the host over a modeled node. Here are the real servers ([`node`]), the wait
 //! for a person's answers ([`rounds`]), the memory and the log.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The entry of the realm ceremony's program (ADR 0029; C36), and that of the
+//! The entry of the realm ceremony's program (ADR 0094; C35), and that of the
 //! disk's driver that it uses alone.
 //!
 //! **Neither is in production's table, nor in any everyday one.** They are in

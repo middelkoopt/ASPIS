@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The realm ceremony (C35): how a node founds a realm (ADR 0029).
+//! The realm ceremony (C35): how a node founds a realm (ADR 0094).
 //!
 //! - [`disk`]: the four areas of the ceremony's own disk, which hold the
 //!   answers, the root key's encrypted file, what is handed over to the

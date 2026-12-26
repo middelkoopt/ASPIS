@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The tables of a node that founds its realm (C36), for `cargo xtask found`
+//! The tables of a node that founds its realm (C35), for `cargo xtask found`
 //! and for the boot test, whose runs are in `xtask/src/boot_test.rs`:
 //!
 //! - [`founding`] has the servers that hold a realm on one node, the program

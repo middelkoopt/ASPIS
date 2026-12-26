@@ -97,7 +97,7 @@
 # and with the shell and its commands (C87), beside stand-ins for dm and the
 # node manager: on 1 core, and on 8 of the second configuration, what runs on 4
 # with each change, two boots of 90 to 145 s each, and with a realm that a
-# person founds (C36), on 1 and 8 cores, a second time on one disk, ended behind
+# person founds (C35), on 1 and 8 cores, a second time on one disk, ended behind
 # five of its steps, with a loss of power at each of its writes, and with a
 # search of the machine's memory for its secrets, six rows of 100 s to 12
 # minutes and about 25 minutes together. Five jobs share all of it.

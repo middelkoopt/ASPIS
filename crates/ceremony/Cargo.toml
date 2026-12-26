@@ -3,7 +3,7 @@
 
 [package]
 name = "aspis-ceremony"
-description = "The realm ceremony's records, questions, certificates and first tree (ADR 0029, C35)"
+description = "The realm ceremony's records, questions, certificates and first tree (ADR 0094, C35)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -201,7 +201,7 @@ pub const AUTHZ_SERVER: Program = program("aspis-authz-server", "authz-server");
 /// That number, which a test build alone has.
 const AUTHZ_NUMBER: &str = "aspis-authz-server/example-number";
 
-/// The program that founds a realm (C36). It is in the image of `cargo xtask
+/// The program that founds a realm (C35). It is in the image of `cargo xtask
 /// found` alone, never in an everyday one, and no production image has it.
 ///
 /// **It is built by a cargo of its own** ([`apart`]), for the same number.
@@ -683,7 +683,7 @@ pub const AUTHZ_TEST_MEMORY: &[Program] = &[
     TEST_ENTRY_AUTHZ,
 ];
 
-/// Those of a node that founds its realm (C36): the authorization service's,
+/// Those of a node that founds its realm (C35): the authorization service's,
 /// with a clock that keeps its record, and the ceremony.
 pub const FOUNDING: &[Program] = &[
     ROOT_SERVER,

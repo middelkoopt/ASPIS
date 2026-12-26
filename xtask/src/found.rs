@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! Founds a realm on a new node in QEMU, for a person at a terminal (C36; ADR
-//! 0029).
+//! Founds a realm on a new node in QEMU, for a person at a terminal (C35; ADR
+//! 0094).
 //!
 //! ```text
 //! cargo xtask found --test-build [--disk <disk image>]

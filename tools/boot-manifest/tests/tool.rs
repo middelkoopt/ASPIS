@@ -1138,7 +1138,7 @@ fn the_authorization_services_row() {
     }
 }
 
-/// A realm's root key is for the ceremony (C36), and for two clients of one
+/// A realm's root key is for the ceremony (C35), and for two clients of one
 /// table of the boot test (C35). Each has the management in the same grant. No
 /// other table gives it to anybody, a founded node's everyday one and
 /// production's least of all. The file of a root key goes through
@@ -1177,7 +1177,7 @@ fn a_realms_root_key_is_for_the_ceremony_and_two_clients() {
     }
 }
 
-/// The ceremony's row (C36): what it may call, and as whom. The program knows
+/// The ceremony's row (C35): what it may call, and as whom. The program knows
 /// each grant by the row's name. It runs to its end once, and nobody waits for
 /// it. An everyday table has neither it nor its disk.
 #[test]

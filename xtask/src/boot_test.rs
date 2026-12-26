@@ -249,7 +249,7 @@ enum Images {
     Shell,
     /// Every server that a node has so far, with all of that.
     FullScreen,
-    /// The ceremony that founds a realm, with a second disk (C36). `cargo xtask
+    /// The ceremony that founds a realm, with a second disk (C35). `cargo xtask
     /// found` boots the same.
     Founding,
     /// The everyday image of a node whose realm was founded so.

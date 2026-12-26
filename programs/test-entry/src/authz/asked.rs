@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! A node whose realm a person founded (C36), after a start of the image
+//! A node whose realm a person founded (C35), after a start of the image
 //! without the ceremony. This only looks, and says what is there:
 //!
 //! - the realm and its newest signed root, from the authorization service;

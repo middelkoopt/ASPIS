@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The rows in which a person founds a realm (C36; ADR 0029). The person is a
+//! The rows in which a person founds a realm (C35; ADR 0094). The person is a
 //! scripted one ([`Scripted`]), and all else is what `cargo xtask found` does
 //! (`found`): the same questions, disks and images, and the same boot. **Only
 //! the keys are a test's,** which everybody has: a real search takes minutes.
@@ -44,7 +44,7 @@ pub(super) enum Then {
     Memory,
 }
 
-/// A realm from a person's answers, and the first start after it (C36).
+/// A realm from a person's answers, and the first start after it (C35).
 ///
 /// 1. The founding itself, as a person has it.
 /// 2. The everyday image, without the ceremony, with a client that says what is

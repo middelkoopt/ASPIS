@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The first administrator's code on the disk of a node that has founded a realm
-//! (C36; ADR 0029), for the boot test's rows of a founding. No program answers
+//! (C35; ADR 0094), for the boot test's rows of a founding. No program answers
 //! a person who logs in yet. So this takes the first tree and the provider's
 //! object from the volume, and starts the provider's own library (`aspis-provider`)
 //! over them, in the world of its tests: a tree, a store, a key service with

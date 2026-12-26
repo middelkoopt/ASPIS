@@ -3,7 +3,7 @@
 
 [package]
 name = "first-login"
-description = "Tries the first administrator's code on the disk of a node that has founded a realm, with the provider's own library, and after a loss of power at every write of the founding (ADR 0029; C36)"
+description = "Tries the first administrator's code on the disk of a node that has founded a realm, with the provider's own library, and after a loss of power at every write of the founding (ADR 0094; C35)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

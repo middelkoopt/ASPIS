@@ -88,7 +88,7 @@
 //! - [`Table::Founding`]: a node that founds its realm, with the ceremony's
 //!   program; [`Table::Founded`], the everyday image of such a node, and
 //!   [`Table::FoundedAsked`], the same with a client that looks at the realm
-//!   (`crate::test_ceremony`; C36).
+//!   (`crate::test_ceremony`; C35).
 //! - [`Table::Input`]: the drivers of a keyboard and of a tablet, with a test's
 //!   server in Display SVG's place (`crate::test_input`; C86).
 //!   [`Table::InputShow`] shows a person which keys arrive.

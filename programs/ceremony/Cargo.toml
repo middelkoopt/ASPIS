@@ -3,7 +3,7 @@
 
 [package]
 name = "aspis-ceremony-program"
-description = "The program that founds a realm on this node (ADR 0029, C36)"
+description = "The program that founds a realm on this node (ADR 0094, C35)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

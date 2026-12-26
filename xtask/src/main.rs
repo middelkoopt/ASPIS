@@ -1465,7 +1465,7 @@ fn check_test_markers() {
 ///
 /// **The production builds of the key service (C25), of the authorization
 /// service (C30a), of Display SVG (C45a), of the shell (C87) and of the ceremony
-/// (C36) are checked too,** though no production image has them yet. Wherever the
+/// (C35) are checked too,** though no production image has them yet. Wherever the
 /// key service is, it must seal its record ([`seals_its_slot`]), and the ceremony
 /// must refuse to found a realm.
 fn check_production() {
@@ -3601,7 +3601,7 @@ fn check_token_testing_users() {
 /// own (C37a), aspis-provider's tests and aspis-ceremony's take aspis-seal's
 /// (C38, C35), aspis-enforce's take aspis-call's (C39a), aspis-rt's
 /// aspis-session's, for the shell (C87), and xtask has aspis-seal's and
-/// aspis-net's, and aspis-x509 for its own tests (C36). Each must leave
+/// aspis-net's, and aspis-x509 for its own tests (C35). Each must leave
 /// aspis-x509 without features ([`without_features`]), but for the number for
 /// examples, which has a list of its own ([`X509_EXAMPLE_USERS`]).
 const X509_BESIDE_TESTING: &[&str] = &[
