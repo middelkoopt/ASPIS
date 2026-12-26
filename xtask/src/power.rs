@@ -160,7 +160,6 @@ pub fn with_genesis(
         .map_err(|e| format!("the volume doesn't mount: {e}"))?;
     let set = store.set_genesis(slot, None);
     set.map_err(|e| format!("the slot can't be written: {e}"))?;
-    drop(store);
     Ok(disk.0)
 }
 

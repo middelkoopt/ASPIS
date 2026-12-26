@@ -69,9 +69,11 @@
 # calls to another node (C29), on the second configuration and on 1 and 8
 # cores, three boots of 60 to 90 s each, whose limit is 180 s, and with a
 # search of the machine's whole memory for the key of the genesis slot (C25),
-# two boots of one disk, 97 s, and with a realm's root key (C35), on 1 and 8
-# cores and with a search of the memory, the disks and the log for it, three
-# boots of 76 to 90 s each, and with a keyboard and a tablet (C86), on the
+# two boots of one disk, 97 s, and with a genesis slot in the open and one that
+# was changed, three boots of one disk, 104 s, and with a realm's root key
+# (C35), on 1 and 8 cores and with a search of the memory, the disks and the log
+# for it, three boots of 76 to 90 s each, and with a keyboard and a tablet
+# (C86), on the
 # second configuration and on 1 and 8 cores, without them, and with a search of
 # the machine's memory for what was typed, five boots of 13 to 30 s each, and
 # with the authorization service (C30a), a realm that is founded, and one that a
