@@ -95,7 +95,7 @@ The choices, for the defaults that shape the others:
    - The realm's own record: its name, how long a node that is cut off may grant new access (600 seconds), how long the contents of access records are kept (365 days), the emergency key, and the founding node.
    - The principals: the founding node, the first administrator, the authorization service, the workload registry and dm. The group `administrators` has one member.
    - The realm's issuers, four certificates (both CAs', the tree key's and the founding node's), and the first token key.
-   - 49 fragments of Cedar schemas, and the eight policies of [0092](0092-the-node-pdp-and-the-policy-service.md), rule 11.
+   - 51 fragments of Cedar schemas, and the ten policies of [0092](0092-the-node-pdp-and-the-policy-service.md), rule 11.
    - The revocation list lasts 366 days, and the node's certificate 7 days. **Nothing renews either yet** (rule 10).
 
 7. **A second founding is refused.** A node with a realm says which one it is, that nothing of it was changed, and asks what is to be done. The answer "found" isn't taken there. The person's file and the hand-over on a disk stay as they are.
@@ -111,7 +111,7 @@ The choices, for the defaults that shape the others:
 9. **The question about an earlier realm has a cost.** A node whose volume was restored or copied without its realm can't always tell whether there was one ([0091](0091-the-authorization-service-and-signed-roots.md), rule 6). Then the ceremony asks. A wrong "no" doesn't endanger another realm. But the old tree stays on the volume unread, up to 49 MiB of it, for good, and the keys that the ceremony destroys may have been that realm's. The question says so.
 
 10. **What isn't built.**
-    - **Renewing the revocation list.** The library can do it, and the host tests show it. The program refuses, with "This build can't renew the revocation list yet. Nothing was changed." The recovery key would have to go from the person to the node, and rule 5 only goes the other way. That has to be there within 12 months of a realm's founding.
+    - **Renewing the revocation list.** The library can do it, and the host tests show it. The program refuses, with "This build can't renew the revocation list yet. Nothing was changed." The recovery key would have to go from the person to the node, and rule 5 only goes the other way. A new list is meant to come every 11 months, so this has to be there before the first realm is that old.
     - **What a person sees after a restore.** Nobody is shown the old tree yet before it is taken over, and no command unlocks the keys of a restored node. So a copy of a founded node's disk is no working backup today.
     - **A node with a screen of its own.** Rule 8 is for QEMU on a Mac. How a person answers at the node itself is open.
     - **The realm's fingerprint.** It is in the founding's log. The command doesn't show it, though whoever brings a second node into the realm has to compare it ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 1).

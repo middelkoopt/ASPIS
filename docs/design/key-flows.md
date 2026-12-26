@@ -205,7 +205,9 @@ sequenceDiagram
 
 ## 3. Realm-creation ceremony
 
-A realm's roots of trust are made when the realm is created, on its founding node: the CA hierarchy, the federation keys and the tree-signing key. The realm administrator creates them in an explicit ceremony, never as a step of a node's first boot ([0021](../decisions/0021-entropy-before-keys.md), rule 6).
+A realm's roots of trust are made when the realm is created, on its founding node: the CA hierarchy and the tree-signing key. The keys for tokens and for login sessions are made with them. A person founds the realm in an explicit ceremony, never as a step of a node's first boot ([0021](../decisions/0021-entropy-before-keys.md), rule 6).
+
+**Up to step 22 the flow is built, for a new node in QEMU and in test builds alone.** It is [0094](../decisions/0094-the-realm-ceremony-on-one-node.md)'s, which is proposed. What follows is planned.
 
 ```mermaid
 ---
@@ -216,72 +218,75 @@ config:
 ---
 sequenceDiagram
     autonumber
-    actor ADM as Realm administrator
-    participant DM as dm
-    participant ES as Entropy service
+    actor P as Founder
+    participant F as cargo xtask<br/>found
+    participant D as Root key's<br/>disk
+    participant C as Ceremony
     participant KS as Key service
-    participant NS as Network server
-    participant RC as Root CA
-    participant RPC as RPC CA
-    participant HC as HTTPS CA
+    participant SS as Storage
     participant AZ as Authorization<br/>service
-    participant EDGE as HTTPS edge
-    ADM->>DM: start the ceremony
-    Note over ADM,DM: Explicit, never<br/>automatic at first boot.<br/>Its procedure is open.
-    DM->>ES: gate open, physical<br/>source healthy?
-    ES-->>DM: yes
-    opt With an HSM
-        DM->>ES: mix in its entropy,<br/>never credited
+    participant NI as node-identity
+    participant CA as Registry<br/>and RPC CA
+    P->>F: realm's name, first<br/>administrator, time,<br/>disk's passphrase
+    F->>F: a key pair for<br/>this founding
+    F->>C: starts the node
+    loop Until every question has an answer
+        C-->>F: questions with their<br/>facts, in the log
+        F->>D: answers, and<br/>the public key
+        C->>D: reads them
     end
-    DM->>KS: mint the root, RPC CA,<br/>HTTPS CA, federation<br/>and tree-signing keys
-    loop Mint each key
-        KS->>ES: prediction-resistant<br/>request
-        ES-->>KS: output after<br/>a fresh reseed
-    end
-    RC->>RC: self-sign
-    RC->>RPC: CA certificate,<br/>path length 0,<br/>URIs in the realm only
-    RC->>HC: CA certificate,<br/>path length 0,<br/>DNS names in<br/>the realm only
-    RPC->>RPC: CSR
-    HC->>HC: CSR
-    KS->>KS: initial certificate:<br/>the genesis key signs<br/>the operational TLS key<br/>as an X.509-SVID
-    AZ->>AZ: sign the first root,<br/>recording the initial<br/>certificate
-    Note over AZ: The rest of the<br/>genesis state is open
-    DM->>EDGE: publish the root<br/>certificate, CSRs<br/>and certificates
-    Note over RC: Root key to<br/>offline custody
-    Note over NS,AZ: Once the founding node's PDP runs,<br/>and before any other node enrolls
-    NS->>RPC: renew: initial<br/>certificate, new<br/>operational key
-    Note over RPC: Asks its node's PDP,<br/>as for any issuance
-    RPC->>AZ: record the certificate
-    RPC-->>NS: X.509-SVID,<br/>seven days at most
-    Note over NS,AZ: The initial certificate is revoked<br/>in the tree, and never renewed
+    Note over D,C: Nothing was changed<br/>until here
+    C->>KS: make five keys and<br/>the root key
+    Note over KS: Each after fresh entropy<br/>from a physical source
+    C->>KS: the root signs its certificate<br/>and the first CRL. From<br/>requests: both CAs' and<br/>the tree key's certificates
+    KS-->>C: the root key, encrypted,<br/>and its recovery key
+    C->>D: root key's file. Recovery<br/>key and first code,<br/>encrypted to the public key
+    D-->>C: both, read back
+    C->>KS: compare, and erase<br/>the root key
+    C->>KS: certify_node
+    KS->>KS: initial certificate:<br/>the genesis key signs<br/>the operational key
+    C->>SS: first administrator's login,<br/>with the hash of the code
+    C->>AZ: found: the whole first tree
+    AZ->>AZ: stores it and signs<br/>the first root
+    Note over AZ: From here on<br/>there is a realm
+    C->>D: certificates, CRL<br/>and requests
+    F->>D: reads what was<br/>handed over
+    F-->>P: recovery key and<br/>first code, once
+    P->>F: recovery key,<br/>typed back
+    F->>D: erases what was<br/>handed over
+    Note over KS,CA: Planned: once the founding node's PDP runs,<br/>and before any other node enrolls
+    NI->>CA: renew: initial certificate,<br/>new operational key
+    Note over CA: Asks its node's PDP,<br/>as for any issuance
+    CA->>AZ: record the certificate
+    CA-->>NI: X.509-SVID,<br/>seven days at most
+    Note over AZ,CA: The initial certificate is revoked<br/>in the tree, and never renewed
 ```
 
 **Notes**
 
-- **Steps 1–4.** The ceremony is never automatic. It runs on a node that meets rule 5 of [0021](../decisions/0021-entropy-before-keys.md), with a healthy physical source (rule 6). Entropy from outside, such as an HSM's, may be mixed in but is never credited (rules 4 and 6). For a single-node realm on QEMU, a script can drive the ceremony ([the twelve-factor note](twelve-factor-apps.md#410-devprod-parity-x)).
-- **Steps 5–7.** Long-lived keys are generated only once a physical source has contributed, each immediately after a reseed with fresh entropy ([0021](../decisions/0021-entropy-before-keys.md), rule 5). The root's key is used for nothing else, and each intermediate has its own key ([0020](../decisions/0020-realm-certificate-authority.md), rule 1). Federation keys come per class of topology: the algorithms an external topology mandates, or the composite for ASPIS-native ones ([0017](../decisions/0017-openid-federation-membership.md), rule 6).
-- **Steps 8–10.** The root is self-signed ([the CA note](realm-certificate-authority.md#3-the-hierarchy)). It limits each intermediate to the realm's names, with path length 0: the RPC CA to URIs in the realm's trust domain, and the HTTPS CA to DNS names in the realm's domain ([0020](../decisions/0020-realm-certificate-authority.md), rules 1 and 5). The RPC CA's certificate also carries `spiffe://<realm-domain>` ([0022](../decisions/0022-spiffe-and-wimse-workload-identity.md), rule 3). Every certificate uses `id-MLDSA65-RSA3072-PSS-SHA512` ([0020](../decisions/0020-realm-certificate-authority.md), rule 2).
-- **Steps 11–12.** Each intermediate's CSR is a PKCS #10 request. Its `extensionRequest` proposes CA with path length 0, `keyCertSign` and `cRLSign`, name constraints that permit only the realm's domain, the realm's policy OID, the key identifier and the extended key usage, and the RPC CA's SPIFFE name. Other PKIs use the same CSR to import or cross-sign the intermediate ([0020](../decisions/0020-realm-certificate-authority.md), rule 8).
-- **Step 13.** The founding node needs a certificate of its own, because RPC's secure channel needs a node certificate at each end ([0020](../decisions/0020-realm-certificate-authority.md), rule 3). No CA can issue it yet: the RPC CA certifies only enrolled nodes and asks its node's PDP first, and no PDP runs during the ceremony ([0020](../decisions/0020-realm-certificate-authority.md), rules 4 and 6). So the founding node generates its initial certificate itself, and its genesis key signs it ([0029](../decisions/0029-founding-node-self-signed-certificate.md), rules 1 and 2; [0020](../decisions/0020-realm-certificate-authority.md), rules 4 and 6).
+- **Steps 1–3.** `cargo xtask found` asks the person everything before it writes anything. [Founding a realm](founding-a-realm.md) describes it for them. The node is a new one: it makes its genesis key first, as in steps 1 to 8 of [flow 2](#2-first-boot-genesis-identity-and-enrollment). The private half of the key pair of step 2 stays in the memory of the Mac's program.
+- **Steps 4–6.** The ceremony is a program of its own on the node. It asks in the log, and reads the answers from the disk that will keep the root key. An answer counts only if it repeats the question's facts, the node's ID among them ([0094](../decisions/0094-the-realm-ceremony-on-one-node.md), rule 3). The time comes from the Mac's clock, which the person has confirmed. The library can wait for public time servers first, and the program doesn't.
+- **Steps 7–8.** Long-lived keys are generated only once a physical source has contributed, each immediately after a reseed with fresh entropy ([0021](../decisions/0021-entropy-before-keys.md), rule 5). Entropy from outside, such as an HSM's, may be mixed in but is never credited, and nothing mixes any in yet.
+  - The five keys are those of the RPC CA and the HTTPS CA, the tree-signing key, the key for the realm's tokens and the one for login sessions. The root's key is used for nothing but signing ([0020](../decisions/0020-realm-certificate-authority.md), rule 1). No federation key is made. Those come when a federation is joined ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 7, proposed).
+  - The root is self-signed ([the CA note](realm-certificate-authority.md#3-the-hierarchy)). It limits each intermediate to the realm's names, with path length 0: the RPC CA to URIs in the realm's trust domain, and the HTTPS CA to DNS names in the realm's domain ([0020](../decisions/0020-realm-certificate-authority.md), rules 1 and 5). The RPC CA's certificate also carries `spiffe://<realm-domain>` ([0022](../decisions/0022-spiffe-and-wimse-workload-identity.md), rule 3). Every certificate uses `id-MLDSA65-RSA3072-PSS-SHA512` ([0020](../decisions/0020-realm-certificate-authority.md), rule 2).
+  - Each intermediate's CSR is a PKCS #10 request, and the root signs from it. Its `extensionRequest` proposes CA with path length 0, `keyCertSign` and `cRLSign`, name constraints that permit only the realm's domain, the realm's policy OID, the key identifier and the extended key usage, and the RPC CA's SPIFFE name. Other PKIs can use the same CSR to import or cross-sign the intermediate ([0020](../decisions/0020-realm-certificate-authority.md), rule 8).
+- **Steps 9–12.** **The root key is saved, compared and erased before the realm exists.** So a crash can never leave a realm without its saved root key. The recovery key is never on a disk or in a log in the open. The record that carries it doesn't prove who made it, so `found` compares it with the log and with the root key's file before it shows anything ([0094](../decisions/0094-the-realm-ceremony-on-one-node.md), rule 5).
+- **Steps 13–14.** The founding node needs a certificate of its own, because RPC's secure channel needs a node certificate at each end ([0020](../decisions/0020-realm-certificate-authority.md), rule 3). No CA can issue it yet: the RPC CA certifies only enrolled nodes and asks its node's PDP first, and no PDP runs during the ceremony ([0020](../decisions/0020-realm-certificate-authority.md), rules 4 and 6). So the founding node generates its initial certificate itself, and its genesis key signs it ([0029](../decisions/0029-founding-node-self-signed-certificate.md), rules 1 and 2; [0020](../decisions/0020-realm-certificate-authority.md), rules 4 and 6).
   - The certified key is the node's operational TLS key, never the genesis key itself. The certificate is the genesis key's certification of that key, in X.509 form. In RFC 5280's terms it is self-issued: the node is both issuer and subject.
   - Otherwise it follows the X.509-SVID profile: one URI SAN, `spiffe://<realm-domain>/<object-id-text>`, signed with `id-MLDSA65-RSA3072-PSS-SHA512`, and a life of seven days at most ([0029](../decisions/0029-founding-node-self-signed-certificate.md), rule 2).
   - Only the founding node uses it. It doesn't chain to the realm's root, the one anchor every node trusts, so no other node or realm ever accepts it ([0029](../decisions/0029-founding-node-self-signed-certificate.md), rule 4; [0020](../decisions/0020-realm-certificate-authority.md), rule 10).
-  - The diagram has the key service make it, because the key service holds the genesis key, as in [flow 2](#2-first-boot-genesis-identity-and-enrollment). [0086](../decisions/0086-key-records-and-the-key-service.md), rule 10, proposed, says the same: the key service builds the statement itself, and never offers the genesis key for signing.
-- **Step 14.** Every root of the authorization tree is numbered with a 64-bit epoch and signed with the tree-signing key ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 4; [0020](../decisions/0020-realm-certificate-authority.md), rule 1). The ceremony records the initial certificate in the tree's genesis state, so the first signed root commits to it. It is the only certificate in force that no CA issued ([0029](../decisions/0029-founding-node-self-signed-certificate.md), rule 3).
-- **Step 15.** The realm publishes its root certificate, each intermediate's CSR and every certificate issued for an intermediate. They appear over HTTPS under the realm's entity identifier, and in its ASPIS-native federation metadata, which the federation key signs. The realm also publishes its certificate policy ([0020](../decisions/0020-realm-certificate-authority.md), rules 8 and 9; [0017](../decisions/0017-openid-federation-membership.md), rule 8).
-- **As built (C35).** The ceremony's run is built and tested on the host, and no node runs it yet. Its order is Claude's default, and ADR 0094 is to propose it. It differs from the diagram in five ways:
-  - A program of its own runs it, `ceremony`, and dm later. It first asks an administrator everything that it needs to know, the time included, and changes nothing before it has every answer.
-  - It mints no federation key. Those are made when a federation is joined ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 7, proposed).
-  - It doesn't make the key for the realm's tokens yet, nor the one for login sessions. The key service has a purpose for each, and the ceremony is to make both before anybody can log in.
-  - Each CA's request comes first, and the root signs from it.
-  - **The root key is saved, compared and erased before step 13,** so before the realm exists. A crash can then never leave a realm without its saved root key. A key service in QEMU does this part for test clients, over the session in which it holds the root key ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 11, proposed).
-  - Nothing is published over HTTPS yet. The certificates, the requests and the root's first CRL are stored beside the tree, in the same commit as its first change.
-- **After the ceremony.** The root signs only intermediate certificates, cross-certificates, the tree-signing key's certificate and its CRL, in a ceremony, and is otherwise offline ([0020](../decisions/0020-realm-certificate-authority.md), rule 1).
-- **Steps 16–18.** Once the founding node's PDP runs, the node renews with the RPC CA. It authenticates with its initial certificate and uses a new operational key, which its genesis key certifies in turn. The CA asks its node's PDP as for any issuance, and records the new certificate in the tree. The initial certificate is then revoked in the tree and never renewed. All of this happens before any other node enrolls ([0029](../decisions/0029-founding-node-self-signed-certificate.md), rule 5; [0020](../decisions/0020-realm-certificate-authority.md), rules 6 and 7). From then on, the founding node's certificates renew like any node's, as in [flow 2](#2-first-boot-genesis-identity-and-enrollment) ([0029](../decisions/0029-founding-node-self-signed-certificate.md), rule 6). As in flow 2, the network server acts for the node, and no decision says which server does.
+  - The key service holds the genesis key, builds the statement itself, and never offers that key for signing ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 10, proposed).
+- **Step 15.** Stored first, so that a loss of power can't leave a realm that nobody can log in to ([0099](../decisions/0099-the-token-profile-and-login.md), rule 17, proposed). No program takes the code yet.
+- **Steps 16–17.** Every root of the authorization tree is numbered with a 64-bit epoch and signed with the tree-signing key ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 4; [0020](../decisions/0020-realm-certificate-authority.md), rule 1). The ceremony records the initial certificate in the tree's genesis state, so the first signed root commits to it. It is the only certificate in force that no CA issued ([0029](../decisions/0029-founding-node-self-signed-certificate.md), rule 3). [0094](../decisions/0094-the-realm-ceremony-on-one-node.md), rule 6 lists what else the first tree holds. The certificates, the requests and the CRL are stored beside the tree in the same commit.
+- **Step 18.** The realm is to publish its root certificate, each intermediate's CSR and every certificate issued for an intermediate, over HTTPS under the realm's entity identifier, and in its ASPIS-native federation metadata, which the federation key signs. It is to publish its certificate policy too ([0020](../decisions/0020-realm-certificate-authority.md), rules 8 and 9; [0017](../decisions/0017-openid-federation-membership.md), rule 8). Nothing is published yet. The files are on the root key's disk and beside the tree.
+- **Steps 19–22.** Both secrets are shown once. If the person can't type the recovery key back, both disks are deleted, and there is no realm. In the end the node's disk gets the image for every day, which has no ceremony in it.
+- **After the ceremony.** The root signs only intermediate certificates, cross-certificates, the tree-signing key's certificate and its CRL, in a ceremony, and is otherwise offline ([0020](../decisions/0020-realm-certificate-authority.md), rule 1). The first CRL lasts 366 days, and **no node can make the next one yet.**
+- **Steps 23–25, planned.** Once the founding node's PDP runs, the node renews with the RPC CA. It authenticates with its initial certificate and uses a new operational key, which its genesis key certifies in turn. The CA asks its node's PDP as for any issuance, and records the new certificate in the tree. The initial certificate is then revoked in the tree and never renewed. All of this happens before any other node enrolls ([0029](../decisions/0029-founding-node-self-signed-certificate.md), rule 5; [0020](../decisions/0020-realm-certificate-authority.md), rules 6 and 7). From then on, the founding node's certificates renew like any node's, as in [flow 2](#2-first-boot-genesis-identity-and-enrollment) ([0029](../decisions/0029-founding-node-self-signed-certificate.md), rule 6).
 - **The bootstrap window.** Until its first renewal, the founding node holds a certificate no CA issued. The window is bounded by the certificate's seven-day life and by the rule to renew before another node enrolls, and the tree records the certificate throughout ([0029](../decisions/0029-founding-node-self-signed-certificate.md), Consequences).
 - **Open.**
-  - The ceremony's procedure, until ADR 0094 is written and accepted, and how the intermediates' keys are protected on boards without a TPM. The root key is kept as an encrypted file on removable media, with a long random recovery key that is shown once: the project owner decided that on 2026-12-22 ([the CA note](realm-certificate-authority.md#8-open-questions); [design backlog, D79](design-backlog.md#m4-a-founding-node-with-an-identity)).
-  - The authorization tree's genesis state. It must hold the initial certificate, the founding node's principal with its genesis public key, and the policies that let the founding node renew, enroll the next node and run the realm's services ([0029](../decisions/0029-founding-node-self-signed-certificate.md), rule 3 and Consequences). Its exact contents are not decided yet. What the ceremony writes today is in the [design backlog, D79](design-backlog.md#m4-a-founding-node-with-an-identity), and the policies to renew and enroll aren't in it: C36 writes them.
+  - [0094](../decisions/0094-the-realm-ceremony-on-one-node.md) is proposed, and its rule 10 lists what isn't built: a new CRL, what a person sees after a restore, a node with a screen of its own, and where a person reads the realm's fingerprint ([design backlog, D79](design-backlog.md#m4-a-founding-node-with-an-identity)).
+  - How the intermediates' keys are protected on boards without a TPM. The root key is kept as an encrypted file on removable media, with a long random recovery key that is shown once: the project owner decided that on 2026-12-22 ([the CA note](realm-certificate-authority.md#8-open-questions)).
+  - The policies that let the founding node enroll the next node. The one to renew is in the first tree, and C36 writes the rest ([0029](../decisions/0029-founding-node-self-signed-certificate.md), Consequences).
 
 ## 4. Binding to an object on the same node
 
