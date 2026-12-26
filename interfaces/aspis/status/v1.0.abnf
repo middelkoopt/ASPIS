@@ -9,10 +9,10 @@ m-entries--req = u16 %x00.00.00.00
 
 ; method 1 "entries": the reply
 m-entries--rep = m-entries--rep--entries m-entries--rep---tail
-m-entries--rep--entries = m-entries--rep--entries---count *16t-entry
+m-entries--rep--entries = m-entries--rep--entries---count *3t-entry
     ; constraint: exactly m-entries--rep--entries---count t-entry elements
 m-entries--rep--entries---count = count32
-    ; constraint: at most 16
+    ; constraint: at most 3
 m-entries--rep--next = %x00.02 %x00.00.00.02 u16
 m-entries--rep---unknown = m-entries--rep---unknown-tag octets
 m-entries--rep---unknown-tag = %x00 %x03-FF / %x01-FF OCTET

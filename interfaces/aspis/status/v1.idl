@@ -25,8 +25,9 @@ edition 2026;
 
 [id(aspis.status), object_id(reserved(0x0223)), version(1.0), local, groups(read)]
 interface status {
-    /// Most entries in one answer.
-    const max_page: u32 = 16;
+    /// Most entries in one answer: as many as fit a message, however long their
+    /// texts are.
+    const max_page: u32 = 3;
     /// The longest name of an entry, in octets: a boot manifest's longest.
     const max_name: u32 = 32;
     /// The longest `note` and `ended`, in octets.
@@ -90,10 +91,8 @@ interface status {
     /// The entries from the place `from` on, in the boot manifest's order,
     /// which is the same as long as the node runs. The first place is 0.
     ///
-    /// `next` is the place to go on from, and absent at the end. An answer has
-    /// `max_page` entries at most, and fewer if their texts are long: it always
-    /// fits a message without memory of its own. From a place behind the last
-    /// there is nothing, which is no error.
+    /// `next` is the place to go on from, and absent at the end. From a
+    /// place behind the last there is nothing, which is no error.
     [group(read), readonly, idempotent]
     @1 entries(from: u16) -> (entries: seq<entry, max_page>, next: u16?);
 }

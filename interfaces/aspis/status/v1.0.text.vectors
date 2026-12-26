@@ -30,6 +30,8 @@ ok@m-entries--results	{"entries":[{"name":"","kind":"server","state":"not_starte
 ok@m-entries--reply	ok {"entries":[{"name":"","kind":"server","state":"not_started","run":0,"restarts":0}]}
 ok@m-entries--results	{"entries":[{"name":"","kind":"server","state":"not_started","run":0,"restarts":0},{"name":"","kind":"server","state":"not_started","run":0,"restarts":0}]}
 ok@m-entries--reply	ok {"entries":[{"name":"","kind":"server","state":"not_started","run":0,"restarts":0},{"name":"","kind":"server","state":"not_started","run":0,"restarts":0}]}
+ok@m-entries--results	{"entries":[{"name":"","kind":"server","state":"not_started","run":0,"restarts":0},{"name":"","kind":"server","state":"not_started","run":0,"restarts":0},{"name":"","kind":"server","state":"not_started","run":0,"restarts":0}]}
+ok@m-entries--reply	ok {"entries":[{"name":"","kind":"server","state":"not_started","run":0,"restarts":0},{"name":"","kind":"server","state":"not_started","run":0,"restarts":0},{"name":"","kind":"server","state":"not_started","run":0,"restarts":0}]}
 ok@m-entries--results	{"entries":[],"next":0}
 ok@m-entries--reply	ok {"entries":[],"next":0}
 ok@m-entries--results	{"entries":[],"next":65535}

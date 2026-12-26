@@ -14,7 +14,7 @@ m-entries--call = %s"aspis.status/1/entries" SP object-id-text [ SP m-entries--a
 ; method 1 "entries": the reply
 m-entries--results = "{" m-entries--results--entries m-entries--results---a1 "}"
 m-entries--results--entries = %x22 %s"entries" %x22 ":" m-entries--results--entries---value
-m-entries--results--entries---value = "[" [ t-entry *15( "," t-entry ) ] "]"
+m-entries--results--entries---value = "[" [ t-entry *2( "," t-entry ) ] "]"
 m-entries--results--next = %x22 %s"next" %x22 ":" m-entries--results--next---value
 m-entries--results--next---value = json-uint
     ; constraint: at most 65535
