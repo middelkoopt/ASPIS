@@ -2693,7 +2693,8 @@ fn net_settings_catches_a_wrong_parser() {
 fn key_record_checks_catch_a_wrong_reader() {
     use aspis_keys::{RowError, Slot, SlotError, Unknown};
     use fuzz_gate::key_targets::{
-        check_open, check_page, check_pair, check_slot, golden, record_seeds, slot_error,
+        SLOT_KEY, check_open, check_page, check_pair, check_slot, golden, record_seeds, slot_error,
+        slot_key, slot_octets,
     };
     common::on_big_stack(|| {
         // Every slot of the seeds, with the right answer, with another
@@ -2701,11 +2702,12 @@ fn key_record_checks_catch_a_wrong_reader() {
         let mut refusals = std::collections::BTreeSet::new();
         let damaged = SlotError::Malformed;
         for (name, input) in record_seeds() {
-            let [0, _, octets @ ..] = &input[..] else {
+            let Some(octets) = slot_octets(&input) else {
                 continue;
             };
-            let read = Slot::decode(octets);
-            let again = |s: &Slot| s.encode().unwrap().octets().to_vec();
+            let octets = &octets[..];
+            let read = Slot::decode(octets, slot_key());
+            let again = |s: &Slot| s.encode(slot_key()).unwrap().octets().to_vec();
             let got = read.as_ref().map(again).map_err(|e| *e);
             assert!(!panics(|| check_slot(octets, got.clone())), "{name}");
             match got {
@@ -2727,18 +2729,26 @@ fn key_record_checks_catch_a_wrong_reader() {
             }
         }
         // All but the pair's, and the two of a row alone.
-        assert_eq!(refusals.len(), 6, "{refusals:?}");
+        assert_eq!(refusals.len(), 7, "{refusals:?}");
 
         // The emergency key: which of the seeds' slots are slots.
-        let emergency = |name: &str| {
-            let name = format!("slot-emergency{name}");
+        let slot = |name: String| {
             let (_, input) = record_seeds().into_iter().find(|s| s.0 == name).unwrap();
-            Slot::decode(&input[2..]).map(|slot| slot.emergency.is_some())
+            Slot::decode(&slot_octets(&input).unwrap(), slot_key())
         };
+        let emergency =
+            |name: &str| slot(format!("emergency{name}")).map(|slot| slot.emergency.is_some());
         for name in ["", "-first", "-last", "-seed", "-x25519"] {
             assert_eq!(emergency(name), Ok(true), "{name}");
         }
-        for name in ["-cut", "-realm", "-first-over", "-last-over", "-short"] {
+        for name in [
+            "-no-key",
+            "-no-realm",
+            "-realm",
+            "-first-over",
+            "-last-over",
+            "-short",
+        ] {
             assert_eq!(emergency(name), Err(damaged), "{name}");
         }
         // And the next key's row.
@@ -2750,15 +2760,13 @@ fn key_record_checks_catch_a_wrong_reader() {
             ("-255", Err(damaged)),
             ("-cut", Err(damaged)),
         ] {
-            let name = format!("slot-next{name}");
-            let (_, input) = record_seeds().into_iter().find(|s| s.0 == name).unwrap();
-            let next = Slot::decode(&input[2..]).map(|slot| slot.next);
+            let next = slot(format!("next{name}")).map(|slot| slot.next);
             assert_eq!(next, want, "{name}");
         }
 
         // The pair of keys.
-        let slot = golden("slot-full");
-        let (private, public) = (&slot[25..441], &slot[445..2_795]);
+        let slot = fuzz_gate::key_model::open_slot(&golden("slot-full"), &SLOT_KEY).unwrap();
+        let (private, public) = (&slot[24..440], &slot[444..2_794]);
         assert!(!panics(|| check_pair(private, public, Some(private))));
         assert!(panics(|| check_pair(private, public, None)));
         assert!(panics(|| check_pair(private, public, Some(&[1; 416]))));

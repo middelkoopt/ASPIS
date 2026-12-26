@@ -802,6 +802,8 @@ fn a_change_selects_its_targets() {
     // C25's crate, and what it takes from C28's: a realm's name, and the
     // test keys.
     assert_eq!(names(&["crates/keys/src/slot.rs"]), ["key-record"]);
+    // And the slot's seal, of the crate that seals a node's keys.
+    assert_eq!(names(&["crates/seal/src/slot.rs"]), ["key-record"]);
     // The statement is C36's, whose crates select its target, and so do the
     // replica's checks and the realm ceremony, which founds its realm.
     assert_eq!(

@@ -7,8 +7,10 @@
 //! It is written from `interfaces/aspis/keys/record/v1.idl`'s comments,
 //! which ADR 0086, rules 2 to 4 cite, and ADR 0070, rules 1, 3, 7 and 8, slow
 //! and plain. It takes nothing from `aspis-keys`, the generated binding,
-//! `aspis-object-id`, `aspis-x509` or `aspis-crypto`: whether a record has the
-//! right form is the generated grammar's to say, and the hash is libcrux's.
+//! `aspis-object-id`, `aspis-x509`, `aspis-seal` or `aspis-crypto`: whether a
+//! record has the right form is the generated grammar's to say, and the hash
+//! and the cipher are libcrux's. The slot's seal is written from the text at
+//! the head of `crates/seal/src/lib.rs`.
 
 /// The longest slot.
 pub const SLOT_MAX: usize = 8_192;
@@ -109,14 +111,14 @@ pub(crate) fn is_domain(name: &[u8]) -> bool {
         && name != b"none.invalid"
 }
 
-/// What the first octets say, of a slot or of a row: a version, a method or
-/// state, or an algorithm that isn't version 1's.
-fn unknown(octets: &[u8], method: u8, name: Verdict) -> Option<Verdict> {
+/// What the first octets of a row say: a version, a state or an algorithm that
+/// isn't version 1's.
+fn unknown(octets: &[u8]) -> Option<Verdict> {
     let head = octets.get(..5)?;
     if head[..2] != [0, 1] {
         Some("unknown-format")
-    } else if head[2] != method {
-        Some(name)
+    } else if head[2] != 1 {
+        Some("unknown-state")
     } else if head[3..] != [0, 1] {
         Some("unknown-algorithm")
     } else {
@@ -124,18 +126,110 @@ fn unknown(octets: &[u8], method: u8, name: Verdict) -> Option<Verdict> {
     }
 }
 
-/// What a slot is. `formed` is whether the grammar takes it.
-pub fn slot(octets: &[u8], formed: impl Fn(&[u8]) -> bool) -> Verdict {
+/// The emergency key's tag in a sealed slot.
+const EMERGENCY_TAG: u64 = 5;
+
+/// A sealed slot's record.
+fn sealed_record(iv: &[u8; 32], body: &[u8], emergency: Option<&[u8]>) -> Vec<u8> {
+    let long = |x: &[u8]| [&(x.len() as u32).to_be_bytes()[..], x].concat();
+    let mut out = [&[0, 1, 1], &iv[..], &long(body)].concat();
+    out.extend(u32::from(emergency.is_some()).to_be_bytes());
+    if let Some(key) = emergency {
+        out.extend((EMERGENCY_TAG as u16).to_be_bytes());
+        out.extend(long(&long(key)));
+    }
+    out
+}
+
+/// SHA3-256 of the open part, which has `iv` as zeros and no body, and the
+/// body's associated data.
+fn open_part(emergency: Option<&[u8]>) -> ([u8; 32], Vec<u8>) {
+    let hash = libcrux_sha3::sha256(&sealed_record(&[0; 32], &[], emergency));
+    (hash, [&b"aspis-seal/1 slot\0"[..], &hash].concat())
+}
+
+fn body_key(key: &[u8; 32], iv: &[u8; 32]) -> [u8; 32] {
+    libcrux_sha3::sha256(&[&b"aspis-seal/1 slot body key\0"[..], key, iv].concat())
+}
+
+/// Seals contents as a slot's, whatever they are.
+pub fn seal_slot(key: &[u8; 32], contents: &[u8], emergency: Option<&[u8]>) -> Vec<u8> {
+    let (hash, covered) = open_part(emergency);
+    let iv = [&b"aspis-seal/1 slot iv\0"[..], key, &hash, contents].concat();
+    let iv = libcrux_sha3::sha256(&iv);
+    let mut body = vec![0; contents.len() + 16];
+    let key = body_key(key, &iv);
+    libcrux_chacha20poly1305::encrypt(&key, contents, &mut body, &covered, &[0; 12])
+        .expect("the body has room for the tag");
+    sealed_record(&iv, &body, emergency)
+}
+
+/// The parts of a sealed slot that the grammar takes: `iv`, the body and the
+/// emergency key.
+fn slot_parts(octets: &[u8]) -> ([u8; 32], &[u8], Option<&[u8]>) {
+    let mut f = Fields(&octets[3..]);
+    let iv = f.take(32).try_into().expect("32 octets");
+    let body = f.long();
+    let emergency = f.tail().first().map(|(_, value)| bare(value));
+    (iv, body, emergency)
+}
+
+/// What is in a sealed slot that the grammar takes, if it opens under `key`.
+pub fn open_slot(octets: &[u8], key: &[u8; 32]) -> Option<Vec<u8>> {
+    let (iv, body, emergency) = slot_parts(octets);
+    let mut out = vec![0; body.len().checked_sub(16)?];
+    let (_, covered) = open_part(emergency);
+    let key = body_key(key, &iv);
+    libcrux_chacha20poly1305::decrypt(&key, &mut out, body, &covered, &[0; 12]).ok()?;
+    Some(out)
+}
+
+/// What a slot on the disk is, for whoever has this key. `formed` is whether
+/// the grammar takes it, and `contents_formed` whether it takes what is inside.
+pub fn slot(
+    octets: &[u8],
+    key: &[u8; 32],
+    formed: impl Fn(&[u8]) -> bool,
+    contents_formed: impl Fn(&[u8]) -> bool,
+) -> Verdict {
     if octets.len() > SLOT_MAX {
         return "length";
     }
-    if let Some(name) = unknown(octets, 0, "unknown-sealing") {
-        return name;
+    match octets {
+        [f0, f1, sealing, ..] => {
+            if [*f0, *f1] != [0, 1] {
+                return "unknown-format";
+            }
+            if *sealing != 1 {
+                return "unknown-sealing";
+            }
+        }
+        _ => return "malformed",
+    }
+    // A body has a tag at least.
+    if !formed(octets) || slot_parts(octets).1.len() < 16 {
+        return "malformed";
+    }
+    match open_slot(octets, key) {
+        Some(inside) => contents(&inside, slot_parts(octets).2, contents_formed),
+        None => "sealed",
+    }
+}
+
+/// What the contents of a slot are, with this emergency key beside them.
+fn contents(octets: &[u8], emergency: Option<&[u8]>, formed: impl Fn(&[u8]) -> bool) -> Verdict {
+    if let [f0, f1, a0, a1, ..] = octets {
+        if [*f0, *f1] != [0, 1] {
+            return "unknown-format";
+        }
+        if [*a0, *a1] != [0, 1] {
+            return "unknown-algorithm";
+        }
     }
     if !formed(octets) {
         return "malformed";
     }
-    let mut f = Fields(&octets[5..]);
+    let mut f = Fields(&octets[4..]);
     let own = f.take(16);
     let (private, public) = (f.long(), f.long());
     let mut sound = private.len() == 416 && public.len() == 2_350;
@@ -155,17 +249,17 @@ pub fn slot(octets: &[u8], formed: impl Fn(&[u8]) -> bool) -> Verdict {
     }
     // Whether an earlier slot was lost.
     f.take(1);
-    for (tag, value) in f.tail() {
+    let tail = f.tail();
+    // The emergency key and its realm's name go together.
+    sound &= tail.iter().any(|(tag, _)| *tag == 15) == emergency.is_some();
+    sound &= emergency.is_none_or(is_xwing_public);
+    for (tag, value) in tail {
         sound &= match tag {
-            12 => !bare(value).is_empty(),
-            13 => bare(value).len() == 16,
-            15 => is_domain(bare(value)),
-            16 => {
-                let mut held = Fields(value);
-                is_domain(held.long()) && is_xwing_public(held.long())
-            }
+            11 => !bare(value).is_empty(),
+            12 => bare(value).len() == 16,
+            14 | 15 => is_domain(bare(value)),
             // The next operational key's row.
-            17 => value[0] < 8,
+            16 => value[0] < 8,
             _ => true,
         };
     }
@@ -238,7 +332,7 @@ pub fn page(page: &[u8], has_key: bool, formed: impl Fn(&[u8]) -> bool) -> Verdi
     if page.len() == PAGE
         && let Some(row) = row
     {
-        if let Some(name) = unknown(row, 1, "unknown-state") {
+        if let Some(name) = unknown(row) {
             return name;
         }
         if well_formed && !(1..=6).contains(&row[5]) {

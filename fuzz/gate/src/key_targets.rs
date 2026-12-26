@@ -14,7 +14,8 @@
 //! - what was read is written again as the same octets;
 //! - no row opens but one that was sealed, unchanged, under the row's own
 //!   wrapping key, and only if its public key is its private key's. The same
-//!   goes for a root key's file and its recovery key.
+//!   goes for a root key's file and its recovery key, and no slot is read that
+//!   wasn't sealed, unchanged, under the slot's key.
 //!
 //! Each check takes what the library gave, so `tests/oracles.rs` can hand it
 //! a wrong result and show that it fails.
@@ -27,7 +28,7 @@ use abnf::{Context, Grammar, Kind, LoadOptions};
 use aspis_crypto::aead::ChaCha20Poly1305Key;
 use aspis_keys::{
     Composite, FileError, Page, PrivateKey, RecoveryKey, RootFile, RowError, Scheme, Slot,
-    SlotError, Unknown, WrappingKey,
+    SlotError, Unknown, WrappingKey, slot::SlotKey,
 };
 
 use crate::{
@@ -102,6 +103,16 @@ fn wrapping_octets(row: u8) -> [u8; 32] {
     std::array::from_fn(|i| 0x40 + 0x10 * row + i as u8)
 }
 
+/// The key that every slot here is read with, and sealed again under: the
+/// golden slots' (`crates/keys/tests/common/model.rs`).
+pub static SLOT_KEY: LazyLock<[u8; 32]> =
+    LazyLock::new(|| std::array::from_fn(|i| 0x21 + 3 * i as u8));
+
+/// [`SLOT_KEY`], as the library takes it.
+pub fn slot_key() -> SlotKey<'static> {
+    SlotKey::new(&SLOT_KEY).expect("not zeros")
+}
+
 /// A recovery key: the golden file's is number 0.
 fn recovery_octets(under: u8) -> [u8; 32] {
     std::array::from_fn(|i| (0xc0 + i as u8) ^ under)
@@ -161,7 +172,8 @@ fn accepts(rule: &str, octets: &[u8]) -> bool {
         .unwrap_or_else(|e| panic!("{rule}: the matcher ran out ({e:?}) on {}", octets.len()))
 }
 
-const SLOT: &str = "r-genesis-record";
+const SLOT: &str = "r-sealed-slot";
+const CONTENTS: &str = "r-genesis-record";
 const ROW: &str = "r-row";
 const FILE: &str = "r-root-file";
 
@@ -185,6 +197,7 @@ kinds! {
     }
     fn fault(e: Fault) {
         Fault::Length => "length",
+        Fault::Sealed => "sealed",
         Fault::Malformed => "malformed",
         Fault::Authority => "authority",
         Fault::Key => "pair",
@@ -196,6 +209,7 @@ kinds! {
 #[derive(Clone, Copy)]
 enum Fault {
     Length,
+    Sealed,
     Malformed,
     Authority,
     Key,
@@ -207,6 +221,7 @@ pub fn slot_error(e: SlotError) -> Verdict {
     match e {
         SlotError::Unknown(what) => unknown_kind(what),
         SlotError::Length => fault(Fault::Length),
+        SlotError::Sealed => fault(Fault::Sealed),
         SlotError::Malformed => fault(Fault::Malformed),
         SlotError::Authority => fault(Fault::Authority),
         SlotError::Key => fault(Fault::Key),
@@ -232,7 +247,8 @@ pub fn file_error(e: FileError) -> Verdict {
 /// A slot is read exactly when it is one, a refusal is the first that
 /// applies, and what was read writes back. `got` is the slot, written again.
 pub fn check_slot(octets: &[u8], got: Result<Vec<u8>, SlotError>) {
-    let want = model::slot(octets, |o| accepts(SLOT, o));
+    let formed = |o: &[u8]| accepts(SLOT, o);
+    let want = model::slot(octets, &SLOT_KEY, formed, |o| accepts(CONTENTS, o));
     match got {
         Ok(again) => {
             assert_eq!(want, "slot", "a slot that was read");
@@ -323,9 +339,9 @@ pub fn check_file_open(
 }
 
 /// `key-record`'s entry: the mode, a row whose wrapping key is tried, and a
-/// record. The mode, below 6:
+/// record. The mode, below 7:
 ///
-/// - 0 reads a slot;
+/// - 0 reads a slot, as it is on the disk, with the key of the golden ones;
 /// - 1 reads a row, in a page, that has a wrapping key;
 /// - 2 reads one that has none;
 /// - 3 reads a whole page, with zeros up to its length;
@@ -334,7 +350,9 @@ pub fn check_file_open(
 /// - 5 reads a root key's file. The second octet's low three bits say which
 ///   recovery key is tried, and the next one whether the file is sealed again
 ///   first, under that key. The one after it takes zeros as the emergency
-///   secret then.
+///   secret then;
+/// - 6 is 0, for a slot that [`contents_of`] seals first, so that a change
+///   gets past the tag.
 pub fn record(data: &[u8]) {
     record_run(data);
 }
@@ -345,11 +363,11 @@ pub fn record_kinds(data: &[u8]) -> Vec<&'static str> {
 
 fn record_run(data: &[u8]) -> Vec<&'static str> {
     let (mode, under, octets) = match data {
-        [mode, under, octets @ ..] => (mode % 6, *under, octets),
+        [mode, under, octets @ ..] => (mode % 7, *under, octets),
         _ => (0, 0, &[][..]),
     };
-    if mode == 0 {
-        return slot_run(octets);
+    if let Some(slot) = slot_octets(data) {
+        return slot_run(&slot);
     }
     if mode == 5 {
         return file_run(octets, under % 8, under & 8 != 0, under & 16 != 0);
@@ -374,10 +392,36 @@ fn record_run(data: &[u8]) -> Vec<&'static str> {
     page_run(&page, mode != 2, under, resealed)
 }
 
+/// The slot that an input of mode 0 or 6 reads, or None for another mode.
+pub fn slot_octets(data: &[u8]) -> Option<Vec<u8>> {
+    match data {
+        [mode, under, octets @ ..] => match mode % 7 {
+            0 => Some(octets.to_vec()),
+            6 => {
+                let (contents, emergency) = contents_of(*under, octets);
+                Some(model::seal_slot(&SLOT_KEY, contents, emergency))
+            }
+            _ => None,
+        },
+        _ => Some(Vec::new()),
+    }
+}
+
+/// What mode 6 seals: the contents of a slot, and its emergency key. That is
+/// the last 1,216 octets if the second octet has bit 0 set, or 1,215 of them
+/// with bit 1 too.
+fn contents_of(under: u8, octets: &[u8]) -> (&[u8], Option<&[u8]>) {
+    let len = 1_216 - usize::from(under & 2 != 0);
+    match octets.len().checked_sub(len) {
+        Some(at) if under & 1 != 0 => (&octets[..at], Some(&octets[at..])),
+        _ => (octets, None),
+    }
+}
+
 fn slot_run(octets: &[u8]) -> Vec<&'static str> {
-    let slot = Slot::decode(octets);
+    let slot = Slot::decode(octets, slot_key());
     let again = |s: &Slot| {
-        let record = s.encode().expect("a slot that was read");
+        let record = s.encode(slot_key()).expect("a slot that was read");
         record.octets().to_vec()
     };
     check_slot(octets, slot.as_ref().map(again).map_err(|e| *e));
@@ -387,8 +431,9 @@ fn slot_run(octets: &[u8]) -> Vec<&'static str> {
     };
     let open = slot.open();
     let private = open.as_ref().ok().map(|k| PrivateKey::of(k));
+    let inside = model::open_slot(octets, &SLOT_KEY).expect("a slot that was read");
     check_pair(
-        &octets[25..441],
+        &inside[24..440],
         slot.public_key(),
         private.as_ref().map(|p| &p.octets()[..]),
     );
@@ -473,10 +518,23 @@ fn put(octets: &[u8], at: usize, with: &[u8]) -> Vec<u8> {
 pub fn record_seeds() -> Seeds {
     let mut out: Seeds = vec![("empty".into(), Vec::new())];
     let mut push = |name: &str, octets| out.push((name.into(), octets));
-    let (first, full) = (golden("slot-first"), golden("slot-full"));
+    // As they are on the disk.
+    let full = golden("slot-full");
     let slot = |octets: &[u8]| input(0, 0, octets);
-    push("slot-first", slot(&first));
-    push("slot-full", slot(&full));
+    let inside = |name: &str| model::open_slot(&golden(name), &SLOT_KEY).expect(name);
+    for name in ["first", "full", "emergency", "next"] {
+        push(
+            &format!("slot-{name}"),
+            slot(&golden(&format!("slot-{name}"))),
+        );
+        // From before the slot was sealed.
+        let open = golden(&format!("open-slot-{name}"));
+        push(&format!("slot-{name}-open"), slot(&open));
+        push(
+            &format!("slot-{name}-open-said"),
+            slot(&put(&open, 2, &[1])),
+        );
+    }
     push("slot-cut", slot(&full[..full.len() - 1]));
     let mut long = full.clone();
     long.resize(SLOT_MAX, 0);
@@ -484,62 +542,92 @@ pub fn record_seeds() -> Seeds {
     long.push(0);
     push("slot-over", slot(&long));
     push("slot-format", slot(&put(&full, 1, &[2])));
-    push("slot-sealing", slot(&put(&full, 2, &[1])));
-    push("slot-algorithm", slot(&put(&full, 4, &[2])));
-    push("slot-authority", slot(&put(&full, 5, &[1])));
-    push("slot-private", slot(&put(&full, 25, &[0; 32])));
-    push("slot-pair", slot(&put(&full, 25, &PAIRS[1].private)));
+    push("slot-sealing", slot(&put(&full, 2, &[2])));
+    // `iv`, the body's first octet and the tag's last, which is before the
+    // tail's count.
+    push("slot-iv", slot(&put(&full, 3, &[0; 32])));
+    push("slot-body", slot(&put(&full, 39, &[0])));
+    push("slot-tag", slot(&put(&full, full.len() - 5, &[0])));
+    let sealed = golden("slot-emergency");
+    push("slot-key", slot(&put(&sealed, sealed.len() - 1, &[0])));
+    for (name, len) in [("none", 0u32), ("under-a-tag", 15), ("a-tag", 16)] {
+        let body = vec![0; len as usize];
+        let octets = [&full[..35], &len.to_be_bytes(), &body, &[0; 4]].concat();
+        push(&format!("slot-body-{name}"), slot(&octets));
+    }
+
+    // What is inside, sealed again after each change.
+    let again = |octets: &[u8]| input(6, 0, octets);
+    let full = inside("slot-full");
+    push("inside-first", again(&inside("slot-first")));
+    push("inside-full", again(&full));
+    push("inside-none", again(&[]));
+    push("inside-cut", again(&full[..full.len() - 1]));
+    push("inside-longer", again(&[&full[..], &[0]].concat()));
+    push(
+        "inside-over",
+        again(&[&full[..], &[0; SLOT_MAX]].concat()[..SLOT_MAX]),
+    );
+    push("inside-format", again(&put(&full, 1, &[2])));
+    push("inside-algorithm", again(&put(&full, 3, &[2])));
+    push("inside-authority", again(&put(&full, 4, &[1])));
+    push("inside-private", again(&put(&full, 24, &[0; 32])));
+    push("inside-pair", again(&put(&full, 24, &PAIRS[1].private)));
     // Another node's whole identity.
     let public = &PAIRS[1].public;
-    let other = put(&full, 5, &model::authority(public));
-    let other = put(&put(&other, 25, &PAIRS[1].private), 445, public);
-    push("slot-other", slot(&other));
-    // The wrapping keys start at 2,799, and what follows them at 3,063.
-    push("slot-rows-twice", slot(&put(&full, 2_799 + 33, &[0])));
-    push("slot-row-8", slot(&put(&full, 2_799 + 7 * 33, &[8])));
-    push("slot-wrapping-zeros", slot(&put(&full, 2_800, &[0; 32])));
-    push("slot-incarnation", slot(&put(&full, 3_063, &[0, 0, 0, 16])));
-    push("slot-former", slot(&put(&full, 3_080, &[0; 16])));
+    let other = put(&full, 4, &model::authority(public));
+    let other = put(&put(&other, 24, &PAIRS[1].private), 444, public);
+    push("inside-other", again(&other));
+    // The wrapping keys start at 2,798, and what follows them at 3,062.
+    push("inside-rows-twice", again(&put(&full, 2_798 + 33, &[0])));
+    push("inside-row-8", again(&put(&full, 2_798 + 7 * 33, &[8])));
+    push("inside-wrapping-zeros", again(&put(&full, 2_799, &[0; 32])));
+    push(
+        "inside-incarnation",
+        again(&put(&full, 3_062, &[0, 0, 0, 16])),
+    );
+    push("inside-former", again(&put(&full, 3_079, &[0; 16])));
     // Whether an earlier slot was lost is after the sixteen former ones.
     for lost in [0, 2] {
-        let name = format!("slot-lost-{lost}");
-        push(&name, slot(&put(&full, 3_336, &[lost])));
+        let name = format!("inside-lost-{lost}");
+        push(&name, again(&put(&full, 3_335, &[lost])));
     }
-    push("slot-domain", slot(&put(&full, full.len() - 5, b"-")));
-    // The emergency key is the slot's last 1,216 octets, and the last of its
-    // numbers of 12 bits ends 64 octets before them. Its realm is before it.
-    let emergency = golden("slot-emergency");
-    let key = emergency.len() - 1_216;
-    push("slot-emergency", slot(&emergency));
+    push("inside-domain", again(&put(&full, full.len() - 5, b"-")));
+    // The emergency key after the contents, whose last octets are its realm's
+    // name. The last of its numbers of 12 bits ends 64 octets before its end.
+    let with = |octets: &[u8]| input(6, 1, octets);
+    let key = &sealed[sealed.len() - 1_216..];
+    let contents = inside("slot-emergency");
+    let emergency = [&contents[..], key].concat();
+    let at = contents.len();
+    push("emergency", with(&emergency));
     push(
-        "slot-emergency-cut",
-        slot(&emergency[..emergency.len() - 1]),
+        "emergency-short",
+        input(6, 3, &emergency[..emergency.len() - 1]),
     );
+    push("emergency-no-key", again(&contents));
+    push("emergency-no-realm", with(&[&full[..], key].concat()));
     let changes: [(&str, usize, &[u8]); 7] = [
-        ("realm", key - 5, b"-"),
+        ("realm", at - 5, b"-"),
         // 3,328 and 3,329, first and last.
-        ("first", key, &[0x00, 0x0d]),
-        ("first-over", key, &[0x01, 0x0d]),
-        ("last", key + 1_150, &[0x00, 0xd0]),
-        ("last-over", key + 1_150, &[0x10, 0xd0]),
-        ("seed", key + 1_152, &[0xff; 32]),
-        ("x25519", key + 1_184, &[0; 32]),
+        ("first", at, &[0x00, 0x0d]),
+        ("first-over", at, &[0x01, 0x0d]),
+        ("last", at + 1_150, &[0x00, 0xd0]),
+        ("last-over", at + 1_150, &[0x10, 0xd0]),
+        ("seed", at + 1_152, &[0xff; 32]),
+        ("x25519", at + 1_184, &[0; 32]),
     ];
-    for (name, at, with) in changes {
-        let name = format!("slot-emergency-{name}");
-        push(&name, slot(&put(&emergency, at, with)));
+    for (name, at, octets) in changes {
+        let name = format!("emergency-{name}");
+        push(&name, with(&put(&emergency, at, octets)));
     }
-    // One octet less, and all the lengths say so.
-    let short = put(&emergency, key - 22, &1_233u32.to_be_bytes());
-    let short = put(&short, key - 4, &1_215u32.to_be_bytes());
-    push("slot-emergency-short", slot(&short[..short.len() - 1]));
-    // The next key's row is the slot's last octet.
-    let next = golden("slot-next");
-    let last = next.len() - 1;
-    push("slot-next", slot(&next));
-    push("slot-next-cut", slot(&next[..last]));
+    // The next key's row is the contents' last octet.
+    let next = [&inside("slot-next")[..], key].concat();
+    let last = next.len() - 1_216 - 1;
+    push("next", with(&next));
+    push("next-cut", with(&[&next[..last], key].concat()));
     for row in [0, 7, 8, 255] {
-        push(&format!("slot-next-{row}"), slot(&put(&next, last, &[row])));
+        push(&format!("next-{row}"), with(&put(&next, last, &[row])));
     }
 
     let rows = [("operational", 0), ("tree", 3)];
@@ -639,7 +727,8 @@ pub fn record_seeds() -> Seeds {
 
     for v in seeds::wire_vectors(&interface().wire[0]) {
         let (mode, under) = match v.rule.as_str() {
-            "r-genesis-record" | "t-genesis-record" => (0, 3),
+            "r-sealed-slot" | "t-sealed-slot" => (0, 0),
+            "r-genesis-record" | "t-genesis-record" => (6, 0),
             "r-row" | "t-row" => (1, 3),
             "r-root-file" | "t-root-file" => (5, 0),
             _ => continue,

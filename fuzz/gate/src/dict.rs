@@ -645,7 +645,7 @@ pub fn key_record() -> Vec<Vec<u8>> {
         432,
         464,
         1_216,
-        1_234,
+        1_220,
         2_350,
         20,
         16,
@@ -655,14 +655,17 @@ pub fn key_record() -> Vec<Vec<u8>> {
     ] {
         d.push(len.to_be_bytes().to_vec());
     }
-    d.extend([10u16, 12, 13, 14, 15, 16, 17].map(|tag| tag.to_be_bytes().to_vec()));
+    d.extend([5u16, 10, 11, 12, 13, 14, 15, 16].map(|tag| tag.to_be_bytes().to_vec()));
     d.push(vec![1, 0, 0x0f]);
     d.push(vec![1, 0, 0x02]);
     d.push(vec![0, 1, 0, 1, 1]);
+    d.push(vec![0, 1, 1]);
     let slot = crate::key_targets::golden("slot-full");
+    let slot = crate::key_model::open_slot(&slot, &crate::key_targets::SLOT_KEY);
+    let slot = slot.expect("the golden slot");
     // The authority, the first wrapping key with its row, and a former
     // authority.
-    d.extend([5..21, 2_799..2_832, 3_080..3_096].map(|at| slot[at].to_vec()));
+    d.extend([4..20, 2_798..2_831, 3_079..3_095].map(|at| slot[at].to_vec()));
     d
 }
 
