@@ -301,6 +301,25 @@ fn a_line_that_was_begun_comes_back() {
     assert_eq!(input.down(input.layout(80, INPUT_WRAPS)), Ok(false));
 }
 
+/// What was typed is wiped with every way back to it, and earlier lines stay.
+#[test]
+fn a_cleared_text_is_never_brought_back() {
+    let mut input = Input::new(Room::PAD).unwrap();
+    input.type_text("earlier").unwrap();
+    input.enter().unwrap();
+    input.type_text("secret").unwrap();
+    // It is kept in three places: here, for undo, and as what was begun.
+    assert_eq!(input.up(input.layout(80, INPUT_WRAPS)), Ok(true));
+    input.type_text("!").unwrap();
+    input.clear();
+    assert_eq!((input.edit().text(), input.edit().sets()), ("", 0));
+    assert_eq!(input.undo(), Ok(false));
+    assert_eq!(input.down(input.layout(80, INPUT_WRAPS)), Ok(false));
+    assert_eq!(input.edit().text(), "");
+    assert_eq!(input.up(input.layout(80, INPUT_WRAPS)), Ok(true));
+    assert_eq!(input.edit().text(), "earlier");
+}
+
 /// In a text of several rows the arrows move in it, through a short row to
 /// the same column, and bring an earlier line only from its edge.
 #[test]

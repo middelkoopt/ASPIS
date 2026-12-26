@@ -12,8 +12,8 @@
 //! **What a program does** is [`write`](Pad::write), [`replace`](Pad::replace),
 //! [`read`](Pad::read) and [`set_prompt`](Pad::set_prompt). It moves no cursor,
 //! takes nothing out of the input line but a line that was entered, and copies
-//! nothing. Only when a person asked for a completion does it change that line
-//! ([`complete`](Pad::complete)).
+//! nothing. It can complete that line ([`complete`](Pad::complete)). Whoever
+//! holds the pad lets it do so only after a person has asked, and dm does.
 
 use core::fmt;
 
@@ -199,6 +199,16 @@ impl Pad {
     pub fn type_text(&mut self, text: &str) -> Result<(), Refused> {
         self.stop_search();
         self.change(|input| input.type_text(text))
+    }
+
+    /// Wipes what is typed in the input line, and nobody can undo that. The
+    /// cursor goes there. For dm, when a person leaves its own line.
+    pub fn clear_input(&mut self) {
+        // Nothing here is ever refused, but where there is no input line.
+        let _ = self.change(|input| {
+            input.clear();
+            Ok(())
+        });
     }
 
     /// Puts what the text under the cursor names into the input line, and does

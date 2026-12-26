@@ -286,10 +286,16 @@ impl Input {
             self.remember(copy);
         }
         self.changes += 1;
+        self.clear();
+        Ok(())
+    }
+
+    /// Wipes the text that is being typed, with its way back. It isn't kept
+    /// among the earlier lines, and those stay.
+    pub fn clear(&mut self) {
         self.edit.clear();
         self.begun.clear();
         self.among = None;
-        Ok(())
     }
 
     /// Keeps an earlier line, unless it is empty or the newest one again.

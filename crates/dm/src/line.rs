@@ -14,7 +14,6 @@ use alloc::{string::String, vec::Vec};
 use aspis_pad::{
     NoMemory, Refused,
     copied::Copied,
-    edit::Reach,
     limits as text,
     pad::{Done, Pad},
     rows::{Layout, rows},
@@ -166,22 +165,10 @@ impl Line {
         self.pad.read()
     }
 
-    /// What is typed there goes. The person has left the line.
+    /// What is typed there goes, and nobody can undo that: it may be a
+    /// passphrase. The person has left the line.
     pub fn leave(&mut self) {
-        while self
-            .pad
-            .input()
-            .is_some_and(|i| !i.edit().text().is_empty())
-        {
-            // What is removed isn't copied: it would take the place of
-            // something that the person did copy.
-            let gone = self
-                .pad
-                .act(Action::Remove(Reach::Line), &mut Copied::new());
-            if gone != Ok(Done::Changed) {
-                break;
-            }
-        }
+        self.pad.clear_input();
     }
 
     /// Completes the word before the cursor, and shows the choices if there are
