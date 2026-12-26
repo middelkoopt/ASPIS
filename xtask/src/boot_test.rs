@@ -245,6 +245,8 @@ enum Images {
     Chain,
     /// The shell with stand-ins for dm and for the node manager (C87).
     Shell,
+    /// Every server that a node has so far, with all of that.
+    FullScreen,
 }
 
 /// The jobs that CI gives the rows of a change, to run at the same time:
@@ -264,19 +266,20 @@ impl Images {
     /// CI's runners a row takes 1.0 to 3.3 times as long as on the development
     /// Mac, by how busy it keeps the guest's cores, and that is what the shards
     /// go by. A change's second has the drivers' and the storage server's rows,
-    /// with those of keyboards and the clock's for the balance. Its third has
-    /// what needs the network or time servers, the memory server's and, for the
-    /// balance, those of the entropy service and of the key service. Its fourth
-    /// has those of the authorization service, the policy engine, which no other
-    /// builds, and the display server. A realm's root key is in the first, for
-    /// the balance. The night's fourth has what is the longest there.
+    /// with those of keyboards, the display server's with them among these, and
+    /// the clock's for the balance. Its third has what needs the network or time
+    /// servers, the memory server's and, for the balance, those of the entropy
+    /// service and of the key service. Its fourth has those of the authorization
+    /// service, the policy engine, which no other builds, and the display
+    /// server's others. A realm's root key is in the first, for the balance. The
+    /// night's fourth has what is the longest there.
     /// Its third has the IP server's rows, the calls between two nodes, the
-    /// authorization service's and the rows of production's own table, and the
-    /// fourth those of the time from public servers, the policy decision
-    /// point's, with the real authorization service too, the root key's and the
-    /// full tree. The name service's rows with images of their own for one
-    /// core, a full store and a late authority and the key service's client
-    /// with every purpose are in shard 1, for the balance.
+    /// authorization service's and the rows with every server, with the display
+    /// server or without, and the fourth those of the time from public servers,
+    /// the policy decision point's, with the real authorization service too, the
+    /// root key's and the full tree. The name service's rows with images of their
+    /// own for one core, a full store and a late authority and the key service's
+    /// client with every purpose are in shard 1, for the balance.
     /// `ci.yml` and `nightly.yml` say what each job takes.
     fn shard(self, when: When) -> usize {
         match self {
@@ -318,6 +321,7 @@ impl Images {
             | Images::Net
             | Images::Rpc
             | Images::Full
+            | Images::FullScreen
             | Images::Authz
                 if when == When::Nightly =>
             {
@@ -446,6 +450,7 @@ impl Images {
             Images::Chain => "chain",
             Images::Shell => "shell",
             Images::ScreenInput => "screen-input",
+            Images::FullScreen => "full-screen",
         }
     }
 
@@ -500,6 +505,7 @@ impl Images {
             Images::Chain => programs::CHAIN_TEST,
             Images::Shell => programs::SHELL_TEST,
             Images::ScreenInput => programs::SCREEN_INPUT_TEST,
+            Images::FullScreen => programs::FULL_SCREEN_TEST,
             _ => programs::BOOT_TEST,
         }
     }
@@ -5553,6 +5559,9 @@ const RUNS: &[Run] = &[
     SCREEN_SECRET,
     SCREEN_GONE,
     SCREEN_INPUT_RESTART,
+    SCREEN_ECHO,
+    FULL_SCREEN,
+    FULL_SCREEN_ECHO,
     SCREEN_ONE_CORE,
     SCREEN_RESTARTS,
     SCREEN_PANIC,
@@ -7562,6 +7571,117 @@ const SCREEN_RESTARTS_8_CORES: Run = Run {
     when: When::Nightly,
     look: Some(|_| screens::the_restarts(&out().join("run-screen-restarts-8-cores"))),
     ..SCREEN_RESTARTS
+};
+
+/// How long a letter takes from the keyboard to the screen: 20 while nothing else
+/// happens, and 20 while another client's window scrolls (`crate::letters`, which
+/// says the numbers and judges none but by a wide bound).
+///
+/// Each letter comes 0.6 s after the one before.
+const SCREEN_ECHO: Run = Run {
+    name: "screen-echo",
+    when: When::Nightly,
+    images: Images::ScreenInput,
+    keyboards: true,
+    args: "root.test-screen.does=echo",
+    require: &["ready test-screen run 1"],
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:test-screen: it waits for F12", "keys:20 f12"),
+        (
+            "test-screen: next: 20 letters, and nothing else",
+            TWENTY_LETTERS,
+        ),
+        // F24 has Display SVG's test build say what it measured.
+        (
+            "test-screen: its 20 letters are on the screen, and nothing else",
+            "keys:20 f24",
+        ),
+        ("display-svg: measured: stacks: ", ""),
+        (
+            "ever:test-screen: next: 20 letters, while another client scrolls",
+            TWENTY_LETTERS,
+        ),
+        (
+            "test-screen: its 20 letters are on the screen, while another client scrolls",
+            "keys:20 f24",
+        ),
+        ("display-svg: measured: stacks: ", "poweroff"),
+    ],
+    look: Some(crate::letters::took),
+    qemu: &[],
+    ..SCREEN
+};
+const TWENTY_LETTERS: &str = "keys:300 a b c d e f g h i j k l m n o p q r s t";
+
+/// The same on a node with every server, while the key service searches for the
+/// primes of the node's first key on the display server's core. How long that
+/// takes is chance, half a minute or some. The log has `keys: has identity` when
+/// it is over, and letters after that have the core to themselves for a while.
+const FULL_SCREEN_ECHO: Run = Run {
+    name: "full-screen-echo",
+    when: When::ByHand,
+    images: Images::FullScreen,
+    types: FIRST_START,
+    require: &[
+        "ready test-screen run 1",
+        "keys: the disk is new, and gets an identity",
+    ],
+    limit_s: LONG,
+    script_step: WHOLE_BOOT,
+    off_within_s: 90,
+    store: Some(Store::Once),
+    ..SCREEN_ECHO
+};
+
+/// Every server that a node has so far, with the display server at each of its
+/// limits, both input drivers and the power key (C45a, step D4; ADR 0081). Each
+/// server that has something to finish does, and the log has how long the
+/// shutdown's own work took, which is what `aspis_boot::shutdown::WORK_MS` is
+/// for.
+///
+/// The stand-in has no keys of its own here, so it asks for each F12.
+const FULL_SCREEN: Run = Run {
+    name: "full-screen",
+    images: Images::FullScreen,
+    keyboards: true,
+    resolution: Some("1024x768"),
+    args: "root.keys.test-key=0",
+    require: &[
+        KEY_OFF,
+        "test-screen: one more surface is refused: surfaces",
+        "test-screen: more pixels are refused: pixels",
+        " octets fill the documents",
+        "shutdown: display-svg: finished, after ",
+        "shutdown: display-svg's memory is cleared, after ",
+        "shutdown: keys: finished, after ",
+        "shutdown: network-time: finished, after ",
+        "shutdown: ip-server: finished, after ",
+        TIME_FINISHED,
+        "shutdown: names: finished, after ",
+        "shutdown: bootfb: finished, after ",
+        "shutdown: storage: finished, after ",
+        "shutdown: virtio-blk: finished, after ",
+        "shutdown: pcie: finished, after ",
+        "shutdown: entropy: finished, after ",
+        "shutdown: keys's memory is cleared, after ",
+        "11 finished, 0 unfinished, 0 no answer, 0 bad answer, 0 not running; ",
+    ],
+    script: &[
+        ("ever:test-screen: it waits for F12, time 1", "keys:20 f12"),
+        ("ever:test-screen: it waits for F12, time 2", "keys:20 f12"),
+        ("ever:boot complete: ", ""),
+        ("ever:test-screen: all pixels are drawn", ""),
+        ("ever:test-screen: it waits for F12, time 3", "keys:20 f12"),
+        ("test-screen: every limit is reached", "jobs"),
+        ("ever:keys: has identity 1 of this disk, at its start 1", ""),
+        ("ever:ip-server: has the address fe80::", ""),
+        (TIME_CLIENT, ""),
+        ("ever:ready power-key run 1", "qemu:system_powerdown"),
+        (PRESSED, ""),
+    ],
+    ..FULL
 };
 
 /// Every limit of Display SVG's reached, on a node whose memory server lends its
@@ -10138,7 +10258,8 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::ScreenMemory
         | Images::Chain
         | Images::Shell
-        | Images::ScreenInput => tool_manifest(&dir, &["--table", images.name()], &built),
+        | Images::ScreenInput
+        | Images::FullScreen => tool_manifest(&dir, &["--table", images.name()], &built),
     };
     let mut img = initfs(&dir, Flavor::Test, manifest, &built, None);
     let flipped = match images {
@@ -11678,7 +11799,8 @@ mod tests {
                 Images::Full,
                 Images::Authz,
                 Images::AuthzMemory,
-                Images::Chain
+                Images::Chain,
+                Images::FullScreen
             ]
         );
         // The key service's own rows end in order, so the page is cleared. Some
@@ -11870,7 +11992,7 @@ mod tests {
         }
         // The eleven that boot production's own table draw too, and the four in
         // which the name service checks people.
-        assert_eq!((draw, given, longest), (71, 10, 3));
+        assert_eq!((draw, given, longest), (73, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");

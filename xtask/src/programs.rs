@@ -779,6 +779,33 @@ pub const SCREEN_INPUT_TEST: &[Program] = &[
     VIRTIO_INPUT,
 ];
 
+/// Every server that a node has so far, with the display server, the drivers of a
+/// keyboard and of a tablet, and the stand-in.
+pub const FULL_SCREEN_TEST: &[Program] = &[
+    ROOT_SERVER,
+    MEMORY_SERVER,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_BLK,
+    VIRTIO_NET,
+    WATCHDOG,
+    POWER_KEY,
+    VIRTIO_RNG,
+    ENTROPY_SERVICE,
+    BOOTFB,
+    DISPLAY_SVG,
+    TEST_SCREEN,
+    VIRTIO_INPUT,
+    STORAGE_SERVER,
+    KEY_SERVICE,
+    NAME_SERVICE,
+    TIME_SERVICE,
+    PL031,
+    IP_SERVER,
+    NETWORK_TIME,
+    NETWORK_SERVER,
+];
+
 /// The programs of the boot test's runs with the name service (C23).
 pub const NAMES_TEST: &[Program] = &[ROOT_SERVER, TEST_ENTRY, NAME_SERVICE];
 
@@ -906,6 +933,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(AUTHZ_TEST_MEMORY)
         .chain(POWER_KEY_TEST)
         .chain(FULL_TEST)
+        .chain(FULL_SCREEN_TEST)
         .chain(RPC_TEST)
         .chain(NTS_TEST)
         .chain(NTS_KEPT_TEST)
@@ -1505,6 +1533,10 @@ mod tests {
                 &[SEED_HOOK, TIME_HOOK, TEST_FLOWS, TEST_SERVERS],
             ),
             (FULL_TEST, &[SEED_HOOK, TIME_HOOK, TEST_FLOWS, TEST_SERVERS]),
+            (
+                FULL_SCREEN_TEST,
+                &[SEED_HOOK, TIME_HOOK, TEST_FLOWS, TEST_SERVERS],
+            ),
             (RPC_TEST, &[SEED_HOOK, TIME_HOOK, TEST_FLOWS, TEST_IDENTITY]),
             (NET_TEST, &[SEED_HOOK, TEST_FLOWS]),
             (ENTROPY_TEST, &[SEED_HOOK]),
@@ -1602,6 +1634,7 @@ mod tests {
         for p in PRODUCTION {
             let is = |list: &[Program]| list.iter().any(|q| q.package == p.package);
             assert!(is(POWER_KEY_TEST) && is(FULL_TEST), "{}", p.package);
+            assert!(is(FULL_SCREEN_TEST), "{}", p.package);
             // These have the user network, and so no `network-time`.
             let asks = p.package == NETWORK_TIME.package;
             assert_eq!(is(SERVERS_TEST), !asks, "{}", p.package);

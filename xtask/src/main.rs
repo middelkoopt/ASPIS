@@ -163,6 +163,7 @@ mod idl;
 mod image;
 mod keys;
 mod ksyms;
+mod letters;
 mod library;
 mod lines;
 mod link_peer;
