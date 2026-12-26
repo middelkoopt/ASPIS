@@ -23,7 +23,7 @@ use boot_manifest::table::{
 use boot_manifest::test_entries::{COUNTER_ID, FORGED, PDP, PROGRAM, STORE_ID, Table};
 use boot_manifest::{
     Programs, entries, record, record_but, test_devices, test_display, test_input, test_pdp,
-    test_rpc,
+    test_rpc, test_screen,
 };
 use idl_rt::view::Seq;
 
@@ -136,6 +136,11 @@ fn who_holds_secrets_is_never_debugged() {
         if *program == entries::devices::VIRTIO_INPUT {
             // The boot test's two alone, until production serves what it calls.
             assert_eq!(count, 2);
+            continue;
+        }
+        if *program == entries::display_svg::DISPLAY_SVG {
+            // The boot test's alone, until there is a window manager.
+            assert_eq!(count, 1);
             continue;
         }
         assert!(count > 1, "{program} is in no table");
@@ -333,6 +338,8 @@ fn the_boot_tests_tables_pass() {
         test_display::PICTURE,
         entries::devices::VIRTIO_INPUT,
         test_input::PROGRAM,
+        entries::display_svg::DISPLAY_SVG,
+        test_screen::PROGRAM,
         PDP,
         "test-tree",
         "ip-server",
@@ -481,6 +488,13 @@ fn each_entry_has_a_behavior() {
     let input = programs_dir().join("test-input/src/main.rs");
     let input = std::fs::read_to_string(input).expect("read");
     let inputs = [(Table::Input, "order"), (Table::InputShow, "show")];
+    // So is the stand-in for the window manager.
+    let screen = programs_dir().join("test-screen/src/main.rs");
+    let screen = std::fs::read_to_string(screen).expect("read");
+    assert!(screen.contains("\"draw\" =>"));
+    let m = Table::Screen.manifest();
+    let e = find(&m, test_screen::PROGRAM);
+    assert_eq!(env::get(&e.environment, "does"), Some(&b"draw"[..]));
     for (table, want) in inputs {
         let m = table.manifest();
         let e = find(&m, test_input::PROGRAM);
@@ -488,7 +502,7 @@ fn each_entry_has_a_behavior() {
         assert_eq!(does, Some(want.as_bytes()));
         assert!(input.contains(&format!("Some(\"{want}\")")), "{want}");
     }
-    let is_other = |t: &Table| inputs.iter().any(|(i, _)| i == t);
+    let is_other = |t: &Table| *t == Table::Screen || inputs.iter().any(|(i, _)| i == t);
     let tables = Table::ALL
         .into_iter()
         .filter(|t| !is_other(t) && others.iter().all(|(o, _)| o != t));
@@ -1309,6 +1323,7 @@ fn a_display_client_needs_a_driver_with_a_share_for_it() {
         Table::DisplayBusy,
         Table::DisplayTree,
         Table::DisplaySpeed,
+        Table::Screen,
     ] {
         assert!(!draws_too_slowly(&manifest(t.entries())), "{}", t.name());
     }
@@ -1316,6 +1331,56 @@ fn a_display_client_needs_a_driver_with_a_share_for_it() {
     let client = test_display::none().into_iter().map(|(_, e)| e);
     let with = entries::production().into_iter().chain(client);
     assert!(draws_too_slowly(&manifest(with.collect())));
+}
+
+/// Display SVG looks for what its row gives by the row's names, has the share
+/// that its three threads take, and stops within the time that they need. One
+/// entry alone may read the kernel's log, and nobody may debug it.
+#[test]
+fn display_svgs_row() {
+    let m = Table::Screen.manifest();
+    let e = find(&m, "display-svg");
+    let src = programs_dir().join("display-svg/src");
+    let keys = std::fs::read_to_string(src.join("keys.rs")).expect("read");
+    let routes = e.routes.iter().map(|r| r.name.to_string());
+    let grants = e.grants.iter().map(|g| g.name.to_string());
+    // The log is `aspis-driver`'s to find.
+    for name in routes.chain(grants).filter(|name| name != "log") {
+        assert!(keys.contains(&format!("p.named(\"{name}\")")), "{name}");
+    }
+    assert!(keys.contains("p.text(\"level\")"));
+    let reads = |e: &types::Entry<'_>| e.routes.iter().any(|r| r.resource == Resource::LogRead);
+    assert!(reads(&e) && e.never_debug);
+
+    let shares: Vec<_> = e.jobs.shares.iter().collect();
+    let [share] = &shares[..] else {
+        panic!("{shares:?}");
+    };
+    // 5% for the keys, 35% to draw and 1% for the log's waker.
+    assert_eq!(
+        (share.core, share.budget_us, share.period_us),
+        (3, 8_200, 20_000)
+    );
+    assert_eq!((e.critical, e.on_late), (false, types::OnLate::GoOn));
+    assert_eq!(e.stops, StopPhase::Server);
+    // Its clients stop before it, and its driver as late as it: a frame on its
+    // way still gets there.
+    assert_eq!(find(&m, "test-screen").stops, StopPhase::Workload);
+    assert_eq!(find(&m, "bootfb").stops, StopPhase::Server);
+    // Both are left out together (ADR 0073, rule 39).
+    let cores = |name| find(&m, name).fewest_cores;
+    assert_eq!(
+        (cores("display-svg"), cores("test-screen"), cores("bootfb")),
+        (4, 4, 1)
+    );
+    // No production image has it before the window manager.
+    let production = manifest(entries::production());
+    assert!(
+        production
+            .entries
+            .iter()
+            .all(|e| &*e.name != "display-svg" && !reads(&e))
+    );
 }
 
 /// The threads that a display client makes itself get what its row leaves

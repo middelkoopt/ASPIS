@@ -1727,6 +1727,7 @@ dependencies = [
  "aspis-authz-sessions",
  "aspis-boot",
  "aspis-devices",
+ "aspis-display-svg",
  "aspis-driver",
  "aspis-elf",
  "aspis-interfaces",

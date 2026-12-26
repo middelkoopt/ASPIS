@@ -109,7 +109,7 @@ pub fn caught(clients: Vec<(&'static str, Entry)>) -> Vec<Entry> {
 }
 
 /// A whole screen takes the copier 1.5 to 5 ms, and the main thread 2 ms.
-const QUICK: Parts = Parts {
+pub const QUICK: Parts = Parts {
     main: 1_000,
     copier: 2_000,
     period: 10_000,

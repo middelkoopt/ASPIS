@@ -81,6 +81,8 @@
 //! - [`Table::Input`]: the drivers of a keyboard and of a tablet, with a test's
 //!   server in Display SVG's place (`crate::test_input`; C86).
 //!   [`Table::InputShow`] shows a person which keys arrive.
+//! - [`Table::Screen`]: Display SVG with a stand-in for the window manager and
+//!   its clients (`crate::test_screen`; C45a).
 //! - [`Table::Net`]: the IP server and its clients (`crate::test_net`).
 //! - [`Table::Nts`]: a node whose date comes from time servers alone, and
 //!   [`Table::NtsKept`], one with a hardware clock and a disk too
@@ -118,7 +120,7 @@ use crate::table::{
 };
 use crate::{
     test_authz, test_devices, test_display, test_input, test_keys, test_names, test_net, test_nts,
-    test_pdp, test_rpc, test_store, test_time,
+    test_pdp, test_rpc, test_screen, test_store, test_time,
 };
 
 /// The program's name in the image.
@@ -205,6 +207,7 @@ pub enum Table {
     InputShow,
     Authz,
     AuthzMemory,
+    Screen,
 }
 
 /// The phases of a shutdown of 14 s: 3 s for the servers, 2 s for the
@@ -214,7 +217,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 63] = [
+    pub const ALL: [Table; 64] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -278,6 +281,7 @@ impl Table {
         Table::InputShow,
         Table::Authz,
         Table::AuthzMemory,
+        Table::Screen,
     ];
 
     pub fn name(self) -> &'static str {
@@ -345,12 +349,13 @@ impl Table {
             Table::InputShow => "input-show",
             Table::Authz => "authz",
             Table::AuthzMemory => "authz-memory",
+            Table::Screen => "screen",
         }
     }
 
     /// Every entry of it that `programs/test-entry`, `programs/test-device`,
-    /// `programs/test-display`, `programs/test-picture` or `programs/test-input`
-    /// is, by its name. The other entries are
+    /// `programs/test-display`, `programs/test-picture`, `programs/test-input`
+    /// or `programs/test-screen` is, by its name. The other entries are
     /// production's, or the policy decision point.
     pub fn whole(self) -> Vec<(&'static str, Entry)> {
         match self {
@@ -412,6 +417,7 @@ impl Table {
             Table::Input => test_input::server(),
             Table::InputShow => test_input::shows(),
             Table::Authz | Table::AuthzMemory => test_authz::clients(),
+            Table::Screen => test_screen::stand_in(),
         }
     }
 
@@ -539,6 +545,7 @@ impl Table {
             Table::InputShow => test_input::show(),
             Table::Authz => test_authz::table(self.whole()),
             Table::AuthzMemory => test_authz::with_memory(self.whole()),
+            Table::Screen => test_screen::table(),
             _ => self.whole().into_iter().map(|(_, e)| e).collect(),
         }
     }
@@ -605,7 +612,8 @@ impl Table {
             | Table::Input
             | Table::InputShow
             | Table::Authz
-            | Table::AuthzMemory => PHASES_MS,
+            | Table::AuthzMemory
+            | Table::Screen => PHASES_MS,
             Table::Power => servers(4_500),
             Table::Hang => servers(LONG_FAULTY_MS + 3_000),
             Table::Press | Table::KeyTwice => servers(DEAF_MS),

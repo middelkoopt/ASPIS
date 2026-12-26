@@ -34,6 +34,7 @@ pub const PACKAGES: &[&str] = &[
     "crates/seal",
     "crates/storage",
     "crates/unlock",
+    "programs/display-svg",
     "programs/entropy-service",
     "programs/key-service",
     "programs/network-server",
@@ -48,6 +49,7 @@ pub const FILES: &[&str] = &["crates/driver/src/input.rs"];
 
 /// The executables among them that a table of the boot manifest has.
 pub const PROGRAMS: &[&str] = &[
+    "display-svg",
     "entropy-service",
     "key-service",
     "network-server",

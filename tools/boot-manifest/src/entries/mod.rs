@@ -8,6 +8,7 @@
 pub mod authz;
 pub mod bootfb;
 pub mod devices;
+pub mod display_svg;
 pub mod entropy;
 pub mod keys;
 pub mod memory;

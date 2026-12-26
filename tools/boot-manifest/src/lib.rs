@@ -28,6 +28,7 @@ pub mod test_net;
 pub mod test_nts;
 pub mod test_pdp;
 pub mod test_rpc;
+pub mod test_screen;
 pub mod test_store;
 pub mod test_time;
 
