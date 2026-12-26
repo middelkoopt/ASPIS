@@ -856,6 +856,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-node-manager-program"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-call",
+ "aspis-driver",
+ "aspis-enforce",
+ "aspis-interfaces",
+ "aspis-node-manager",
+ "aspis-object-id",
+ "aspis-random",
+ "aspis-rt",
+ "aspis-session",
+ "aspis-token",
+ "idl-rt",
+]
+
+[[package]]
 name = "aspis-nts"
 version = "1.0.0-beta.1"
 dependencies = [

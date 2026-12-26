@@ -119,6 +119,7 @@ members = [
     "programs/key-service",
     "programs/authz-server",
     "programs/name-service",
+    "programs/node-manager",
     "programs/test-root",
     "programs/test-child",
     "programs/test-call",
