@@ -318,6 +318,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-display-svg-program"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-call",
+ "aspis-crypto",
+ "aspis-display-svg",
+ "aspis-driver",
+ "aspis-input",
+ "aspis-interfaces",
+ "aspis-log",
+ "aspis-raster",
+ "aspis-rt",
+ "aspis-session",
+ "aspis-svg",
+ "glyph-atlas",
+ "idl-rt",
+ "klog",
+ "zeroize",
+]
+
+[[package]]
 name = "aspis-dm"
 version = "1.0.0-beta.1"
 dependencies = [
