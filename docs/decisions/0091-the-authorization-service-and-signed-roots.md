@@ -208,7 +208,7 @@ Options weighed:
 - **Left to others:**
   - **C30b:** roots on other nodes, by streams, with a heartbeat; a replica on the disk; sets of several callers under one root, if measuring shows a need. The three interfaces are `[local]` until then.
   - **C35:** the ceremony's program, which calls `found`, `replace_key`, `set_crl` and `settle`. Its library founds the realm in the boot tests already. After a restore the program has to show a person the old tree before it makes a new key.
-  - **C32's program with the real service.** Its boot tests have a stand-in, `programs/test-tree`. On one core the shares of both programs with their servers don't fit together, so that table has to name the fewest cores that it needs, or give less.
+  - **A production entry for both programs.** The policy decision point (C32) reads its tree from this service in the boot tests `chain` ([0036](0036-qemu-configuration-and-test-builds.md), rule 5). On one core or two the shares of both programs with their servers don't fit together, so that table says that the decision point needs three. A first login needs four ([inside a node, section 5](../design/node-components.md#5-the-cores)).
   - **C36 and C51:** the first real writers, and the catalog's keys.
   - **A review of the fuzz target's coverage,** and its campaign ([0068](0068-the-fuzzing-and-differential-testing-gate.md)), for `authz-state`.
   - **Measurements on hardware** (MH): every time above is QEMU's.
