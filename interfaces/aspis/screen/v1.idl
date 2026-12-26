@@ -92,10 +92,29 @@ edition 2026;
 //!
 //! **Reserved keys** come here as events, and to no surface. These are the
 //! function keys but F12, whatever is held beside them, and what `reserve`
-//! adds. A pointer event
-//! has no fixed order against keys ([aspis.surface/1]). A reserved key that is
-//! held when the attention key is pressed is told up. While the screen is
-//! locked, reserved keys are dropped as all others are.
+//! adds. A reserved key that is held when the attention key is pressed is told
+//! up. While the screen is locked, reserved keys are dropped as all others are.
+//!
+//! **One order of all keys.** Reserved keys come here, and the others in the
+//! stream of the surface that has the focus. So each reserved key says which
+//! surface that was, and the last position that was given in its stream by then.
+//! The window manager handles that surface's events up to there, then the
+//! reserved key, and then the later ones. For that:
+//!
+//! - **It pulls its surfaces' streams first and this one after them,** each time.
+//!   What was typed behind a reserved key waits behind it, so whoever has seen
+//!   the first finds the second with the next pull. Pulled the other way round,
+//!   the two have no order.
+//! - If the position is past what it has of that surface, it pulls that surface
+//!   once more before it handles the key.
+//! - A `lost` entry, a stream that has ended and a surface that is gone count as
+//!   up to there. It never waits for a position that doesn't come: what was at
+//!   it may have been wiped, or be newer by now.
+//!
+//! A letter behind a reserved key may still come from the surface that had the
+//! focus before the window manager acted on the key. Its position says that it
+//! is a later one. **A pointer event has no fixed order against keys**
+//! ([aspis.surface/1]), and neither has `clicked`.
 //!
 //! **Clicks** go to the surface under the pointer, whose holder may be a program.
 //! So that a window can get the focus by a click, the window manager is told
@@ -107,9 +126,9 @@ edition 2026;
 //! keys that come past `max_events` are lost, and the stream says so with one
 //! `lost` entry. `attention`, `screen`, and for each surface `ended` and
 //! `overrun`, are never lost. Of `clicked` only the newest is kept, and none
-//! once the screen has gone dark or the window has ended. A surface that ended by itself keeps its place
-//! until the window manager has read `ended`, or has closed it. The window
-//! manager isn't told of an end that it asked for.
+//! once the screen has gone dark or the window has ended. A surface that ended by
+//! itself keeps its place until the window manager has read `ended`, or has
+//! closed it. The window manager isn't told of an end that it asked for.
 //!
 //! Step D1 of C45a writes this draft. It is published once Display SVG serves
 //! it to the real window manager.
@@ -255,6 +274,12 @@ interface screen {
         [sensitive] key: chord,
         /// It went down, or is still down.
         [sensitive] down: bool,
+        /// The surface that had the keys when this one came. None if none had
+        /// them.
+        surface: u64?,
+        /// The last position that was given in that surface's stream by then: all
+        /// up to it was typed before this key. 0 if no surface had the keys.
+        after: u64,
     }
 
     /// Why a surface ended that the window manager didn't close.

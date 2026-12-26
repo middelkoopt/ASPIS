@@ -384,6 +384,8 @@ fn reserved(k: &Waiting<'_>) -> ReservedKey<'static> {
             usage: k.usage(),
         },
         down: k.action() != Action::Up,
+        surface: k.behind().surface,
+        after: k.behind().after,
         unknown_: u(),
     }
 }

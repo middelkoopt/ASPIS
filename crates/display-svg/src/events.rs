@@ -70,6 +70,18 @@ struct Slot {
     modifiers: u8,
     long: u8,
     text: [u8; KEY_TEXT],
+    /// For a key of the window manager's.
+    behind: Behind,
+}
+
+/// Where the other keys were when one of the window manager's came
+/// (`aspis.screen/1`, `reserved_key`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Behind {
+    /// The surface that had them.
+    pub(crate) surface: Option<u64>,
+    /// The last position in its queue.
+    pub(crate) after: u64,
 }
 
 /// A place's `action` that isn't a key's.
@@ -84,6 +96,10 @@ impl Slot {
         modifiers: 0,
         long: 0,
         text: [0; KEY_TEXT],
+        behind: Behind {
+            surface: None,
+            after: 0,
+        },
     };
 
     fn wipe(&mut self) {
@@ -94,6 +110,7 @@ impl Slot {
         self.modifiers.zeroize();
         self.long.zeroize();
         self.text.zeroize();
+        self.behind = Behind::default();
     }
 
     /// Only for a place that was wiped.
@@ -135,6 +152,10 @@ impl Waiting<'_> {
 
     pub(crate) fn modifiers(&self) -> u8 {
         self.0.modifiers
+    }
+
+    pub(crate) fn behind(&self) -> Behind {
+        self.0.behind
     }
 
     pub(crate) fn text(&self) -> &str {
@@ -236,6 +257,11 @@ impl<const M: usize> Queue<M> {
     /// Adds a key. False if it was lost: then the reader knows of no key that
     /// is down.
     pub(crate) fn key(&mut self, key: &Key) -> bool {
+        self.key_behind(key, Behind::default())
+    }
+
+    /// The same for one of the window manager's.
+    pub(crate) fn key_behind(&mut self, key: &Key, behind: Behind) -> bool {
         // At most one repeat waits, so a slow reader gets no backlog.
         let older = match key.action {
             Action::Repeat => self.slots.iter().position(Slot::is_repeat),
@@ -247,6 +273,7 @@ impl<const M: usize> Queue<M> {
         if let Some(s) = self.slots.get_mut(at) {
             s.position = position;
             s.put(key);
+            s.behind = behind;
         }
         true
     }

@@ -80,7 +80,8 @@ edition 2026;
 //! gap is good for nothing.
 //!
 //! **Order.** Keys come in the order in which they were typed, and so does the
-//! focus among them. A pointer event waits until the server knows which
+//! focus among them. The system's own keys come to the window manager alone, on
+//! a stream of its own ([aspis.screen/1]), and leave no gap here. A pointer event waits until the server knows which
 //! element it hit, so **it has no fixed order against keys.** It goes to the
 //! surface under the pointer, whatever has the focus. A button may come up
 //! somewhere else than it went down, and then its up goes there. Clicks that

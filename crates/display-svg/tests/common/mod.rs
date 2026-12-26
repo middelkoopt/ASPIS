@@ -288,6 +288,28 @@ impl World {
         std::mem::take(&mut self.heard)
     }
 
+    /// Which surface had the keys at each reserved key that waits, and the last
+    /// position in its stream by then.
+    pub fn before(&mut self) -> Vec<(Option<u64>, u64)> {
+        let mut buf = [0; 2_000];
+        let mut out = BatchWriter::with_credit(&mut buf, u32::MAX).unwrap();
+        let (cookie, after) = (self.screen.cookie, self.screen.after);
+        assert_eq!(self.desk.pull(cookie, after, &mut out), Pulled::Batch);
+        let long = out.finish().unwrap();
+        let mut all = vec![];
+        for entry in StreamBatch::decode(&buf[..long]).unwrap().iter() {
+            let StreamEntry::Item { item, .. } = entry else {
+                continue;
+            };
+            let mut cx = DecodeCx::new(0, Reading::Strict, 0);
+            let e = decode_all(item, &mut cx, screens::Event::decode).unwrap();
+            if let screens::Happening::ReservedKey(r) = e.what {
+                all.push((r.surface, r.after));
+            }
+        }
+        all
+    }
+
     pub fn reads(&mut self, surface: u64) -> Reader {
         Reader::open(&mut self.desk, Whose::Surface(surface), None).unwrap()
     }

@@ -235,6 +235,38 @@ fn reserved_keys_go_to_the_window_manager_alone() {
     assert_eq!(s.w.heard(), [Reserved(F1, 0, true)]);
 }
 
+/// Each says how far the surface was that had the keys, so that the window
+/// manager can put both streams into one order.
+#[test]
+fn a_reserved_key_says_what_was_typed_before_it() {
+    let mut s = Scene::open();
+    s.read();
+    s.w.heard();
+    s.w.types("a");
+    s.w.down(F1, "");
+    s.w.types("b");
+    s.w.up(F1);
+    let before = s.w.before();
+    let read = s.at_a.pull(&mut s.w.desk, u32::MAX);
+    let at = |told: &Told| read.iter().find(|(_, t)| t == told).unwrap().0;
+    let first = at(&Up('a'.into(), 0));
+    let last = at(&Up('b'.into(), 0));
+    assert_eq!(before, [(Some(s.a), first), (Some(s.a), last)]);
+    assert_eq!(last, first + 2, "no gap where F1 was");
+    // The other window has the keys, and nothing was typed there.
+    s.w.heard();
+    s.focus(Some(s.b)).unwrap();
+    s.w.down(F1, "");
+    let focus = s.at_b.pull(&mut s.w.desk, u32::MAX);
+    assert_eq!(s.w.before(), [(Some(s.b), focus.last().unwrap().0)]);
+    // Nobody has them.
+    s.w.up(F1);
+    s.w.heard();
+    s.focus(None).unwrap();
+    s.w.down(F1, "");
+    assert_eq!(s.w.before(), [(None, 0)]);
+}
+
 /// The one table of the system's keys: none of them ever reaches a surface,
 /// whatever is held beside it, whoever has the focus, and also if the window
 /// manager never named one.

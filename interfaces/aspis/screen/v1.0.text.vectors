@@ -428,17 +428,42 @@ err@r-attention	{ "press":"0"}
 err@r-attention	{"press":0}
 err@r-attention	{ "press":"1"}
 err@r-attention	{"press":1}
-ok@t-reserved-key	{"key":null,"down":null}
-ok@t-reserved-key	{"key":null,"down":null,"@3":"AQI"}
-err@t-reserved-key	{ "key":null,"down":null}
-err@t-reserved-key	{"key":Null,"down":null}
-err@t-reserved-key	{"key":"x","down":null}
-err@t-reserved-key	{"down":null,"key":null}
-ok@r-reserved-key	{"key":null,"down":null}
-err@r-reserved-key	{ "key":null,"down":null}
-err@r-reserved-key	{"key":Null,"down":null}
-err@r-reserved-key	{"key":"x","down":null}
-err@r-reserved-key	{"down":null,"key":null}
+ok@t-reserved-key	{"key":null,"down":null,"after":"0"}
+ok@t-reserved-key	{"key":null,"down":null,"surface":"1","after":"1"}
+ok@t-reserved-key	{"key":null,"down":null,"surface":"0","after":"0"}
+ok@t-reserved-key	{"key":null,"down":null,"surface":"18446744073709551615","after":"0"}
+ok@t-reserved-key	{"key":null,"down":null,"surface":"1","after":"0"}
+ok@t-reserved-key	{"key":null,"down":null,"after":"18446744073709551615"}
+ok@t-reserved-key	{"key":null,"down":null,"after":"1"}
+ok@t-reserved-key	{"key":null,"down":null,"after":"0","@5":"AQI"}
+ok@t-reserved-key	{"key":null,"down":null,"surface":"1","after":"1","@5":"AQI"}
+err@t-reserved-key	{ "key":null,"down":null,"after":"0"}
+err@t-reserved-key	{"key":Null,"down":null,"after":"0"}
+err@t-reserved-key	{"key":null,"down":null,"after":0}
+err@t-reserved-key	{"key":"x","down":null,"after":"0"}
+err@t-reserved-key	{"down":null,"key":null,"after":"0"}
+err@t-reserved-key	{ "key":null,"down":null,"surface":"1","after":"1"}
+err@t-reserved-key	{"key":Null,"down":null,"surface":"1","after":"1"}
+err@t-reserved-key	{"key":null,"down":null,"surface":1,"after":"1"}
+err@t-reserved-key	{"key":"x","down":null,"surface":"1","after":"1"}
+err@t-reserved-key	{"down":null,"key":null,"surface":"1","after":"1"}
+ok@r-reserved-key	{"key":null,"down":null,"after":"0"}
+ok@r-reserved-key	{"key":null,"down":null,"surface":"1","after":"1"}
+ok@r-reserved-key	{"key":null,"down":null,"surface":"0","after":"0"}
+ok@r-reserved-key	{"key":null,"down":null,"surface":"18446744073709551615","after":"0"}
+ok@r-reserved-key	{"key":null,"down":null,"surface":"1","after":"0"}
+ok@r-reserved-key	{"key":null,"down":null,"after":"18446744073709551615"}
+ok@r-reserved-key	{"key":null,"down":null,"after":"1"}
+err@r-reserved-key	{ "key":null,"down":null,"after":"0"}
+err@r-reserved-key	{"key":Null,"down":null,"after":"0"}
+err@r-reserved-key	{"key":null,"down":null,"after":0}
+err@r-reserved-key	{"key":"x","down":null,"after":"0"}
+err@r-reserved-key	{"down":null,"key":null,"after":"0"}
+err@r-reserved-key	{ "key":null,"down":null,"surface":"1","after":"1"}
+err@r-reserved-key	{"key":Null,"down":null,"surface":"1","after":"1"}
+err@r-reserved-key	{"key":null,"down":null,"surface":1,"after":"1"}
+err@r-reserved-key	{"key":"x","down":null,"surface":"1","after":"1"}
+err@r-reserved-key	{"down":null,"key":null,"surface":"1","after":"1"}
 ok@t-end	"released"
 ok@t-end	255
 ok@t-ended	{"surface":"0","reason":"released"}
@@ -533,7 +558,8 @@ err@r-clicked	{ "surface":"1"}
 err@r-clicked	{"surface":1}
 ok@t-happening	{"attention":{"press":"0"}}
 ok@t-happening	{"attention":{"press":"1"}}
-ok@t-happening	{"reserved_key":{"key":null,"down":null}}
+ok@t-happening	{"reserved_key":{"key":null,"down":null,"after":"0"}}
+ok@t-happening	{"reserved_key":{"key":null,"down":null,"surface":"1","after":"1"}}
 ok@t-happening	{"ended":{"surface":"0","reason":"released"}}
 ok@t-happening	{"ended":{"surface":"1","reason":"released"}}
 ok@t-happening	{"screen":{"width":0,"height":0}}
@@ -549,7 +575,8 @@ err@t-happening	{ "attention":{"press":"1"}}
 err@t-happening	{"attention":{"press":1}}
 ok@r-happening	{"attention":{"press":"0"}}
 ok@r-happening	{"attention":{"press":"1"}}
-ok@r-happening	{"reserved_key":{"key":null,"down":null}}
+ok@r-happening	{"reserved_key":{"key":null,"down":null,"after":"0"}}
+ok@r-happening	{"reserved_key":{"key":null,"down":null,"surface":"1","after":"1"}}
 ok@r-happening	{"ended":{"surface":"0","reason":"released"}}
 ok@r-happening	{"ended":{"surface":"1","reason":"released"}}
 ok@r-happening	{"screen":{"width":0,"height":0}}
@@ -565,7 +592,7 @@ err@r-happening	{ "attention":{"press":"1"}}
 err@r-happening	{"attention":{"press":1}}
 ok@t-event	{"what":{"attention":{"press":"0"}}}
 ok@t-event	{"what":{"clicked":{"surface":"0"}}}
-ok@t-event	{"what":{"reserved_key":{"key":null,"down":null}}}
+ok@t-event	{"what":{"reserved_key":{"key":null,"down":null,"after":"0"}}}
 ok@t-event	{"what":{"ended":{"surface":"0","reason":"released"}}}
 ok@t-event	{"what":{"screen":{"width":0,"height":0}}}
 ok@t-event	{"what":{"overrun":{"surface":"0","frames":"0"}}}
@@ -578,7 +605,7 @@ err@t-event	{ "what":{"clicked":{"surface":"0"}}}
 err@t-event	{"what":{"clicked":{"surface":0}}}
 ok@r-event	{"what":{"attention":{"press":"0"}}}
 ok@r-event	{"what":{"clicked":{"surface":"0"}}}
-ok@r-event	{"what":{"reserved_key":{"key":null,"down":null}}}
+ok@r-event	{"what":{"reserved_key":{"key":null,"down":null,"after":"0"}}}
 ok@r-event	{"what":{"ended":{"surface":"0","reason":"released"}}}
 ok@r-event	{"what":{"screen":{"width":0,"height":0}}}
 ok@r-event	{"what":{"overrun":{"surface":"0","frames":"0"}}}

@@ -18,7 +18,7 @@ use super::{Desk, Live, reading::screen};
 use crate::{
     desk::Mode,
     document::{Fixed, PIXEL},
-    events::Pointer,
+    events::{Behind, Pointer},
     key::{Action, Key, Told},
     kind::Kind,
     limits::POINTS,
@@ -98,13 +98,24 @@ impl<G: Copy + Eq> Desk<G> {
         self.target().map_or(Told::Nobody, Told::Surface)
     }
 
+    /// What was typed before a key of the window manager's that comes now.
+    fn behind(&self) -> Behind {
+        let surface = self.target();
+        let live = surface.and_then(|s| self.get(s));
+        Behind {
+            surface,
+            after: live.map_or(0, |l| l.events.last()),
+        }
+    }
+
     pub(super) fn give(&mut self, key: &Key, to: Told) {
         let kept = match to {
             Told::Nobody => return,
             Told::Manager => {
                 // It isn't told what the key types, so nobody keeps that.
+                let behind = self.behind();
                 let kept = match Key::new(key.usage, key.action, key.modifiers, "") {
-                    Some(plain) => self.events.key(&plain),
+                    Some(plain) => self.events.key_behind(&plain, behind),
                     None => true,
                 };
                 self.ring_manager();

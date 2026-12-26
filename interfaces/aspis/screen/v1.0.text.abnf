@@ -294,18 +294,38 @@ r-attention--press---value---digits = json-uint
 t-reserved-key = "{" t-reserved-key--key t-reserved-key---a1 "}"
 t-reserved-key--key = %x22 %s"key" %x22 ":" json-null
 t-reserved-key--down = %x22 %s"down" %x22 ":" json-null
+t-reserved-key--surface = %x22 %s"surface" %x22 ":" t-reserved-key--surface---value
+t-reserved-key--surface---value = %x22 t-reserved-key--surface---value---digits %x22
+t-reserved-key--surface---value---digits = json-uint
+    ; constraint: at most 18446744073709551615
+t-reserved-key--after = %x22 %s"after" %x22 ":" t-reserved-key--after---value
+t-reserved-key--after---value = %x22 t-reserved-key--after---value---digits %x22
+t-reserved-key--after---value---digits = json-uint
+    ; constraint: at most 18446744073709551615
 t-reserved-key---unknown = %x22 "@" t-reserved-key---unknown-tag %x22 ":" json-bytes
 t-reserved-key---unknown-tag = json-uint
-    ; constraint: in 3..65535
+    ; constraint: in 5..65535
 t-reserved-key---unknowns = t-reserved-key---unknown *( "," t-reserved-key---unknown )
 t-reserved-key---a1 = "," t-reserved-key--down t-reserved-key---a2
-t-reserved-key---a2 = *1( "," t-reserved-key---unknowns )
+t-reserved-key---a2 = [ "," t-reserved-key--surface ] t-reserved-key---a3
+t-reserved-key---a3 = "," t-reserved-key--after t-reserved-key---a4
+t-reserved-key---a4 = *1( "," t-reserved-key---unknowns )
     ; constraint: ascending t-reserved-key---unknown-tag
 
 ; reserved_key, strict
-r-reserved-key = "{" r-reserved-key--key "," r-reserved-key--down "}"
+r-reserved-key = "{" r-reserved-key--key r-reserved-key---a1 "}"
 r-reserved-key--key = %x22 %s"key" %x22 ":" json-null
 r-reserved-key--down = %x22 %s"down" %x22 ":" json-null
+r-reserved-key--surface = %x22 %s"surface" %x22 ":" r-reserved-key--surface---value
+r-reserved-key--surface---value = %x22 r-reserved-key--surface---value---digits %x22
+r-reserved-key--surface---value---digits = json-uint
+    ; constraint: at most 18446744073709551615
+r-reserved-key--after = %x22 %s"after" %x22 ":" r-reserved-key--after---value
+r-reserved-key--after---value = %x22 r-reserved-key--after---value---digits %x22
+r-reserved-key--after---value---digits = json-uint
+    ; constraint: at most 18446744073709551615
+r-reserved-key---a1 = "," r-reserved-key--down r-reserved-key---a2
+r-reserved-key---a2 = [ "," r-reserved-key--surface ] "," r-reserved-key--after
 
 ; end
 t-end---number = json-uint

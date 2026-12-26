@@ -247,17 +247,23 @@ t-attention---opt = t-attention---unknown
 r-attention = u64 %x00.00.00.00
 
 ; reserved_key
-t-reserved-key = t-chord bool t-reserved-key---tail
+t-reserved-key = t-chord bool u64 t-reserved-key---tail
+t-reserved-key--surface = %x00.03 %x00.00.00.08 u64
 t-reserved-key---unknown = t-reserved-key---unknown-tag octets
-t-reserved-key---unknown-tag = %x00 %x03-FF / %x01-FF OCTET
-    ; constraint: at least 3
+t-reserved-key---unknown-tag = %x00 %x05-FF / %x01-FF OCTET
+    ; constraint: at least 5
 t-reserved-key---tail = tail-count *t-reserved-key---opt
     ; constraint: ascending tags
     ; constraint: exactly tail-count t-reserved-key---opt elements
-t-reserved-key---opt = t-reserved-key---unknown
+t-reserved-key---opt = t-reserved-key--surface / t-reserved-key---unknown
 
 ; reserved_key, strict
-r-reserved-key = t-chord bool %x00.00.00.00
+r-reserved-key = t-chord bool u64 r-reserved-key---tail
+r-reserved-key--surface = %x00.03 %x00.00.00.08 u64
+r-reserved-key---tail = tail-count *1r-reserved-key---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count r-reserved-key---opt elements
+r-reserved-key---opt = r-reserved-key--surface
 
 ; end
 t-end = u8
