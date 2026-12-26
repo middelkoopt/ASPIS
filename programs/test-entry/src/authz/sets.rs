@@ -31,6 +31,9 @@ use crate::{randomness::again, sleep_ms};
 pub enum Change {
     /// A record where there is none.
     Put(Path, Vec<u8>),
+    /// A record in the place of the one with this hash.
+    #[cfg(feature = "chain")]
+    Replace(Path, Vec<u8>, [u8; 32]),
     /// The end of the record with this hash.
     Delete(Path, [u8; 32]),
     /// A branch, by its first octets.
@@ -41,11 +44,31 @@ impl Change {
     /// Where it is among the others.
     fn place(&self) -> Vec<u8> {
         let mut octets = match self {
-            Self::Put(path, _) | Self::Delete(path, _) => path.octets().to_vec(),
             Self::Revoke(prefix) => prefix.clone(),
+            at_a_path => at_a_path.path().to_vec(),
         };
         octets.resize(Path::LEN, 0);
         octets
+    }
+
+    /// Its path. A branch has none.
+    fn path(&self) -> [u8; Path::LEN] {
+        match self {
+            Self::Put(path, _) | Self::Delete(path, _) => path.octets(),
+            #[cfg(feature = "chain")]
+            Self::Replace(path, ..) => path.octets(),
+            Self::Revoke(_) => [0; Path::LEN],
+        }
+    }
+
+    /// The record that it brings.
+    fn record(&self) -> &[u8] {
+        match self {
+            Self::Put(_, record) => record,
+            #[cfg(feature = "chain")]
+            Self::Replace(_, record, _) => record,
+            Self::Delete(..) | Self::Revoke(_) => &[],
+        }
     }
 
     pub fn as_type<'a>(path: &'a [u8; Path::LEN], length: usize) -> types::Change<'a> {
@@ -74,18 +97,18 @@ pub fn with_changes<T>(
     then: impl FnOnce(&[types::Change<'_>], &[u8]) -> T,
 ) -> T {
     changes.sort_by_key(Change::place);
-    let paths: Vec<_> = changes
-        .iter()
-        .map(|c| match c {
-            Change::Put(path, _) | Change::Delete(path, _) => path.octets(),
-            Change::Revoke(_) => [0; Path::LEN],
-        })
-        .collect();
+    let paths: Vec<_> = changes.iter().map(Change::path).collect();
     let asked: Vec<_> = changes
         .iter()
         .zip(&paths)
         .map(|(c, path)| match c {
             Change::Put(_, record) => Change::as_type(path, record.len()),
+            #[cfg(feature = "chain")]
+            Change::Replace(_, record, was) => types::Change::Put(types::Put {
+                path: Array(Seq::Slice(path)),
+                length: record.len() as u32,
+                was: Some(Array(Seq::Slice(was))),
+            }),
             Change::Delete(_, was) => types::Change::Delete(types::Delete {
                 path: Array(Seq::Slice(path)),
                 was: Array(Seq::Slice(was)),
@@ -97,9 +120,7 @@ pub fn with_changes<T>(
         .collect();
     let mut records = Vec::new();
     for c in &changes {
-        if let Change::Put(_, record) = c {
-            records.extend_from_slice(record);
-        }
+        records.extend_from_slice(c.record());
     }
     then(&asked, &records)
 }

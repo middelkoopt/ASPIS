@@ -24,6 +24,7 @@ use aspis_interfaces::aspis::keys::{
     v1::{self as keys, methods as signing},
 };
 use aspis_object_id::Uuid;
+#[cfg(not(feature = "enforce"))]
 use aspis_rt::heap::{Arenas, Heap};
 use aspis_rt::slots::CSlot;
 use aspis_rt::window::{Area, Copier};
@@ -43,11 +44,13 @@ const TRIES: u32 = 80;
 const WITHIN_MS: u64 = 180_000;
 
 /// For what verifies a signature. The entry has one thread, so nobody takes
-/// the second arena.
+/// the second arena. With the feature `enforce` too the program has that one's
+/// heap (`crate::pdp::p_shop`).
+#[cfg(not(feature = "enforce"))]
 #[global_allocator]
 static HEAP: Heap<{ HEAP_KIB << 10 }, 4_096> = Heap::new(Arenas::new());
 /// A copy of a realm's tree and its genesis take more (`crate::authz`).
-const HEAP_KIB: usize = if cfg!(feature = "authz") { 1_536 } else { 512 };
+pub const HEAP_KIB: usize = if cfg!(feature = "authz") { 1_536 } else { 512 };
 
 /// The longest answers: a certificate, and a signature.
 const LONGEST: usize = 8_192;

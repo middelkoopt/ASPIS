@@ -50,7 +50,15 @@ use crate::{Process, limit, server::no_streams};
 
 /// For the tokens, and for what each session rests on.
 #[global_allocator]
-static HEAP: Counted<Heap<{ 1 << 20 }, 4_096>> = Counted::new(Heap::new(Arenas::new()));
+static HEAP: Counted<Heap<{ HEAP_KIB << 10 }, 4_096>> = Counted::new(Heap::new(Arenas::new()));
+#[cfg(not(feature = "chain"))]
+const HEAP_KIB: usize = 1_024;
+/// Whoever founds the realm has the same program, and so the same heap.
+#[cfg(feature = "chain")]
+const HEAP_KIB: usize = {
+    assert!(crate::keys::HEAP_KIB >= 1_024);
+    crate::keys::HEAP_KIB
+};
 
 /// How long the entropy service may take for a word.
 const WORD_MS: u64 = 5_000;
@@ -89,7 +97,7 @@ const LIMITS: Limits = Limits {
 };
 type Tables<'s, U> = Server<'s, Rt, U, 1, 2, 36, 0, 16, 16>;
 
-struct Thing([Entity<'static>; 1]);
+struct Thing(ObjectId, [Entity<'static>; 1]);
 
 impl Resource for Thing {
     fn kind(&self) -> &str {
@@ -97,23 +105,27 @@ impl Resource for Thing {
     }
 
     fn id(&self) -> ObjectId {
-        THING
+        self.0
     }
 
     fn parents(&self) -> &[Entity<'_>] {
-        &self.0
+        &self.1
     }
 }
 
 /// What the manager has: one thing, whose box never changes.
-struct Own;
+#[derive(Clone, Copy)]
+pub struct Own {
+    pub thing: ObjectId,
+    pub near: ObjectId,
+}
 
 impl Things for Own {
     fn show(&mut self, object: &ObjectId, see: &mut dyn FnMut(&dyn Resource)) -> bool {
-        let is_there = *object == THING;
+        let is_there = *object == self.thing;
         if is_there {
-            let (kind, id) = (who::CASE, NEAR);
-            see(&Thing([Entity { kind, id }]));
+            let (kind, id) = (who::CASE, self.near);
+            see(&Thing(self.thing, [Entity { kind, id }]));
         }
         is_there
     }
@@ -124,6 +136,7 @@ impl Things for Own {
 }
 
 struct Desk {
+    thing: ObjectId,
     /// How many sessions went on after another question.
     kept: u16,
 }
@@ -156,7 +169,7 @@ impl shelf::Server for Desk {
 
 impl Objects for Desk {
     fn resolve(&self, object: Option<&[u8; 32]>) -> Option<Object> {
-        let id = object.filter(|id| ObjectId::from_octets(**id) == THING)?;
+        let id = object.filter(|id| ObjectId::from_octets(**id) == self.thing)?;
         Some(Object::Id(*id))
     }
 }
@@ -199,7 +212,7 @@ fn decides<'p>(p: &mut Process<'p, '_>) -> client::Client<'p, Rt> {
 
 /// The count, the date and the words of the check.
 fn clock<'p>(p: &Process<'p, '_>) -> impl Node + use<'p> {
-    let mut service = aspis_random::Service::new(p.caller, p.named("entropy"), DRAW, "p-shop", ());
+    let mut service = aspis_random::Service::new(p.caller, p.named("entropy"), DRAW, p.name, ());
     let random = move || {
         let mut word = [0; 16];
         let by = service.within(WORD_MS);
@@ -223,15 +236,25 @@ struct Most {
 }
 
 pub fn run(p: &mut Process<'_, '_>) -> ! {
+    // It has no identity of its own yet.
+    let own = Own {
+        thing: THING,
+        near: NEAR,
+    };
+    serve(p, who::person(60), own)
+}
+
+/// Serves this thing, as the node `node`.
+pub fn serve(p: &mut Process<'_, '_>, node: ObjectId, own: Own) -> ! {
     let config = Config {
         timing: p.caller.timing,
-        // It has no identity of its own yet, and trusts no other node.
-        node: who::person(60),
+        // It trusts no other node.
+        node,
         trusted: Vec::new(),
         bounds: Bounds::DEFAULT,
     };
     let to_pdp = decides(p);
-    let Some(check) = Enforcer::new(config, clock(p), to_pdp, Own) else {
+    let Some(check) = Enforcer::new(config, clock(p), to_pdp, own) else {
         panic!("no word from the entropy service");
     };
     let long = LongParts {
@@ -268,7 +291,10 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     p.ready();
 
     let ms = |counts: u64| p.caller.timing.nanoseconds(counts) / 1_000_000;
-    let mut desk = Desk { kept: 0 };
+    let mut desk = Desk {
+        thing: own.thing,
+        kept: 0,
+    };
     let mut buf = [0; MAX_INLINE];
     let mut again: Option<Again> = None;
     let mut most = Most::default();

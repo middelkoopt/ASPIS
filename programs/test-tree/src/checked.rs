@@ -54,13 +54,14 @@ pub const FAR: ObjectId = object(112);
 
 /// Whoever has it may be told of what is in the box, however deep, and may
 /// read it.
-fn below() -> String {
+pub fn below() -> String {
     alloc::format!(
         "permit (principal in ?principal, action in \
          [aspis::Action::\"{DISCOVER}\", aspis::Action::\"{READ}\"], resource in ?resource);"
     )
 }
-const DISCOVER: &str = "aspis.catalog/1/discover";
+/// The action by which somebody is told of an object.
+pub const DISCOVER: &str = "aspis.catalog/1/discover";
 
 fn token_key() -> Result<Change, Failed> {
     let signer = Signer::committed(DOMAIN).ok_or(Failed("the keys"))?;

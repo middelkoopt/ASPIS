@@ -1,0 +1,36 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+edition 2026;
+
+//! A test interface, not one of ASPIS: what the boot test's clients have
+//! `programs/test-entry`'s `founder` do, who founds a realm at the real
+//! authorization service and changes it. It lives beside its one user, is never
+//! published, and has no lock.
+
+// Its object ID is an example, as org.example.store's is.
+
+[id(org.example.founder), object_id(0e8a3c1f-5b7d-8e2a-9c4f-6d1b3a5e7c90-0000000000010ca5-01-0006-ca11ca11ca), version(1.0), local]
+interface founder {
+    /// The servers that the founder calls.
+    enum server: u8 {
+        keys = 1,
+        authz = 2,
+    }
+
+    /// The realm's object ID, whether an earlier boot of this disk founded it,
+    /// and its newest epoch.
+    [readonly]
+    @1 realm() -> (id: id, again: bool, epoch: u64);
+
+    /// Makes the change with this number, and returns the epoch that it made,
+    /// once its root is signed. The last change again does nothing, and returns
+    /// the same epoch.
+    [idempotent]
+    @2 change(number: u32) -> (epoch: u64);
+
+    /// Whether the server's run that the founder last called has ended, and
+    /// another one takes calls. While there is none, nobody can tell, and it is
+    /// no. The founder's next call is to the new run.
+    [idempotent]
+    @3 has_ended(which: server) -> (yes: bool);
+}

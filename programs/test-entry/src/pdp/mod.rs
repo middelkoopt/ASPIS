@@ -10,8 +10,13 @@
 //! [`who::may_look`] says. Each wait has a bound.
 //!
 //! With the feature `enforce` there are also a manager that checks tokens and
-//! its client, `p_shop` and `p_buys` (C39a).
+//! its client, `p_shop` and `p_buys` (C39a). With `chain` the same two are there
+//! for a realm of the real authorization service, `c_shop` and `c_buys`.
 
+#[cfg(feature = "chain")]
+pub mod c_buys;
+#[cfg(feature = "chain")]
+pub mod c_shop;
 pub mod p_alive;
 pub mod p_asks;
 #[cfg(feature = "enforce")]
@@ -139,17 +144,17 @@ fn bad(e: &Error<'_>) -> No {
 }
 
 /// The end of a wait.
-struct By(u64);
+pub struct By(u64);
 
 impl By {
-    fn ms(ms: u64) -> Self {
+    pub fn ms(ms: u64) -> Self {
         match time::Deadline::after(ms * 1_000_000) {
             Ok(end) => Self(end.counts()),
             Err(e) => panic!("no clock: {e:?}"),
         }
     }
 
-    fn is_over(&self) -> bool {
+    pub fn is_over(&self) -> bool {
         now() >= self.0
     }
 }

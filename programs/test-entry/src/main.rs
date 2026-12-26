@@ -39,6 +39,8 @@ mod big;
 mod borrow;
 mod cache;
 mod callers;
+#[cfg(feature = "chain")]
+mod chain;
 mod client_a;
 mod client_b;
 mod crash;
@@ -94,8 +96,9 @@ mod uses;
 mod waits;
 
 /// The bindings of the program's own interfaces. The program has no `alloc`
-/// feature, which they name.
-#[allow(dead_code, unexpected_cfgs)]
+/// feature, which they name. An enum's `to_json` takes it by reference, as all
+/// others do.
+#[allow(dead_code, unexpected_cfgs, clippy::wrong_self_convention)]
 mod interfaces {
     include!(concat!(env!("OUT_DIR"), "/interfaces.rs"));
 }
@@ -377,6 +380,8 @@ fn main(start: &mut Start<'_>) -> u64 {
         b"attack/reuse" => attack::reuse::run(p),
         b"attack/steady" => attack::steady::run(p),
         b"attack/victim" => attack::victim::run(p),
+        #[cfg(feature = "chain")]
+        b"authz/founder" => authz::founder::run(p),
         #[cfg(feature = "authz")]
         b"authz/realm" => authz::realm::run(p),
         b"big" => big::run(p),
@@ -433,6 +438,10 @@ fn main(start: &mut Start<'_>) -> u64 {
         b"panics" => panics::run(p),
         b"passive" => passive::run(p),
         b"pause" => pause::run(p),
+        #[cfg(feature = "chain")]
+        b"pdp/c-buys" => pdp::c_buys::run(p),
+        #[cfg(feature = "chain")]
+        b"pdp/c-shop" => pdp::c_shop::run(p),
         b"pdp/p-alive" => pdp::p_alive::run(p),
         b"pdp/p-asks" => pdp::p_asks::run(p),
         #[cfg(feature = "enforce")]

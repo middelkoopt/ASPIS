@@ -31,7 +31,8 @@ bench = false
 keys = ["dep:aspis-ceremony", "dep:aspis-x509", "aspis-crypto/composite", "aspis-rt/heap"]
 # A manager that checks tokens, with a client that signs its own by keys that
 # everybody can read, and the heap that both take (C39a). Only the images of
-# the boot test `enforce` have it, never with `keys`: each has its heap.
+# the boot test `enforce` and those with `chain` have it. With `keys` too there is
+# one heap for all (`src/pdp/p_shop.rs`).
 enforce = [
     "dep:aspis-enforce",
     "dep:aspis-test-tree",
@@ -49,6 +50,10 @@ authz = [
     "aspis-object-id/authority",
     "aspis-x509/example-number",
 ]
+# Both: whoever founds a realm at the real authorization service and changes it,
+# and a manager with its client, whom the policy decision point answers from that
+# realm's tree. Only the images of the boot test `chain` have it.
+chain = ["authz", "enforce"]
 
 [dependencies]
 # The environment's format, which says what an entry does.

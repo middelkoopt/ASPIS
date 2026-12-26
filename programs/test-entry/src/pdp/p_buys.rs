@@ -39,7 +39,7 @@ use super::{
 use crate::{Process, sleep_ms, stay, until_ms};
 
 /// How long a person's token holds, in seconds: as long as one may.
-const LIFE: u64 = 600;
+pub const LIFE: u64 = 600;
 /// How many sessions Bob has when a policy changes.
 const MANY: usize = 7;
 /// How long the shop may take to hear of a tree and to ask about all of them,
@@ -51,17 +51,17 @@ const HEARD_MS: u64 = 3_000;
 const ENDED_MS: u64 = 2_000;
 const GOES_ON_MS: u64 = 6_000;
 
-fn u() -> Unknown<'static> {
+pub fn u() -> Unknown<'static> {
     Unknown::default()
 }
 
-fn options() -> CallOptions {
+pub fn options() -> CallOptions {
     CallOptions::new(until_ms(CALL_MS).deadline())
 }
 
-fn wanted<'a>(groups: &'a [Str<'a>]) -> Want<'a> {
+fn wanted<'a>(thing: ObjectId, groups: &'a [Str<'a>]) -> Want<'a> {
     Want {
-        object: Some(THING.octets()),
+        object: Some(thing.octets()),
         groups: Some(groups),
         ..Want::all(&shelf::META, "p-buys")
     }
@@ -70,12 +70,12 @@ fn wanted<'a>(groups: &'a [Str<'a>]) -> Want<'a> {
 const READ: [Str<'static>; 1] = [Str::Borrowed("read")];
 
 /// A session with the thing.
-struct Open<'p>(shelf::Client<Session<'p, Rt>>);
+pub struct Open<'p>(shelf::Client<Session<'p, Rt>>);
 
 impl Open<'_> {
     /// Uses it, and comes again as long as it is told to. How many sessions
     /// went on after another question, or why this one is over.
-    fn looks(&mut self) -> Result<u16, SessionEnd> {
+    pub fn looks(&mut self) -> Result<u16, SessionEnd> {
         let by = By::ms(WAIT_MS);
         while !by.is_over() {
             let e = match self.0.look(&options(), look::Request { unknown_: u() }) {
@@ -95,13 +95,16 @@ impl Open<'_> {
     }
 }
 
-struct Buyer<'p> {
+pub struct Buyer<'p> {
+    /// What it binds, and the program that it is.
+    thing: ObjectId,
+    program: ObjectId,
     binder: TokenBinder<'p, Rt>,
     time: Time<'p, Rt>,
 }
 
 impl<'p> Buyer<'p> {
-    fn new(p: &mut Process<'p, '_>) -> Self {
+    pub fn new(p: &mut Process<'p, '_>, thing: ObjectId, program: ObjectId) -> Self {
         let pages = BODY_LEN.div_ceil(4_096) as u64;
         let object = p.memory(pages);
         let window = p.map(object, pages);
@@ -116,6 +119,8 @@ impl<'p> Buyer<'p> {
             out: Some(out),
         };
         Self {
+            thing,
+            program,
             binder: TokenBinder::new(p.caller, p.named("shop"), long),
             time: Time::new(p.caller, p.named("time")),
         }
@@ -132,27 +137,28 @@ impl<'p> Buyer<'p> {
 
     /// New tokens for whoever uses the program, or for the program alone.
     /// `n` tells the names of what each signs apart.
-    fn who(&mut self, person: Option<ObjectId>, n: u64) -> Program {
+    pub fn who(&mut self, person: Option<ObjectId>, n: u64) -> Program {
         let Some(mut signer) = Signer::committed(DOMAIN) else {
             panic!("no keys");
         };
         signer.count_from(n << 32);
-        match Program::new(signer, PROGRAM, person, self.date(), LIFE) {
+        match Program::new(signer, self.program, person, self.date(), LIFE) {
             Ok(program) => program,
             Err(failed) => panic!("it can't make {}", failed.0),
         }
     }
 
     /// One try with a new proof, and how many milliseconds it took.
-    fn once(&mut self, by: &mut Program) -> (Result<Bound<'p, Rt>, NotShown>, u64) {
+    pub fn once(&mut self, by: &mut Program) -> (Result<Bound<'p, Rt>, NotShown>, u64) {
         by.now = self.date();
         let began = now();
-        let bound = self.binder.bind(&wanted(&READ), by, until_ms(CALL_MS));
+        let wanted = wanted(self.thing, &READ);
+        let bound = self.binder.bind(&wanted, by, until_ms(CALL_MS));
         (bound, since(began))
     }
 
     /// Binds the thing, coming again as long as it is told to.
-    fn binds(&mut self, by: &mut Program) -> Result<(Open<'p>, Lasts, u64), &'static str> {
+    pub fn binds(&mut self, by: &mut Program) -> Result<(Open<'p>, Lasts, u64), &'static str> {
         let end = By::ms(WAIT_MS);
         while !end.is_over() {
             match self.once(by) {
@@ -180,7 +186,7 @@ impl<'p> Buyer<'p> {
 }
 
 /// The milliseconds since the node had this count.
-fn since(began: u64) -> u64 {
+pub fn since(began: u64) -> u64 {
     match aspis_rt::time::frequency() {
         Ok(hz) => (now() - began) * 1_000 / hz,
         Err(e) => panic!("no clock: {e:?}"),
@@ -205,13 +211,13 @@ fn has<'p>(p: &Process<'p, '_>, names: &mut Asker<'p>, epoch: u64) {
 }
 
 /// Says which box is in which.
-fn places(names: &mut Asker<'_>) {
+pub(super) fn places(names: &mut Asker<'_>, near: ObjectId, far: ObjectId) {
     let Some(session) = &mut names.session else {
         panic!("no session");
     };
     let begun = session.begin_again(&options(), m::begin_again::Request { unknown_: u() });
     assert!(begun.is_ok(), "{begun:?}");
-    for (directory, parent) in [(FAR, None), (NEAR, Some(FAR))] {
+    for (directory, parent) in [(far, None), (near, Some(far))] {
         let request = m::place::Request {
             directory: directory.octets(),
             kind: CASE.into(),
@@ -228,7 +234,7 @@ fn places(names: &mut Asker<'_>) {
 /// Nobody gets in without tokens, and a program for nobody gets nothing.
 fn is_refused(p: &Process<'_, '_>, buyer: &mut Buyer<'_>) {
     let mut plain = Binder::new(p.caller, p.named("shop"));
-    match plain.bind(&wanted(&READ), until_ms(CALL_MS)) {
+    match plain.bind(&wanted(THING, &READ), until_ms(CALL_MS)) {
         Err(NotBound::Call(e)) if matches!(e.rpc(), Some(RpcError::BindRefused(_))) => {}
         Err(e) => panic!("without tokens: {e:?}"),
         Ok(_) => panic!("a session without tokens"),
@@ -247,11 +253,11 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     let p = &mut *p;
     let mut names: Asker<'_> = Asker::new(p, ("names", &["follow", "place"]));
     let mut orders = Orders(None);
-    let mut buyer = Buyer::new(p);
+    let mut buyer = Buyer::new(p, THING, PROGRAM);
     p.ready();
     orders.serve(p, checked::BEGUN);
     has(p, &mut names, checked::BEGUN);
-    places(&mut names);
+    places(&mut names, NEAR, FAR);
     is_refused(p, &mut buyer);
 
     let began = now();
@@ -271,7 +277,7 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     // Newer tokens, with a later end.
     let mut by_ann = buyer.who(Some(ANN), 5);
     let until = until_ms(CALL_MS);
-    match (buyer.binder).renew(&wanted(&READ), lasts.number, &mut by_ann, until) {
+    match (buyer.binder).renew(&wanted(THING, &READ), lasts.number, &mut by_ann, until) {
         Ok(renewed) => assert!(renewed.number == lasts.number && renewed.ends > lasts.ends),
         Err(e) => panic!("no renewal: {e:?}"),
     }

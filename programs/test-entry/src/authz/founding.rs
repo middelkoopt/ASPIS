@@ -47,13 +47,16 @@ use crate::{Process, limit, randomness::again, sleep_ms};
 /// The longest request: the genesis with its files.
 const FOUND: usize = 131_072;
 
-/// The key service's management, by the test's one grant for it.
+/// The groups of the test's one grant for the key service's management.
+pub const MANAGES: [&str; 4] = ["watch", "make", "certify", "confirm"];
+
+/// The key service's management, by that grant.
 pub struct Keys<'p>(manage::Client<Session<'p, Rt>>);
 
 impl<'p> Keys<'p> {
     pub fn new(p: &mut Process<'p, '_>) -> Self {
         let mut binder = Binder::new(p.caller, p.named("keys"));
-        let groups = ["watch", "make", "certify", "confirm"].map(Str::Borrowed);
+        let groups = MANAGES.map(Str::Borrowed);
         let want = Want {
             groups: Some(&groups),
             ..Want::all(&manage::META, "whoever")
