@@ -236,6 +236,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-commands"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-interfaces",
+ "aspis-names",
+ "aspis-object-id",
+ "aspis-session",
+ "aspis-words",
+ "idl-rt",
+]
+
+[[package]]
 name = "aspis-core-dump"
 version = "1.0.0-beta.1"
 dependencies = [
