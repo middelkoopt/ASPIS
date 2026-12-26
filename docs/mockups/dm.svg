@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 832" width="1280" height="832" role="img" aria-labelledby="t d">
   <title id="t">Mockup of dm, the ASPIS window system, in the manner of Apollo's Display Manager</title>
-  <desc id="d">A black screen with three flat, square-cornered pads in the colors of Apollo's Display Manager. At the top is a bar with ASPIS's version, the realm, the node, the person who is logged in and the time, and at the bottom is dm's command line. pad0000, yellow with a brown title line, is the first pad after a login. It shows the version, ASPIS SR β1.0, a copyright line, the rights legend, which says that use, duplication, modification or disclosure is subject to the Mozilla Public License 2.0, a dashed line, and the prompt. pad0001, green, shows a graphic drawn into its transcript in the pad's own green: bars for each process's share of the processor, and for the disk's and the network's traffic. Below it stands the output of the command date. pad0002, orange with a red title line, shows commands: ld lists a directory, pst and fpat find the one server that isn't running, logs shows why it waits, netstat shows the network, and a directory whose making ended with two question marks, meaning that nobody knows, is found with ld. The letters I and S stand in small boxes in each title line. The pointer is a small red arrow with a thin white outline, at the lower left. Each pad begins with the version. All names, numbers and times are made up.</desc>
+  <desc id="d">A black screen with three flat, square-cornered pads in the colors of Apollo's Display Manager. At the top is a bar with ASPIS's version, the realm, the node, the person who is logged in and the time, and at the bottom are dm's command line and two more small windows of its own. pad0000, yellow with a brown title line, is the first pad after a login. It shows the version, ASPIS SR β1.0, a copyright line, the rights legend, which says that use, duplication, modification or disclosure is subject to the Mozilla Public License 2.0, a dashed line, and the prompt. pad0001, green, shows a graphic drawn into its transcript in the pad's own green: bars for each process's share of the processor, and for the disk's and the network's traffic. Below it stands the output of the command date. pad0002, orange with a red title line, shows commands: ld lists a directory, pst and fpat find the one server that isn't running, logs shows why it waits, netstat shows the network, and a directory whose making ended with two question marks, meaning that nobody knows, is found with ld. Each title line has three small boxes, and the letter I in the first one says that text can be typed there. The pointer is a small red arrow with a thin white outline, at the lower left. Each pad begins with the version, in white on the pad's dark color, as dm's own lines are. All names, numbers and times are made up.</desc>
   <style>
     text { font-family: "Noto Sans Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: 16px; fill: #000000; white-space: pre; }
     .name { fill: #ffffff; }
@@ -20,10 +20,10 @@
   <rect width="1280" height="832" fill="#000000"/>
 
   <!-- dm's bar: always there, and no window ever covers it -->
-  <rect class="b" width="1280" height="28"/><rect class="b-line" x="0.5" y="0.5" width="1279" height="27"/>
-  <text x="7" y="19">ASPIS SR β1.0</text>
-  <text class="mid" x="640" y="19" xml:space="preserve">realm lab.example   node first</text>
-  <text class="end" x="1273" y="19" xml:space="preserve">ada   14:05 UTC</text>
+  <rect class="b" width="1280" height="30"/><rect class="b-line" x="0.5" y="0.5" width="1279" height="29"/>
+  <text x="7" y="20">ASPIS SR β1.0</text>
+  <text class="mid" x="640" y="20" xml:space="preserve">realm lab.example   node first</text>
+  <text class="end" x="1273" y="20" xml:space="preserve">ada   14:05 UTC</text>
 
   <!-- Everything below the bar -->
   <g transform="translate(0 32)">
@@ -32,11 +32,11 @@
   <g transform="translate(0 0)">
     <rect class="g" width="700" height="438"/>
     <path class="g-line" d="M0.5 2 V437.5 H699.5 V2 M0 407.5 H700"/>
-    <rect class="g-ink" x="3" y="2" width="694" height="25"/>
+    <rect class="g-ink" x="3" y="2" width="694" height="24"/>
     <text class="name" x="7" y="20">pad0001</text>
-    <rect class="g" x="588" y="5" width="19" height="19"/><text class="mid" x="597.5" y="20">I</text>
-    <rect class="g" x="648" y="5" width="19" height="19"/><text class="mid" x="657.5" y="20">S</text>
-    <text x="5" y="46">ASPIS SR β1.0</text>
+    <rect class="g" x="587" y="5" width="19" height="18"/><text class="mid" x="596.5" y="20">I</text>
+    <rect class="g" x="617" y="5" width="19" height="18"/><rect class="g" x="647" y="5" width="19" height="18"/>
+    <rect class="g-ink" x="1" y="31" width="698" height="18"/><text class="name" x="5" y="46">ASPIS SR β1.0</text>
     <g transform="translate(0 22)">
     <text class="mid" x="440" y="46">Node Statistics</text>
     <text class="small" x="8" y="66">Process</text>
@@ -66,12 +66,12 @@
   <g transform="translate(24 426)">
     <rect class="y" width="656" height="326"/>
     <path class="y-line" d="M0.5 2 V325.5 H655.5 V2 M0 295.5 H656"/>
-    <rect class="y-ink" x="3" y="2" width="650" height="25"/>
+    <rect class="y-ink" x="3" y="2" width="650" height="24"/>
     <text class="name" x="7" y="20">pad0000</text>
-    <rect class="y" x="544" y="5" width="19" height="19"/><text class="mid" x="553.5" y="20">I</text>
-    <rect class="y" x="604" y="5" width="19" height="19"/><text class="mid" x="613.5" y="20">S</text>
-    <text x="5" y="59">ASPIS SR β1.0</text>
-    <text x="5" y="99">Copyright 2026 Nicole Roy and contributors</text>
+    <rect class="y" x="543" y="5" width="19" height="18"/><text class="mid" x="552.5" y="20">I</text>
+    <rect class="y" x="573" y="5" width="19" height="18"/><rect class="y" x="603" y="5" width="19" height="18"/>
+    <rect class="y-ink" x="1" y="44" width="654" height="18"/><text class="name" x="5" y="59">ASPIS SR β1.0</text>
+    <text x="5" y="99">Copyright (c) 2026 Nicole Roy and contributors</text>
     <text x="5" y="139" xml:space="preserve">                         RIGHTS LEGEND</text>
     <text x="5" y="159">Use, duplication, modification or disclosure of this software,</text>
     <text x="5" y="179">by the U.S. Government or anyone else, is subject to the Mozilla</text>
@@ -86,11 +86,11 @@
   <g transform="translate(660 76)">
     <rect class="o" width="612" height="610"/>
     <path class="o-line" d="M0.5 2 V609.5 H611.5 V2 M0 579.5 H612"/>
-    <rect class="o-ink" x="3" y="2" width="606" height="25"/>
+    <rect class="o-ink" x="3" y="2" width="606" height="24"/>
     <text class="name" x="7" y="20">pad0002</text>
-    <rect class="o" x="500" y="5" width="19" height="19"/><text class="mid" x="509.5" y="20">I</text>
-    <rect class="o" x="560" y="5" width="19" height="19"/><text class="mid" x="569.5" y="20">S</text>
-    <text x="5" y="50">ASPIS SR β1.0</text>
+    <rect class="o" x="499" y="5" width="19" height="18"/><text class="mid" x="508.5" y="20">I</text>
+    <rect class="o" x="529" y="5" width="19" height="18"/><rect class="o" x="559" y="5" width="19" height="18"/>
+    <rect class="o-ink" x="1" y="35" width="610" height="18"/><text class="name" x="5" y="50">ASPIS SR β1.0</text>
     <text x="5" y="82">$ ld /services</text>
     <text x="5" y="102" xml:space="preserve">name      kind</text>
     <text x="5" y="122" xml:space="preserve">entropy   object</text>
@@ -119,18 +119,20 @@
     <text x="5" y="600">$</text>
   </g>
 
-  <!-- dm's command line: what is typed, a small field, and dm's answers -->
+  <!-- dm's three windows at the bottom: its command line, the alarm, and its messages -->
   <g transform="translate(0 770)">
-    <rect class="b" width="697" height="30"/><rect class="o" x="697" width="64" height="30"/><rect class="g" x="761" width="519" height="30"/>
-    <rect class="b-line" x="0.5" y="0.5" width="696" height="29"/>
-    <rect class="o-line" x="697.5" y="0.5" width="63" height="29"/>
-    <rect class="g-line" x="761.5" y="0.5" width="518" height="29"/>
-    <text x="5" y="20">Command:</text>
-    <rect class="b-line" x="666.5" y="4.5" width="22" height="21" stroke-width="3"/><text class="mid" x="677.5" y="20">I</text>
+    <rect class="b" width="557" height="30"/><rect class="o" x="556" width="53" height="30"/><rect class="g" x="608" width="672" height="30"/>
+    <rect class="b-line" x="0.5" y="0.5" width="556" height="29"/>
+    <rect class="o-line" x="556.5" y="0.5" width="52" height="29"/>
+    <rect class="g-line" x="608.5" y="0.5" width="671" height="29"/>
+    <text x="7" y="20">Command:</text>
+    <rect class="b-line" x="531.5" y="4.5" width="22" height="21" stroke-width="3"/><text class="mid" x="542.5" y="20">I</text>
   </g>
 
   <!-- The pointer: a small red arrow with a filled tip, and a white outline one pixel wide -->
-  <path d="M71.5 744.5 L65 751.5 L71.5 754.5 Z M68.3 753.3 L64 760.5" fill="#ffffff" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M71.5 744.5 L65 751.5 L71.5 754.5 Z M68.3 753.3 L64 760.5" fill="#ff0000" stroke="#ff0000" stroke-width="1.5"/>
+  <g transform="translate(63 743)">
+    <polygon points="8.6,0 10,0 10,13 8.6,13 7.2,11.6 3.6,18 0,18 0,16.8 3.4,10 0,10 0,8.6" fill="#ffffff"/>
+    <polygon points="9,1 9,12 7,10 3,17 1,17 5,9 1,9" fill="#ff0000"/>
+  </g>
   </g>
 </svg>
