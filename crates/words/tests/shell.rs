@@ -216,7 +216,7 @@ fn lock() -> String {
 }
 
 /// `columns.lock` says what a change of the table does to lines that people
-/// keep. It isn't binding before the commands run.
+/// keep. It binds nobody yet, as its head says.
 #[test]
 fn the_columns_are_those_of_the_lock() {
     let now = lock();

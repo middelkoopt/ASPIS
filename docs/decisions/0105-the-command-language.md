@@ -93,8 +93,9 @@ For the default that shapes the most others, how text passes through a pipe:
 7. **Text goes through a pipe as lines of columns.**
    - Each row is one line, with one tab between two fields, no header and no total. Dates are written in full, in UTC. A field without a value is `-`.
    - **A field is written in one form,** the one it has in `"…"`: `@@`, `@"`, `@^`, and `@:0a` for what can't be typed. The filters look at what it stands for.
-   - **The columns that always show never change:** none is added, taken away, renamed or moved. `-a` adds more behind them, and new ones come only at its end or by name. `crates/words/columns.lock` holds them, and a test compares it. It binds nobody before the commands run.
+   - **The columns that always show never change:** none is added, taken away, renamed or moved. `-a` adds more behind them, and new ones come only at its end or by name. `crates/words/columns.lock` holds them, and a test compares it. It binds nobody yet, since the commands run in test images alone. From when on it does is open (Consequences).
    - **`-col name,name` takes columns by name, in that order.** A name that the table doesn't have is an error, and nothing runs. The guide tells people to use it in every line they keep. This is what is done about the known price of plain text.
+   - **A list that is shown again and again, with `-r`, may go into a pipe,** as in `pst -r 5 | fpat -x running`. It has no end, so a filter that shows nothing before the end can't stand behind it: `srf`, `flen` and `fpat -c`. Such a line is an error, and nothing runs.
    - Only filters stand after a `|`: `fpat`, `srf` and `flen`. A command that changes something stands alone on its line, so no list of names is ever fed to one.
    - **A list that was cut is never taken for a whole one.** The pad says that it was cut, and `flen`, `srf` and `fpat -c` print nothing. A line over 8,192 octets is an error, and none is shortened.
 
@@ -117,9 +118,14 @@ For the default that shapes the most others, how text passes through a pipe:
 11. **The help comes from the interfaces.** When the interpreter is built, the first paragraph of an interface's comment becomes the text for a column or an error. So the help can't drift from the definition, and the build fails if a row names something that isn't there. What a command does, and the system's own errors, have sentences of ours, because their comments are written for programmers.
 
 12. **The first commands are parts of the shell, and become programs later.** Starting a program for each needs a process manager that a login can use, stored programs, and their input and output. Waiting for those would put the first command much further away.
-    - Each is built as if it were a program already: it gets checked words, the working directory, its rights and streams, and it returns an ending. It reads nothing of the shell's.
+    - Each is built as if it were a program already: it gets checked words, the working directory, its rights and streams, and it returns an ending. It reads nothing of the shell's. In `crates/commands` it has one trait for all of that, and the crate doesn't know the shell.
     - `wd`, `help`, `stcode` and `lo` stay in the shell, because they are about the shell itself.
-    - A command has only the rights of the person who is logged in. This record gives none.
+    - A command has only the rights of the person who is logged in. This record gives none. The shell asks dm for each session, and only for the interfaces and the groups of methods that the command's row names. All of them end with the line. Its one other right is its place in the pad.
+    - **A change is announced before it is sent** ([0106](0106-dm-pads-and-keys.md), rule 11). If nobody takes the news, it isn't sent, and the command says so.
+    - **Nothing is sent twice by itself,** not even a call that only looks. A command has 10 seconds in all. They begin anew when a person has answered a question, and with each round of `-r`.
+    - **A stopped command that doesn't end within 2 seconds ends with its shell.** The next one takes the same pad.
+    - **A person starts at `/`.** `wd` shows where the working directory really is, with no link in it, so `..` is always the directory above.
+    - **The shell keeps no text of a line that it couldn't read,** since that may be a passphrase. For `stcode` it keeps the last error and the last 32 changes that nobody knows of, each with the command and the names that it worked on.
 
 13. **This record, the table and the example list specify the language.** ABNF doesn't ([0031](0031-abnf-is-not-a-command-language.md)).
     - The table is `crates/words/src/shell.rs`: each command with its options, values, columns and calls. The check, the help, Tab and the screen all read it, so they can't disagree.
@@ -129,7 +135,10 @@ For the default that shapes the most others, how text passes through a pipe:
 
 ## Consequences
 
-- **None of this runs yet.** `crates/words` holds the reading and checking of a line, the pipe's text, the filters, the screen's tables, the endings, Tab and the help, tested on the host and by a fuzz target. dm's table and its line are in `crates/dm`, on the host too. The shell's program and the commands' work are to come.
+- **All 21 commands are built, and nobody can type them yet.** `crates/words` holds the reading and checking of a line, the pipe's text, the filters, the screen's tables, the endings, Tab and the help, tested on the host and by a fuzz target. `crates/commands` has the commands that ask a server, and `crates/shell` the shell. dm's table and its line are in `crates/dm`, on the host alone.
+  - **The shell's program runs in test images alone,** in the boot test `shell` ([0036](0036-qemu-configuration-and-test-builds.md), rule 5). A test program stands in for dm, without a screen, and types `crates/commands/tests/typed.txt`, a list of lines with exactly what has to come of each. The host's tests type the same list.
+  - The commands about names ask the name service there. Those about the node, and `lusr`, get fixed answers from a stand-in: the node manager and the login service come later, and with them the rights of a person who is really logged in.
+- **A command that takes longer than 10 seconds ends in `??`,** though it may still happen. The name service can take up to 50 seconds for a change of a stored directory when the disk is slow.
 - **People have to learn the names.** Nobody guesses `ld` or `chn`.
 - **A changed column can still break a kept line** that doesn't use `-col`. Rule 7 makes such a change a deliberate one.
 - **No line can use files, variables, patterns or several commands.** Each can come later without changing what an old line does, since all of them are errors today.
@@ -140,8 +149,10 @@ For the default that shapes the most others, how text passes through a pipe:
   - A command that calls any method of any object (L33 in the backlog).
   - Whether the comments of interfaces are kept on a node (L32). Rule 11 uses them only when ASPIS is built.
   - A login over a production node's serial line (D44).
-  - Where a person starts after a login, and what `//` reaches.
-  - Whether a list that repeats, `-r`, may go into a pipe. Today it may.
+  - From when on `columns.lock` binds (rule 7): from the first login, or later. That is for the project owner to say.
+  - What `//` reaches. The shell has the node's own names alone, so a path that begins with `//` isn't found.
+  - A person's own directory, and starting there.
+  - What a variable in a link, such as `$(NODE)`, stands for in a person's shell. Until something says it, such a link leads nowhere.
   - Scripts, patterns and files, and with them what the kept characters do.
 
 ## References

@@ -24,7 +24,7 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 
 **Everything else here is Claude's default,** and open to change: which command is on which key, every name that isn't Apollo's, every number, every message, where windows go, and what F12 offers in the middle of work. Claude drafted this record. In the rules, *owner* marks what is the project owner's.
 
-**What is built.** The logic is built and tested on the host: `crates/dm` (`aspis-dm`), over `crates/pad` (a pad's text and its editing) and `crates/words` (the reading of a line). It is tested against the real logic of Display SVG, for a part of the tests with its real pictures. **No program runs it yet,** no shell writes into its pads, and it has never drawn on a screen. The numbers are guesses until they have been measured in QEMU and on hardware.
+**What is built.** The logic is built and tested on the host: `crates/dm` (`aspis-dm`), over `crates/pad` (a pad's text and its editing) and `crates/words` (the reading of a line). It is tested against the real logic of Display SVG, for a part of the tests with its real pictures. **dm's program isn't there yet,** and none of this has ever been on a screen. A part of it runs in QEMU, in the boot test `shell` ([0036](0036-qemu-configuration-and-test-builds.md), rule 5): the pads, their server and what dm asks managers, in a test program that stands in for dm. The real shell, `programs/shell`, takes its lines from such a pad and writes into it. The numbers are guesses until they have been measured in QEMU and on hardware.
 
 **Terms.** A **pad** is a window's text: the transcript above and the input line below. A **surface** is Display SVG's, a rectangle with a document of its own. **dm's line** is the command line at the bottom of the screen. **The focus** is where typing goes. The **root document** is what dm draws around the windows.
 
@@ -105,9 +105,10 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 11. **A shell has more: the group `shell`.**
     - `session` asks dm for a session with an object's manager, for the person who is logged in. dm binds as that person on a second thread, and answers `later` until it is there, so a manager that hangs holds up no window.
     - `changing` says that a change is about to be sent. If the shell ends before it says how that went, dm writes that nobody knows whether it happened ([0065](0065-typed-errors-and-minor-versions-on-the-wire.md), rule 5).
+    - **There is no method for a question,** such as the one before `shut`. The shell writes it into the pad, and then asks `state` how many lines wait. Those were typed ahead, and none of them is an answer: a `y` meant for something else would shut the node down. The first line after them is, and only `y` and `yes` mean yes. The lines before it are run afterward, as what they are.
     - `input` and `complete` are for Tab. Each Tab lets the shell change the input line once, as it was then. `input` always answers, so a shell sees what isn't entered yet.
     - `log_out` ends the login. Only a shell with a pad can do that, so that one left from an earlier login can't end somebody else's.
-12. **A pad outlives its shell.** dm says "The shell has ended." The next shell gets the same pad with all that is written there. Lines that were typed ahead aren't given to it: they go into the transcript, marked as not run, because what was right before may do harm after a command that failed.
+12. **A pad outlives its shell.** dm says "The shell has ended." The next shell gets the same pad with all that is written there. Lines that were typed ahead aren't given to it: they go into the transcript, marked as not run, because what was right before may do harm after a command that failed. dm can't say this of lines that the shell had taken already, those before the answer to a question. If the shell ends then, they are lost without a word.
 13. **All text can be marked, copied and searched,** also in a pad whose program has ended. Only the input line can be edited. **The console is the exception:** its text is Display SVG's own, so dm can't copy from it, and [0011](0011-dm-window-system.md), rule 4 isn't met there.
 14. **Everything has a limit,** in `crates/dm/src/limits.rs` and in `aspis_pad::limits`. The main ones:
 
@@ -128,7 +129,7 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
     - Nobody is logged in: the login. The screen is locked: the lock's pad. One press is good for one passphrase, and a wrong one needs another press.
     - **In the middle of work it locks nothing.** dm offers to go back, to lock and to log out. Escape goes back.
     - What stood on dm's line, an open question and a window that was being moved are given up. The windows and their input lines stay.
-16. **The logout closes every pad.** dm wipes what was typed and written, forgets what was copied, ends the sessions that it kept, and undoes what `kd` changed. The copies of sessions that a shell holds end only with the shell. Whoever ends a login has to end its shells too, and that isn't built.
+16. **The logout closes every pad.** dm wipes what was typed and written, forgets what was copied, ends the sessions that it kept, and undoes what `kd` changed. The copies of sessions that a shell holds end only with the shell. The shell that is built ends as soon as its pad is closed, and has closed its sessions by then. One that hangs doesn't, so whoever ends a login still has to end its shells, and that isn't built.
 
 **Open:**
 
@@ -147,7 +148,7 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 - **A person who looks away can miss where the focus is,** since the frame doesn't show it. If another window covers the input line of the window with the focus, what is typed there isn't seen.
 - **All pads take up to 16 MiB for their transcripts.** The Raspberry Pi 4 has to show whether that is too much.
 - **A window can be without a picture.** All windows together may have 6,291,456 pixels, which is Display SVG's limit. dm gives them to the windows that can be seen, from the front. One for which none are left keeps its text and is empty until there is room.
-- **`aspis.pad/1` can still change** until dm has served it to the shell. Then it is published ([0067](0067-the-aspis-idl.md), rule 7).
+- **`aspis.pad/1` can still change** until dm's own program has served it to the shell. So far a test's stand-in has. Then it is published ([0067](0067-the-aspis-idl.md), rule 7).
 
 ## References
 
