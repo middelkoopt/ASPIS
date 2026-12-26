@@ -3470,13 +3470,14 @@ fn check_token_testing_users() {
 /// Manifests that name aspis-x509 and have the feature `testing` of other
 /// crates: aspis-rpc's tests take aspis-call's and aspis-session's, and the
 /// peer of the boot test runs on aspis-session's (C29); aspis-key-sessions'
-/// (C25), aspis-pdp-check's and aspis-tree-replica's (C32) take
-/// aspis-session's, aspis-token has one of its own (C37a),
-/// aspis-provider's tests take aspis-seal's (C38), and aspis-enforce's take
-/// aspis-call's (C39a). Each must leave aspis-x509 without features
-/// ([`without_features`]), but for the number for examples, which has a list
-/// of its own ([`X509_EXAMPLE_USERS`]).
+/// (C25), aspis-authz-sessions' (C30a), aspis-pdp-check's and
+/// aspis-tree-replica's (C32) take aspis-session's, aspis-token has one of its
+/// own (C37a), aspis-provider's tests take aspis-seal's (C38), and
+/// aspis-enforce's take aspis-call's (C39a). Each must leave aspis-x509
+/// without features ([`without_features`]), but for the number for
+/// examples, which has a list of its own ([`X509_EXAMPLE_USERS`]).
 const X509_BESIDE_TESTING: &[&str] = &[
+    "crates/authz-sessions/Cargo.toml",
     "crates/enforce/Cargo.toml",
     "crates/key-sessions/Cargo.toml",
     "crates/provider/Cargo.toml",
@@ -3535,6 +3536,7 @@ const X509_EXAMPLE_USERS: &[&str] = &[
     "crates/x509/Cargo.toml",
     "crates/ceremony/Cargo.toml",
     "crates/authz/Cargo.toml",
+    "crates/authz-sessions/Cargo.toml",
     "crates/tree-replica/Cargo.toml",
     "crates/policy/Cargo.toml",
     "crates/registry/Cargo.toml",
@@ -3556,6 +3558,7 @@ const X509_EXAMPLE_USERS: &[&str] = &[
 const X509_EXAMPLE_TESTS: &[&str] = &[
     "crates/ceremony/Cargo.toml",
     "crates/authz/Cargo.toml",
+    "crates/authz-sessions/Cargo.toml",
     "crates/tree-replica/Cargo.toml",
     "crates/policy/Cargo.toml",
     "crates/registry/Cargo.toml",

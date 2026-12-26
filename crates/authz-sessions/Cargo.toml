@@ -19,6 +19,7 @@ autotests = false
 aspis-authz = { path = "../authz" }
 # The lengths of keys and signatures.
 aspis-crypto = { workspace = true, features = ["composite"] }
+aspis-call.workspace = true
 aspis-interfaces.workspace = true
 aspis-object-id.workspace = true
 # The clients of the entropy service and of the time service.
@@ -30,12 +31,14 @@ aspis-tree = { path = "../tree" }
 idl-rt = { workspace = true, features = ["rpc"] }
 
 [dev-dependencies]
-aspis-call.workspace = true
 aspis-object-id = { workspace = true, features = ["authority"] }
 # The fake kernel.
 aspis-session = { workspace = true, features = ["testing"] }
 # The room for long messages, which the storage server's tests give a server.
 aspis-storage.workspace = true
+# The enterprise number for documentation, with which the tests found a realm.
+# xtask has the list of who may turn it on.
+aspis-x509 = { path = "../x509", features = ["example-number"] }
 
 [lints]
 workspace = true
@@ -51,3 +54,11 @@ path = "tests/lost.rs"
 [[test]]
 name = "keys"
 path = "tests/keys.rs"
+
+[[test]]
+name = "wire"
+path = "tests/wire.rs"
+
+[[test]]
+name = "whole"
+path = "tests/whole.rs"

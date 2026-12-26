@@ -126,6 +126,7 @@ dependencies = [
  "aspis-storage",
  "aspis-time",
  "aspis-tree",
+ "aspis-x509",
  "idl-rt",
 ]
 

@@ -24,6 +24,7 @@ mod keys;
 mod link;
 mod maps;
 mod outside;
+pub mod wire;
 
 pub use files::{Grants, NUMBERS, Stored};
 pub use keys::{KeyGrants, Keys, ROOM, ROOM_PAGES};
