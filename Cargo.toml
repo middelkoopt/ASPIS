@@ -115,6 +115,7 @@ members = [
     "programs/memory-server",
     "programs/storage-server",
     "programs/key-service",
+    "programs/authz-server",
     "programs/name-service",
     "programs/test-root",
     "programs/test-child",
