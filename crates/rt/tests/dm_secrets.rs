@@ -125,9 +125,11 @@ fn held() -> [usize; SECRETS.len()] {
 
 /// A login in which each secret is where people and programs put them.
 fn a_login(w: &mut World) {
-    // Into the line for the name first, by mistake.
+    // Into the line for the name first, by mistake. A letter more, here and
+    // below, shows what a line leaves behind when it grows.
     w.f12();
     w.types(PHRASE);
+    w.types("!");
     w.log_in();
     let by = w.shell(1);
     for _ in 0..3 {
@@ -145,10 +147,11 @@ fn a_login(w: &mut World) {
     assert!(w.pads.read(by, 0).unwrap().1.is_some());
     assert!(w.pads.read(by, 1).unwrap().1.is_some());
     w.types(TYPED);
+    w.types("!");
     w.tap(f(5), 0);
     w.tap(0x7_0004, 2);
     w.tap(f(6), 1);
-    assert_eq!(w.dm.copied().text(), TYPED);
+    assert_eq!(w.dm.copied().text(), format!("{TYPED}!"));
     for _ in 0..3 {
         w.tap(f(7), 0);
     }
@@ -158,6 +161,7 @@ fn a_login(w: &mut World) {
     // dm's line: left, and pasted into.
     w.tap(f(1), 0);
     w.types(IN_LINE);
+    w.types("!");
     w.tap(ESCAPE, 0);
     w.tap(f(1), 0);
     w.tap(f(7), 0);
