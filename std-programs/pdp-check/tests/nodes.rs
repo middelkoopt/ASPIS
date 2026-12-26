@@ -26,7 +26,6 @@ use serde_json::json;
 const ENROLL: &str = "aspis.ca/1/enroll";
 const RENEW: &str = "aspis.ca/1/renew";
 
-/// Every action, with each type of object that it is for.
 /// What every person may do with a node, by `people-look`.
 const LOOKS: [&str; 4] = [
     "aspis.catalog/1/discover",
@@ -35,6 +34,7 @@ const LOOKS: [&str; 4] = [
     "aspis.node/1/time",
 ];
 
+/// Every action, with each type of object that it is for.
 fn every_question() -> BTreeSet<(String, String)> {
     let schema = shared::joined_by_cedar();
     let mut all = BTreeSet::new();
