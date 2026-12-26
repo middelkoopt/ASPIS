@@ -140,7 +140,12 @@ fn compare(
 /// asks.
 fn first_realm() -> Realm {
     let admins = group(5);
-    let texts = SHIPPED.map(|policy| (policy.name, policy.text(&admins, &shared::realm::root_directory())));
+    let texts = SHIPPED.map(|policy| {
+        (
+            policy.name,
+            policy.text(&admins, &shared::realm::root_directory()),
+        )
+    });
     let texts: Vec<_> = texts.iter().map(|(name, text)| (*name, &**text)).collect();
     let mut realm = Realm::new(&texts);
     realm.tree.put(group_record(admins, &[]));

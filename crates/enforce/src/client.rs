@@ -12,7 +12,8 @@
 //! bound them.
 //!
 //! **One session is kept,** and [`Pdp::connect`] alone makes one. It asks for
-//! the groups `decide` and `follow`. The session comes with an eventcount of
+//! the groups `decide` and `follow`, and for a manager of directories also for
+//! `place` ([`Client::placing`]). The session comes with an eventcount of
 //! the same run of the service. When that can't be read, that run is over, and
 //! so is the session.
 //!
@@ -26,9 +27,10 @@ use aspis_call::{MAX_HEADER_WORDS, header::WORD};
 use aspis_interfaces::aspis::pdp::v1::{
     self as pdp,
     errors::Error,
-    methods::{evaluations, fates, newest, realm, wait_points},
+    methods::{begin_again, done, evaluations, fates, newest, place, realm, remove, wait_points},
     types::Fault,
 };
+use aspis_object_id::ObjectId;
 use aspis_rt::slots::CSlot;
 use aspis_session::{Binder, Caller, Kernel, Long, NotBound, Session, Until, Want};
 use aspis_time::client::{Now as Dated, Time};
@@ -41,7 +43,7 @@ use idl_rt::{
 
 use crate::{
     limits::{AGAIN, CALL, CONNECT, SECOND},
-    pdp::{Away, Fates, Heard, Newest, Node, Pdp, Realm},
+    pdp::{Away, Fates, Heard, Newest, Node, Pdp, Placer, Realm},
 };
 
 /// The longest request without its header, in octets: 512 paths. A batch of
@@ -61,6 +63,12 @@ pub const DATED: u64 = 5 * SECOND;
 /// The client's name in the service's log.
 const LABEL: &str = "aspis-enforce";
 const GROUPS: [Str<'static>; 2] = [Str::Borrowed("decide"), Str::Borrowed("follow")];
+/// Those of a manager of directories.
+const PLACING: [Str<'static>; 3] = [
+    Str::Borrowed("decide"),
+    Str::Borrowed("follow"),
+    Str::Borrowed("place"),
+];
 
 type Asks<'a, K> = pdp::Client<Session<'a, K, REQUEST>>;
 
@@ -69,6 +77,8 @@ type Asks<'a, K> = pdp::Client<Session<'a, K, REQUEST>>;
 pub struct Client<'a, K: Kernel> {
     caller: Caller<'a, K>,
     grant: CSlot,
+    /// What it binds for.
+    groups: &'static [Str<'static>],
     /// On the heap, since it has a request's 17 KiB, and an enforcer that is
     /// moved into its server would take them along.
     session: Option<Box<Asks<'a, K>>>,
@@ -101,6 +111,7 @@ impl<'a, K: Kernel> Client<'a, K> {
         Self {
             caller,
             grant,
+            groups: &GROUPS,
             session: None,
             changed: None,
             link: 0,
@@ -108,6 +119,14 @@ impl<'a, K: Kernel> Client<'a, K> {
             answer: String::new(),
             trouble: None,
         }
+    }
+
+    /// The same for a manager of directories, whose role may say where they are
+    /// ([`Placer`]). Any other role's bind is refused then.
+    pub const fn placing(caller: Caller<'a, K>, grant: CSlot, long: Long<'a, K>) -> Self {
+        let mut client = Self::new(caller, grant, long);
+        client.groups = &PLACING;
+        client
     }
 
     /// The name of the last call's error, for a log, or None if there was none.
@@ -180,7 +199,7 @@ impl<'a, K: Kernel> Client<'a, K> {
     fn bind(&mut self, end: u64) -> Result<(), Away> {
         let mut binder = Binder::new(&self.caller, self.grant);
         let want = Want {
-            groups: Some(&GROUPS),
+            groups: Some(self.groups),
             ..Want::all(&pdp::META, LABEL)
         };
         let mut channel = match binder.bind_with::<REQUEST>(&want, Until::At(end)) {
@@ -229,6 +248,7 @@ fn told(e: &CallError<'_, Error<'_>>) -> (Ended, &'static str) {
         Some(Error::BadRequest(bad)) if bad.fault == Fault::LIMIT => {
             (Ended(Away::Limit, false), "bad_request")
         }
+        Some(Error::NotPlaced(_)) => (Ended(Away::Refused, false), "not_placed"),
         Some(_) => (Ended(Away::Refused, false), "bad_request"),
         None => away(e),
     }
@@ -339,6 +359,57 @@ impl<K: Kernel> Pdp for Client<'_, K> {
             Ok(())
         })?;
         Ok(&self.answer)
+    }
+}
+
+impl<K: Kernel> Placer for Client<'_, K> {
+    fn begin_again(&mut self) -> Result<(), Away> {
+        self.call(|pdp, options, _| {
+            let req = begin_again::Request {
+                unknown_: unknown(),
+            };
+            pdp.begin_again(options, req).map_err(|e| told(&e))?;
+            Ok(())
+        })
+    }
+
+    fn place(
+        &mut self,
+        directory: &ObjectId,
+        kind: &str,
+        parent: Option<&ObjectId>,
+    ) -> Result<(), Away> {
+        self.call(|pdp, options, _| {
+            let req = place::Request {
+                directory: directory.octets(),
+                kind: kind.into(),
+                parent: parent.map(ObjectId::octets),
+                unknown_: unknown(),
+            };
+            pdp.place(options, req).map_err(|e| told(&e))?;
+            Ok(())
+        })
+    }
+
+    fn remove(&mut self, directory: &ObjectId) -> Result<(), Away> {
+        self.call(|pdp, options, _| {
+            let req = remove::Request {
+                directory: directory.octets(),
+                unknown_: unknown(),
+            };
+            pdp.remove(options, req).map_err(|e| told(&e))?;
+            Ok(())
+        })
+    }
+
+    fn done(&mut self) -> Result<(), Away> {
+        self.call(|pdp, options, _| {
+            let req = done::Request {
+                unknown_: unknown(),
+            };
+            pdp.done(options, req).map_err(|e| told(&e))?;
+            Ok(())
+        })
     }
 }
 

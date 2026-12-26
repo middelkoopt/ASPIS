@@ -97,6 +97,35 @@ pub trait Pdp {
     fn evaluations(&mut self, request: &str) -> Result<&str, Away>;
 }
 
+/// The policy decision point, for a manager of directories: it hears where each
+/// of them is (`aspis.pdp/1`, the group `place`). A right on a directory holds
+/// for all that is below it, and only this way does it know what that is.
+///
+/// Each method is one call, as those of [`Pdp`] are. **What was said counts for
+/// one run of the policy decision point.** So on another session
+/// ([`Heard::link`]) the manager says everything again, and asks nothing before
+/// it has: a directory that isn't known is denied.
+pub trait Placer {
+    /// Nothing that was said before counts any more.
+    fn begin_again(&mut self) -> Result<(), Away>;
+
+    /// This directory, whose type has this name, is in that one, or at the
+    /// top. [`Away::Refused`] if it can't be there, or if there is no room for
+    /// it.
+    fn place(
+        &mut self,
+        directory: &ObjectId,
+        kind: &str,
+        parent: Option<&ObjectId>,
+    ) -> Result<(), Away>;
+
+    /// This directory is gone.
+    fn remove(&mut self, directory: &ObjectId) -> Result<(), Away>;
+
+    /// Everything was said.
+    fn done(&mut self) -> Result<(), Away>;
+}
+
 /// The node that the manager runs on.
 pub trait Node {
     /// The node's count, which runs at the rate that the enforcer was told.

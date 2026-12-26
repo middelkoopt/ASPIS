@@ -23,7 +23,7 @@ use aspis_call::{
     streams::{self, Pulled},
 };
 use aspis_enforce::{
-    Away, Heard, Newest, Node as _, Pdp,
+    Away, Heard, Newest, Node as _, Pdp, Placer,
     client::{BODY, Client, Clock, REQUEST, ROOM},
     limits::{CONNECT, SECOND},
 };
@@ -36,10 +36,11 @@ use aspis_interfaces::aspis::{
             begin_again, done, evaluate, evaluations, fates, newest, place, realm, remove,
             search_action, search_subject, wait_points,
         },
-        types::{Fate, Fault as Wrong, TokenKey},
+        types::{Fate, Fault as Wrong, TokenKey, Unplaced},
     },
     time::v1::{self as time, errors as untimed, methods as timed, types::State},
 };
+use aspis_object_id::ObjectId;
 use aspis_rt::slots::CSlot;
 use aspis_session::{
     Buffer, Caller, Kernel, Long, LongParts, Parts, Server, Session, Space, Until,
@@ -290,23 +291,34 @@ impl pdp::Server for Desk {
         _: &Ctx<'a, CSlot>,
         _: begin_again::Request<'a>,
     ) -> Answer<'a, begin_again::Reply<'a>> {
-        panic!("a directory");
+        self.begin("begin_again")?;
+        Ok(begin_again::Reply { unknown_: u() })
     }
 
     fn place<'a>(
         &'a mut self,
         _: &Ctx<'a, CSlot>,
-        _: place::Request<'a>,
+        req: place::Request<'a>,
     ) -> Answer<'a, place::Reply<'a>> {
-        panic!("a directory");
+        let [directory, ..] = req.directory;
+        let parent = req.parent.map(|[first, ..]| first);
+        self.begin(format!("place {directory} {} {parent:?}", &*req.kind))?;
+        if parent == Some(directory) {
+            return Err(Fail::app(Error::NotPlaced(detail::NotPlaced {
+                why: Unplaced::CIRCLE,
+                unknown_: u(),
+            })));
+        }
+        Ok(place::Reply { unknown_: u() })
     }
 
     fn remove<'a>(
         &'a mut self,
         _: &Ctx<'a, CSlot>,
-        _: remove::Request<'a>,
+        req: remove::Request<'a>,
     ) -> Answer<'a, remove::Reply<'a>> {
-        panic!("a directory");
+        self.begin(format!("remove {}", req.directory[0]))?;
+        Ok(remove::Reply { unknown_: u() })
     }
 
     fn done<'a>(
@@ -314,7 +326,8 @@ impl pdp::Server for Desk {
         _: &Ctx<'a, CSlot>,
         _: done::Request<'a>,
     ) -> Answer<'a, done::Reply<'a>> {
-        panic!("a directory");
+        self.begin("done")?;
+        Ok(done::Reply { unknown_: u() })
     }
 }
 
@@ -439,6 +452,8 @@ const REPLY: u64 = 2;
 const GRANT: u64 = 9;
 const BUFFER: u64 = 10;
 
+type New = fn(Caller<'static, Thread>, CSlot, Long<'static, Thread>) -> Client<'static, Thread>;
+
 struct World {
     node: Node,
     root: Process,
@@ -483,13 +498,17 @@ impl World {
     }
 
     fn pdp(&self) -> Client<'static, Thread> {
+        self.pdp_by(Client::new)
+    }
+
+    fn pdp_by(&self, new: New) -> Client<'static, Thread> {
         let long = Long {
             copier: self.client.k.copier(PAGES as u64 + 1),
             answer: Vec::leak(vec![0; ROOM]),
             out: Some(self.client.buffer(BUFFER)),
         };
         let caller = self.client.caller(|| Some(*b"manager1"));
-        Client::new(caller, self.client.k.slot(GRANT), long)
+        new(caller, self.client.k.slot(GRANT), long)
     }
 
     fn clock(&self) -> Clock<'static, Thread, impl FnMut() -> Option<[u8; 16]> + use<>> {
@@ -600,6 +619,52 @@ impl World {
 }
 
 // ---- The policy decision point ----------------------------------------------
+
+/// Only one that was made for it says where directories are, and a refusal is
+/// told from a service that is away.
+#[test]
+fn a_manager_of_directories() {
+    let id = |n: u8| ObjectId::from_octets([n; 32]);
+    let w = World::new();
+    let mut pdp = w.pdp_by(Client::placing);
+    assert_eq!(pdp.begin_again(), Err(Away::Gone));
+    pdp.connect().unwrap();
+    pdp.begin_again().unwrap();
+    pdp.place(&id(1), "aspis.directory", None).unwrap();
+    pdp.place(&id(2), "aspis.directory", Some(&id(1))).unwrap();
+    pdp.remove(&id(2)).unwrap();
+    pdp.done().unwrap();
+    // It still decides and follows.
+    assert_eq!(pdp.evaluations("0"), Ok("0"));
+    pdp.newest().unwrap();
+    let asked = [
+        "wait_points",
+        "begin_again",
+        "place 1 aspis.directory None",
+        "place 2 aspis.directory Some(1)",
+        "remove 2",
+        "done",
+        "evaluations 1",
+        "newest",
+    ];
+    assert_eq!(w.asked(), asked);
+    let refused = pdp.place(&id(3), "aspis.directory", Some(&id(3)));
+    assert_eq!(
+        (refused, pdp.trouble()),
+        (Err(Away::Refused), Some("not_placed"))
+    );
+    assert!(pdp.heard().is_some());
+    drop(pdp);
+
+    // Any other one has no such group.
+    let w = World::new();
+    let mut pdp = w.pdp();
+    pdp.connect().unwrap();
+    w.asked();
+    assert_eq!(pdp.place(&id(1), "aspis.directory", None), Err(Away::Gone));
+    assert_eq!(pdp.trouble(), Some("method_not_granted"));
+    assert!(w.asked().is_empty());
+}
 
 #[test]
 fn one_session_with_its_eventcount() {
