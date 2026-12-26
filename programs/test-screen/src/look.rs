@@ -35,6 +35,18 @@ pub const LARGE_COLOR: Rgb = [0xe0, 0x20, 0xd0];
 /// Where the root document shows the console: where the kernel had its text.
 pub const CONSOLE_TOP: u32 = 112;
 
+/// The strip between the windows, whose cells `hold` paints one after the other,
+/// each lap in the other color.
+pub const STRIP: Rect = [640, 410, 320, 20];
+pub const CELLS: u32 = 16;
+pub const LAPS: [Rgb; 2] = [[0x30, 0xc0, 0x50], [0x70, 0x90, 0xf0]];
+
+/// A cell of the strip.
+pub const fn cell(at: u32) -> Rect {
+    let [x, y, width, height] = STRIP;
+    [x + at * (width / CELLS), y, width / CELLS, height]
+}
+
 /// The pad, for the moment in which it is there.
 pub const PAD: Rect = [362, 300, 300, 100];
 pub const PAD_COLOR: Rgb = [0xd0, 0xd0, 0x20];

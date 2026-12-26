@@ -483,7 +483,15 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
         let (core, port) = server.split();
         program.after(|badge| core.knows(badge));
         // A session's end is a message, and nothing else says it.
+        let managed = program.screen.desk.manager().is_some();
         program.screen.after(core, port);
+        if managed && program.screen.desk.manager().is_none() {
+            fixed!(
+                log,
+                NOTICE,
+                "its window manager is gone: the screen is locked and shows nothing"
+            );
+        }
         while let Some(m) = from_drawing.receive() {
             match m {
                 FromDrawing::Studio(m) => {

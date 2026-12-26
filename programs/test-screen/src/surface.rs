@@ -8,16 +8,16 @@ use alloc::vec::Vec;
 
 use aspis_call::stream::StreamEntry;
 use aspis_display_svg::batch;
-use aspis_driver::{Process, limit, now_ms, opts, sleep_ms};
+use aspis_driver::{Calls, Process, limit, now_ms, opts, sleep_ms};
 use aspis_interfaces::aspis::surface::v1::{self as surface, errors::Error, methods, types};
 use aspis_rt::kernel::Memory;
 use aspis_rt::slots::CSlot;
-use aspis_rt::window::{Copier, Rw};
+use aspis_rt::window::{Area, Copier, Rw};
 use aspis_session::stream::Pulled;
 use aspis_session::{Buffer, Long, Pull, Rt, Session};
 use aspis_svg::Op;
 use idl_rt::channel::{Errors, call};
-use idl_rt::error::CallError;
+use idl_rt::error::{CallError, RpcError};
 use idl_rt::kernel::Slot;
 use idl_rt::view::{Bytes, Unknown};
 use idl_rt::wire::{DecodeCx, Mode, decode_all};
@@ -25,15 +25,34 @@ use idl_rt::wire::{DecodeCx, Mode, decode_all};
 const PAGE: usize = 4096;
 
 /// How soon the holder asks again for what isn't done yet.
-const AGAIN_MS: u64 = 10;
+pub const AGAIN_MS: u64 = 10;
 /// How long it goes on asking. The whole boot test may be on a host that is
 /// four times slower than a laptop.
 const PATIENCE_MS: u64 = 120_000;
 
+/// The server's run is over, and every session with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Lost;
+
+pub type Got<T> = Result<T, Lost>;
+
+/// Whether an error says that: nobody answers any more.
+pub fn is_over(e: Option<&RpcError<'_>>) -> bool {
+    matches!(
+        e,
+        Some(
+            RpcError::SessionEnded(_)
+                | RpcError::Unreachable(_)
+                | RpcError::Indeterminate(_)
+                | RpcError::Canceled(_)
+        )
+    )
+}
+
 /// What a surface was told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Told {
-    /// A frame that shows this change is on the screen.
+    /// A frame that shows this change is on the screen, with all before it.
     Shown(u64),
     Focus(bool),
     Other,
@@ -49,8 +68,50 @@ impl Patience {
 
     /// Sleeps for a moment, or ends the program.
     pub fn wait(&self, what: &str) {
+        self.wait_for(what, AGAIN_MS);
+    }
+
+    /// The same for so long, which may be not at all.
+    fn wait_for(&self, what: &str, ms: u64) {
         assert!(now_ms() < self.0, "{what}: not in time");
-        sleep_ms(AGAIN_MS);
+        if ms > 0 {
+            sleep_ms(ms);
+        }
+    }
+}
+
+/// What a surface is made of. The main thread makes it, and may give it to
+/// another one, which draws.
+pub struct Ends {
+    pub number: u64,
+    cap: CSlot,
+    /// The memory for long requests, and the addresses to read long answers at.
+    memory: CSlot,
+    window: Rw,
+    answers: Area,
+}
+
+impl Ends {
+    /// Of the surface that this capability is the session of, with room for
+    /// requests of so many octets.
+    pub fn new(p: &mut Process<'_, '_>, (number, cap): (u64, CSlot), room: usize) -> Self {
+        let pages = room.div_ceil(PAGE) as u64;
+        let memory = p.slot();
+        if let Err(e) = p.start.untyped.make_memory(pages, &memory) {
+            panic!("no memory for a buffer: {e:?}");
+        }
+        let object = Memory::from(Slot(memory.address));
+        let window = match Rw::map_in(p.addresses(pages), object, 0) {
+            Ok(w) => w,
+            Err((_, e)) => panic!("can't map a buffer: {e:?}"),
+        };
+        Ends {
+            number,
+            cap,
+            memory,
+            window,
+            answers: p.addresses(1),
+        }
     }
 }
 
@@ -62,26 +123,31 @@ pub struct Surface<'p, const BUF: usize> {
     change: u64,
 }
 
+/// What became of a change that was sent once.
+enum Sent {
+    Taken,
+    /// It is checked now, or is to come later.
+    Waits,
+    Refused(&'static str),
+}
+
 impl<'p, const BUF: usize> Surface<'p, BUF> {
-    /// The one that this capability is the session of.
-    pub fn new(p: &mut Process<'p, '_>, number: u64, cap: CSlot) -> Self {
-        let mut channel = Session::new(p.caller, cap, surface::MINOR);
-        let pages = BUF.div_ceil(PAGE) as u64;
-        let memory = p.slot();
-        if let Err(e) = p.start.untyped.make_memory(pages, &memory) {
-            panic!("no memory for a buffer: {e:?}");
-        }
-        let object = Memory::from(Slot(memory.address));
-        let window = match Rw::map_in(p.addresses(pages), object, 0) {
-            Ok(w) => w,
-            Err((_, e)) => panic!("can't map a buffer: {e:?}"),
-        };
-        let out = match Buffer::new(&p.caller.kernel, p.caller.space, memory, window) {
+    /// For the calling thread.
+    pub fn new(calls: &Calls<'p>, ends: Ends) -> Self {
+        let Ends {
+            number,
+            cap,
+            memory,
+            window,
+            answers,
+        } = ends;
+        let mut channel = Session::new(calls, cap, surface::MINOR);
+        let out = match Buffer::new(&calls.kernel, calls.space, memory, window) {
             Ok(b) => b,
             Err(e) => panic!("no buffer: {e:?}"),
         };
         let long = Long {
-            copier: Copier::new(p.addresses(1)),
+            copier: Copier::new(answers),
             answer: &mut [],
             out: Some(out),
         };
@@ -95,33 +161,51 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
 
     /// Sends these operations and waits until the document has them. Its
     /// number.
-    pub fn draws(&mut self, ops: &[Op<'_>]) -> u64 {
+    pub fn draws(&mut self, ops: &[Op<'_>]) -> Got<u64> {
         match batch::write(ops) {
             Some(octets) => self.changes(&octets),
             None => panic!("the interface has no form for a batch"),
         }
     }
 
-    pub fn changes(&mut self, octets: &[u8]) -> u64 {
+    pub fn changes(&mut self, octets: &[u8]) -> Got<u64> {
+        match self.tries(octets, AGAIN_MS)? {
+            Ok(number) => Ok(number),
+            Err(why) => panic!("a change is refused: {why}"),
+        }
+    }
+
+    /// The same for a batch that may be refused, with the error's name. It asks
+    /// again after so many milliseconds, or without a pause.
+    pub fn tries(&mut self, octets: &[u8], again_ms: u64) -> Got<Result<u64, &'static str>> {
         let number = self.change + 1;
         let patience = Patience::new();
-        loop {
-            let req = methods::change::Request {
-                number,
-                operations: Bytes::Borrowed(octets),
-                unknown_: Unknown::default(),
-            };
-            match self.client.change(&opts(), req) {
-                Ok(_) => break,
-                Err(e) => match e.app() {
-                    Some(Error::Checking(_) | Error::Later(_)) => {}
-                    _ => panic!("a change is refused: {}", name(&e)),
-                },
+        let answer = loop {
+            match self.sends(number, octets)? {
+                Sent::Taken => break Ok(number),
+                Sent::Refused(why) => break Err(why),
+                Sent::Waits => patience.wait_for("a change", again_ms),
             }
-            patience.wait("a change");
-        }
+        };
+        // One that is refused has its number too.
         self.change = number;
-        number
+        Ok(answer)
+    }
+
+    fn sends(&mut self, number: u64, octets: &[u8]) -> Got<Sent> {
+        let req = methods::change::Request {
+            number,
+            operations: Bytes::Borrowed(octets),
+            unknown_: Unknown::default(),
+        };
+        match self.client.change(&opts(), req) {
+            Ok(_) => Ok(Sent::Taken),
+            Err(e) if is_over(e.rpc()) => Err(Lost),
+            Err(e) => match e.app() {
+                Some(Error::Checking(_) | Error::Later(_)) => Ok(Sent::Waits),
+                _ => Ok(Sent::Refused(name(&e))),
+            },
+        }
     }
 
     /// Sends a batch without looking at its length first, as the generated
@@ -151,7 +235,7 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
     }
 
     /// The same through the generated client, which refuses it itself.
-    pub fn sends(&mut self, octets: &[u8]) -> &'static str {
+    pub fn sends_too_long(&mut self, octets: &[u8]) -> &'static str {
         let req = methods::change::Request {
             number: self.change + 1,
             operations: Bytes::Borrowed(octets),
@@ -163,17 +247,31 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
         }
     }
 
-    /// Reads its events until `is` says that this was the one.
-    pub fn hears(&mut self, what: &str, is: impl Fn(Told) -> bool) {
+    /// Has the server keep its events for this holder from now on.
+    pub fn listens(&mut self) -> Got<Listening> {
         let req = methods::events::Request {
             after: None,
             unknown_: Unknown::default(),
         };
-        let (id, start) = match self.client.events(&opts(), req) {
-            Ok(o) => (o.id, o.start),
+        match self.client.events(&opts(), req) {
+            Ok(o) => Ok(Listening {
+                id: o.id,
+                start: o.start,
+            }),
+            Err(e) if is_over(e.rpc()) => Err(Lost),
             Err(e) => panic!("no events: {}", name(&e)),
-        };
-        let mut pull = Pull::new(&mut self.client.channel, id, start, 16);
+        }
+    }
+
+    /// Reads its events until `is` says that this was the one.
+    pub fn hears(&mut self, what: &str, is: impl Fn(Told) -> bool) -> Got<()> {
+        let l = self.listens()?;
+        self.hears_on(l, what, is)
+    }
+
+    /// The same, for whoever listened before the event could come.
+    pub fn hears_on(&mut self, l: Listening, what: &str, is: impl Fn(Told) -> bool) -> Got<()> {
+        let mut pull = Pull::new(&mut self.client.channel, l.id, l.start, 16);
         let patience = Patience::new();
         loop {
             match pull.next(limit()) {
@@ -182,17 +280,25 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
                         if let StreamEntry::Item { item, .. } = entry
                             && is(told(item))
                         {
-                            return;
+                            return Ok(());
                         }
                     }
                 }
                 Ok(Pulled::End(e)) => panic!("{what}: the events end: {:?}", e.reason),
+                Err(e) if is_over(Some(&e.error)) => return Err(Lost),
                 // The time is over.
                 Err(_) => {}
             }
             patience.wait(what);
         }
     }
+}
+
+/// The events of a surface, opened ([`Surface::listens`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Listening {
+    id: u32,
+    start: u64,
 }
 
 fn told(octets: &[u8]) -> Told {

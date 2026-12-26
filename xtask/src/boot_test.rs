@@ -5220,6 +5220,7 @@ const RUNS: &[Run] = &[
     SCREEN_NOBODY,
     SCREEN_LARGE,
     SCREEN_ONE_CORE,
+    SCREEN_RESTARTS,
     // The IP server on QEMU's user network, on a node with no card, and on a
     // link with two routers and a neighbor.
     Run {
@@ -6500,9 +6501,18 @@ const SCREEN: Run = Run {
     ..EMPTY
 };
 /// Writes QEMU's picture of the screen into the run's directory.
-const DUMP_CONSOLE: &str = r#"qemu:screendump {"filename": "console.ppm", "format": "ppm"}"#;
-const DUMP_PICTURE: &str = r#"qemu:screendump {"filename": "picture.ppm", "format": "ppm"}"#;
-const DUMP_AFTER: &str = r#"qemu:screendump {"filename": "after.ppm", "format": "ppm"}"#;
+macro_rules! dump {
+    ($name:literal) => {
+        concat!(
+            r#"qemu:screendump {"filename": ""#,
+            $name,
+            r#".ppm", "format": "ppm"}"#
+        )
+    };
+}
+const DUMP_CONSOLE: &str = dump!("console");
+const DUMP_PICTURE: &str = dump!("picture");
+const DUMP_AFTER: &str = dump!("after");
 
 /// No run of Display SVG's may lose it, its driver or its client.
 const SCREENS_REJECT: &[&str] = &[
@@ -6572,6 +6582,67 @@ const SCREEN_ONE_CORE: Run = Run {
     picture: Some(screens::kernels_console),
     end: End::Line("boot complete: 1 entries"),
     off_within_s: 0,
+    qemu: &[],
+    ..SCREEN
+};
+
+/// The runs of the display's driver, of Display SVG and of the stand-in are ended,
+/// one after the other. After each the screen has the right picture again:
+///
+/// - The stand-in doesn't notice the end of the driver, and goes on changing the
+///   picture. No change of it is missing on the screen.
+/// - After Display SVG's end the stand-in opens the screen again and draws all
+///   of it anew. The console's text begins with the ring's oldest record.
+/// - After its own end the screen is locked and black until its next run has a
+///   root document. Display SVG knows of it before that run begins.
+const SCREEN_RESTARTS: Run = Run {
+    name: "screen-restarts",
+    args: "root.test-screen.does=hold",
+    require: &[
+        "ended bootfb run 1: stopped",
+        "ended display-svg run 1: stopped",
+        "ended test-screen run 1: stopped",
+        "shutdown: display-svg: finished, after ",
+    ],
+    order: &[
+        (
+            "asking for restart test-screen",
+            "display-svg: its window manager is gone",
+        ),
+        (
+            "display-svg: its window manager is gone",
+            "started test-screen run 2",
+        ),
+    ],
+    reject: &[
+        " panicked: ",
+        ": fault ",
+        "late ",
+        "display-svg: a batch of the console's text was refused",
+    ],
+    script: &[
+        ("test-screen: beat 3 ", dump!("first")),
+        ("test-screen: beat 5 ", "restart bootfb"),
+        ("ended bootfb run 1: ", ""),
+        ("display-svg: it has the display", ""),
+        ("test-screen: beat ", ""),
+        ("test-screen: beat ", ""),
+        ("test-screen: beat ", dump!("driver")),
+        ("test-screen: beat ", ""),
+        ("test-screen: beat ", "restart display-svg"),
+        ("test-screen: its server is gone", ""),
+        ("display-svg: it has the display", ""),
+        ("test-screen: beat 3 ", dump!("server")),
+        ("test-screen: beat 5 ", "restart test-screen"),
+        ("display-svg: its window manager is gone", ""),
+        (
+            "test-screen: there is no root document yet",
+            dump!("nobody"),
+        ),
+        ("test-screen: beat 3 ", dump!("client")),
+        ("test-screen: beat 5 ", "poweroff"),
+    ],
+    look: Some(|_| screens::the_restarts(&out().join("run-screen-restarts"))),
     qemu: &[],
     ..SCREEN
 };

@@ -7,11 +7,11 @@ use aspis_driver::{Process, limit, opts};
 use aspis_interfaces::aspis::input::source::v1::{self as source, types::Event, types::Lights};
 use aspis_interfaces::aspis::screen::v1::{self as screen, errors::Error, methods, types};
 use aspis_rt::time;
-use aspis_session::{Binder, Rt, Session, Want};
+use aspis_session::{Binder, NotBound, Rt, Session, Want};
 use idl_rt::view::{Seq, Unknown};
 
 use crate::look::Rect;
-use crate::surface::{Patience, Surface};
+use crate::surface::{Ends, Got, Lost, Patience, Surface, is_over};
 
 pub use types::SurfaceKind as Kind;
 
@@ -29,11 +29,26 @@ pub struct Screen<'p> {
 
 impl<'p> Screen<'p> {
     /// Opens it, as the window manager.
+    ///
+    /// The server's run may have ended just now. The next one is ready before
+    /// the root server has minted this entry's grant there again (ADR 0082,
+    /// rule 4), so this asks for a while.
     pub fn open(p: &Process<'p, '_>) -> Self {
         let mut binder = Binder::new(p.caller, p.named("screen"));
+        let patience = Patience::new();
+        loop {
+            if let Ok(screen) = Screen::opened(&mut binder) {
+                return screen;
+            }
+            patience.wait("the screen");
+        }
+    }
+
+    fn opened(binder: &mut Binder<'p, Rt>) -> Got<Self> {
         let want = Want::all(&screen::META, "test-screen");
         let mut client = match binder.bind(&want, limit()) {
             Ok(channel) => screen::Client { channel },
+            Err(NotBound::Call(_)) => return Err(Lost),
             Err(e) => panic!("no session of the screen: {e:?}"),
         };
         let req = methods::open::Request {
@@ -41,13 +56,14 @@ impl<'p> Screen<'p> {
         };
         let (size, console) = match client.open(&opts(), req) {
             Ok(r) => ((r.width, r.height), r.console),
+            Err(e) if is_over(e.rpc()) => return Err(Lost),
             Err(e) => panic!("open: {e:?}"),
         };
-        Screen {
+        Ok(Screen {
             client,
             size,
             console,
-        }
+        })
     }
 
     /// Makes a surface and keeps its session.
@@ -56,8 +72,21 @@ impl<'p> Screen<'p> {
         p: &mut Process<'p, '_>,
         client: u32,
         kind: Kind,
+        at: Rect,
+    ) -> Got<Surface<'p, BUF>> {
+        let ends = self.ends(p, client, kind, at, BUF)?;
+        Ok(Surface::new(p.caller, ends))
+    }
+
+    /// Makes one for whichever thread is to have it.
+    pub fn ends(
+        &mut self,
+        p: &mut Process<'p, '_>,
+        client: u32,
+        kind: Kind,
         [_, _, width, height]: Rect,
-    ) -> Surface<'p, BUF> {
+        room: usize,
+    ) -> Got<Ends> {
         let req = methods::create_surface::Request {
             client,
             kind,
@@ -67,6 +96,7 @@ impl<'p> Screen<'p> {
         };
         let mut got = match self.client.create_surface(&opts(), req) {
             Ok(got) => got,
+            Err(e) if is_over(e.rpc()) => return Err(Lost),
             Err(e) => panic!("no surface: {e:?}"),
         };
         let number = got.reply.surface;
@@ -74,12 +104,12 @@ impl<'p> Screen<'p> {
             panic!("a surface without its session");
         };
         drop(got);
-        Surface::new(p, number, cap)
+        Ok(Ends::new(p, (number, cap), room))
     }
 
     /// Gives a surface the focus, once the server knows that the attention key
     /// was pressed.
-    pub fn focus(&mut self, surface: u64) {
+    pub fn focus(&mut self, surface: u64) -> Got<()> {
         let patience = Patience::new();
         loop {
             let req = methods::focus::Request {
@@ -87,7 +117,8 @@ impl<'p> Screen<'p> {
                 unknown_: Unknown::default(),
             };
             match self.client.focus(&opts(), req) {
-                Ok(_) => return,
+                Ok(_) => return Ok(()),
+                Err(e) if is_over(e.rpc()) => return Err(Lost),
                 Err(e) if matches!(e.app(), Some(Error::AttentionFirst(_))) => {}
                 Err(e) => panic!("focus: {e:?}"),
             }
@@ -103,11 +134,23 @@ pub struct Keyboard<'p> {
 }
 
 impl<'p> Keyboard<'p> {
+    /// As [`Screen::open`], since both grants are on the same server.
     pub fn new(p: &Process<'p, '_>) -> Self {
         let mut binder = Binder::new(p.caller, p.named("input"));
+        let patience = Patience::new();
+        loop {
+            if let Ok(keyboard) = Keyboard::opened(&mut binder) {
+                return keyboard;
+            }
+            patience.wait("the keyboard's server");
+        }
+    }
+
+    fn opened(binder: &mut Binder<'p, Rt>) -> Got<Self> {
         let want = Want::all(&source::META, "test-screen");
         let mut client = match binder.bind(&want, limit()) {
             Ok(channel) => source::Client { channel },
+            Err(NotBound::Call(_)) => return Err(Lost),
             Err(e) => panic!("no session for keys: {e:?}"),
         };
         let req = source::methods::describe::Request {
@@ -117,17 +160,24 @@ impl<'p> Keyboard<'p> {
             area: None,
             unknown_: Unknown::default(),
         };
-        if let Err(e) = client.describe(&opts(), req) {
-            panic!("describe: {e:?}");
+        match client.describe(&opts(), req) {
+            Ok(_) => {}
+            Err(e) if is_over(e.rpc()) => return Err(Lost),
+            Err(e) => panic!("describe: {e:?}"),
         }
-        Keyboard {
+        Ok(Keyboard {
             client,
             sequence: 0,
-        }
+        })
     }
 
     /// Presses the attention key and lets it go.
-    pub fn attention(&mut self) {
+    pub fn attention(&mut self) -> Got<()> {
+        self.press(F12)
+    }
+
+    /// Presses this key and lets it go.
+    pub fn press(&mut self, usage: u16) -> Got<()> {
         for value in [1, 0] {
             let at = match time::now().and_then(time::to_nanos) {
                 Ok(ns) => ns,
@@ -136,7 +186,7 @@ impl<'p> Keyboard<'p> {
             self.sequence += 1;
             let events = [Event {
                 page: KEYBOARD,
-                usage: F12,
+                usage,
                 value,
             }];
             let req = source::methods::submit::Request {
@@ -145,9 +195,12 @@ impl<'p> Keyboard<'p> {
                 events: Seq::Slice(&events),
                 unknown_: Unknown::default(),
             };
-            if let Err(e) = self.client.submit(&opts(), req) {
-                panic!("submit: {e:?}");
+            match self.client.submit(&opts(), req) {
+                Ok(_) => {}
+                Err(e) if is_over(e.rpc()) => return Err(Lost),
+                Err(e) => panic!("submit: {e:?}"),
             }
         }
+        Ok(())
     }
 }

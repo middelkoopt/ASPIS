@@ -8,15 +8,15 @@ mod common;
 
 use Told::{Attention, Down, Focus, Lost, Pointer, Reserved, Shown, Up, Visible};
 use aspis_display_svg::{
-    Action, Cursor, Desk, Key, Kind, Mode, NotDone, Point, Refusal, Size, ToDesk, ToStudio, Turn,
-    Under,
+    Action, Cursor, Desk, Key, Kind, Mode, NotDone, Owner, Point, Refusal, Size, ToDesk, ToStudio,
+    Turn, Under,
     limits::{CHORDS, HELD, SECOND},
 };
 use aspis_interfaces::aspis::{
     screen::v1::types::{Chord, Layout, u1::Modifiers as Beside},
     surface::v1::types::{Modifiers, PointerAction},
 };
-use common::{DM, F1, F12, NONE, Op, PIXEL, Reader, Told, World, batch, rect, shows};
+use common::{DM, F1, F12, NONE, Op, PIXEL, Reader, SMALL, Told, World, batch, rect, shows};
 
 const A: u32 = 'a' as u32;
 const B: u32 = 'b' as u32;
@@ -687,6 +687,46 @@ fn the_next_window_manager_starts_anew() {
     let mut empty: Desk<u8> = Desk::new();
     empty.key(&with(A, Action::Down, NONE));
     assert_eq!((empty.mode(), empty.remains()), (Mode::Locked, vec![]));
+}
+
+/// Keys that come while the window manager is dead reach nobody but the surface
+/// that had the focus: until the server knows of the end, and after it. Neither
+/// the other surfaces nor any of the next window manager's hear them, also if its
+/// `open` is the first that tells of the end.
+#[test]
+fn no_key_between_two_window_managers_reaches_another() {
+    for is_told in [true, false] {
+        let mut s = Scene::open();
+        s.w.types("a");
+        s.w.down(B, "b");
+        let [a, b, pad] = s.read();
+        assert_eq!(a, [a_down(), Up(A, 0), b_down()], "{is_told}");
+        assert_eq!((b, pad), (vec![], vec![]));
+        if is_told {
+            s.w.desk.settle(|_| false, |_| true);
+            s.w.types("c");
+            assert_eq!((s.mode(), s.w.desk.target()), (Mode::Locked, None));
+        }
+        let next = Owner {
+            badge: DM.badge + 100,
+            session: DM.session + 1,
+            ..DM
+        };
+        s.w.desk.open(next).unwrap();
+        s.w.up(B);
+        s.w.types("d");
+        assert_eq!((s.mode(), s.w.desk.target()), (Mode::Locked, None));
+        let others = keys(s.read().concat());
+        assert_eq!(others, [], "{is_told}");
+        let kinds = [(1, Kind::Window), (0, Kind::Pad)];
+        let [window, pad] =
+            kinds.map(|(of, kind)| s.w.desk.create(next.badge, of, Some(kind), SMALL).unwrap());
+        let mut readers = [window, pad].map(|n| s.w.reads(n));
+        s.w.types("e");
+        for r in &mut readers {
+            assert_eq!(keys(r.read(&mut s.w.desk)), [], "{is_told}");
+        }
+    }
 }
 
 /// Keys flow only once the picture has every change of the pad and of the root

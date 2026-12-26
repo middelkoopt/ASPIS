@@ -9,6 +9,15 @@ use std::env;
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     link();
+    stack();
+}
+
+/// Asks for a main stack of 1 MiB. A surface has room for its longest request,
+/// and the picture has four surfaces, which are moved while they are made.
+fn stack() {
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none") {
+        println!("cargo:rustc-link-arg-bins=-zstack-size=0x100000");
+    }
 }
 
 // BEGIN the user-program link. Every program's build.rs holds this block
