@@ -1,0 +1,157 @@
+<!-- SPDX-FileCopyrightText: 2026 Nicole Roy -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# 0106. dm's windows, keys, commands and pads
+
+- **Status:** Proposed
+- **Date:** 2026-12-26
+
+## Context
+
+[0011](0011-dm-window-system.md) makes dm, the display manager, the one client of Display SVG that places windows and routes the focus. Its rule 6 leaves the rest to the design session: the command language, the keys, the kinds of pads and what happens to windows. The backlog has that as [D103](../design/design-backlog.md#m6-a-console-you-can-log-in-to).
+
+Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) says how a key reaches the server, [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md) how the attention key, the focus and the surfaces work, [0104](0104-the-svg-profile-and-the-documents-tree.md) what a surface can show, and [0105](0105-the-command-language.md) how a line is read. All four are Proposed.
+
+**What the project owner decided on 2026-12-24:**
+
+- **Click first.** A window gets the keyboard by a click or with a key, never because the pointer is over it. Apollo's DM went by the pointer.
+- **Apollo's look:** "For pad coloring, use the original Apollo dm colors and styles. Use the same red mouse cursor/etc. as Apollo." Where a default of Claude's differs from Apollo's look, Apollo's look holds.
+- **The bar at the top is always shown.**
+- **The pointer:** "The mouse cursor should have a very thin (1px-ish) white outline. The arrow tip should be filled in red."
+- **F12 is the attention key, and the other function keys are dm's,** for commands on windows and near to Apollo's keyboard. No program gets any of them.
+- **Commands are short, as on Apollo.**
+- **The version's name** stands in dm's bar, and in each pad when it is opened ([0101](0101-versions-their-names-and-releases.md)).
+
+**Everything else here is Claude's default,** and open to change: which command is on which key, every name that isn't Apollo's, every number, every message, where windows go, and what F12 offers in the middle of work. Claude drafted this record. In the rules, *owner* marks what is the project owner's.
+
+**What is built.** The logic is built and tested on the host: `crates/dm` (`aspis-dm`), over `crates/pad` (a pad's text and its editing) and `crates/words` (the reading of a line). It is tested against the real logic of Display SVG, for a part of the tests with its real pictures. **No program runs it yet,** no shell writes into its pads, and it has never drawn on a screen. The numbers are guesses until they have been measured in QEMU and on hardware.
+
+**Terms.** A **pad** is a window's text: the transcript above and the input line below. A **surface** is Display SVG's, a rectangle with a document of its own. **dm's line** is the command line at the bottom of the screen. **The focus** is where typing goes. The **root document** is what dm draws around the windows.
+
+## Decision
+
+### The screen
+
+1. **It looks as Apollo's did.** *Owner: Apollo's colors and styles, and the bar.*
+   - **Each window has a pale ground, and a title and frame of the same hue in dark.** New windows take four pairs in turn, whatever they hold: brown, green, red, blue, and brown again.
+
+     | Pair | Ground | Title and frame |
+     |---|---|---|
+     | Brown | `#F0F0AA` | `#965A00` |
+     | Green | `#F0FFBE` | `#1E9B00` |
+     | Red | `#FFF0B4` | `#D21400` |
+     | Blue | `#FFFFE6` | `#3C3CC8` |
+
+   - Text is black, errors too, which begin with `?` or `??`. Titles are white. Marked text is black on the pair's dark color. The screen behind the windows is black. Corners are square, and nothing has a shadow or a button.
+   - The title shows dm's own name for the pad, such as `Pad 2`, and behind it the title that a program set. No program can change dm's part. At the right it has three small boxes: `I` where text can be typed or `R` where it can only be read, `H` while the view is held, and one that is empty so far.
+   - **At the top is a bar,** 30 pixels high, which no window can cover. It has the version's name and the hidden windows at the left, the realm and the node in the middle, and who is logged in and the time at the right. It says `no date` as long as nobody has told dm the time.
+   - **At the bottom are three small windows in one row,** as on Apollo: dm's line, the alarm and dm's messages.
+   - Display SVG draws the pointer and the text cursor ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 16).
+   - **There is one look.** [0011](0011-dm-window-system.md), rule 1 wants themes with CSS. Nothing of that is built, and all colors and sizes are in one file, `crates/dm/src/look.rs`.
+2. **What dm says can be told from what a program says.**
+   - In a pad, dm's own lines are white on the pair's dark color. The first line is dm's, with the version's name. No meaning that a program can give to its text looks like that.
+   - **Colors prove nothing** all the same: a pad can have the blue pair, which the bar and the login have too. Place does. No window covers the bar, and F12 leads to the real login.
+
+### Windows
+
+3. **A window gets the focus by a click or with a key.** *Owner.* F2 is that key.
+   - **The first click only gives the focus.** The next one sets the text cursor, or takes a name that the program marked. So a click that was meant to choose a window changes nothing in it.
+   - A click and F2 bring a window to the front only if nothing of it can be seen. `wp -t` does it always.
+   - **Only the text cursor shows which window has the focus,** as on Apollo.
+4. **dm places new windows,** in a large place at the left and a small one at the right, and further ones lower down, each with its title in sight. A person moves (`wme`) and sizes (`wge`) a window with the arrows, and a hollow frame shows where it goes. Enter keeps it and Escape doesn't.
+   - The smallest window is 200 by 119 pixels, and the largest 2560 by 1440. There are at most 16.
+   - A hidden window (`wi`) stands in the bar with its name or number, and its program runs on.
+5. **dm asks before it closes a window whose program runs,** and while dm asks or a window moves, the root document has the focus. So nothing that was typed earlier answers the question. Enter is yes. Escape, a click, F12 and any of dm's keys are no. Letters do nothing.
+6. **The alarm lights** when a program writes into a window that is hidden or partly covered. `aa` accepts it, and `ap` shows the window too. There is no sound.
+
+### Keys and commands
+
+7. **Every function key but F12 is a command of dm's,** as on Apollo, and whatever a key does can be typed too. *Owner: that these keys are dm's.* Which key does what:
+
+   | Key | Alone | With Shift |
+   |---|---|---|
+   | F1 | `tdm`: to dm's line | `cp`: a new shell |
+   | F2 | `tn`: the next window | `tlw`: the last window |
+   | F3 | `wp`: to the front, or to the back | `wi`: hides the window |
+   | F4 | `wge`: sizes it | `wme`: moves it |
+   | F5 | `dr`: sets a mark | |
+   | F6 | `xc`: copies | `xd`: cuts |
+   | F7 | `xp`: pastes | `undo` |
+   | F8 | `ag`: puts the line under the cursor into the input line | `dq`: stops what the pad runs |
+   | F9 | `wh`: holds the view | `help` |
+   | F10 | `wc`: closes the window | `wc -q`: stops its program first |
+   | F11 | `wfull`: as large as the screen | |
+
+   - F13 to F24 are free. Only Shift is looked at, and a key that is held acts once.
+   - **Which keys are the system's stands in one table,** `aspis_input::system::KEYS` ([0100](0100-input-from-keyboards-and-pointers.md), rule 7). dm asks Display SVG for the keys that are dm's there. What each does is `TABLE` in `crates/dm/src/keys.rs`.
+   - `kd` changes a key until the logout. F12 can't be changed, and F1 alone stays `tdm`, or nobody could come back to dm's line.
+8. **dm's commands are Apollo's, with three of ours.** *Owner: short, as on Apollo.* They are `tdm`, `cp`, `tn`, `tlw`, `wp`, `wi`, `wge`, `wme`, `wfull`, `wh`, `wc`, `dq`, `dr`, `xc`, `xd`, `xp`, `undo`, `ag`, `pp`, `pv`, `ph`, `pt`, `pb`, `aa`, `ap`, `kd`, `lo` and `help`. `wfull`, `ag` and `help` are ours.
+   - A line has the form of [0105](0105-the-command-language.md), rules 2 to 5, without pipes. It is checked whole before anything happens.
+   - `/text/` searches forward and `\text\` backward. The same sign alone goes on with the last search.
+   - A command of the shell's isn't run here, and the message says that it belongs in a pad.
+   - **A typed command works on the window that had the focus** before the person went to dm's line. Escape leaves the line, and what was typed there is gone.
+9. **[The guide](../guide/using-aspis.md) has the same tables for the people who use them,** and tests compare it with `crates/dm`: the commands and their keys, and the function keys with their commands. A test holds rule 7's table too.
+
+### Pads
+
+10. **A program gets a pad through `aspis.pad/1`,** number 0x0235 ([0070](0070-the-object-id-format.md), rule 5), which is `[local]` and unpublished.
+    - **A program writes lines, and says what each part of one means:** a heading, a warning, a path, an object and a few more. It chooses no color, and moves no cursor. A control character is shown as a mark, so an escape sequence does nothing ([0011](0011-dm-window-system.md), rule 3).
+    - A program can name what a part stands for. If a person clicks it, the name goes into the input line, and nothing runs.
+    - It can replace its own last lines, for progress. It never reaches what a person entered, what dm wrote or what another run did.
+    - **A pad has two modes:** `line`, where dm edits what is typed and hands over whole lines, and `keys`, where the program gets each key. It never gets a function key. **None hides what is typed,** so no program has a way to ask for a passphrase. Pads for terminals come later ([0011](0011-dm-window-system.md), rule 3).
+    - **Drawings between the lines** ([0011](0011-dm-window-system.md), rule 3) come in a later minor. The type `entry` has room for them.
+11. **A shell has more: the group `shell`.**
+    - `session` asks dm for a session with an object's manager, for the person who is logged in. dm binds as that person on a second thread, and answers `later` until it is there, so a manager that hangs holds up no window.
+    - `changing` says that a change is about to be sent. If the shell ends before it says how that went, dm writes that nobody knows whether it happened ([0065](0065-typed-errors-and-minor-versions-on-the-wire.md), rule 5).
+    - `input` and `complete` are for Tab, and `log_out` ends the login.
+12. **A pad outlives its shell.** dm says "The shell has ended." The next shell gets the same pad with all that is written there. Lines that were typed ahead aren't given to it: they go into the transcript, marked as not run, because what was right before may do harm after a command that failed.
+13. **All text can be marked, copied and searched,** also in a pad whose program has ended. Only the input line can be edited. **The console is the exception:** its text is Display SVG's own, so dm can't copy from it, and [0011](0011-dm-window-system.md), rule 4 isn't met there.
+14. **Everything has a limit,** in `crates/dm/src/limits.rs` and in `aspis_pad::limits`. The main ones:
+
+    | What | Limit |
+    |---|---|
+    | Windows, pads, programs | 16 of each. The console's is one of the windows |
+    | A transcript | 1 MiB and 10,000 lines. The oldest lines go, and the pad says how many |
+    | What a program writes | 256 KiB at once, then 1 MiB in a second |
+    | Drawings of one pad | 30 in a second, and only the newest state |
+    | Keys that wait for a program | 128 |
+    | A manager's answer to a bind | 5 seconds |
+
+    So a program that floods its pad costs a bounded amount, and the other pads are drawn in turn.
+
+### The person
+
+15. **F12 leads to a pad that no program can draw,** and hides every window ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rules 9 and 10). *Owner: that F12 is that key.*
+    - Nobody is logged in: the login. The screen is locked: the lock's pad. One press is good for one passphrase, and a wrong one needs another press.
+    - **In the middle of work it locks nothing.** dm offers to go back, to lock and to log out. Escape goes back.
+    - What stood on dm's line, an open question and a window that was being moved are given up. The windows and their input lines stay.
+16. **The logout closes every pad.** dm wipes what was typed and written, forgets what was copied, ends the sessions that it kept, and undoes what `kd` changed. The copies of sessions that a shell holds end only with the shell. Whoever ends a login has to end its shells too, and that isn't built.
+
+**Open:**
+
+- **The login pad and the lock's pad** as they will be: what they show, how they check a passphrase, and which keys they have. `crates/dm` has stand-ins, and D105 in the backlog has the questions.
+- **A lock by itself** after some time without a key. The logic has the way to lock, and no timer.
+- Themes, a sound for the alarm, and a mark for the window with the focus.
+- How keys that go to dm and keys that go to a pad stay in one order. They come in two streams today. A letter that is typed right behind F1 can still reach the pad.
+- Whether a pad's transcript can be kept or searched after the logout, and how a text is copied between ASPIS and another machine.
+- The catalog browser, and files in windows, which need the editor.
+
+## Consequences
+
+- **dm isn't a terminal.** A program from elsewhere that moves a cursor needs the terminal pads that come with the POSIX layer.
+- **People who knew Apollo find the keys** where the pairs of F1, F4, F6, F7, F9 and F10 were together on its keyboard. Everybody else has the guide, `help`, and Shift-F9.
+- **A Mac laptop needs fn** for these keys, unless its setting is changed.
+- **A person who looks away can miss where the focus is,** since the frame doesn't show it.
+- **All pads take up to 16 MiB for their transcripts.** The Raspberry Pi 4 has to show whether that is too much.
+- **A window can be without a picture.** All windows together may have 6,291,456 pixels, which is Display SVG's limit. dm gives them to the windows that can be seen, from the front. One for which none are left keeps its text and is empty until there is room.
+- **`aspis.pad/1` can still change** until dm has served it to the shell. Then it is published ([0067](0067-the-aspis-idl.md), rule 7).
+
+## References
+
+- [0011, dm](0011-dm-window-system.md)
+- [0065, typed errors and minor versions on the wire](0065-typed-errors-and-minor-versions-on-the-wire.md)
+- [0070, the object ID format](0070-the-object-id-format.md)
+- [0100, input from keyboards and pointers](0100-input-from-keyboards-and-pointers.md), [0103, Display SVG's surfaces](0103-display-svgs-surfaces-the-focus-and-the-pad.md), [0104, the SVG profile](0104-the-svg-profile-and-the-documents-tree.md) and [0105, the command language](0105-the-command-language.md), all Proposed
+- [Using ASPIS](../guide/using-aspis.md), part 2
+- `interfaces/aspis/pad/v1.idl`, `crates/dm`, `crates/pad`
+- [AEGIS and Domain/OS](../research/aegis-domain-os.md), section 2.9

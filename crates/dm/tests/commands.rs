@@ -3,7 +3,7 @@
 
 //! dm's commands and the function keys: the table of each, and what the two
 //! agree with: the system's keys, the shell's table, the stand-in with which
-//! `aspis-words` is tested, and the guide.
+//! `aspis-words` is tested, the guide, and ADR 0106.
 
 mod common;
 
@@ -32,6 +32,7 @@ use aspis_words::shell::SHELL;
 mod stand_in;
 
 const GUIDE: &str = include_str!("../../../docs/guide/using-aspis.md");
+const RECORD: &str = include_str!("../../../docs/decisions/0106-dm-pads-and-keys.md");
 
 fn done(line: &str) -> Does {
     read(line).unwrap_or_else(|why| panic!("{line}: {why}"))
@@ -289,11 +290,17 @@ fn the_stand_in_is_like_this_table() {
     }
 }
 
-/// The cells of a table's rows in a section of the guide.
-fn rows(from: &str, to: &str) -> Vec<Vec<String>> {
-    let (_, section) = GUIDE.split_once(from).unwrap();
-    let section = section.split(to).next().unwrap();
-    let rows = section.lines().filter(|line| line.starts_with('|'));
+fn section(text: &'static str, from: &str, to: &str) -> &'static str {
+    let (_, section) = text.split_once(from).unwrap();
+    section.split_once(to).unwrap().0
+}
+
+/// The cells of the rows of the one table in a section.
+fn rows(section: &str) -> Vec<Vec<String>> {
+    let rows = section
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with('|'));
     rows.skip(2)
         .map(|row| {
             let cells = row.trim_matches('|').split('|');
@@ -312,7 +319,7 @@ fn codes(cell: &str) -> Vec<String> {
 fn the_guide_has_the_same_commands_and_keys() {
     let mut named = BTreeSet::new();
     let mut keyed = 0;
-    for row in rows("### dm's command line (first)", "\n### ") {
+    for row in rows(section(GUIDE, "### dm's command line (first)", "\n### ")) {
         let commands = codes(&row[0]);
         for command in &commands {
             let name = command.split(' ').next().unwrap();
@@ -346,7 +353,7 @@ fn the_guide_has_the_same_commands_and_keys() {
 /// Its table of keys says of each whether it does something.
 #[test]
 fn the_guide_has_the_same_keys() {
-    let rows = rows("### The function keys (first)", "\n### ");
+    let rows = rows(section(GUIDE, "### The function keys (first)", "\n### "));
     assert_eq!(rows.len(), 12);
     for (row, name) in rows.iter().zip(1..) {
         assert_eq!(row[0], format!("**F{name}**"));
@@ -357,6 +364,33 @@ fn the_guide_has_the_same_keys() {
         assert_eq!(ours.shifted.is_empty(), row[4] == "Free", "F{name}");
         assert!(!ours.alone.is_empty() && !row[2].is_empty());
     }
+}
+
+/// Rules 7 and 8 of the record: each key with its two commands, and the names of
+/// all commands.
+#[test]
+fn the_record_has_the_same_keys_and_commands() {
+    let rows = rows(section(RECORD, "\n7. ", "\n8. "));
+    assert_eq!(rows.len(), 11);
+    for (row, ours) in rows.iter().zip(&keys::TABLE) {
+        assert_eq!(row[0], ours.name);
+        let command = |cell: &str| codes(cell).into_iter().next().unwrap_or_default();
+        let theirs = (command(&row[1]), command(&row[2]));
+        assert_eq!(theirs, (ours.alone.to_string(), ours.shifted.to_string()));
+    }
+    let free = keys::TABLE.iter().skip(rows.len());
+    assert!(free.clone().count() > 0);
+    assert!(
+        free.into_iter()
+            .all(|k| k.alone.is_empty() && k.shifted.is_empty())
+    );
+    let list = section(
+        RECORD,
+        "*Owner: short, as on Apollo.* They are ",
+        " are ours.",
+    );
+    let list: BTreeSet<_> = codes(list).into_iter().collect();
+    assert_eq!(list, names().iter().map(|n| n.to_string()).collect());
 }
 
 // dm's line.

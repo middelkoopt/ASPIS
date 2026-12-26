@@ -142,3 +142,4 @@ These come from the project brief and aren't re-decided here:
 | [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md) | Display SVG's surfaces, the focus and the pad for passphrases | Proposed | 2026-12-24, updated 2026-12-26 |
 | [0104](0104-the-svg-profile-and-the-documents-tree.md) | The SVG profile, the document's tree and how it is drawn | Proposed | 2026-12-24, updated 2026-12-26 |
 | [0105](0105-the-command-language.md) | The command language | Proposed | 2026-12-25, updated 2026-12-26 |
+| [0106](0106-dm-pads-and-keys.md) | dm's windows, keys, commands and pads | Proposed | 2026-12-26 |
