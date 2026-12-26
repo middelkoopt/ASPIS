@@ -211,9 +211,10 @@
 //! **An entry that needs more cores than there are online**
 //! ([`Plan::on_cores`]) isn't started, and stays so: its turn ends as it
 //! comes, with a line, and so does each start that somebody asks for. The
-//! boot goes on without it, as without one that lacks its manager. The
-//! manifest's check leaves its shares out there (rule 39 of
-//! [`crate::check`]).
+//! boot goes on without it, as without one that lacks its manager. **That goes
+//! for a critical entry too, which is critical where it starts:** no restart
+//! and no reboot brings a core. The manifest's check leaves its shares out
+//! there (rule 39 of [`crate::check`]).
 //!
 //! **A [`Want::Fault`] makes a running process fault** ([`Step::Fault`]),
 //! for the test build's monitor. Nothing else follows from it here: the

@@ -20,7 +20,8 @@
 //! those stops answering. In half of these boots something else holds the
 //! root server up every few seconds, for good. In some boots two entries are
 //! those that the power key needs, and a node that would reboot stays as it is.
-//! In one boot of four the machine is restored now and then, and some entries
+//! In one boot of five some entries need more cores than others, and the node
+//! has one to four. In one boot of four the machine is restored now and then, and some entries
 //! end of it.
 //!
 //! After every step of the plan the model checks what it says at each
@@ -40,7 +41,10 @@
 //!   ends a start or a run of the client. Its capability is made once, and works
 //!   at each run of the manager that B has seen up;
 //! - every critical end leads to a restart or a reboot, unless somebody asked
-//!   for it, or the entry waits for one that is critical too;
+//!   for it, or the entry waits for one that is critical too, or the node has
+//!   fewer cores than it needs;
+//! - an entry that needs more cores than there are never starts, and that is
+//!   said, and no failure;
 //! - no manager is ended more often for leaving one running client without its
 //!   grants than the client's bound says, before one run serves all of them;
 //! - a run that said that it failed never counts as a success;
@@ -612,6 +616,8 @@ struct World {
     /// The entries that the power key needs, if this node stays as it is where
     /// others reboot.
     for_key: Vec<usize>,
+    /// The cores online, if somebody said how many.
+    cores: Option<usize>,
     /// Those of them that have a start left after that.
     last_starts: HashSet<usize>,
     /// Those of them that ran when the node stopped.
@@ -696,6 +702,7 @@ impl World {
             ending: None,
             starts: false,
             halted: false,
+            cores: None,
             for_key: Vec::new(),
             last_starts: HashSet::new(),
             ran_on: HashSet::new(),
@@ -1393,6 +1400,12 @@ impl World {
 
     /// Whether the node can't go on without it: not the watchdog's driver in a
     /// boot that may not arm the watchdog.
+    /// Whether the node has fewer cores than the entry needs.
+    fn is_left_out(&self, i: usize) -> bool {
+        let needs = self.entry(i).fewest_cores;
+        self.cores.is_some_and(|online| online < needs.into())
+    }
+
     fn is_critical(&self, i: usize) -> bool {
         self.entry(i).critical && !self.dog.is_some_and(|d| d.entry == i && !d.may)
     }
@@ -1598,6 +1611,7 @@ impl World {
                 let last = self.last_starts.contains(&i);
                 assert!(!self.halted || last, "a start goes on after a critical end");
                 assert!(self.ending.is_none(), "a start goes on during an end");
+                assert!(!self.is_left_out(i), "e{i} has too few cores");
                 match self.starting {
                     Some(j) => assert_eq!(i, j, "two starts at once"),
                     None => {
@@ -2025,7 +2039,9 @@ impl World {
             Line::Stuck { entry, .. } => assert!(self.is_critical(entry)),
             Line::MayReset { entry } => {
                 let dog = self.dog.expect("the manifest names one");
-                assert!(dog.entry == entry && !dog.may && self.e[entry].over);
+                // A driver that isn't started for want of cores disarms nothing.
+                assert!(!dog.may || self.is_left_out(entry));
+                assert!(dog.entry == entry && self.e[entry].over);
             }
             Line::Started { .. }
             | Line::Armed { .. }
@@ -2159,9 +2175,20 @@ impl World {
             let r = &self.e[i];
             assert!(r.asked_ends <= r.wishes, "nobody asked for it");
         }
+        let too_few = matches!(how, How::NotStarted(Why::TooFewCores(_)));
+        if too_few {
+            assert!(self.is_left_out(i), "e{i} has the cores that it needs");
+            if own {
+                assert_eq!(verdict, Verdict::GoOn, "no restart brings a core");
+            }
+            if self.is_critical(i) {
+                *self.kinds.entry("critical, and left out").or_default() += 1;
+            }
+        }
         let waits = matches!(how, How::NotStarted(Why::Manager(_) | Why::Condition(_)));
         let fine = end.asked != AskedFor::Nothing
             || waits
+            || too_few
             || idle
             || end.unanswered
             || self.e[i].succeeded;
@@ -2407,8 +2434,12 @@ impl World {
                 });
                 let makers = conditions.map(|c| self.place(&c.entry));
                 let lacks = self.needs(i).into_iter().chain(makers);
+                // Nobody waits for one whose turn came, and that this node
+                // leaves out.
+                let holds =
+                    |m: &usize| !self.is_left_out(*m) || self.entry(*m).start == Start::OnRequest;
                 let waits = e.waits.iter().filter_map(|w| match w {
-                    Wait::Ready(n) => Some(self.place(&n)),
+                    Wait::Ready(n) => Some(self.place(&n)).filter(holds),
                     Wait::Condition(_) => None,
                 });
                 let asked = e.start == Start::InOrder || r.had_turn;
@@ -2416,7 +2447,8 @@ impl World {
                 // One that ran before may say that it waits, or never meet a
                 // condition.
                 let old = r.now.as_ref().is_some_and(|p| p.old);
-                let reason = r.stay
+                let reason = self.is_left_out(i)
+                    || r.stay
                     || r.given_up
                     || r.idle
                     || !asked
@@ -2431,7 +2463,7 @@ impl World {
         // An entry before it in order may hold the boot, or have no turn.
         let first = (0..self.e.len())
             .filter(|&i| self.entry(i).start == Start::InOrder)
-            .find(|i| away.contains(i));
+            .find(|&i| away.contains(&i) && !self.is_left_out(i));
         for (i, r) in self.e.iter().enumerate() {
             let turn = r.had_turn || first.is_none_or(|f| i < f);
             if turn && !away.contains(&i) {
@@ -2472,7 +2504,9 @@ impl World {
 }
 
 /// What the runs must reach between them.
-const KINDS: [&str; 63] = [
+const KINDS: [&str; 65] = [
+    "critical, and left out",
+    "not started: cores",
     "restored, and free",
     "restored, it says",
     "no store, no key service",
@@ -2810,6 +2844,34 @@ fn watch_one(w: &mut World, seed: u64) {
     w.note(format_args!("e{i} drives the watchdog: {dog:?}"));
 }
 
+/// In one run of five, some entries need more cores than others, and the node
+/// has one to four. Who can't start without one needs as many.
+fn few_cores(w: &mut World, seed: u64) {
+    let mut rng = Rng::new(seed ^ 0xc0e5);
+    if !rng.percent(20) {
+        return;
+    }
+    let mut entries: Vec<Entry<'static>> = w.m.entries.iter().collect();
+    let online = 1 + rng.below(4) as usize;
+    for i in 0..entries.len() {
+        if !rng.percent(25) {
+            continue;
+        }
+        let before = entries[i].fewest_cores;
+        entries[i].fewest_cores = 2 + rng.below(3) as u8;
+        let mut m = w.m.clone();
+        m.entries = seq(entries.clone());
+        if !passes(&m) {
+            // Somebody else needs it on fewer.
+            entries[i].fewest_cores = before;
+        }
+    }
+    let needs: Vec<u8> = entries.iter().map(|e| e.fewest_cores).collect();
+    w.m.entries = seq(entries);
+    w.cores = Some(online);
+    w.note(format_args!("{online} cores, and they need {needs:?}"));
+}
+
 /// In one run of three, one entry that starts in its turn has the device
 /// manager's route, and one that starts on request the power key's, where there
 /// are such entries. The node then stays as it is where others reboot.
@@ -2898,6 +2960,7 @@ fn simulate(seed: u64, m: Manifest<'static>) -> World {
     slot_key_one(w, seed);
     free_some(w, seed);
     keep_the_key(w, seed);
+    few_cores(w, seed);
     let mut rng = Rng::new(seed ^ 0x4e57);
     w.restorer = rng.percent(25).then_some(rng);
     let m = w.m.clone();
@@ -2905,6 +2968,9 @@ fn simulate(seed: u64, m: Manifest<'static>) -> World {
     let mut plan = Plan::new(&m, 1, policy).expect("every name is one");
     if w.keyed.is_some_and(|(_, spared)| spared) {
         plan.without_disk_key();
+    }
+    if let Some(cores) = w.cores {
+        plan.on_cores(cores);
     }
     run(w, plan)
 }

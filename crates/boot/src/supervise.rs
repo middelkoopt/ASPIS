@@ -12,7 +12,7 @@
 //! | Somebody asked for a stop | [`Verdict::GoOn`] | No |
 //! | Somebody asked for a restart, or it starts again with its manager | [`Verdict::Restart`] at once | No |
 //! | It wasn't started, because a manager or a condition isn't there | [`Verdict::GoOn`], and it waits | No |
-//! | It wasn't started, because it needs more cores than there are | [`Verdict::GoOn`], and it stays stopped | No |
+//! | It wasn't started, because it needs more cores than there are | [`Verdict::GoOn`], critical or not, and it stays stopped | No |
 //! | It wasn't started, because a manager didn't answer, or ended in the middle of a call | [`Verdict::GoOn`], and it waits. Past its bound, as the last row | Only as a failed start in a row |
 //! | It ended with [`NOTHING_TO_DO`] before it was up, in a boot without the page that it is there for ([`End::spared`]) | [`Verdict::GoOn`], and it stays stopped | No |
 //! | Its manager never gave it its grants again ([`Policy::on_grants`]) | As past its bound, the last row | |

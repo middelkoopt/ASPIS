@@ -48,7 +48,7 @@
 //! | 36 | A path prefix leads to the root that its path says. With a grant on the name service that names no object, `//` and what is below it takes the role [`NETWORK_ROLE`], and every other path no role or [`TRUSTED_ROLE`] |
 //! | 37 | The page with the disk's key goes to one entry, whose program is the storage server ([`DISK_KEY_PROGRAM`]), and each entry of that program gets it. The entry has `never_debug` and stops in the phase `storage`, after which the page is cleared |
 //! | 38 | Only the network server has a grant marked `remote`, by its program ([`NETWORK_PROGRAM`]). The grant's endpoint takes such grants, and no interface that it allows is `[local]` or `[kernel]`: what comes with it comes from other nodes |
-//! | 39 | `fewest_cores` is 1 to 8, and 1 for a critical entry. An entry has no less than one it can't start without: a manager of its, one that offers it a session, or the maker of a condition it waits for. Rule 5 leaves an entry out where there are fewer cores than it needs |
+//! | 39 | `fewest_cores` is 1 to 8. A critical entry may need more than one: it is critical where it starts. An entry has no less than one it can't start without: a manager of its, one that offers it a session, or the maker of a condition it waits for. Rule 5 leaves an entry out where there are fewer cores than it needs |
 //! | 40 | The page with the genesis slot's key goes to one entry, whose program is the key service ([`SLOT_KEY_PROGRAM`]), and each entry of that program gets it. The entry has `never_debug`, so its memory is cleared in a shutdown, before the page is. It has a grant on the entry that gets the page with the disk's key, so a node without a store goes on without it, for want of its manager |
 //! | 41 | At most [`MAX_LOG_READERS`] entries read the log (`log_read`), each once. Each has `never_debug`: the log may name people, and whoever reads it keeps some of it |
 //! | 42 | At most one entry gets a session of `aspis.status` (`status`), and once. For rule 26 it is as one with `root_interface`, whose endpoint it calls |
@@ -606,8 +606,6 @@ pub enum Reason {
     // Rule 39.
     /// `fewest_cores` isn't one of 1 to [`MAX_CORES`].
     BadFewestCores,
-    /// The entry is critical, and a node with few cores leaves it out.
-    CriticalLeftOut,
     /// A node starts the entry with fewer cores than one that it can't start
     /// without.
     NeedsLeftOut,
@@ -770,7 +768,6 @@ impl fmt::Display for Reason {
             RemoteNotTaken => "has a grant for other nodes' calls to a server that takes none",
             RemoteLocal => "has a grant for other nodes' calls of an interface of this node alone",
             BadFewestCores => "needs a number of cores that isn't one of 1 to 8",
-            CriticalLeftOut => "is critical, and is left out of a node with few cores",
             NeedsLeftOut => "needs an entry that is left out of a node with as few cores",
             SecondSlotKey => "is the second to get the page with the slot's key",
             SlotKeyNotKeys => "gets the page with the slot's key, and isn't the key service",
@@ -900,9 +897,6 @@ pub fn check(m: &Manifest<'_>, inputs: &Inputs<'_>) -> Result<Sums, Refusal> {
         }
         if !(1..=MAX_CORES).contains(&e.fewest_cores.into()) {
             return Err(at(i, Reason::BadFewestCores));
-        }
-        if e.critical && e.fewest_cores > 1 {
-            return Err(at(i, Reason::CriticalLeftOut));
         }
     }
     once(m)?;

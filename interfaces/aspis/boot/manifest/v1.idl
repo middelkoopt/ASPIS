@@ -369,7 +369,7 @@ interface manifest {
         start: start,
         /// The fewest cores of a node on which it starts: 1, unless it doesn't
         /// fit beside the others on fewer. A node with fewer cores leaves it
-        /// out, and its log says so.
+        /// out, critical or not, and its log says so.
         fewest_cores: u8,
         waits: seq<wait, max_waits>,
         /// How long it may take to be ready, from its start.
@@ -389,7 +389,8 @@ interface manifest {
         /// `NAME=value` with a zero octet after each.
         environment: bytes<max_environment>,
         class: class,
-        /// Whether the node reboots when the entry can't be kept running.
+        /// Whether the node reboots when the entry can't be kept running, where
+        /// it has the cores to start it.
         critical: bool,
         /// Left out, the root server's own bound.
         restart_bound: restart_bound?,

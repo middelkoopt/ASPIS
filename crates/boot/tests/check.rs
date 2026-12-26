@@ -2152,6 +2152,11 @@ fn rule_39_what_few_cores_leave_out() {
     };
     // The client needs the store and the gate, and nobody needs the client.
     passes(&with(CLIENT, |e| e.fewest_cores = 8));
+    // A critical entry is critical where it starts.
+    let mut all = entries();
+    all.iter_mut().for_each(|e| e.critical = true);
+    all[CLIENT].fewest_cores = 2;
+    passes(&manifest_of(all));
     for (i, change, reason) in [
         (
             CLIENT,
@@ -2159,24 +2164,26 @@ fn rule_39_what_few_cores_leave_out() {
             Reason::BadFewestCores,
         ),
         (CLIENT, |e| e.fewest_cores = 9, Reason::BadFewestCores),
-        (
-            CLIENT,
-            |e| (e.fewest_cores, e.critical) = (2, true),
-            Reason::CriticalLeftOut,
-        ),
     ] {
         assert_eq!(refusal(&with(i, change)), at(i, reason));
     }
     // Who can't start without one needs as many cores.
-    let both = |store, client| {
-        let mut e = entries();
-        (e[STORE].critical, e[STORE].class) = (false, Class::Restart);
-        (e[STORE].fewest_cores, e[CLIENT].fewest_cores) = (store, client);
-        manifest_of(e)
-    };
-    passes(&both(3, 3));
-    passes(&both(3, 4));
-    assert_eq!(refusal(&both(3, 2)), at(CLIENT, Reason::NeedsLeftOut));
+    for critical in [false, true] {
+        let both = |store, client| {
+            let mut e = entries();
+            e[STORE].class = Class::Restart;
+            if critical {
+                e.iter_mut().for_each(|e| e.critical = true);
+            } else {
+                e[STORE].critical = false;
+            }
+            (e[STORE].fewest_cores, e[CLIENT].fewest_cores) = (store, client);
+            manifest_of(e)
+        };
+        passes(&both(3, 3));
+        passes(&both(3, 4));
+        assert_eq!(refusal(&both(3, 2)), at(CLIENT, Reason::NeedsLeftOut));
+    }
 }
 
 /// The same for the maker of a condition, and not for one that is only waited
@@ -2264,7 +2271,6 @@ fn reasons_read_as_sentences() {
         Reason::RemoteNotTaken,
         Reason::RemoteLocal,
         Reason::BadFewestCores,
-        Reason::CriticalLeftOut,
         Reason::NeedsLeftOut,
         Reason::SecondSlotKey,
         Reason::SlotKeyNotKeys,

@@ -142,7 +142,6 @@ kinds! {
         Reason::RemoteNotTaken => "remote-not-taken",
         Reason::RemoteLocal => "remote-local",
         Reason::BadFewestCores => "bad-fewest-cores",
-        Reason::CriticalLeftOut => "critical-left-out",
         Reason::NeedsLeftOut => "needs-left-out",
         Reason::BadTable => "bad-table",
         Reason::BadTrustedCore => "bad-trusted-core",
