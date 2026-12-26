@@ -7231,6 +7231,8 @@ const SHELL: Run = Run {
     images: Images::Shell,
     require: &[
         "ready shell run 1",
+        "lines show what they must",
+        "a y that was typed ahead answered no question",
         "a STOP at a silent server: the next line ran after ",
         "Tab found a name that nobody can type",
         "a STOP at a loop: the shell ended after ",

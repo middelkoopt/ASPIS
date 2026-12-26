@@ -6,11 +6,12 @@
 //! 1. all of `typed.txt`, each line with exactly what the pad shows;
 //! 2. somebody who may do nothing with the node: each command of the node
 //!    manager is refused, and none for who was there first;
-//! 3. a STOP at a manager that gives no answer;
-//! 4. Tab, on a name that no one could type;
-//! 5. a STOP at a command that takes the core for good;
-//! 6. a shell that dies in the middle of a change;
-//! 7. `lo`, and the next login.
+//! 3. a `y` that was typed before its question;
+//! 4. a STOP at a manager that gives no answer;
+//! 5. Tab, on a name that no one could type;
+//! 6. a STOP at a command that takes the core for good;
+//! 7. a shell that dies in the middle of a change;
+//! 8. `lo`, and the next login.
 //!
 //! **How it knows that a line has ended:** it types an empty line behind it. The
 //! shell takes that one once the first is over, and dm writes it into the pad
@@ -28,7 +29,7 @@ use crate::desk::{Desk, now};
 use crate::errands::Who;
 use crate::interfaces::org::example::arranges::v1 as arranges;
 use crate::names::begin_anew;
-use crate::script::{Script, Step, Typed, is_shown};
+use crate::script::{How, Script, Step, Typed, is_shown};
 use crate::{HEAP, SERVES};
 
 /// How long a line may take, on a machine many times slower than ours.
@@ -48,9 +49,13 @@ const WITHIN_MS: u64 = 3_000;
 const NEXT_MS: u64 = 60_000;
 
 const MS: u64 = 1_000_000;
+/// A command has made its first calls by then, on a machine many times slower
+/// than ours.
+const COMES_MS: u64 = 2_500;
 /// The number of the first entry that a name service makes.
 const FIRST_POSITION: u64 = 5_000;
 const ENDED: &str = "The shell has ended.";
+const NOT_YES: &str = "? (shut) - You didn't say yes.";
 const UNKNOWN: &str = "It may or may not have happened. The shell ended before it said.";
 /// What a manager says to a bind that nothing allows: not even that it is there.
 const REFUSED: &str = " - It isn't there, or you may not see it. (aspis.rpc)";
@@ -84,6 +89,7 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
     play.types_the_list();
     play.says_times();
     play.is_somebody_else();
+    play.types_ahead();
     play.stops_at_a_silent_server();
     play.completes();
     play.enters("test-measure");
@@ -116,6 +122,15 @@ fn every_second(line: &str) -> String {
     text
 }
 
+/// When the person stops a line.
+#[derive(Clone, Copy)]
+enum Stops {
+    /// So many lines are there.
+    After(usize),
+    /// One of its calls waits for just that.
+    InACall,
+}
+
 struct Play<'p, 's, 'q> {
     p: &'p Process<'s, 'q>,
     desk: Desk<'s>,
@@ -142,7 +157,7 @@ impl Play<'_, '_, '_> {
 
     /// A line, with what the person answers, and all that comes of it. `stops`
     /// says after how many lines somebody stops it.
-    fn line(&mut self, text: &str, answers: &[&str], stops: Option<usize>) -> (Vec<String>, u64) {
+    fn line(&mut self, text: &str, answers: &[&str], stops: Option<Stops>) -> (Vec<String>, u64) {
         let from = self.desk.end();
         let began = now();
         self.desk.enters(text);
@@ -157,10 +172,17 @@ impl Play<'_, '_, '_> {
             self.desk.wait(LOOKS_MS, |_| false);
             self.desk.enters(answer);
         }
-        if let Some(lines) = stops {
-            let there = |desk: &Desk<'_>| desk.shown(from, usize::MAX).len() >= lines;
+        if let Some(stops) = stops {
+            let there = |desk: &Desk<'_>| match stops {
+                Stops::After(lines) => desk.shown(from, usize::MAX).len() >= lines,
+                Stops::InACall => desk.typed(from) > 0,
+            };
             if !self.desk.wait(LINE_MS, there) {
                 self.desk.fails(from, text);
+            }
+            if let Stops::InACall = stops {
+                // By then it has come to that call, where it waits for this.
+                self.desk.wait(COMES_MS, |_| false);
             }
             self.desk.acts(Action::Stop);
         }
@@ -223,10 +245,10 @@ impl Play<'_, '_, '_> {
     }
 
     fn types_the_list(&mut self) {
-        let mut script = Script::new();
         let mut rounds = false;
+        let mut spoiled = None;
         let mut count = 0;
-        for step in script.by_ref() {
+        for step in Script::new() {
             match step {
                 Step::Node(name) => {
                     say!(self.p, "typing: {name}");
@@ -247,18 +269,34 @@ impl Play<'_, '_, '_> {
                         self.arrange(what);
                     }
                 },
+                Step::Spoil(spoil) => {
+                    spoiled = Some(spoil.how);
+                    let how = match spoil.how {
+                        How::Unanswered => "unanswered",
+                        How::Ends => "ends",
+                        How::Unreadable => "unreadable",
+                        How::Stop => "stop",
+                        How::StopBefore => "stop-before",
+                    };
+                    let line = format!("test-call {} {how}", spoil.after);
+                    assert!(self.enters(&line).is_empty(), "{line}");
+                }
                 Step::Line(typed) => {
-                    let stops = core::mem::take(&mut rounds).then(|| typed.before_stop());
+                    let (rounds, how) = (core::mem::take(&mut rounds), spoiled.take());
+                    let stops = match how {
+                        Some(How::Stop | How::StopBefore) => Some(Stops::InACall),
+                        _ => rounds.then(|| Stops::After(typed.before_stop())),
+                    };
                     let from = self.desk.end();
-                    let text = match stops {
+                    let text = match rounds {
                         // Nobody waits here for as long as the file says.
-                        Some(_) => every_second(typed.text),
-                        None => typed.text.into(),
+                        true => every_second(typed.text),
+                        false => typed.text.into(),
                     };
                     let (shown, took) = self.line(&text, &typed.answers, stops);
                     self.has_no_fault(&typed, from, &shown);
                     count += 1;
-                    if stops.is_none() && typed.answers.is_empty() {
+                    if stops.is_none() && how.is_none() && typed.answers.is_empty() {
                         let name = typed.text.split(' ').next().unwrap_or("");
                         let (n, all, most) = self.times.entry(name).or_default();
                         *n += 1;
@@ -268,11 +306,7 @@ impl Play<'_, '_, '_> {
                 }
             }
         }
-        say!(
-            self.p,
-            "{count} lines show what they must, and {} were left out",
-            script.left_out
-        );
+        say!(self.p, "all {count} lines show what they must");
     }
 
     fn says_times(&self) {
@@ -320,6 +354,30 @@ impl Play<'_, '_, '_> {
             "{} commands of the node's are refused to somebody else, and to nobody before",
             lines.len()
         );
+    }
+
+    /// A `y` that was entered before the question stood there is a line of its own.
+    fn types_ahead(&mut self) {
+        self.begins_anew(Who::Administrator);
+        let from = self.desk.end();
+        self.desk.enters("shut");
+        self.desk.enters("y");
+        let asks = |desk: &Desk<'_>| !desk.shown(from, usize::MAX).is_empty();
+        if !self.desk.wait(LINE_MS, asks) {
+            self.desk.fails(from, "no question");
+        }
+        self.desk.wait(LOOKS_MS, |_| false);
+        self.desk.enters("n");
+        self.desk.enters("");
+        if !self.desk.wait(LINE_MS, |desk| desk.typed(from) >= 4) {
+            self.desk.fails(from, "a line that was typed ahead");
+        }
+        let shown = self.desk.shown(from, 4);
+        let is_no = shown.get(1).is_some_and(|l| l == NOT_YES);
+        if !is_no || !shown.get(3).is_some_and(|l| l.starts_with("? (shell) - ")) {
+            self.desk.fails(from, "a y that was typed ahead");
+        }
+        say!(self.p, "a y that was typed ahead answered no question");
     }
 
     /// The session is there when the server falls silent, so the shell waits for
