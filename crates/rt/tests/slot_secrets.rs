@@ -16,7 +16,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::hint::black_box;
 
-use aspis_keys::service::{Phase, Problem};
+use aspis_keys::service::{Client, Phase, Problem};
 use aspis_keys::{Purpose, SealingKey, Slot, slot::SlotKey};
 use common::model::*;
 use common::*;
@@ -93,6 +93,16 @@ fn the_key_goes_with_the_slot() {
         until(keys, "the mark", |k| k.wants_reboot());
         assert!(world.see().disk.slot().unwrap().must_renew);
     };
+    // The realm's root key goes at the same moment (`root_key_stack.rs`).
+    let with_a_root_key: End = |world, keys| {
+        until(keys, "a spare", |k| k.status().spare);
+        keys.make_root(Client(1), about_root()).unwrap();
+        assert!(keys.status().root_key);
+        world.sim().become_a_copy();
+        world.sim().look();
+        until(keys, "the mark", |k| k.wants_reboot());
+        assert!(!keys.status().root_key);
+    };
     let unmarked: End = |world, keys| {
         world.sim().trouble = Some(Box::new(|op| {
             (op == Op::Replace).then_some(Trouble::Offline)
@@ -118,6 +128,7 @@ fn the_key_goes_with_the_slot() {
     let cleared: End = |_, keys| keys.clear();
     let ends = [
         ("a copy", copied),
+        ("a copy with a root key open", with_a_root_key),
         ("a copy that isn't marked", unmarked),
         ("a failure", damaged),
         ("an identity that was given up", renounced),

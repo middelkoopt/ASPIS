@@ -367,6 +367,7 @@ fn a_root_keys_session_fits_the_main_threads_heap() {
     const US: Client = Client(1);
     let stock = [
         "genesis", "node", "rpc-ca", "https-ca", "tree", "workload", "server", "root", "spare",
+        "peer",
     ];
     let world = World::new(3);
     let found = |name: &str| {
@@ -410,6 +411,16 @@ fn a_root_keys_session_fits_the_main_threads_heap() {
     all("sign", &mut |keys| {
         drop(keys.sign_with_root(US, &DIGEST).unwrap());
     });
+    // Each writes the genesis slot, which is there plain and sealed then.
+    all("another key of the node's", &mut |keys| {
+        let abouts = keys.list().into_iter().filter_map(|k| k.about);
+        let mut tree = abouts.filter(|a| a.purpose == Purpose::Tree);
+        keys.destroy(&tree.next().unwrap().key).unwrap();
+        settle(keys);
+        keys.create(Purpose::Tree).unwrap();
+        settle(keys);
+        assert!(keys.status().root_key && keys.list().len() == 6);
+    });
     all("seal", &mut |keys| keys.seal_root(US).unwrap());
     let (mut file, mut recovery) = (Vec::new(), [0; 32]);
     all("sealed", &mut |keys| {
@@ -449,8 +460,8 @@ fn a_root_keys_session_fits_the_main_threads_heap() {
 /// Changes of keys leave gaps in the arena, so it needs more than what is live.
 /// Seven eighths of it are enough for 200 changes, in the order in which
 /// `aspis_keys::service` opens and closes keys, with a root key's session after
-/// some of them. If they weren't, the test's
-/// process would end with "memory allocation of ... bytes failed".
+/// some of them, and with each write of the sealed genesis slot. If they
+/// weren't, the test's process would end with "memory allocation of ... bytes failed".
 #[test]
 fn an_eighth_of_the_main_threads_heap_stays_free_after_many_changes_of_keys() {
     let mut state = 1_u64;
@@ -463,6 +474,8 @@ fn an_eighth_of_the_main_threads_heap_stays_free_after_many_changes_of_keys() {
         ((z ^ (z >> 31)) % n as u64) as usize
     };
     let keys = keys();
+    let (slot, slot_key) = longest_slot();
+    let slot_key = SlotKey::new(&slot_key).unwrap();
     let start = FOR_CHANGES.heap.inner().addresses()[0].start;
     let key = |n: usize| {
         let (private, public) = &keys[n];
@@ -483,6 +496,12 @@ fn an_eighth_of_the_main_threads_heap_stays_free_after_many_changes_of_keys() {
     let mut sessions = 0;
     for _ in 0..200 {
         let (at, with) = (below(6), below(13));
+        // The genesis slot, plain and sealed, with what was read back.
+        let write_slot = || {
+            let read_back = black_box(slot.clone());
+            let is = Slot::decode(&read_back, slot_key).unwrap();
+            assert!(is.encode(slot_key).unwrap().octets() == slot);
+        };
         within(Use::Changes, || {
             let mut row = None;
             if below(2) == 0 {
@@ -496,11 +515,13 @@ fn an_eighth_of_the_main_threads_heap_stays_free_after_many_changes_of_keys() {
             certify(&key(genesis), &keys[with].1);
             sign(&open[below(6)].1);
             // `switch_key`, or `destroy` and then `create`.
+            write_slot();
             drop(open.swap_remove(at));
             if row.is_some() {
                 drop(key(with));
             }
             open.push((row.unwrap_or_else(|| vec![1u8; ROW]), key(with)));
+            write_slot();
             certify(&key(genesis), &keys[with].1);
             // A root key, made or opened: its octets, two public keys, what is
             // staged, its file, and the file that `check` or `open` decodes.
@@ -512,6 +533,7 @@ fn an_eighth_of_the_main_threads_heap_stays_free_after_many_changes_of_keys() {
                 sign(&root);
                 sign(&open[below(6)].1);
                 drop(vec![1u8; FILE]);
+                write_slot();
                 sign(&root);
                 drop((staged, octets, root));
                 sessions += 1;
@@ -525,17 +547,24 @@ fn an_eighth_of_the_main_threads_heap_stays_free_after_many_changes_of_keys() {
     assert_eq!(FOR_CHANGES.live.load(Ordering::Relaxed), 0);
 }
 
+/// The golden slot with 8 keys, 16 former identities and an emergency key, and
+/// the tests' slot key (`crates/keys/tests/common/model.rs`).
+fn longest_slot() -> (Vec<u8>, [u8; 32]) {
+    let golden = include_str!("../../keys/tests/data/golden.txt");
+    let slot = golden.lines().find_map(|l| l.strip_prefix("slot-next "));
+    (
+        hex(slot.unwrap()),
+        std::array::from_fn(|i| 0x21 + 3 * i as u8),
+    )
+}
+
 /// The genesis slot is sealed, so a write has it plain and sealed at once, and
 /// a read too. A write whose answer was lost has besides what it reads back.
 /// With 8 keys, 16 former identities and an emergency key that is still a small
 /// part of what a certificate takes, and no slot is written during one.
 #[test]
 fn a_sealed_slot_takes_less_than_a_certificate() {
-    let golden = include_str!("../../keys/tests/data/golden.txt");
-    let slot = golden.lines().find_map(|l| l.strip_prefix("slot-next "));
-    let octets = hex(slot.unwrap());
-    // The tests' slot key (`crates/keys/tests/common/model.rs`).
-    let key: [u8; 32] = std::array::from_fn(|i| 0x21 + 3 * i as u8);
+    let (octets, key) = longest_slot();
     let key = SlotKey::new(&key).unwrap();
     let start = FOR_SLOT.heap.inner().addresses()[0].start;
     within(Use::Slot, || {
