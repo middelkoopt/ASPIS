@@ -18,6 +18,8 @@ use look::{Rect, Rgb};
 
 /// The ground of the kernel's console.
 const CONSOLE: Rgb = [0x14, 0x18, 0x1f];
+/// Most of its text.
+const CONSOLE_TEXT: Rgb = [0xd8, 0xde, 0xe9];
 
 type Judged = Result<(), String>;
 
@@ -500,6 +502,47 @@ pub fn the_restarts(run: &Path) -> Judged {
 /// The screen between two window managers.
 const NOBODY: Rgb = [0, 0, 0];
 
+/// What stands there when the window manager doesn't come back
+/// (`crates/display-svg/src/look.rs`).
+const GONE_SAYS: &str = "The window system has stopped. This node needs a restart.";
+
+/// Those of `screen-gone`: nothing, then the sentence alone, and the same after
+/// keys and a click.
+pub fn the_end(run: &Path) -> Judged {
+    let black = read(run, "black.ppm")?;
+    right_size(&black)?;
+    has(&black, "the screen", [0, 0, 1024, 768], NOBODY).map_err(|e| format!("black.ppm: {e}"))?;
+    let says = read(run, "says.ppm")?;
+    the_sentence(&says, &Reader::built()?).map_err(|e| format!("says.ppm: {e}"))?;
+    match read(run, "after.ppm")? == says {
+        true => Ok(()),
+        false => Err("after.ppm: a key or a click changed something".into()),
+    }
+}
+
+/// The sentence in the middle of a screen that is black otherwise.
+fn the_sentence(p: &Ppm, letters: &Reader) -> Judged {
+    let count = GONE_SAYS.chars().count();
+    let (w, h) = letters.cell;
+    let (wide, high) = (count * w, p.height);
+    let colors = (NOBODY, CONSOLE_TEXT);
+    let first = p.width.saturating_sub(wide) / 2;
+    let places =
+        (high / 2 - h..high / 2 + h).flat_map(|y| (first - 1..=first + 1).map(move |x| (x, y)));
+    let mut read = places.map(|at| (at, letters.row(p, colors, at, count)));
+    let Some(((x, y), _)) = read.find(|(_, text)| text == GONE_SAYS) else {
+        return Err("the sentence isn't in the middle".into());
+    };
+    for line in 0..high {
+        let is_text = |x_: usize| (y..y + h).contains(&line) && (x..x + wide).contains(&x_);
+        let row = p.row(line).iter().enumerate();
+        if let Some((x, c)) = row.into_iter().find(|(x, c)| !is_text(*x) && **c != NOBODY) {
+            return Err(format!("{c:02x?} beside the sentence, at {x},{line}"));
+        }
+    }
+    Ok(())
+}
+
 /// None of the stand-in's colors is left, so another picture has taken its
 /// place. White is everybody's.
 pub fn is_gone(p: &Ppm) -> Judged {
@@ -662,6 +705,26 @@ mod tests {
         assert!(cursor_behind(&p.picture(), 2).is_err());
         point(&mut p, (300, 300));
         assert!(cursor_behind(&p.picture(), 2).is_err());
+    }
+
+    #[test]
+    fn a_word_more_than_the_sentence_is_seen() {
+        use crate::screen_text::testing::{Canvas, letters};
+        let r = letters();
+        let is = |text: &str, spot: Option<usize>| {
+            let mut c = Canvas::new(1024, 768, NOBODY);
+            let x = 512 - text.len() * r.cell.0 / 2;
+            c.write(&r, (x, 380), text, NOBODY, 0);
+            if let Some(at) = spot {
+                c.pixels[at] = [1, 0, 0];
+            }
+            the_sentence(&c.picture(), &r)
+        };
+        assert_eq!(is(GONE_SAYS, None), Ok(()));
+        assert!(is(&GONE_SAYS.replace("system", "manager"), None).is_err());
+        assert!(is(&format!("{GONE_SAYS} dm"), None).is_err());
+        assert!(is(GONE_SAYS, Some(0)).is_err());
+        assert!(is(GONE_SAYS, Some(385 * 1024 + 900)).is_err());
     }
 
     #[test]

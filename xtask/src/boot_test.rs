@@ -5551,6 +5551,8 @@ const RUNS: &[Run] = &[
     SCREEN_TRICK,
     SCREEN_POINTER,
     SCREEN_SECRET,
+    SCREEN_GONE,
+    SCREEN_INPUT_RESTART,
     SCREEN_ONE_CORE,
     SCREEN_RESTARTS,
     SCREEN_PANIC,
@@ -7430,6 +7432,110 @@ const SCREEN_TRICK: Run = Run {
     // The counts would come after that.
     linger_ms: 2_000,
     off_within_s: 0,
+    qemu: &[],
+    ..SCREEN
+};
+
+/// The window manager ends until the root server gives up on it. The screen is
+/// black, and 30 s later it has one fixed sentence and nothing else, which
+/// neither the attention key nor letters nor a click change.
+const SCREEN_GONE: Run = Run {
+    name: "screen-gone",
+    when: When::Nightly,
+    images: Images::ScreenInput,
+    keyboards: true,
+    args: "",
+    require: &["ready test-screen run 4"],
+    reject: &[
+        "display-svg: the thread that takes keys is held up",
+        " panicked: ",
+        "ended bootfb ",
+        "ended display-svg run 1: fault",
+        "ready test-screen run 5",
+        "late ",
+        "display-svg: the display's driver",
+    ],
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:test-screen: it waits for F12", "keys:20 f12"),
+        ("test-screen: the pad is ready", "keys:20 ret"),
+        (FIRST_HAS_IT, "fault test-screen"),
+        ("ready test-screen run 2", "fault test-screen"),
+        ("ready test-screen run 3", "fault test-screen"),
+        ("ready test-screen run 4", "fault test-screen"),
+        ("test-screen ended 4 times in 60 s, and stays stopped", ""),
+        (IS_UP, "keys:1000 rest*2"),
+        (IS_UP, dump!("black")),
+        (IS_UP, "keys:5000 a rest*7"),
+        (IS_UP, dump!("says")),
+        (
+            IS_UP,
+            "keys:300 place:16400,16405 button:left f12 a s p e n ret rest",
+        ),
+        (IS_UP, dump!("after")),
+        (IS_UP, "poweroff"),
+    ],
+    look: Some(|_| screens::the_end(&out().join("run-screen-gone"))),
+    qemu: &[],
+    ..SCREEN
+};
+
+/// The keyboard's driver ends while a letter is held, twice, and once the
+/// tablet's too. The window that has the focus is told that the letter is up
+/// and that input was lost, and no letter goes on repeating. What is typed after
+/// that comes from the driver's next run, whose session has the place of the
+/// last one's.
+const SCREEN_INPUT_RESTART: Run = Run {
+    name: "screen-input-restart",
+    when: When::Nightly,
+    images: Images::ScreenInput,
+    keyboards: true,
+    args: "",
+    require: &["ready test-screen run 1"],
+    reject: &[
+        "display-svg: the thread that takes keys is held up",
+        " panicked: ",
+        "ended bootfb ",
+        "ended display-svg run 1: fault",
+        "ended test-screen run 1: fault",
+        "late ",
+        "display-svg: the display's driver",
+        "test-screen: the second window: ",
+    ],
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:test-screen: it waits for F12", "keys:20 f12"),
+        ("test-screen: the pad is ready", "keys:20 ret"),
+        (FIRST_HAS_IT, "keys:700 +q rest"),
+        (IS_UP, "fault virtio-input-0"),
+        (BOTH_DRIVERS.0, ""),
+        // It is the next run that says so: it can't know what came between.
+        (
+            "test-screen: the first window: 1 down, 1 up, 1 lost, ",
+            "keys:0 -q a b",
+        ),
+        (
+            "test-screen: the first window: 3 down, 3 up, 1 lost, ",
+            "keys:700 +x rest",
+        ),
+        (IS_UP, "fault virtio-input-0"),
+        (BOTH_DRIVERS.0, "keys:0 -x"),
+        (
+            "ever:test-screen: the first window: 4 down, 4 up, 2 lost, ",
+            "",
+        ),
+        (IS_UP, "fault virtio-input-1"),
+        (
+            BOTH_DRIVERS.0,
+            "keys:20 place:25616,27328 place:22416,8341 button:left",
+        ),
+        ("test-screen: a click in the first window, on element 2", ""),
+        (IS_UP, "keys:0 c"),
+        ("test-screen: the first window: 5 down, 5 up, ", "poweroff"),
+    ],
+    look: None,
     qemu: &[],
     ..SCREEN
 };
