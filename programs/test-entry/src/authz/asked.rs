@@ -106,7 +106,7 @@ fn object(p: &mut Process<'_, '_>, node: Uuid) {
         let read = need("a page of the object", store.read_page(&opts(), req));
         let left = (read.size - seen).min(super::PAGE as u64);
         // What an answer leaves out is zero.
-        let mut page = [0; super::PAGE as usize];
+        let mut page = [0; super::PAGE];
         page[..read.data.len()].copy_from_slice(&read.data);
         hash.update(&page[..left as usize]);
         seen += left;

@@ -3599,10 +3599,11 @@ fn check_token_testing_users() {
 /// (C25), aspis-authz-sessions' (C30a), aspis-pdp-check's and
 /// aspis-tree-replica's (C32) take aspis-session's, aspis-token has one of its
 /// own (C37a), aspis-provider's tests and aspis-ceremony's take aspis-seal's
-/// (C38, C35), aspis-enforce's take aspis-call's (C39a), and aspis-rt's
-/// aspis-session's, for the shell (C87). Each must leave aspis-x509 without
-/// features ([`without_features`]), but for the number for examples, which has a
-/// list of its own ([`X509_EXAMPLE_USERS`]).
+/// (C38, C35), aspis-enforce's take aspis-call's (C39a), aspis-rt's
+/// aspis-session's, for the shell (C87), and xtask has aspis-seal's and
+/// aspis-net's, and aspis-x509 for its own tests (C36). Each must leave
+/// aspis-x509 without features ([`without_features`]), but for the number for
+/// examples, which has a list of its own ([`X509_EXAMPLE_USERS`]).
 const X509_BESIDE_TESTING: &[&str] = &[
     "crates/authz-sessions/Cargo.toml",
     "crates/ceremony/Cargo.toml",
@@ -3615,6 +3616,7 @@ const X509_BESIDE_TESTING: &[&str] = &[
     "crates/tree-replica/Cargo.toml",
     "std-programs/pdp-check/Cargo.toml",
     "tools/rpc-peer/Cargo.toml",
+    "xtask/Cargo.toml",
 ];
 
 /// The one feature of aspis-x509 that [`without_features`] lets pass.
@@ -3629,6 +3631,9 @@ fn without_features(text: &str, package: &str) -> bool {
         .map(|l| l.split_once('#').map_or(l, |(code, _)| code))
         .filter(|l| l.contains(package))
         .map(|l| l.replacen(ONLY_EXAMPLE, "", 1))
+        // An optional dependency in a feature's list, which names no feature
+        // of the package's.
+        .filter(|l| l.trim().trim_end_matches(',') != format!("\"dep:{package}\""))
         .all(|l| {
             let value = l.strip_prefix(package).map(str::trim_start);
             let value = value.and_then(|v| v.strip_prefix('=')).map(str::trim);
@@ -5872,6 +5877,20 @@ mod tests {
         ] {
             assert!(!beside(turns_on), "{turns_on}");
             assert!(!beside(&format!("{plain}{turns_on}")), "{turns_on}");
+        }
+        // An optional one may be in a feature's list, and nothing of its own.
+        let optional = "aspis-x509 = { path = \"x\", optional = true }\n";
+        for (line, is_let) in [
+            ("    \"dep:aspis-x509\",\n", true),
+            ("    \"aspis-x509\",\n", false),
+            ("    \"aspis-x509/testing\",\n", false),
+            (
+                "run = [\"dep:aspis-x509\", \"aspis-x509/testing\"]\n",
+                false,
+            ),
+        ] {
+            let text = format!("{line}{optional}");
+            assert_eq!(without_features(&text, "aspis-x509"), is_let, "{line}");
         }
         for path in X509_BESIDE_TESTING {
             assert!(!may_test_x509(path), "{path}");

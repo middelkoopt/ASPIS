@@ -365,6 +365,18 @@ impl Place {
         }
     }
 
+    /// Whether the person has the two disks, and nothing else with their name.
+    fn has_two_files(&self) -> Result<(), String> {
+        let files = fs::read_dir(&self.dir).map_err(|e| format!("{}: {e}", self.dir.display()))?;
+        let names = files.flatten().map(|f| f.file_name().display().to_string());
+        let mut names: Vec<_> = names.filter(|n| n.starts_with(DISK)).collect();
+        names.sort();
+        match names[..] == [DISK.into(), format!("{DISK}-root-key")] {
+            true => Ok(()),
+            false => Err(format!("the person has {}", names.join(", "))),
+        }
+    }
+
     /// Founds a realm, as a person would.
     fn founds(&self, r: &Run, does: Meanwhile, is_logged: bool) -> Result<Done, String> {
         let not_yet = self.names.disk.clone();
@@ -397,6 +409,7 @@ impl Place {
         for line in founded.log.lines().filter(|l| l.contains("measured: ")) {
             eprintln!("xtask: {line}");
         }
+        self.has_two_files()?;
         if !person.is_done() {
             return Err("the secrets were left on the screen".into());
         }

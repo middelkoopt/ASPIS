@@ -84,7 +84,7 @@ nix = { version = "=0.32.0", default-features = false, features = ["socket"] }
 # The tests of `found` have a node that asks the ceremony's own questions, and
 # hold the names that it takes to the realm's own rule.
 aspis-ceremony = { path = "../crates/ceremony" }
-aspis-x509.workspace = true
+aspis-x509 = { path = "../crates/x509" }
 aspis-time.workspace = true
 # The stack that the link peer is for reads what the peer writes, and plays its
 # scenes. The feature has a second reader of DHCPv6. It is for these tests only.

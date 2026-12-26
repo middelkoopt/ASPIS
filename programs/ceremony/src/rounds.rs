@@ -75,7 +75,7 @@ pub fn found(p: &mut Process<'_, '_>, number: EnterpriseNumber) {
             depth.look();
         });
         #[cfg(aspis_test_build)]
-        depth.say(&p.log());
+        depth.tell(&p.log());
         // A run that asks has changed nothing, and one that can't read the
         // answers neither: somebody may be writing them.
         let is_waiting = matches!(

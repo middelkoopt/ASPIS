@@ -138,7 +138,7 @@ pub fn write(img: &Path, images: &Path, boot: &Boot, fixed: Option<&Fixed>) {
 
 /// Gives the ESP that begins at octet `at` of `disk` another menu, which
 /// boots what is there with `boot`'s arguments. It writes nothing outside the
-/// ESP.
+/// ESP, and leaves no file beside the disk, which may be a person's.
 pub fn rewrite_menu(disk: &Path, at: u64, boot: &Boot) {
     let cfg = disk.with_extension("grub.cfg");
     fs::write(&cfg, menu(boot)).unwrap_or_else(|e| fail(format!("{}: {e}", cfg.display())));
@@ -148,6 +148,7 @@ pub fn rewrite_menu(disk: &Path, at: u64, boot: &Boot) {
         fixed: None,
     };
     esp.copy(&cfg, MENU);
+    let _ = fs::remove_file(&cfg);
 }
 
 /// Reads the file `name` of slot `a` from the ESP that begins at octet `at` of

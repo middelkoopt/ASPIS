@@ -37,7 +37,8 @@ impl Depth {
 
     /// Says how much of the heap was in use at the most, and of the stack in
     /// each step since the last time.
-    pub fn say(&mut self, log: &Log) {
+    /// These are numbers alone, and go the way of the run's lines.
+    pub fn tell(&mut self, log: &Log) {
         let heap = crate::HEAP.inner().most() >> 10;
         let (steps, begins) = (core::mem::take(&mut self.steps), self.begins);
         crate::log::line(
