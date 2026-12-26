@@ -20,7 +20,9 @@
 //! 5. After a change of focus, a key that is still held counts for nobody
 //!    until it is pressed again. [`Keys::held`] still has its modifiers, for
 //!    the system's own keys. Any other key is forgotten [`HOST_REPEAT`]
-//!    after its last sign, when a down would be a new press anyway.
+//!    after its last sign, when a down would be a new press anyway. A
+//!    pointer's button goes on, since the focus says nothing of the pointer.
+//!    The attention key lifts it too.
 //! 6. An up goes where its down went.
 
 use core::fmt;
@@ -300,14 +302,14 @@ impl Keys {
         }
     }
 
-    /// Makes the next key count for nobody (rule 5), of all sources. The
-    /// caller goes on until there is nothing left.
-    pub fn release_next(&mut self) -> Option<Option<Up>> {
+    /// Makes the next one of these count for nobody (rule 5), of all sources.
+    /// The caller goes on until there is nothing left.
+    pub fn release_next(&mut self, which: impl Fn(Usage) -> bool) -> Option<Option<Up>> {
         let held = self
             .sources
             .iter_mut()
             .flat_map(|source| source.held.iter_mut().take(source.len))
-            .find(|held| held.live)?;
+            .find(|held| held.live && which(held.usage))?;
         let up = held.quiet();
         Some(self.goes_to(up.usage).is_none().then_some(up))
     }

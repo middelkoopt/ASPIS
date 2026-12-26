@@ -501,6 +501,24 @@ fn a_key_that_is_held_over_a_change_of_focus_counts_for_nobody() {
     assert_eq!(seat.say(source, 1, &next), ["a 'a' down"]);
 }
 
+/// Who clicks into a window goes on marking text there.
+#[test]
+fn a_button_stays_down_over_a_change_of_focus() {
+    let mut seat = Seat::new();
+    let (keyboard, mouse) = (seat.open(KEYBOARD), seat.open(MOUSE));
+    let button = Usage::button(1);
+    seat.say(keyboard, 0, &[(keys::E, DOWN)]);
+    assert_eq!(seat.say(mouse, 0, &[(button, DOWN)]), ["button 1 down"]);
+    assert_eq!(seat.release_all(0), ["e up"]);
+    let moves = [(axes::X, 5), (button, UP)];
+    assert_eq!(seat.say(mouse, 0, &moves), ["at 517,384", "button 1 up"]);
+    // The attention key takes that as well.
+    seat.say(mouse, 0, &[(button, DOWN)]);
+    let said = seat.say(keyboard, 0, &[(keys::F12, DOWN)]);
+    assert_eq!(said, ["button 1 up", "attention to dm"]);
+    assert_eq!(seat.say(mouse, 0, &[(button, UP)]), NONE);
+}
+
 #[test]
 fn an_up_goes_to_dm_after_a_down_that_did() {
     let mut seat = Seat::new();

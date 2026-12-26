@@ -118,7 +118,7 @@ fn after_a_release_a_held_key_counts_for_nobody() {
     }
     // Each goes up once, though two sources hold it.
     let mut ups = Vec::new();
-    while let Some(next) = keys.release_next() {
+    while let Some(next) = keys.release_next(|_| true) {
         ups.extend(next.map(|up| up.usage));
     }
     assert!(ups == [keys::LEFT_ALT, keys::A]);
@@ -166,7 +166,7 @@ fn a_key_that_is_kept_counts_for_nobody_until_it_is_pressed_again() {
     assert_eq!(down(&mut keys, 0, keys::C, 3 * HOST_REPEAT), PRESS);
     // After a while nothing is known, but for what counts and the modifiers.
     down(&mut keys, 0, keys::LEFT_SHIFT, 3 * HOST_REPEAT);
-    while keys.release_next().is_some() {}
+    while keys.release_next(|_| true).is_some() {}
     keys.forget_old(4 * HOST_REPEAT);
     assert!(keys.up(0, keys::B).is_none() && !keys.is_empty(0));
     keys.forget_old(4 * HOST_REPEAT + 1);

@@ -264,10 +264,10 @@ impl Model {
         self.show(&mut shown);
     }
 
-    /// The focus moves.
+    /// The focus moves, which is nothing to the pointer.
     pub fn release_all(&mut self, now: u64) {
         self.pass(now);
-        self.release();
+        self.release(false);
     }
 
     pub fn due(&mut self, now: u64) {
@@ -396,11 +396,12 @@ impl Model {
         });
     }
 
-    fn release(&mut self) {
+    fn release(&mut self, buttons: bool) {
         // In the order of the sources, and in each of the presses.
         let mut all: Vec<(usize, u64, Name)> = self
             .held
             .iter()
+            .filter(|((_, key), _)| buttons || key.0 != BUTTON)
             .map(|((source, key), pressed)| (*source, pressed.order, *key))
             .collect();
         all.sort_unstable();
@@ -475,7 +476,7 @@ impl Model {
         let system = is_function_key(key);
         let attention = key == ATTENTION;
         if attention {
-            self.release();
+            self.release(true);
         }
         let already = self.went(key);
         let went = match (attention, already) {

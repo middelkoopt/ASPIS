@@ -11,7 +11,8 @@
 //!   events;
 //! - gives each batch of events as it came;
 //! - calls [`Input::due`] when the time of [`Input::next`] has come;
-//! - calls [`Input::release_all`] **before** it moves the focus;
+//! - calls [`Input::release_all`] when the focus moves, before it gives another
+//!   event;
 //! - says with [`Input::taken`] that a repeat reached its client, or was
 //!   thrown away.
 //!
@@ -297,13 +298,15 @@ impl Input {
         Ok(())
     }
 
-    /// The focus is about to move. What is down goes up where its down went,
-    /// no key repeats, and no dead key waits. A key that is still held counts
-    /// for nobody until it is pressed again. But dm sees with its next key
-    /// that Shift is still held.
+    /// The focus moves. Each key that is down goes up where its down went, no
+    /// key repeats, and no dead key waits. One that is still held counts for
+    /// nobody until it is pressed again. But dm sees with its next key that
+    /// Shift is still held. **A pointer's button stays down:** where it goes has
+    /// nothing to do with the focus, and a person who clicks into a window may
+    /// go on and mark text there.
     pub fn release_all(&mut self, now: u64, out: &mut impl FnMut(Output)) {
         self.pass(now, out);
-        self.release(out);
+        self.release(Usage::is_key, out);
     }
 
     /// Does what is due at this time: lifts what a silent source held, and
@@ -391,8 +394,8 @@ impl Input {
         }
     }
 
-    fn release(&mut self, out: &mut impl FnMut(Output)) {
-        while let Some(up) = self.keys.release_next() {
+    fn release(&mut self, which: impl Fn(Usage) -> bool, out: &mut impl FnMut(Output)) {
+        while let Some(up) = self.keys.release_next(&which) {
             self.up(up, out);
         }
         self.repeat.stop();
@@ -453,7 +456,7 @@ impl Input {
     fn press(&mut self, source: usize, usage: Usage, out: &mut impl FnMut(Output)) {
         let to = match system::means(usage) {
             Some(Means::Attention) => {
-                self.release(out);
+                self.release(|_| true, out);
                 self.keys.press(source, usage, None, self.now);
                 out(Output::Attention);
                 return;
