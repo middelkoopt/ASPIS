@@ -143,6 +143,9 @@ fn it_has_each_epoch_whichever_way_it_got_there() {
         let mut replica = replica(&model);
         let mut now = at(5);
         let (mut lists, mut followed) = (0, 0);
+        let mut trees = BTreeMap::new();
+        // From this epoch on, it knows what changed.
+        let mut since = 0;
         for round in 0..24 {
             // Each epoch takes a real signature, so few rounds make many.
             let behind = match round {
@@ -153,6 +156,9 @@ fn it_has_each_epoch_whichever_way_it_got_there() {
             for _ in 0..behind {
                 let set = writer.set(&mut rng);
                 model.at().make(&set);
+                let epoch = model.at().epoch();
+                let plain = model.at().plain().clone();
+                trees.insert(epoch, plain);
             }
             if rng.percent(20) || round == 5 {
                 let newest = model.at().epoch();
@@ -177,9 +183,56 @@ fn it_has_each_epoch_whichever_way_it_got_there() {
             assert_eq!(plain(tree), *model.at().plain());
             no_more_than_the_tree(tree);
             assert_eq!(replica.problem(), None);
+            if read {
+                since = newest;
+            }
+            let from = trees.range(newest.saturating_sub(12)..=newest);
+            for (epoch, then) in from {
+                changed_as_it_says(&replica, &trees, (*epoch, then), since);
+            }
             now = now.after(rng.below(20 * SECOND));
         }
         assert!(lists >= 3 && followed >= 10, "{lists} {followed}");
+    }
+}
+
+/// Holds what the replica says of the changes since an epoch to the trees.
+fn changed_as_it_says(
+    replica: &Replica<Model>,
+    trees: &BTreeMap<u64, Plain>,
+    (epoch, then): (u64, &Plain),
+    since: u64,
+) {
+    let history = replica.history();
+    let (newest, now) = trees.last_key_value().unwrap();
+    let steps = || {
+        let later = trees.range(epoch..);
+        later.clone().map(|t| t.1).zip(later.skip(1).map(|t| t.1))
+    };
+    let people = (0..=61).map(person_path);
+    let policies = (0..8).map(|n| policy_path(&format!("policy {n}")));
+    for path in people.chain(policies) {
+        let (was, is) = (then.records.get(&path), now.records.get(&path));
+        let at = format!("{path:?}, {epoch} to {newest}");
+        let changed = history.changed(&path, epoch);
+        // A revoked one has its marker.
+        if was != is && !now.is_revoked(&path) {
+            assert!(changed, "{at}: it isn't told");
+        }
+        // It isn't said for nothing. A policy may be written again as it was.
+        let mut steps = steps();
+        let touched = steps.any(|(a, b)| a.records.get(&path) != b.records.get(&path));
+        if changed && epoch >= since && path.tree() != 3 {
+            assert!(touched, "{at}: it didn't change");
+        }
+        assert!(changed || epoch >= since, "{at}: nobody knows");
+        if path.tree() == 3 && was != is {
+            assert!(history.rules_changed(epoch), "{at}: a policy");
+        }
+    }
+    for (prefix, marked) in &now.markers {
+        let there = then.markers.contains_key(prefix);
+        assert_eq!(history.is_new(*marked, epoch), !there, "{prefix:?}");
     }
 }
 
@@ -511,6 +564,15 @@ fn a_new_generation_wins_over_a_thiefs_epochs() {
         (tree.epoch(), plain(tree)),
         (11, model.at().plain().clone())
     );
+    // The thief's trees had these epochs too, so nothing is the same since.
+    for epoch in [1, 11, 30] {
+        assert!(replica.history().changed(&person_path(1), epoch));
+        assert!(replica.history().is_new(1, epoch));
+    }
+    model.at().make(&person(51));
+    replica.changed();
+    settle(&mut replica, at(7));
+    assert!(replica.history().changed(&person_path(1), 30));
 }
 
 /// A call that fails in the middle is made again, and nothing is read twice.

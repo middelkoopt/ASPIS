@@ -10,6 +10,7 @@
 //!   how long ago that was confirmed.
 //! - [`Replica`] keeps the whole tree in memory. It works out the root
 //!   itself, and uses an epoch only if that is the signed one.
+//! - [`History`] says what changed since an epoch.
 //! - [`Certificates`] says what the tree has about one certificate, from
 //!   proofs. So a program that needs only that keeps no tree.
 //! - [`source`]: the traits for the service that they read from, and for the
@@ -44,6 +45,7 @@ pub mod bell;
 pub mod certificates;
 #[cfg(feature = "client")]
 pub mod client;
+pub mod history;
 mod octets;
 mod pace;
 pub mod replica;
@@ -53,6 +55,7 @@ mod store;
 pub mod tree;
 
 pub use certificates::Certificates;
+pub use history::History;
 pub use pace::{Next, Stale};
 pub use replica::Replica;
 pub use roots::{Pins, Problem, Roots, Seen};

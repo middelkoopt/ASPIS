@@ -34,6 +34,7 @@ use idl_rt::{
 };
 
 use crate::{
+    history::History,
     octets::from_array,
     pace::{Next, Pace, Stale},
     roots::{Problem, Roots, add},
@@ -72,6 +73,8 @@ struct Following {
     /// The tree of the last epoch that was applied. Its root isn't checked.
     top: Option<Link>,
     epoch: u64,
+    /// What the epochs so far changed.
+    history: History,
     /// The changes of the next one, as far as they are here.
     what: Vec<u8>,
     length: Option<u32>,
@@ -126,6 +129,8 @@ pub struct Replica<W> {
     bounds: Bounds,
     /// The last good epoch.
     tree: Option<Tree>,
+    /// What led to it.
+    history: History,
     work: Work,
     /// The changes won't do, so the whole tree is read next.
     whole: bool,
@@ -144,6 +149,7 @@ impl<W: World> Replica<W> {
             roots,
             bounds,
             tree: None,
+            history: History::default(),
             work: Work::Idle,
             whole: false,
             starts: 0,
@@ -170,6 +176,11 @@ impl<W: World> Replica<W> {
             .as_ref()
             .filter(good)
             .ok_or_else(|| self.next(now).stale(now))
+    }
+
+    /// What changed until the tree that [`Self::decide_on`] gives.
+    pub const fn history(&self) -> &History {
+        &self.history
     }
 
     /// Whom it trusts, and what it knows of the newest root.
@@ -327,6 +338,7 @@ impl<W: World> Replica<W> {
                 target,
                 top: tree.top,
                 epoch: tree.epoch(),
+                history: self.history.clone(),
                 what: Vec::new(),
                 length: None,
             }));
@@ -367,7 +379,7 @@ impl<W: World> Replica<W> {
         if !add(&mut f.what, &mut f.length, part, WHAT)? {
             return Ok(false);
         }
-        f.top = replay(&mut tree.store, f.top, epoch, &f.what)?;
+        f.top = replay(&mut tree.store, &mut f.history, f.top, epoch, &f.what)?;
         (f.epoch, f.length) = (epoch, None);
         f.what.clear();
         if epoch < f.target.root.body().epoch().get() {
@@ -375,7 +387,10 @@ impl<W: World> Replica<W> {
         }
         let old = self.tree.take().ok_or(Problem::WrongTree)?;
         match self.become_tree(old.store, f.top, &f.target) {
-            Ok(()) => Ok(true),
+            Ok(()) => {
+                self.history = core::mem::take(&mut f.history);
+                Ok(true)
+            }
             Err(store) => {
                 // The last good epoch is still in there.
                 self.tree = Some(Tree {
@@ -470,8 +485,11 @@ impl<W: World> Replica<W> {
         let mut store = r.store;
         let top = r.builder.finish(&mut store);
         let top = top.map_err(|_| wrong(&store))?;
+        let last = self.tree.as_ref().map(Tree::epoch);
         self.become_tree(store, top, &r.target)
-            .map_err(|_| Problem::WrongTree)
+            .map_err(|_| Problem::WrongTree)?;
+        self.history = History::whole(r.target.root.body().epoch().get(), last);
+        Ok(())
     }
 }
 
@@ -512,9 +530,10 @@ fn prefix(octets: &Bytes<'_>) -> Option<Prefix> {
     Prefix::from_octets(octets.len() as u16 * 8, path)
 }
 
-/// Applies what an epoch changed.
+/// Applies what an epoch changed, and remembers it.
 fn replay(
     store: &mut Store,
+    history: &mut History,
     top: Option<Link>,
     epoch: u64,
     what: &[u8],
@@ -565,6 +584,12 @@ fn replay(
     }
     if !rest.is_empty() {
         return Err(Problem::Malformed);
+    }
+    for change in &batch {
+        match change {
+            Change::Put { path, .. } | Change::Delete { path, .. } => history.wrote(epoch, *path),
+            Change::Revoke { prefix } => history.revoked(epoch, prefix),
+        }
     }
     apply(store, top, epoch, &batch).map_err(|_| wrong(store))
 }
