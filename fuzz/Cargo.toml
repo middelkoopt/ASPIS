@@ -690,3 +690,10 @@ path = "fuzz_targets/words-line.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "sdcard-answers"
+path = "fuzz_targets/sdcard-answers.rs"
+test = false
+doc = false
+bench = false
