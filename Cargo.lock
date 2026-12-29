@@ -926,6 +926,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-rng200"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-driver",
+ "aspis-rt",
+]
+
+[[package]]
 name = "aspis-root-server"
 version = "1.0.0-beta.1"
 dependencies = [
@@ -995,6 +1003,7 @@ dependencies = [
 name = "aspis-rpi4"
 version = "1.0.0-beta.1"
 dependencies = [
+ "aspis-devices",
  "aspis-elf",
  "bootinfo",
  "fdt",

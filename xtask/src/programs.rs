@@ -151,6 +151,9 @@ const VIRTIO_RNG: Program = program("aspis-virtio-rng", "virtio-rng");
 const VIRTIO_INPUT: Program = program("aspis-virtio-input", "virtio-input");
 const WATCHDOG: Program = program("aspis-watchdog", "watchdog");
 const POWER_KEY: Program = program("aspis-power-key", "power-key");
+/// The driver of the Raspberry Pi 4's random number generator. No machine of
+/// QEMU's starts it.
+const RNG200: Program = program("aspis-rng200", "rng200");
 
 /// The entropy service (C21).
 pub const ENTROPY_SERVICE: Program = program("aspis-entropy-service", "entropy-service");
@@ -257,6 +260,7 @@ const PRODUCTION: &[Program] = &[
     WATCHDOG,
     POWER_KEY,
     VIRTIO_RNG,
+    RNG200,
     ENTROPY_SERVICE,
     BOOTFB,
     STORAGE_SERVER,
@@ -452,6 +456,7 @@ pub const SERVERS_TEST: &[Program] = &[
     WATCHDOG,
     POWER_KEY,
     VIRTIO_RNG,
+    RNG200,
     ENTROPY_SERVICE,
     BOOTFB,
     STORAGE_SERVER,
@@ -513,6 +518,7 @@ pub const FULL_TEST: &[Program] = &[
     WATCHDOG,
     POWER_KEY,
     VIRTIO_RNG,
+    RNG200,
     ENTROPY_SERVICE,
     BOOTFB,
     STORAGE_SERVER,
@@ -537,6 +543,7 @@ pub const POWER_KEY_TEST: &[Program] = &[
     WATCHDOG,
     POWER_KEY,
     VIRTIO_RNG,
+    RNG200,
     ENTROPY_SERVICE,
     BOOTFB,
     STORAGE_SERVER,
