@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The device tree the loader gives the kernel: the cores, PSCI, the timer, the interrupt controller,
-//! the serial port, the random number generator and the SD card, and nothing else.
+//! the serial port, the random number generator, the SD card and the USB-C port, and nothing else.
 //!
 //! The firmware's own tree won't do yet. It has the devices under `/soc`, whose addresses a kernel must
 //! translate through `ranges`, and ASPIS's stops the boot instead (`kernel/src/mm/devices.rs`). Its
@@ -20,12 +20,20 @@ const LEVEL_HIGH: u32 = 4;
 /// A per-core interrupt's flags: level low, on all four cores.
 const PPI_LOW: u32 = 0xf08;
 
-/// Writes the tree into `buf` and returns its length. It has the SD card's controller if there is a
-/// `card`: the controller itself always says that there is one, and a driver that finds none would have
-/// the node start again, where a machine without a disk goes on without storage. The values are those of the firmware's tree for
-/// the Raspberry Pi 4 and 400 (`bcm2711-rpi-4-b.dtb`, `bcm2711-rpi-400.dtb`), with addresses
-/// translated.
-pub fn write(buf: &mut [u8], card: bool) -> Result<usize, Full> {
+/// What the loader found out about the devices that aren't always of use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// There is an SD card. The controller itself always says so, and a driver that finds none would have
+    /// the node start again, where a machine without a disk goes on without storage.
+    pub card: bool,
+    /// The USB-C port's controller has power. Without it nobody may touch its registers.
+    pub usb: bool,
+}
+
+/// Writes the tree into `buf` and returns its length. It has the devices that are always there, and those
+/// that were `found`. The values are those of the firmware's tree for the Raspberry Pi 4 and 400
+/// (`bcm2711-rpi-4-b.dtb`, `bcm2711-rpi-400.dtb`), with addresses translated.
+pub fn write(buf: &mut [u8], found: Found) -> Result<usize, Full> {
     let mut t = Writer::new(buf);
     t.begin("");
     t.strings("compatible", &["brcm,bcm2711"]);
@@ -99,11 +107,20 @@ pub fn write(buf: &mut [u8], card: bool) -> Result<usize, Full> {
     t.strings("status", &["okay"]);
     t.end();
 
-    if card {
+    if found.card {
         t.begin("mmc@fe340000");
         t.strings("compatible", &["brcm,bcm2711-emmc2"]);
         t.cells("reg", &[0, 0xfe34_0000, 0, 0x100]);
         t.cells("interrupts", &[SPI, 126, LEVEL_HIGH]);
+        t.strings("status", &["okay"]);
+        t.end();
+    }
+
+    if found.usb {
+        t.begin("usb@fe980000");
+        t.strings("compatible", &["brcm,bcm2708-usb"]);
+        t.cells("reg", &[0, 0xfe98_0000, 0, 0x1_0000]);
+        t.cells("interrupts", &[SPI, 73, LEVEL_HIGH]);
         t.strings("status", &["okay"]);
         t.end();
     }

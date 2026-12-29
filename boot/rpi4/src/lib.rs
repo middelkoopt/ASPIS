@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! What the Raspberry Pi 4's loader works out before it enters the kernel: the memory map
-//! ([`memmap`]), the device tree ([`tree`]) and its own page tables ([`paging`]). None of it touches
-//! hardware, allocates or panics on what the firmware gives, so the host tests it.
+//! ([`memmap`]), the device tree ([`tree`]), its own page tables ([`paging`]) and what it asks the firmware
+//! for ([`mailbox`]). None of it touches hardware, allocates or panics on what the firmware gives, so the
+//! host tests it.
 
 #![no_std]
 
+pub mod mailbox;
 pub mod memmap;
 pub mod paging;
 pub mod tree;

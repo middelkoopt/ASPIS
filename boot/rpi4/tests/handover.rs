@@ -7,9 +7,10 @@
 use aspis_rpi4::{
     DISK_KEY_AT, FIRMWARE, HEAP_AT, HEAP_LEN, INFO_AT, INFO_LEN, IO_AT, IO_END, KERNEL_AT,
     LOADER_AT, ROOT_AT, ROOT_MAX, SLOT_KEY_AT, TREE_AT, TREE_LEN, initrd,
+    mailbox::{self, Message},
     memmap::{self, Error},
     paging::Tables,
-    tree,
+    tree::{self, Found},
 };
 use bootinfo::{MemoryRange, MemoryType, PAGE_SIZE};
 use fdt::Fdt;
@@ -134,6 +135,8 @@ fn the_kernel_gives_no_reserved_memory_away() {
     assert!(c.device.contains(0xfe10_4000, 0xfe10_5000));
     // The SD card's.
     assert!(c.device.contains(0xfe34_0000, 0xfe34_1000));
+    // The USB-C port's.
+    assert!(c.device.contains(0xfe98_0000, 0xfe99_0000));
 }
 
 /// The loader's tables: all it touches with the caches on, and nothing of the VideoCore's.
@@ -246,9 +249,47 @@ fn a_map_that_cannot_be_true_is_refused() {
     );
 }
 
+/// The USB controller has power only by an answer that says so. `[_, code, tag, _, _, device, state, _]`:
+/// what a Raspberry Pi 400 answered on 2026-12-29 had the state 1.
+#[test]
+fn power_by_the_firmwares_answer_alone() {
+    let Message(question) = Message::USB_POWER;
+    assert_eq!(question.len() * 4, question[0] as usize);
+    assert!(!Message::USB_POWER.has_power());
+    let answer = |at: usize, word| {
+        let mut m = question;
+        (m[1], m[6]) = (0x8000_0000, 1);
+        m[at] = word;
+        Message(m).has_power()
+    };
+    assert!(answer(6, 1));
+    // Off; no such device, on or off; an error; another question's; another device's.
+    for (at, word) in [
+        (6, 0),
+        (6, 2),
+        (6, 3),
+        (1, 0x8000_0001),
+        (2, 0x2_0001),
+        (5, 0),
+    ] {
+        assert!(!answer(at, word), "{at} {word:#x}");
+    }
+
+    assert_eq!(mailbox::letter(0x12_3450), Some(0xc012_3458));
+    assert_eq!(mailbox::letter(0x3fff_fff0), Some(0xffff_fff8));
+    for at in [0x12_3458, 0x4000_0000, 1 << 32] {
+        assert_eq!(mailbox::letter(at), None, "{at:#x}");
+    }
+}
+
+const ALL: Found = Found {
+    card: true,
+    usb: true,
+};
+
 fn with_tree(f: impl FnOnce(&Fdt<'_>)) {
     let mut buf = [0xa5; TREE_LEN as usize];
-    let n = tree::write(&mut buf, true).unwrap();
+    let n = tree::write(&mut buf, ALL).unwrap();
     f(&Fdt::new(&buf[..n]).unwrap());
 }
 
@@ -294,7 +335,7 @@ fn the_kernels_devices() {
 fn the_device_managers_devices() {
     for card in [false, true] {
         let mut buf = [0xa5; TREE_LEN as usize];
-        let n = tree::write(&mut buf, card).unwrap();
+        let n = tree::write(&mut buf, Found { card, usb: true }).unwrap();
         let t = aspis_devices::tree::read(&buf[..n]).unwrap();
         assert_eq!((t.skipped(), t.bridge()), (&[][..], None));
         let asks: Vec<_> = t
@@ -366,9 +407,9 @@ fn the_timer_the_cores_and_psci() {
 #[test]
 fn a_tree_that_does_not_fit_is_refused() {
     let mut buf = [0; TREE_LEN as usize];
-    let n = tree::write(&mut buf, true).unwrap();
+    let n = tree::write(&mut buf, ALL).unwrap();
     for len in 0..n {
-        assert_eq!(tree::write(&mut buf[..len], true), Err(tree::Full), "{len}");
+        assert_eq!(tree::write(&mut buf[..len], ALL), Err(tree::Full), "{len}");
     }
-    assert_eq!(tree::write(&mut buf[..n], true), Ok(n));
+    assert_eq!(tree::write(&mut buf[..n], ALL), Ok(n));
 }

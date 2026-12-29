@@ -35,9 +35,10 @@ use aspis_sdcard::Host;
 use aspis_rpi4::{
     FIRMWARE, HEAP_AT, HEAP_LEN, INFO_AT, INFO_LEN, KERNEL_AT, LOADER_AT, ROOT_AT, ROOT_MAX,
     TREE_AT, TREE_LEN,
+    mailbox::{self, Message},
     memmap::{self, MAX_RANGES},
     paging::{self, Tables},
-    tree,
+    tree::{self, Found},
 };
 use bootinfo::{
     BootInfo, BootKeys, InitialImage, KernelPlacement, MemoryRange, MemoryType, PAGE_SIZE,
@@ -335,6 +336,60 @@ impl Host for Slot {
     }
 }
 
+/// Has the VideoCore's firmware turn the USB-C port's controller on, and says whether it did.
+///
+/// It is an error if the firmware doesn't answer: it could still write its answer later, when the kernel has
+/// given that memory to somebody else.
+///
+/// # Safety
+///
+/// Call it once, with the caches off: the VideoCore looks past them.
+unsafe fn usb_power() -> Result<bool, &'static str> {
+    const READ: *const u32 = 0xfe00_b880 as *const u32;
+    const READ_STATUS: *const u32 = 0xfe00_b898 as *const u32;
+    const WRITE: *mut u32 = 0xfe00_b8a0 as *mut u32;
+    const WRITE_STATUS: *const u32 = 0xfe00_b8b8 as *const u32;
+    const FULL: u32 = 1 << 31;
+    const EMPTY: u32 = 1 << 30;
+    const SILENT: &str = "the firmware doesn't answer";
+
+    static mut MESSAGE: Message = Message::USB_POWER;
+    let message = &raw mut MESSAGE;
+    let letter = mailbox::letter(message as u64).ok_or("the firmware can't reach its memory")?;
+    let start = now_ms();
+    let wait = |status: *const u32, flag| {
+        // SAFETY: a status register of the mailbox's; reading it changes nothing.
+        while unsafe { status.read_volatile() } & flag != 0 {
+            if now_ms() - start > 1000 {
+                return Err(SILENT);
+            }
+        }
+        Ok(())
+    };
+    wait(WRITE_STATUS, FULL)?;
+    // SAFETY: the mailbox has room, and the message is in memory before its address goes in.
+    unsafe {
+        asm!("dsb sy", options(nostack));
+        WRITE.write_volatile(letter);
+    }
+    loop {
+        wait(READ_STATUS, EMPTY)?;
+        // SAFETY: it has a letter, which this takes. Any other is an answer to nobody here.
+        if unsafe { READ.read_volatile() } == letter {
+            break;
+        }
+        if now_ms() - start > 1000 {
+            return Err(SILENT);
+        }
+    }
+    // SAFETY: the firmware is done with the message, and this is the only other user.
+    Ok(unsafe {
+        asm!("dsb sy", options(nostack));
+        message.read_volatile()
+    }
+    .has_power())
+}
+
 /// Up to `N` ranges, as `(base, size)`.
 struct Ranges<const N: usize> {
     all: [(u64, u64); N],
@@ -555,6 +610,12 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
     let no_keys = BootKeys::default();
     build(ROOT_MAX, &no_keys)?;
 
+    // SAFETY: once, and the caches are off.
+    let usb = unsafe { usb_power() }?;
+    if !usb {
+        say!("aspis loader: the USB-C port's controller gets no power");
+    }
+
     // From here on the firmware's device tree isn't read.
     // SAFETY: once, at EL2, and what is touched after it is checked against the tables.
     let tables = unsafe { caches_on(ram.get()) }?;
@@ -609,8 +670,12 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
         "couldn't load and relocate the kernel"
     })?;
     let entry = KERNEL_AT + (kernel.entry - kernel.link_base);
-    let tree_len = tree::write(tree_mem, card.is_some())
-        .map_err(|_| "the kernel's device tree doesn't fit")?;
+    let found = Found {
+        card: card.is_some(),
+        usb,
+    };
+    let tree_len =
+        tree::write(tree_mem, found).map_err(|_| "the kernel's device tree doesn't fit")?;
     let placement = KernelPlacement {
         physical_base: KERNEL_AT,
         virtual_base: KERNEL_VIRTUAL_BASE,
