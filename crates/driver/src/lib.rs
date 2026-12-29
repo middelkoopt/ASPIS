@@ -34,7 +34,9 @@
 //! - [`gwdt`], [`pl061`] and [`rng200`]: the register logic of the watchdog, of
 //!   the general-purpose I/O (GPIO) controller that the power key is on, and of
 //!   the Raspberry Pi 4's random number generator, tested on the host against
-//!   models.
+//!   models;
+//! - [`usb_serial`]: the Raspberry Pi 4's USB-C port as a serial port of the
+//!   computer at the other end, tested on the host against a model of both.
 //!
 //! **A driver that can't go on panics.** The root server logs the message,
 //! and starts the entry again as the manifest says. What a device or a
@@ -64,6 +66,7 @@ pub mod sd;
 pub mod server;
 pub mod source;
 pub mod storage;
+pub mod usb_serial;
 pub mod virtio;
 pub mod worker;
 

@@ -63,6 +63,10 @@ name = "rng200"
 path = "tests/rng200.rs"
 
 [[test]]
+name = "usb_serial"
+path = "tests/usb_serial.rs"
+
+[[test]]
 name = "input"
 path = "tests/input.rs"
 
