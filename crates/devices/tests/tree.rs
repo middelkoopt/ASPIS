@@ -539,6 +539,41 @@ fn the_raspberry_pis_card() {
     assert_eq!(card(reg, irq, b"disabled\0").asks().count(), 0);
 }
 
+/// The controller of the Raspberry Pi 4's USB-C port: its driver gets the
+/// registers, 64 KiB with the FIFOs in them, and the interrupt.
+#[test]
+fn the_raspberry_pis_usb_port() {
+    let usb = |reg: &'static [u32], interrupts: &'static [u32]| {
+        let t = tree(|b| {
+            b.node("usb", |b| {
+                b.prop("compatible", b"brcm,bcm2708-usb\0");
+                b.cells("reg", reg).cells("interrupts", interrupts);
+                b.prop("status", b"okay\0");
+            });
+        });
+        tree::read(&t).unwrap()
+    };
+    let (reg, irq) = (&[0, 0xfe98_0000, 0, 0x1_0000], &[0, 73, 4]);
+    let t = usb(reg, irq);
+    assert_eq!(t.skipped(), []);
+    let asks: Vec<Ask> = t.asks().collect();
+    assert_eq!(asks.len(), 1);
+    assert_eq!(asks[0].entry, "usb-console");
+    assert_eq!(
+        asks[0].resources.memory.as_slice(),
+        [region(0xfe98_0000, 16)]
+    );
+    let [i] = asks[0].resources.interrupts.as_slice() else {
+        panic!("one interrupt");
+    };
+    assert_eq!((i.intid, i.edge), (105, false));
+
+    let off = usb(&[0, 0xfe98_0000, 0, 0x1_0200], irq);
+    assert_eq!(off.skipped(), [(Kind::Usb, Why::Registers)]);
+    let off = usb(reg, &[]);
+    assert_eq!(off.skipped(), [(Kind::Usb, Why::Interrupt)]);
+}
+
 /// A disabled node, a node below the first level, and `/chosen` count for
 /// nothing.
 #[test]

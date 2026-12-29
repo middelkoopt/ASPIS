@@ -4,7 +4,7 @@
 //! The devices in the flattened device tree (ADR 0075, rule 1; Devicetree
 //! Specification 0.4).
 //!
-//! It knows six devices, by their `compatible` strings, and ignores all
+//! It knows seven devices, by their `compatible` strings, and ignores all
 //! others:
 //!
 //! | `compatible` | Device | Entry |
@@ -15,6 +15,7 @@
 //! | `arm,pl031` | The real-time clock | `pl031` |
 //! | `brcm,bcm2711-rng200` | The Raspberry Pi 4's random number generator | `rng200` |
 //! | `brcm,bcm2711-emmc2` | The Raspberry Pi 4's SD card | `emmc2` |
+//! | `brcm,bcm2708-usb` | The controller of the Raspberry Pi 4's USB-C port | `usb-console` |
 //!
 //! The clock's interrupt, an alarm, is left out: its driver sets none, and an
 //! interrupt that nobody waits for would only be one more thing to be wrong.
@@ -128,6 +129,7 @@ pub enum Kind {
     Clock,
     Rng,
     Card,
+    Usb,
 }
 
 impl Kind {
@@ -140,6 +142,7 @@ impl Kind {
             Kind::Clock => entries::PL031,
             Kind::Rng => entries::RNG200,
             Kind::Card => entries::EMMC2,
+            Kind::Usb => entries::USB_CONSOLE,
         }
     }
 }
@@ -233,6 +236,7 @@ impl Tree {
             Kind::Clock,
             Kind::Rng,
             Kind::Card,
+            Kind::Usb,
         ]
         .into_iter()
         .filter_map(move |kind| Some((kind, &first(kind)?.resources)));
@@ -296,6 +300,13 @@ pub fn read(octets: &[u8]) -> Result<Tree, TreeError> {
                     resources,
                 })
                 .map_err(|why| (Kind::Card, why))
+        } else if is("brcm,bcm2708-usb") {
+            plain(root, node, 1)
+                .map(|resources| Device {
+                    kind: Kind::Usb,
+                    resources,
+                })
+                .map_err(|why| (Kind::Usb, why))
         } else if is("gpio-keys") {
             match power_key(root, node) {
                 None => continue,

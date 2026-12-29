@@ -57,6 +57,8 @@ pub mod entries {
     pub const POWER_KEY: &str = "power-key";
     /// The driver of the Raspberry Pi 4's random number generator.
     pub const RNG200: &str = "rng200";
+    /// The driver that makes the Raspberry Pi 4's USB-C port a console.
+    pub const USB_CONSOLE: &str = "usb-console";
     /// The watchdog's driver.
     pub const WATCHDOG: &str = "watchdog";
 }

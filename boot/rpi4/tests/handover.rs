@@ -329,13 +329,14 @@ fn the_kernels_devices() {
     });
 }
 
-/// The device manager finds the random number generator, and the SD card if the loader did. Each driver
-/// gets its registers' page, which the kernel gives to user space, and the card's its interrupt.
+/// The device manager finds the random number generator, and the SD card and the USB-C port if the loader
+/// did. Each driver gets its registers, which the kernel gives to user space, and the last two their
+/// interrupts.
 #[test]
 fn the_device_managers_devices() {
-    for card in [false, true] {
+    for (card, usb) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut buf = [0xa5; TREE_LEN as usize];
-        let n = tree::write(&mut buf, Found { card, usb: true }).unwrap();
+        let n = tree::write(&mut buf, Found { card, usb }).unwrap();
         let t = aspis_devices::tree::read(&buf[..n]).unwrap();
         assert_eq!((t.skipped(), t.bridge()), (&[][..], None));
         let asks: Vec<_> = t
@@ -356,17 +357,25 @@ fn the_device_managers_devices() {
                 )
             })
             .collect();
-        let rng = (
+        let mut all = vec![(
             aspis_devices::entries::RNG200,
             vec![(0xfe10_4000, 12)],
             vec![],
-        );
-        let sd = (
-            aspis_devices::entries::EMMC2,
-            vec![(0xfe34_0000, 12)],
-            vec![(158, false)],
-        );
-        let all = if card { vec![rng, sd] } else { vec![rng] };
+        )];
+        if card {
+            all.push((
+                aspis_devices::entries::EMMC2,
+                vec![(0xfe34_0000, 12)],
+                vec![(158, false)],
+            ));
+        }
+        if usb {
+            all.push((
+                aspis_devices::entries::USB_CONSOLE,
+                vec![(0xfe98_0000, 16)],
+                vec![(105, false)],
+            ));
+        }
         assert_eq!(asks, all);
     }
 }
