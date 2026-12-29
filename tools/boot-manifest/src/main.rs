@@ -81,7 +81,7 @@ fn run() -> Result<String, String> {
     let m = match test_table {
         Some(t) => t.manifest(),
         None if empty => table::manifest(Vec::new()),
-        None if rpi4 => table::manifest(entries::raspberry_pi_4()),
+        None if rpi4 => table::manifest(entries::raspberry_pi_4(flavor)),
         None => table::manifest(entries::production()),
     };
     let short = |name: &str| test_table.is_some_and(|t| t.may_be_short(name));

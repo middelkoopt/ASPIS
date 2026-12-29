@@ -157,6 +157,8 @@ const RNG200: Program = program("aspis-rng200", "rng200");
 /// The driver of the Raspberry Pi 4's SD card, which only that board's image has
 /// ([`raspberry_pi_4`]).
 const EMMC2: Program = program("aspis-emmc2", "emmc2");
+/// The console on that board's USB-C port, which only a test build's image has.
+const USB_CONSOLE: Program = program("aspis-usb-console", "usb-console");
 
 /// The entropy service (C21).
 pub const ENTROPY_SERVICE: Program = program("aspis-entropy-service", "entropy-service");
@@ -674,10 +676,13 @@ pub fn programs(flavor: Flavor) -> &'static [Program] {
     }
 }
 
-/// The programs of the Raspberry Pi 4's image: production's, and its disk's
-/// driver.
-pub fn raspberry_pi_4() -> Vec<Program> {
-    [PRODUCTION, &[EMMC2]].concat()
+/// The programs of the Raspberry Pi 4's image: production's, its disk's driver,
+/// and in a test build the console on its USB-C port.
+pub fn raspberry_pi_4(flavor: Flavor) -> Vec<Program> {
+    match flavor {
+        Flavor::Production => [PRODUCTION, &[EMMC2]].concat(),
+        Flavor::Test => [PRODUCTION, &[EMMC2, USB_CONSOLE]].concat(),
+    }
 }
 
 /// Every program there is.
@@ -685,7 +690,7 @@ pub fn raspberry_pi_4() -> Vec<Program> {
 fn all() -> impl Iterator<Item = &'static Program> {
     PRODUCTION
         .iter()
-        .chain(&[EMMC2])
+        .chain(&[EMMC2, USB_CONSOLE])
         .chain(TEST)
         .chain(KERNEL_FUZZ)
         .chain(BOOT_TEST_MEMORY)

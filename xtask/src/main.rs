@@ -732,11 +732,12 @@ pub fn build(flavor: Flavor) -> PathBuf {
 /// `build/<flavor>/rpi4/`: the initial image and its digest, and the loader,
 /// `loader.bin`, which carries that digest and the kernel. The image has
 /// production's table, but for the disk's driver, and a test build's has the
-/// boot monitor too. The kernel is the flavor's own.
+/// boot monitor and the console on the USB-C port too. The kernel is the
+/// flavor's own.
 fn raspberry_pi_4(flavor: Flavor) {
     let out = flavor.out().join("rpi4");
     fs::create_dir_all(&out).unwrap();
-    let built = programs::build(flavor, &programs::raspberry_pi_4());
+    let built = programs::build(flavor, &programs::raspberry_pi_4(flavor));
     let options: &[&str] = match flavor {
         Flavor::Production => &["--rpi4"],
         Flavor::Test => &["--rpi4", "--test"],

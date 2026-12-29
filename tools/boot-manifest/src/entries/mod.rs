@@ -16,6 +16,8 @@ pub mod pdp;
 pub mod storage;
 pub mod time;
 
+use aspis_boot::check::Flavor;
+
 use crate::table::Entry;
 
 /// Every entry of a production image, in M3's order (ADR 0073, rule 3), then
@@ -30,12 +32,15 @@ pub fn production() -> Vec<Entry> {
 /// image (ADR 0037, rule 6), so production's table has to serve this board too.
 /// But an entry names the one driver whose disk it uses, and the storage server
 /// can't yet have the disk of whichever driver the machine has.
-pub fn raspberry_pi_4() -> Vec<Entry> {
+///
+/// A test build's has the console on the USB-C port too.
+pub fn raspberry_pi_4(flavor: Flavor) -> Vec<Entry> {
     // As the boot disk's, it is critical: the storage server is.
-    production_on(
-        aspis_devices::entries::EMMC2,
-        vec![devices::emmc2().critical()],
-    )
+    let mut drivers = vec![devices::emmc2().critical()];
+    if matches!(flavor, Flavor::Test) {
+        drivers.push(devices::usb_console());
+    }
+    production_on(aspis_devices::entries::EMMC2, drivers)
 }
 
 fn production_on(disk: &str, drivers: Vec<Entry>) -> Vec<Entry> {

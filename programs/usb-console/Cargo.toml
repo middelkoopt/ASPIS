@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: 2026 Timothy Middelkoop
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "aspis-usb-console"
+description = "The driver that shows the log on the Raspberry Pi 4's USB-C port, in test builds alone (ADR 0042, ADR 0075)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+# A no_std, no_main user program for EL0 (aarch64-unknown-none), built by
+# `cargo xtask build` with the `user` profile and linked with the flags its
+# build.rs gives (ADR 0035, rule 5). It doesn't build for the host, so the
+# host test and clippy lists leave it out, and what can be tested there is
+# in `aspis-driver`, module `usb_serial`.
+autobins = false
+autotests = false
+autobenches = false
+
+[[bin]]
+name = "aspis-usb-console"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+# The process, the controller's registers and its interrupt, and its logic.
+aspis-driver.workspace = true
+# The entry point, and the log ring.
+aspis-rt.workspace = true
+idl-rt.workspace = true
+
+[lints]
+workspace = true

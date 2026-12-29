@@ -14,7 +14,7 @@
 //! turns the power off while the shutdown runs. The others stop with the
 //! devices.
 
-use aspis_devices::entries::{EMMC2, PCIE, POWER_KEY, RNG200, WATCHDOG};
+use aspis_devices::entries::{EMMC2, PCIE, POWER_KEY, RNG200, USB_CONSOLE, WATCHDOG};
 use aspis_devices::roles::role;
 use aspis_driver::{blk, input as keyboard, net};
 use aspis_interfaces::aspis::{
@@ -220,6 +220,16 @@ pub fn virtio_blk(name: &str, role: u32) -> Entry {
 /// memory.
 pub fn emmc2() -> Entry {
     disk(driver(EMMC2)).stops(StopPhase::Device)
+}
+
+/// The driver that shows the log on the Raspberry Pi 4's USB-C port. Only a test
+/// build may have it, since it reads the log. It gets 2% of core 1, serves
+/// nobody, and nothing waits for it.
+pub fn usb_console() -> Entry {
+    driver(USB_CONSOLE)
+        .thread(Thread::on(1).priority(DRIVERS_AT).budget_us(1_000, 50_000))
+        .route("records", Resource::LogRead)
+        .stops(StopPhase::Device)
 }
 
 /// What every disk's driver has: it serves `aspis.block`, with 5% of core 0.

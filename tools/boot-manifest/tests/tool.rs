@@ -1643,7 +1643,7 @@ fn the_raspberry_pis_generators_row() {
 fn the_raspberry_pi_4s_table() {
     let (usual, pis) = (
         manifest(entries::production()),
-        manifest(entries::raspberry_pi_4()),
+        manifest(entries::raspberry_pi_4(Flavor::Production)),
     );
     let names = |m: &types::Manifest<'static>| -> Vec<_> {
         m.entries.iter().map(|e| e.name.to_string()).collect()
@@ -1677,6 +1677,43 @@ fn the_raspberry_pi_4s_table() {
     for flavor in [Flavor::Production, Flavor::Test] {
         record(&pis, flavor, &programs_of(&pis)).unwrap_or_else(|e| panic!("{flavor:?}: {e}"));
     }
+}
+
+/// A test build's has one entry more, the console on the USB-C port, which reads
+/// the log, serves nobody, and is no loss. A production root server refuses it.
+#[test]
+fn the_raspberry_pi_4s_second_console() {
+    let (pis, tests) = (
+        manifest(entries::raspberry_pi_4(Flavor::Production)),
+        manifest(entries::raspberry_pi_4(Flavor::Test)),
+    );
+    let mut without: Vec<_> = tests.entries.iter().collect();
+    without.retain(|e| &*e.name != "usb-console");
+    assert!(without.into_iter().eq(pis.entries.iter()));
+
+    let e = find(&tests, "usb-console");
+    let routes: Vec<_> = e
+        .routes
+        .iter()
+        .map(|r| (r.name.to_string(), r.resource))
+        .collect();
+    assert_eq!(
+        routes,
+        [
+            ("log".to_string(), Resource::LogWrite),
+            ("records".to_string(), Resource::LogRead)
+        ]
+    );
+    assert_eq!((e.serves.iter().count(), e.grants.iter().count()), (0, 0));
+    assert_eq!((e.critical, e.on_late), (false, OnLate::GoOn));
+    let source = programs_dir().join("usb-console/src/main.rs");
+    let text = std::fs::read_to_string(source).expect("read");
+    assert!(text.contains("with(start, \"usb-console\", run)"));
+
+    let programs = programs_of(&tests);
+    record(&tests, Flavor::Test, &programs).expect("a test build's");
+    let refused = record(&tests, Flavor::Production, &programs).expect_err("production's");
+    assert!(refused.contains("log ring"), "{refused}");
 }
 
 /// Whom the test's grants let do what: the role alone makes a clock.
