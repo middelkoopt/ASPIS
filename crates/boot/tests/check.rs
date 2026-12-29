@@ -2236,6 +2236,7 @@ fn reasons_read_as_sentences() {
         Reason::SlotKeyDebugged,
         Reason::SlotKeyWithoutStore,
         Reason::KeysWithoutSlotKey,
+        Reason::ReadsLog,
     ] {
         let t = r.to_string();
         assert!(
@@ -2321,6 +2322,20 @@ fn rule_37_the_page_with_the_disks_key() {
             "{phase:?}"
         );
     }
+}
+
+// Rule 41.
+
+#[test]
+fn rule_41_who_reads_the_log() {
+    let m = with(DRIVER, |e| {
+        e.routes = seq(vec![route("records", Resource::LogRead)]);
+    });
+    assert!(on(&m, ALL, Flavor::Test).is_ok());
+    assert_eq!(
+        on(&m, ALL, Flavor::Production),
+        Err(at(DRIVER, Reason::ReadsLog))
+    );
 }
 
 // Rule 40.

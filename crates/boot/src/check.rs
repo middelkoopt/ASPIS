@@ -50,6 +50,7 @@
 //! | 38 | Only the network server has a grant marked `remote`, by its program ([`NETWORK_PROGRAM`]). The grant's endpoint takes such grants, and no interface that it allows is `[local]` or `[kernel]`: what comes with it comes from other nodes |
 //! | 39 | `fewest_cores` is 1 to 8, and 1 for a critical entry. An entry has no less than one it can't start without: a manager of its, one that offers it a session, or the maker of a condition it waits for. Rule 5 leaves an entry out where there are fewer cores than it needs |
 //! | 40 | The page with the genesis slot's key goes to one entry, whose program is the key service ([`SLOT_KEY_PROGRAM`]), and each entry of that program gets it. The entry has `never_debug`, so its memory is cleared in a shutdown, before the page is. It has a grant on the entry that gets the page with the disk's key, so a node without a store goes on without it, for want of its manager |
+//! | 41 | Only a test build has an entry that reads the log ring |
 //!
 //! `lifecycle` counts as the entry's offer number 0, of `aspis.lifecycle`,
 //! for rules 4 and 10. So do the pool as number 1, of `aspis.memory.manage`,
@@ -603,6 +604,9 @@ pub enum Reason {
     SlotKeyWithoutStore,
     /// The entry is of [`SLOT_KEY_PROGRAM`], and doesn't get the page.
     KeysWithoutSlotKey,
+    // Rule 41.
+    /// The entry reads the log ring, and the build is no test build.
+    ReadsLog,
     // The marks of C25, C29 and C49.
     /// The capability table's size isn't in [`TABLE_BITS`].
     BadTable,
@@ -746,6 +750,7 @@ impl fmt::Display for Reason {
             KeysWithoutSlotKey => {
                 "is the key service, and doesn't get the page with the slot's key"
             }
+            ReadsLog => "reads the log ring, which only a test build allows",
             BadTrustedCore => "has a trusted core that isn't one of 1 to 7",
         })
     }
@@ -863,6 +868,10 @@ pub fn check(m: &Manifest<'_>, inputs: &Inputs<'_>) -> Result<Sums, Refusal> {
         }
         if e.critical && e.fewest_cores > 1 {
             return Err(at(i, Reason::CriticalLeftOut));
+        }
+        let reads_log = e.routes.iter().any(|r| r.resource == Resource::LogRead);
+        if reads_log && !matches!(inputs.flavor, Flavor::Test) {
+            return Err(at(i, Reason::ReadsLog));
         }
     }
     once(m)?;

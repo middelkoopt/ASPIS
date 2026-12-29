@@ -4,7 +4,7 @@
 # 0073. The root server and the boot manifest
 
 - **Status:** Accepted
-- **Date:** 2026-12-14, updated 2026-12-25
+- **Date:** 2026-12-14, updated 2026-12-29
 
 ## Context
 
@@ -135,7 +135,7 @@ The project owner accepted every recommendation on 2026-12-14. One of them chang
    - **A resource that the machine lacks is left out** of the entry's startup block. A log line says so, and the entry starts. So it is with those two routes on a machine whose firmware set up no framebuffer, and with the device tree on one that has none. One manifest then serves every machine, and the entry decides what it does without: `bootfb` runs with no output.
    - The device tree goes to the device manager, read-only.
    - Copies of scheduling control go to whoever configures scheduling contexts.
-   - The log ring's capability stays with the root server until the log collector runs (C74). Rule 12 gives out write-right copies.
+   - The log ring's capability stays with the root server until the log collector runs (C74). Rule 12 gives out write-right copies. In a test build alone, the route `log_read` gives an entry a copy to read, such as the driver of a second console. The manifest's checks refuse it in a production build, since the log can show how memory is laid out.
    - **The exception is the pool's free RAM originals.** The root server moves them into the memory server's keep capability node ([0082](0082-supervision-of-system-servers.md), rule 3) when it spawns the memory server. It never copies or transfers them, because the store takes only a root of the derivation tree ([0074](0074-the-memory-server.md), rule 2).
    - **One entry at most gets the pool** (C83): the one with the route `pool`. The route itself gives it the root job's job-memory capability, by which it lends and gives originals to the store. A page of its keep memory says where the originals lie. Such an entry has the restart class `reboot`, and serves on endpoints of at least the priority of every other entry's calls, since each of them may call it without a grant. `aspis-boot` checks this, with the settings above (rule 8). And it must offer the root server a session of `aspis.memory.manage/1`, as number 1: its `ready` is refused before that ([0072](0072-the-bind-interface-and-bootstrap-binding.md), rule 5).
 6. **The root server serves three interfaces**, each on its own badged endpoint:
