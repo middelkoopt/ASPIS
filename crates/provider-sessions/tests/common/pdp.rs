@@ -59,6 +59,8 @@ pub struct Control {
     pub busy: Cell<bool>,
     pub takes: Cell<u64>,
     pub asked: RefCell<Vec<&'static str>>,
+    /// The run's eventcount, and whose it is.
+    changed: RefCell<Option<(Thread, CSlot)>>,
 }
 
 struct False {
@@ -233,6 +235,7 @@ impl Pdp {
                 busy: Cell::new(false),
                 takes: Cell::new(0),
                 asked: RefCell::default(),
+                changed: RefCell::default(),
             }),
         };
         pdp.start();
@@ -244,6 +247,7 @@ impl Pdp {
         self.site.start(move |k| {
             let changed = k.slot(3);
             k.eventcount(changed);
+            *c.changed.borrow_mut() = Some((k.clone(), changed));
             False {
                 k: k.clone(),
                 eyes: Eyes(c.town.clone(), String::new()),
@@ -259,13 +263,17 @@ impl Pdp {
     }
 
     pub fn restart(&self) {
-        self.site.stop();
+        self.stop();
         self.c.town.borrow_mut().restart();
         self.start();
     }
 
     /// It ends, and nobody starts it. Whoever calls it waits.
     pub fn stop(&self) {
+        // The kernel takes a process's objects with it, whoever has a capability
+        // to one. That is how a client sees that the run is over.
+        let (k, changed) = self.c.changed.take().expect("a run");
+        assert!(k.revoke(changed));
         self.site.stop();
     }
 

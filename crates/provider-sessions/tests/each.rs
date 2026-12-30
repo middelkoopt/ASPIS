@@ -291,6 +291,36 @@ fn nothing_but_an_answer_is_a_yes() {
     assert!(took <= 20 * SECOND);
 }
 
+/// The bind, its wait points and the question. `whole.rs` has the same with a
+/// yes.
+#[test]
+fn a_lost_answer_is_no_yes() {
+    each(1, |wrong| {
+        let town = Town::without_tree();
+        let mut us = town.outside();
+        let ask = |us: &mut Us| {
+            let question = Question {
+                who: ada(),
+                action: actions::ME,
+                min_epoch: 1,
+            };
+            us.may(&question, town.within(20))
+        };
+        if matches!(wrong, Wrong::Restart(..)) {
+            // On a session that is there.
+            assert_eq!(ask(&mut us), Ok(false));
+        }
+        let pdp = town.pdp.clone();
+        wrong.arm(&town.us.k, move || pdp.restart());
+        let (said, took) = timed(&town, || ask(&mut us));
+        assert!(matches!(said, Ok(false) | Err(NoAnswer)), "{wrong:?}");
+        assert!(took <= 20 * SECOND, "{wrong:?}: {took}");
+        let sent = sent(&town.us.k);
+        assert_eq!(ask(&mut us), Ok(false), "{wrong:?}");
+        sent
+    });
+}
+
 // ---- The keys ---------------------------------------------------------------
 
 const DIGEST: [u8; PREHASH_LEN] = [0x5a; PREHASH_LEN];

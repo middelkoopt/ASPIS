@@ -6,6 +6,8 @@
 
 mod common;
 
+use std::collections::BTreeSet;
+
 use aspis_interfaces::aspis::{
     lifecycle::v1 as lifecycle,
     login::v1::{
@@ -21,6 +23,7 @@ use common::{
     outside::{ADAS, BAD, DISCOVER, PROGRAM_KEY, ada, administrators, first_code, public},
     serving::{NOBODY, On, PAD, SHELL, STRANGER, Serving, Tokens, opts, u},
     town::authority,
+    wrong::{each, sent},
 };
 use idl_rt::view::Bytes;
 
@@ -281,6 +284,70 @@ fn a_session_shows_nothing_once_policy_says_no() {
     assert_eq!(me(), "method_not_granted");
     serving.town.pdp.c.busy.set(true);
     assert_eq!(me(), "overloaded");
+}
+
+/// Each message of the provider's own while it serves `me` gets lost in every
+/// way, and the policy decision point starts again before each. **Nobody whom
+/// policy refuses is ever shown anything,** and whoever it lets is shown it at
+/// the next try, on a new session if the old one had to end.
+#[test]
+fn a_lost_answer_of_policy_shows_nobody_anything() {
+    let serving = Serving::new();
+    let mut at_pad = serving.program(PAD).login();
+    let login = first_passphrase(&mut at_pad);
+    let scopes = format!("{DISCOVER} {SCOPES}");
+    let mut by = tokens(&serving, &mut at_pad, login, &scopes);
+    let shell = serving.program(SHELL);
+    let pdp = &serving.town.pdp;
+    let k = serving.town.us.k.clone();
+    let mut people = shell.people(&mut by).unwrap().0;
+    let me = |people: &mut people::Client<On>| {
+        // What the provider said first, and not after the runtime asked again.
+        people.channel.set_auto_retries(0);
+        let req = asks::me::Request {
+            after: None,
+            unknown_: u(),
+        };
+        match people.me(&opts(), req) {
+            Ok(me) => {
+                assert_eq!(me.person, ada().octets());
+                "shown".to_owned()
+            }
+            Err(e) => e.rpc().unwrap().name().unwrap().to_owned(),
+        }
+    };
+    let mut met = BTreeSet::new();
+    for is_allowed in [true, false] {
+        each(1, |wrong| {
+            // The last run may have ended the session, or its tokens.
+            if me(&mut people) != "shown" {
+                by = tokens(&serving, &mut at_pad, login, &scopes);
+                people = shell.people(&mut by).unwrap().0;
+                assert_eq!(me(&mut people), "shown", "{wrong:?}");
+            }
+            let rights = pdp.c.town.borrow().rights.clone();
+            if !is_allowed {
+                pdp.c.town.borrow_mut().rights.clear();
+            }
+            let again = pdp.clone();
+            wrong.arm(&k, move || again.restart());
+            let said = me(&mut people);
+            let sent = sent(&k);
+            if !is_allowed {
+                assert_ne!(said, "shown", "{wrong:?}");
+                assert_ne!(me(&mut people), "shown", "{wrong:?}");
+            }
+            met.insert((is_allowed, said));
+            pdp.c.town.borrow_mut().rights = rights;
+            sent
+        });
+    }
+    assert!(met.contains(&(true, "shown".into())), "{met:?}");
+    assert!(met.contains(&(true, "overloaded".into())), "{met:?}");
+    assert!(
+        met.contains(&(false, "method_not_granted".into())),
+        "{met:?}"
+    );
 }
 
 #[test]
