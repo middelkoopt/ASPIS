@@ -102,6 +102,7 @@ pub fn run(args: &[String]) {
     let names = Names::of(&disk).unwrap_or_else(|e| fail(e));
     names.are_free().unwrap_or_else(|e| fail(e));
     terminal::holds_on().unwrap_or_else(|e| fail(e));
+    clear_up_after_a_panic();
     terminal::is_there().unwrap_or_else(|e| fail(e));
     let work = build_dir().join(WORK);
     fs::create_dir_all(&work).unwrap_or_else(|e| fail(format!("{}: {e}", work.display())));
@@ -237,17 +238,6 @@ struct Made(Arc<Mutex<Vec<PathBuf>>>);
 /// Those of the founding that a person started, for [`clear_up`].
 static MADE: Mutex<Option<Made>> = Mutex::new(None);
 
-/// Deletes them when it goes, also if this program panics.
-struct Clears<'a>(&'a Made);
-
-impl Drop for Clears<'_> {
-    fn drop(&mut self) {
-        for why in self.0.delete() {
-            terminal::warn(&why);
-        }
-    }
-}
-
 impl Made {
     fn add(&self, file: &Path) {
         self.files().push(file.into());
@@ -280,6 +270,16 @@ impl Made {
     fn files(&self) -> std::sync::MutexGuard<'_, Vec<PathBuf>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Has a panic do what [`fail`] does. This program's build ends at once then,
+/// with nothing dropped, whichever thread it was.
+fn clear_up_after_a_panic() {
+    let says = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |why| {
+        clear_up();
+        says(why);
+    }));
 }
 
 /// What `fail` does before it ends the program: a founding's files go, and the
@@ -465,7 +465,6 @@ pub fn found(
 ) -> Result<Founded, String> {
     names.are_free()?;
     let made = Made::default();
-    let _clears = Clears(&made);
     let done = attempt(names, person, machines, limit, &made);
     let undone = made.delete();
     if let Ok(mut all) = MADE.lock() {

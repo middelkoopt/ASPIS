@@ -246,7 +246,11 @@ impl Flavor {
 
 pub fn fail(msg: impl AsRef<str>) -> ! {
     found::clear_up();
-    eprintln!("xtask: {}", msg.as_ref());
+    // The terminal may be gone, and `eprintln!` would panic then.
+    let _ = std::io::Write::write_fmt(
+        &mut std::io::stderr(),
+        format_args!("xtask: {}\n", msg.as_ref()),
+    );
     exit(1)
 }
 

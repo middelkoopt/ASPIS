@@ -61,8 +61,6 @@ enum Fault {
     NoResults,
     /// The everyday image can't be written.
     NoEveryday,
-    /// The program panics while it writes that.
-    Breaks,
 }
 
 struct Model {
@@ -400,7 +398,6 @@ impl Machines for Models {
     fn everyday(&mut self, disk: &Path) -> Result<(), String> {
         match self.fault {
             Fault::NoEveryday => Err("no room".into()),
-            Fault::Breaks => panic!("a test"),
             _ => fs::write(disk, "everyday").map_err(|e| e.to_string()),
         }
     }
@@ -674,13 +671,6 @@ fn a_node_that_fails() {
     assert!(why.contains("no room"), "{why}");
     assert!(person.is_done());
     assert!(dir.files().is_empty());
-
-    // This program's own fault.
-    let dir = Dir::new("breaks");
-    let mut person = dir.person();
-    let broken = std::panic::AssertUnwindSafe(|| dir.found(&mut person, Fault::Breaks));
-    assert!(std::panic::catch_unwind(broken).is_err());
-    assert!(dir.files().is_empty(), "{:?}", dir.files());
 }
 
 /// What a founding left whose computer stopped is deleted, and the person is
