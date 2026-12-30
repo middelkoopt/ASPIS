@@ -213,7 +213,7 @@ Options weighed:
 ## Consequences
 
 - **The PDP's program gives every answer that `aspis.pdp/1` can give.** Left of C32: its entry in production's boot manifest, once production has the authorization service and ASPIS an enterprise number, and publishing the interface.
-- **The PDP can't be critical and ask for more than one core.** The boot manifest refuses an entry with both ([0073](0073-the-root-server-and-the-boot-manifest.md), rule 2), and with production's shares the PDP doesn't fit on fewer than three beside the servers that it needs. So before it becomes critical (rule 12), one of the two has to change. *Open.*
+- **The PDP can be critical and ask for more than one core** ([0073](0073-the-root-server-and-the-boot-manifest.md), rule 2). With production's shares it doesn't fit on fewer than three beside the servers that it needs. A node with fewer leaves it out, says why and goes on.
 - **Measured with the real authorization service, on 2026-12-26,** in QEMU on the development Mac, with a small tree and beside other work, a load of 4 to 36 on its 18 cores: a grant counts 0.6 to 1.3 s after the call that gives it, of which the set itself takes 0.3 to 0.8 s. A node with a new disk gives its first answer 57 to 81 s after its start, the founding of the realm included, and one whose disk has the realm after 29 to 47 s. The PDP had at most 1.7 MB of its heap in use, and 313 KB of its stack.
 - **D75 and D76 have a proposed answer.** They are settled when this record is accepted.
 - **Nobody can use either server as a person in M4.** The token ceiling refuses each request without a token, and tokens come with C38.
