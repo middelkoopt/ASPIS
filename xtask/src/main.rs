@@ -3294,9 +3294,14 @@ fn turns_on(manifest: &str, package: &str, feature: &str) -> bool {
 /// crates beside it, with each line of theirs that names aspis-seal. None of
 /// them turns on aspis-seal's.
 const SEAL_BESIDE_TESTING: (&[&str], &[&str]) = (
-    &["crates/storage/Cargo.toml", "crates/unlock/Cargo.toml"],
+    &[
+        "crates/storage/Cargo.toml",
+        "crates/unlock/Cargo.toml",
+        "crates/rt/Cargo.toml",
+    ],
     &[
         "aspis-seal.workspace = true",
+        "aspis-seal = { path = \"../seal\", features = [\"crash\"] }",
         "aspis-seal = { workspace = true, features = [\"passphrase\"] }",
     ],
 );
@@ -3513,11 +3518,13 @@ fn may_test_token(path: &str) -> bool {
 
 /// Manifests that name aspis-token and have the feature `testing` of other
 /// crates: aspis-provider's tests take aspis-seal's (C38), and
-/// aspis-enforce's and aspis-pdp-check's take aspis-session's (C39a). Each must
-/// leave aspis-token without features ([`without_features`]).
+/// aspis-enforce's and aspis-pdp-check's take aspis-session's (C39a), as
+/// aspis-rt's do for the shell (C87). Each must leave aspis-token without
+/// features ([`without_features`]).
 const TOKEN_BESIDE_TESTING: &[&str] = &[
     "crates/enforce/Cargo.toml",
     "crates/provider/Cargo.toml",
+    "crates/rt/Cargo.toml",
     "std-programs/pdp-check/Cargo.toml",
 ];
 
@@ -3548,16 +3555,18 @@ fn check_token_testing_users() {
 /// peer of the boot test runs on aspis-session's (C29); aspis-key-sessions'
 /// (C25), aspis-authz-sessions' (C30a), aspis-pdp-check's and
 /// aspis-tree-replica's (C32) take aspis-session's, aspis-token has one of its
-/// own (C37a), aspis-provider's tests take aspis-seal's (C38), and
-/// aspis-enforce's take aspis-call's (C39a). Each must leave aspis-x509
-/// without features ([`without_features`]), but for the number for
-/// examples, which has a list of its own ([`X509_EXAMPLE_USERS`]).
+/// own (C37a), aspis-provider's tests take aspis-seal's (C38), aspis-enforce's
+/// take aspis-call's (C39a), and aspis-rt's aspis-session's, for the shell
+/// (C87). Each must leave aspis-x509 without features ([`without_features`]),
+/// but for the number for examples, which has a list of its own
+/// ([`X509_EXAMPLE_USERS`]).
 const X509_BESIDE_TESTING: &[&str] = &[
     "crates/authz-sessions/Cargo.toml",
     "crates/enforce/Cargo.toml",
     "crates/key-sessions/Cargo.toml",
     "crates/provider/Cargo.toml",
     "crates/rpc/Cargo.toml",
+    "crates/rt/Cargo.toml",
     "crates/token/Cargo.toml",
     "crates/tree-replica/Cargo.toml",
     "std-programs/pdp-check/Cargo.toml",
@@ -5633,7 +5642,7 @@ mod tests {
         }
     }
 
-    /// Two manifests name aspis-seal beside other crates' `testing`. As they
+    /// Some manifests name aspis-seal beside other crates' `testing`. As they
     /// are that is no harm, and with one more word it is.
     #[test]
     fn some_manifests_may_name_aspis_seal() {
@@ -5881,6 +5890,7 @@ mod tests {
         let expected = [
             "crates/enforce/Cargo.toml",
             "crates/provider/Cargo.toml",
+            "crates/rt/Cargo.toml",
             "crates/token/Cargo.toml",
             "fuzz/gate/Cargo.toml",
             "std-programs/pdp-check/Cargo.toml",
@@ -5894,7 +5904,7 @@ mod tests {
         for path in TOKEN_BESIDE_TESTING {
             let real = fs::read_to_string(root().join(path)).unwrap();
             assert!(names_token_harmlessly(path, &real));
-            assert!(!names_token_harmlessly("crates/rt/Cargo.toml", &real));
+            assert!(!names_token_harmlessly("crates/keys/Cargo.toml", &real));
             for more in [
                 "aspis-token = { path = \"../token\", features = [\"testing\"] }",
                 "tests = [\"aspis-token/testing\"]",
