@@ -89,7 +89,7 @@
 # again, six boots of 15 to 70 s each and about 4 minutes together, and with
 # people at the node manager and at the name service (C39a), on 2 and 8 cores,
 # and at a name service with production's share of a core, five boots of 64 to
-# 167 s and about 8 minutes together, which haven't run on CI yet. Four jobs
+# 250 s and about 10 minutes together, which haven't run on CI yet. Four jobs
 # share all of it.
 #
 # Beside it, the nightly fuzzing (C71; ADR 0068, rule 8): every fuzz target

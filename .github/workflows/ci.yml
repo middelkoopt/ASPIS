@@ -229,7 +229,7 @@ jobs:
   # 3, 5 and 8; ADR 0061, rules 1 and 2; ADR 0073). The two production boots
   # end by the power key too.
   # C39a's last two, people at the node manager and at the name service, take
-  # 42 to 51 and 86 to 94 s there. They haven't run here.
+  # 42 to 51 and about 110 s there. They haven't run here.
   #
   # Four jobs share them (`Images::shard` in `xtask/src/boot_test.rs`), and a
   # test proves that every row of the boot test is in one: shard 1 has all else
