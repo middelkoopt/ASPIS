@@ -235,6 +235,8 @@ fn servers<'p>(p: &mut Process<'p, '_>, shared: &'p Seen<'p>) -> Node<'p> {
 
 /// Serves for good.
 pub fn serve(p: &mut Process<'_, '_>) -> ! {
+    #[cfg(aspis_test_build)]
+    let began = aspis_driver::now_ms();
     let Some(programs) = Program::list(p.text(PROGRAMS)) else {
         panic!("the variable {PROGRAMS} isn't a list of programs");
     };
@@ -242,7 +244,7 @@ pub fn serve(p: &mut Process<'_, '_>) -> ! {
     let shared = shared(p);
     let world = servers(p, shared);
     #[cfg(aspis_test_build)]
-    let world = crate::measure::Measured::new(world, crate::dies::Point::of(p));
+    let world = crate::measure::Measured::new(world, began, crate::dies::Point::of(p));
 
     let roles = roles(&programs);
     let config = Config {

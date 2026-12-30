@@ -45,15 +45,18 @@ const STEP: usize = 4 << 10;
 /// The rest of the node, with a watch.
 pub struct Measured<W> {
     world: W,
+    /// When the program began.
+    began: u64,
     dies: Option<Point>,
     /// Somebody's passphrase or code was hashed since the last commit.
     hashed: bool,
 }
 
 impl<W> Measured<W> {
-    pub const fn new(world: W, dies: Option<Point>) -> Self {
+    pub const fn new(world: W, began: u64, dies: Option<Point>) -> Self {
         Self {
             world,
+            began,
             dies,
             hashed: false,
         }
@@ -183,6 +186,10 @@ impl<W: Outside> Outside for Measured<W> {
     }
 
     fn note(&mut self, note: Note) {
+        if let Note::Serves(_) = note {
+            let ms = now_ms() - self.began;
+            fixed!(LOG, INFO, "measured start: {} ms", ms);
+        }
         self.world.note(note);
     }
 }
@@ -203,9 +210,6 @@ static STACK: AtomicUsize = AtomicUsize::new(0);
 /// Says how deep the stack went since it was cleared last. **It is called
 /// before that is done again.** What the start of the program left there isn't
 /// a turn's, so that is cleared first ([`aspis_rt::testing::clear_stack`]).
-/// Of a turn that made a session or served a method it may say too little:
-/// some 128 KiB of the stack are cleared then (`aspis_provider_sessions`).
-/// `DEEPEST` in `serve.rs` is from before that was so.
 pub fn stack() {
     let used = stack_used().unwrap_or(0) as usize;
     if used >= STACK.load(Relaxed) + STEP {
