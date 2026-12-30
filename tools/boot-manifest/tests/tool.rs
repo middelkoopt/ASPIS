@@ -8,8 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use aspis_boot::check::{
-    Cores, Flavor, Inputs, MAX_CLEARED_PAGES, MAX_CORES, MAX_PAGES, Reason, check,
-    service_limit,
+    Cores, Flavor, Inputs, MAX_CLEARED_PAGES, MAX_CORES, MAX_PAGES, Reason, check, service_limit,
 };
 use aspis_boot::manifest::types::{self, Manifest, OnLate};
 use aspis_boot::shutdown::{WORK_MS, times};
