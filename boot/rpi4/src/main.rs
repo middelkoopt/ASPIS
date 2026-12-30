@@ -19,9 +19,6 @@
 //!
 //! What goes wrong is said on the serial port, and stays there until somebody presses Enter. Then the
 //! board starts again.
-//!
-//! **A test build's can be sent back to USB:** `u` typed on the serial port before it enters the kernel starts
-//! the board again as one that waits for a computer, though its SD card may be one that boots.
 
 #![no_std]
 #![no_main]
@@ -74,9 +71,6 @@ const _: () = assert!(
     COMMAND_LINE.is_ascii() && COMMAND_LINE.len() <= 4096,
     "ASPIS_COMMAND_LINE isn't what ADR 0041 allows"
 );
-
-/// Whether a test build made it: only its kernel arguments begin so (`xtask`).
-const TEST: bool = matches!(COMMAND_LINE.as_bytes(), [b't', b'e', b's', b't', b'.', ..]);
 
 global_asm!(
     ".section .text.start, \"ax\"",
@@ -254,7 +248,7 @@ extern "C" fn loader_main(tree: u64, here: u64) -> ! {
         VERSION & 0xffff,
         handoff::current_el()
     );
-    board::begin_to_listen();
+    board::starts_as_usual_next();
     let why = if here != LOADER_AT {
         "it doesn't run where it was linked"
     } else {
@@ -738,11 +732,6 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
             r.end().unwrap_or(0),
             r.memory_type()
         );
-    }
-    if TEST && board::wants_usb() {
-        say!("aspis loader: starting again, to wait on USB");
-        board::next_over_usb();
-        reset();
     }
     say!(
         "aspis loader: kernel at {KERNEL_AT:#x}, {} KiB; entering it at {entry:#x}",

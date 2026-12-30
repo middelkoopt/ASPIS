@@ -15,6 +15,9 @@
 //! while its driver is started again: whoever armed it pets it afterwards,
 //! or the machine is reset, as it should be when the driver never comes back.
 //!
+//! **The Raspberry Pi 4's says from where the board starts next,** too, since that
+//! is in the same registers (`start_from`). The generic one can't.
+//!
 //! **If the manifest says that it watches the node** ([`WATCHES`]), it offers
 //! the root server a session, which arms the watchdog and pets it.
 
@@ -38,7 +41,8 @@ use idl_rt::channel::{Ctx, Fail, Request, Responder};
 use idl_rt::view::Unknown;
 
 use watchdog::errors::{Error, detail};
-use watchdog::methods::{arm, disarm, pet, state};
+use watchdog::methods::{arm, disarm, pet, start_from, state};
+use watchdog::types::Origin;
 
 /// Each frame takes a page.
 const FRAME_BITS: u8 = 12;
@@ -101,6 +105,16 @@ impl Device {
             Device::Generic(d) => d.state(),
             Device::Pi(d) => d.state(now()),
         }
+    }
+
+    /// Whether the machine starts from there next.
+    fn start_from(&mut self, origin: Origin) -> bool {
+        match (self, origin) {
+            (Device::Pi(d), Origin::USUAL) => d.start_from_computer(false),
+            (Device::Pi(d), Origin::COMPUTER) => d.start_from_computer(true),
+            _ => return false,
+        }
+        true
     }
 
     /// What it needs between two calls, and when it needs it again.
@@ -196,6 +210,21 @@ impl watchdog::Server for Watchdog {
             warned: s.warned,
             unknown_: Unknown::default(),
         })
+    }
+
+    fn start_from<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: start_from::Request<'a>,
+    ) -> Result<start_from::Reply<'a>, Fail<'a, Error<'a>>> {
+        let unknown_ = Unknown::default();
+        if self.device.start_from(req.origin) {
+            Ok(start_from::Reply { unknown_ })
+        } else {
+            Err(Fail::app(Error::Unsupported(detail::Unsupported {
+                unknown_,
+            })))
+        }
     }
 }
 

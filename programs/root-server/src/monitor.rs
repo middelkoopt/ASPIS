@@ -48,7 +48,7 @@ use crate::cells::{KERNEL, SHUTDOWN, TABLE, news};
 use crate::entry::{Names, Starts, names, text};
 use crate::routes::Answer;
 use crate::threads::{Maker, Spec};
-use crate::{jobs, log, shutdown, slots};
+use crate::{jobs, log, shutdown, slots, supervise};
 
 /// The mark of a root server that has the monitor, which
 /// `cargo xtask check-production` refuses in a production image. M's first
@@ -317,6 +317,10 @@ impl Monitor {
             }
             Command::PowerOff => self.power(Kind::Off, "poweroff"),
             Command::Reboot => self.power(Kind::Reset, "reboot"),
+            Command::RebootFromComputer => {
+                supervise::start_from_computer();
+                self.power(Kind::Reset, "reboot, and a start from a computer");
+            }
         }
     }
 

@@ -8,7 +8,7 @@
 //! of the board's bootloader have one, this hands it on, and clears its own copy.
 
 use aspis_driver::Registers;
-use aspis_driver::pm_wdt::{PASSWORD, PmWdt};
+use aspis_driver::pm_wdt::PmWdt;
 use aspis_rpi4::DISK_KEY_AT;
 use aspis_sdcard::{Card, Failed, Unusable};
 use aspis_seal::kept;
@@ -138,39 +138,22 @@ pub fn watch() {
     let _ = Power::watchdog().arm(u32::MAX, 0);
 }
 
-/// Forgets what was typed before the loader began. The serial port has room for 16 octets, and what came while the
-/// Pi's firmware had it at another speed is damaged.
-pub fn begin_to_listen() {
-    let _ = (0..1024).map_while(|_| Uart::typed()).count();
-}
-
-/// Whether somebody has typed `u` on the serial port since [`begin_to_listen`].
-pub fn wants_usb() -> bool {
-    // A line that floods doesn't hold this up for good, nor does it `begin_to_listen`.
-    (0..1024)
-        .map_while(|_| Uart::typed())
-        .any(|c| c == Some(b'u'))
-}
-
-/// Has the board's bootloader wait on USB at the next start, whatever is in the SD card's slot, if its settings
-/// say so for partition 62, as those of a board for development do. There is no such partition. Otherwise it
-/// looks for one, and starts what it finds.
-pub fn next_over_usb() {
-    /// The reset status, whose bits 0, 2, 4, 6, 8 and 10 are the partition's number (Trusted Firmware-A's
-    /// `rpi3_pm.c`). A reset leaves them alone.
-    const RSTS: u64 = 0x20;
-    const PARTITION: u32 = 0x555;
-    const SIXTY_TWO: u32 = 0x554;
-    let others = Power.read(RSTS) & 0x00ff_ffff & !PARTITION;
-    Power.write(RSTS, PASSWORD | others | SIXTY_TWO);
+/// What the last system asked of the board's bootloader counts for one start, which is this one
+/// (`aspis.watchdog`'s `start_from`).
+pub fn starts_as_usual_next() {
+    Power::watchdog().start_from_computer(false);
 }
 
 /// Keeps what was said on the serial port until somebody presses Enter. The board can't reset by itself
 /// meanwhile.
 pub fn stay() {
     Power::watchdog().disarm();
-    // What was typed before counts for nothing.
-    begin_to_listen();
+    // What was typed before counts for nothing, and a line that floods doesn't hold this up for good.
+    for _ in 0..1024 {
+        if Uart::typed().is_none() {
+            break;
+        }
+    }
     say!("Press Enter to start this board again.");
     while !matches!(Uart::typed(), Some(Some(b'\r' | b'\n'))) {}
 }

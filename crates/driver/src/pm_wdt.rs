@@ -19,14 +19,24 @@
 //! It doesn't feed before somebody arms the watchdog anew or pets it, so the reset
 //! comes if nobody does.
 //!
-//! Two other registers of the block's say how the board starts after a reset, and
-//! the rest switch power domains. The driver leaves all of those alone.
+//! **Another register says how the board starts after a reset** ([`RSTS`]): the
+//! number of the partition that the board's bootloader is to start. A reset leaves it
+//! alone. [`COMPUTER`] is no partition's. A bootloader whose settings say so
+//! (`[partition=62]`, `BOOT_ORDER=0xf3`) answers it with a start from a computer at
+//! the USB-C port. Another looks for that partition in vain, and starts as usual.
+//!
+//! The rest of the block switches power domains. The driver leaves that alone.
 
 use crate::Registers;
 use crate::gwdt::{NotArmed, OutOfRange, State};
 
 /// Reset control: what happens when the count runs out.
 pub const RSTC: u64 = 0x1c;
+/// Reset status. Its bits 0, 2, 4, 6, 8 and 10 are the partition's number.
+pub const RSTS: u64 = 0x20;
+pub const PARTITION: u32 = 0x555;
+/// The number 62, in those bits.
+pub const COMPUTER: u32 = 0x554;
 /// How many ticks are left, in its low 20 bits.
 pub const WDOG: u64 = 0x24;
 /// Every write needs this in its high octet, and is ignored otherwise.
@@ -109,6 +119,14 @@ impl<R: Registers> PmWdt<R> {
     pub fn disarm(&mut self) {
         self.stage = None;
         self.set(0);
+    }
+
+    /// Has the board's bootloader wait for a computer after the next reset, or start
+    /// as usual.
+    pub fn start_from_computer(&self, yes: bool) {
+        let others = self.registers.read(RSTS) & !PARTITION & 0xff_ffff;
+        let number = if yes { COMPUTER } else { 0 };
+        self.registers.write(RSTS, PASSWORD | others | number);
     }
 
     pub fn state(&self, now: u64) -> State {

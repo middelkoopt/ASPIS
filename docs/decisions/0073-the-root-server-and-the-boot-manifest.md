@@ -4,7 +4,7 @@
 # 0073. The root server and the boot manifest
 
 - **Status:** Accepted
-- **Date:** 2026-12-14, updated 2026-12-29
+- **Date:** 2026-12-14, updated 2026-12-30
 
 ## Context
 
@@ -157,7 +157,7 @@ The project owner accepted every recommendation on 2026-12-14. One of them chang
 11. **A boot monitor, in test builds only.**
     - The root server of a test build has a boot monitor. It reads the kernel's UART through a kernel call that exists in test builds only ([kernel specification K92](../design/kernel-specification.md#k92-the-test-build-uart-read)).
     - It also takes lines from a second console, such as the Raspberry Pi 4's USB-C port. The console's driver writes whole lines into a page that the root server makes, with a count, and the monitor looks there each time it looks at the UART. Neither waits for the other: a line that the monitor comes too late for is lost, and it says so. The monitor trusts nothing in the page but its size. Whoever types there can do all that the commands do, as on the UART. A call of the root server's was the other choice. It would have made the driver wait, and put a method that only tests need into an interface that production serves.
-    - It has a fixed handful of commands: `help`, `entries` (the entries and their states), `jobs` (their job accounts), `log` (the end of the log ring), `start`, `stop` and `restart` an entry, `fault` (make an entry's main thread fault), `press` (say that the power key was pressed), `panic` (have the kernel panic), `hang` (have one of the root server's own threads hang), and `poweroff` and `reboot`, which end the node by an orderly shutdown ([0081](0081-shutdown-reboot-and-power.md), rule 4).
+    - It has a fixed handful of commands: `help`, `entries` (the entries and their states), `jobs` (their job accounts), `log` (the end of the log ring), `start`, `stop` and `restart` an entry, `fault` (make an entry's main thread fault), `press` (say that the power key was pressed), `panic` (have the kernel panic), `hang` (have one of the root server's own threads hang), and `poweroff` and `reboot`, which end the node by an orderly shutdown ([0081](0081-shutdown-reboot-and-power.md), rule 4). After `reboot usb` the machine starts from a computer, if it can ([0082](0082-supervision-of-system-servers.md), rule 7).
     - It is a thread of the lowest priority, and uses no capability of an entry. What a command asks for, the thread that runs the boot does.
     - Its commands use a word syntax of its own, which is neither ABNF nor D102's language ([0031](0031-abnf-is-not-a-command-language.md)).
     - Production builds hold neither the monitor nor the kernel call ([0036](0036-qemu-configuration-and-test-builds.md), rules 6 and 8).

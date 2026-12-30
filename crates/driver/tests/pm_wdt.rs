@@ -16,8 +16,12 @@ const HZ: u64 = 54_000_000;
 /// What else is in RSTC, which nobody may change.
 const OTHERS: u32 = 0x102;
 
+/// The same in RSTS, whose bit 5 says that the watchdog has reset the board.
+const OTHER_STATUS: u32 = 0x1020;
+
 struct Board {
     rstc: u32,
+    rsts: u32,
     ticks: u64,
     now_ms: u64,
     reset_at: Option<u64>,
@@ -28,8 +32,11 @@ struct Shared(Rc<RefCell<Board>>);
 
 impl Registers for Shared {
     fn read(&self, at: u64) -> u32 {
-        assert_eq!(at, RSTC, "reads {at:#x}");
-        self.0.borrow().rstc
+        match at {
+            RSTC => self.0.borrow().rstc,
+            RSTS => self.0.borrow().rsts,
+            _ => panic!("reads {at:#x}"),
+        }
     }
 
     fn write(&self, at: u64, value: u32) {
@@ -40,6 +47,10 @@ impl Registers for Shared {
             RSTC => {
                 assert_eq!(value & !WHAT, OTHERS, "changes other bits");
                 b.rstc = value;
+            }
+            RSTS => {
+                assert_eq!(value & !PARTITION, OTHER_STATUS, "changes other bits");
+                b.rsts = value;
             }
             WDOG => {
                 assert!(value > 0 && value < 1 << 20, "{value:#x} ticks");
@@ -65,6 +76,7 @@ impl Bench {
     fn new(armed: bool) -> Bench {
         let board = Shared(Rc::new(RefCell::new(Board {
             rstc: OTHERS | if armed { FULL_RESET } else { 0 },
+            rsts: OTHER_STATUS,
             ticks: 5 * TICKS,
             now_ms: 0,
             reset_at: None,
@@ -211,4 +223,22 @@ fn one_that_is_not_armed() {
     b.arm(u32::MAX);
     b.pass(100_000, true);
     assert_eq!(b.reset_at(), None);
+}
+
+/// The next start is asked for and taken back without a change to anything else, whether
+/// the watchdog runs or not.
+#[test]
+fn a_start_from_a_computer_is_a_number_in_the_reset_status() {
+    for armed in [false, true] {
+        let b = Bench::new(armed);
+        let before = b.board.0.borrow().rstc;
+        for (yes, number) in [(true, COMPUTER), (true, COMPUTER), (false, 0)] {
+            b.device.start_from_computer(yes);
+            assert_eq!(b.board.0.borrow().rsts, OTHER_STATUS | number);
+        }
+        assert_eq!(b.board.0.borrow().rstc, before);
+    }
+    // 62, as the bootloader reads it: from every second bit.
+    let number = (0..6).fold(0, |n, i| n | (COMPUTER >> (2 * i) & 1) << i);
+    assert_eq!((number, COMPUTER & !PARTITION), (62, 0));
 }
