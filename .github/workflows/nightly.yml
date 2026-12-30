@@ -312,10 +312,11 @@ jobs:
           done
       # The seed is the run number, printed, so `cargo xtask fuzz run
       # <target> --time 600 --jobs 4 --seed <n>` repeats a target's run.
-      # The step took about 75 to 90 minutes in December 2026: the
-      # 70-minute budget, plus the build, the replays, the merges and
-      # coverage. Its 135-minute timeout keeps a third of itself free over
-      # the longest run.
+      # The step took 85 to 106 minutes on 2026-12-30: the 70-minute budget,
+      # plus the build, the replays, the merges and coverage. About half of
+      # the merges and coverage replays failed after a second then (their
+      # memory was counted wrong). Whole, they should bring the longest shard
+      # to about 120 of the timeout's 135 minutes, reckoned from its replays.
       - name: Fuzz the shard's targets
         timeout-minutes: 135
         env:
