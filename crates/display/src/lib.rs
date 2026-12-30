@@ -46,6 +46,7 @@
     clippy::panic
 )]
 
+pub mod claims;
 mod dark;
 mod refusal;
 mod shape;
@@ -55,7 +56,7 @@ pub use dark::{DARK_AFTER_MS, Dark, Strip};
 pub use refusal::Refusal;
 pub use shape::{MAX_FRAMEBUFFER, Shape};
 
-use aspis_interfaces::aspis::display::v1::consts::MAX_DAMAGE;
+use claims::{Claims, Limits, Mapper};
 
 /// The number of the one output, in `aspis.display`'s methods.
 pub const OUTPUT: u32 = 0;
@@ -182,13 +183,23 @@ pub struct Buffer {
     pub stride: u32,
 }
 
-/// What a place holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Place {
-    Free,
-    Held(Buffer),
-    /// A mapping that couldn't be taken away: never used again.
-    Lost,
+/// A port, as the rules of the claims use it.
+struct Its<'p, P>(&'p mut P);
+
+impl<P: Port> Mapper for Its<'_, P> {
+    type Memory = P::Memory;
+
+    fn pages(&mut self, memory: &P::Memory) -> Option<u64> {
+        self.0.pages(memory)
+    }
+
+    fn map(&mut self, place: usize, memory: P::Memory, pages: u64) -> Result<(), NotMapped> {
+        self.0.map(place, memory, pages)
+    }
+
+    fn unmap(&mut self, place: usize) -> Result<(), StillMapped> {
+        self.0.unmap(place)
+    }
 }
 
 /// One output, and all that its clients have there (module docs).
@@ -197,12 +208,7 @@ pub struct Output<G> {
     /// None for a framebuffer that the driver can't use: then there is no
     /// output.
     shape: Option<Shape>,
-    owner: Option<Owner<G>>,
-    places: [Place; BUFFERS],
-    /// The next buffer's ID; None once they have run out.
-    next_id: Option<u32>,
-    /// The last frame's number, 0 before the first.
-    frame: u64,
+    claims: Claims<G>,
 }
 
 impl<G: Copy + Eq> Output<G> {
@@ -210,10 +216,7 @@ impl<G: Copy + Eq> Output<G> {
     pub fn new(shape: Option<Shape>) -> Self {
         Output {
             shape,
-            owner: None,
-            places: [Place::Free; BUFFERS],
-            next_id: Some(1),
-            frame: 0,
+            claims: Claims::new(),
         }
     }
 
@@ -222,20 +225,17 @@ impl<G: Copy + Eq> Output<G> {
     }
 
     pub fn owner(&self) -> Option<Owner<G>> {
-        self.owner
+        self.claims.owner()
     }
 
     /// The last frame's number, 0 before the first.
     pub fn frame(&self) -> u64 {
-        self.frame
+        self.claims.frame()
     }
 
     /// The buffers, each with its place.
     pub fn buffers(&self) -> impl Iterator<Item = (usize, Buffer)> {
-        self.places.iter().enumerate().filter_map(|(i, p)| match p {
-            Place::Held(b) => Some((i, *b)),
-            _ => None,
-        })
+        self.claims.buffers()
     }
 
     /// The output that a method names.
@@ -243,42 +243,6 @@ impl<G: Copy + Eq> Output<G> {
         match self.shape {
             Some(s) if output == OUTPUT => Ok(s),
             _ => Err(Refusal::NoSuchOutput),
-        }
-    }
-
-    /// Whether the session with this badge has the claim.
-    fn claimed_by(&self, badge: u64) -> Result<(), Refusal> {
-        match self.owner {
-            Some(o) if o.badge == badge => Ok(()),
-            _ => Err(Refusal::NotClaimed),
-        }
-    }
-
-    /// The buffer `id`, and its place.
-    fn buffer(&self, id: u32) -> Result<(usize, Buffer), Refusal> {
-        self.buffers()
-            .find(|(_, b)| b.id == id)
-            .ok_or(Refusal::NoSuchBuffer)
-    }
-
-    /// Empties a place that holds a buffer.
-    fn free<P: Port>(&mut self, port: &mut P, place: usize) {
-        if let Some(p) = self.places.get_mut(place)
-            && let Place::Held(_) = p
-        {
-            *p = match port.unmap(place) {
-                Ok(()) => Place::Free,
-                Err(StillMapped) => Place::Lost,
-            };
-        }
-    }
-
-    /// Ends the claim, and with it every buffer. The screen keeps its
-    /// picture.
-    fn end_claim<P: Port>(&mut self, port: &mut P) {
-        self.owner = None;
-        for place in 0..BUFFERS {
-            self.free(port, place);
         }
     }
 
@@ -297,19 +261,9 @@ impl<G: Copy + Eq> Output<G> {
         output: u32,
     ) -> Result<Option<P::Console>, Refusal> {
         self.named(output)?;
-        match self.owner {
-            Some(o) if o.badge == by.badge => {}
-            Some(o) if o.grant != by.grant => return Err(Refusal::AlreadyClaimed),
-            // An older session, which has lost the output to this owner or
-            // comes too late, doesn't take it from a newer one.
-            Some(o) if o.session >= by.session => return Err(Refusal::AlreadyClaimed),
-            // A newer session of the grant: the older one is done with.
-            Some(_) => self.end_claim(port),
-            None => {}
-        }
-        self.owner = Some(by);
+        self.claims.claim(&mut Its(port), by)?;
         port.claim().map_err(|Retired| {
-            self.end_claim(port);
+            self.claims.end(&mut Its(port));
             Refusal::OutputGone
         })
     }
@@ -324,46 +278,17 @@ impl<G: Copy + Eq> Output<G> {
         format: PixelFormat,
         (width, height, stride): (u32, u32, u32),
     ) -> Result<u32, Refusal> {
-        self.claimed_by(badge)?;
+        self.claims.claimed_by(badge)?;
         let shape = self.shape.ok_or(Refusal::BadBuffer)?;
-        let usable = || self.places.iter().filter(|p| **p != Place::Lost);
-        let full = Refusal::TooManyBuffers {
-            maximum: usable().count() as u32,
+        let limits = Limits {
+            format: shape.format(),
+            most: shape.most(),
+            dense: false,
         };
-        let place = self.places.iter().position(|p| *p == Place::Free);
-        let (Some(place), Some(id)) = (place, self.next_id) else {
-            return Err(full);
-        };
-        let row = width.checked_mul(PIXEL).ok_or(Refusal::BadBuffer)?;
-        // Below 2^64, whatever they are.
-        let octets = u64::from(stride) * u64::from(height);
-        if format != shape.format()
-            || width == 0
-            || height == 0
-            || stride < row
-            || !stride.is_multiple_of(PIXEL)
-            || octets > shape.most()
-        {
-            return Err(Refusal::BadBuffer);
-        }
-        let pages = octets.div_ceil(PAGE);
-        if port.pages(&memory).is_none_or(|have| have < pages) {
-            return Err(Refusal::BadBuffer);
-        }
-        port.map(place, memory, pages).map_err(|e| match e {
-            NotMapped::NoMemory => Refusal::NoMemory,
-            NotMapped::Memory => Refusal::BadBuffer,
-        })?;
-        if let Some(p) = self.places.get_mut(place) {
-            *p = Place::Held(Buffer {
-                id,
-                width,
-                height,
-                stride,
-            });
-        }
-        self.next_id = id.checked_add(1);
-        Ok(id)
+        let size = (width, height, stride);
+        let port = &mut Its(port);
+        self.claims
+            .import(port, badge, memory, &limits, format, size)
     }
 
     /// `drop_buffer`. A session without the claim has no buffer.
@@ -373,10 +298,7 @@ impl<G: Copy + Eq> Output<G> {
         badge: u64,
         buffer: u32,
     ) -> Result<(), Refusal> {
-        self.claimed_by(badge).map_err(|_| Refusal::NoSuchBuffer)?;
-        let (place, _) = self.buffer(buffer)?;
-        self.free(port, place);
-        Ok(())
+        self.claims.drop_buffer(&mut Its(port), badge, buffer)
     }
 
     /// `present`: copies the damage to the screen, and returns the frame's
@@ -392,26 +314,14 @@ impl<G: Copy + Eq> Output<G> {
         damage: impl IntoIterator<Item = Rect>,
     ) -> Result<u64, Refusal> {
         let shape = self.named(output)?;
-        self.claimed_by(badge)?;
-        let (place, buffer) = self.buffer(buffer)?;
+        self.claims.claimed_by(badge)?;
+        let (place, buffer) = self.claims.buffer(buffer)?;
         if port.is_retired() {
             return Err(Refusal::OutputGone);
         }
-        if (buffer.width, buffer.height) != (shape.width(), shape.height()) {
-            return Err(Refusal::BadDamage);
-        }
         // Every rectangle is checked before the first pixel is drawn.
-        let mut rects = [const { None }; MAX_DAMAGE as usize];
-        let mut left = rects.iter_mut();
-        let mut area = 0u64;
-        for r in damage {
-            let slot = left.next().ok_or(Refusal::BadDamage)?;
-            area = area.saturating_add(shape.area(&r).ok_or(Refusal::BadDamage)?);
-            *slot = Some(r);
-        }
-        if area > u64::from(shape.width()) * u64::from(shape.height()) {
-            return Err(Refusal::BadDamage);
-        }
+        let size = (shape.width(), shape.height());
+        let mut rects = claims::damage(size, &buffer, damage)?;
         if !port.all_there(place) && !pages_there(port, place, &buffer, &mut rects) {
             return Err(Refusal::BufferLost);
         }
@@ -430,15 +340,17 @@ impl<G: Copy + Eq> Output<G> {
         if port.is_retired() {
             return Err(Refusal::OutputGone);
         }
-        self.frame = self.frame.saturating_add(1);
-        port.presented(self.frame);
-        Ok(self.frame)
+        let frame = self.claims.count();
+        port.presented(frame);
+        Ok(frame)
     }
 
     /// `set_mode`, which the firmware's framebuffer can't do (ADR 0080,
     /// rule 4): why it is refused.
     pub fn set_mode(&self, badge: u64, output: u32) -> Refusal {
-        let allowed = self.named(output).and_then(|_| self.claimed_by(badge));
+        let allowed = self
+            .named(output)
+            .and_then(|_| self.claims.claimed_by(badge));
         allowed.err().unwrap_or(Refusal::NotSupported)
     }
 
@@ -450,9 +362,11 @@ impl<G: Copy + Eq> Output<G> {
 
     /// `flip`, which it can't do either.
     pub fn flip(&self, badge: u64, output: u32, buffer: u32) -> Refusal {
-        let allowed = self.named(output).and_then(|_| self.claimed_by(badge));
+        let allowed = self
+            .named(output)
+            .and_then(|_| self.claims.claimed_by(badge));
         allowed
-            .and_then(|()| self.buffer(buffer))
+            .and_then(|()| self.claims.buffer(buffer))
             .err()
             .unwrap_or(Refusal::NotSupported)
     }
@@ -461,11 +375,7 @@ impl<G: Copy + Eq> Output<G> {
     /// each request that it serves, before the next: a session's end is a
     /// request too, and its badge may be another session's later.
     pub fn settle<P: Port>(&mut self, port: &mut P, lives: impl FnOnce(u64) -> bool) {
-        if let Some(o) = self.owner
-            && !lives(o.badge)
-        {
-            self.end_claim(port);
-        }
+        self.claims.settle(&mut Its(port), lives);
     }
 }
 
@@ -562,7 +472,7 @@ mod tests {
     fn an_id_is_never_used_again_even_when_they_run_out() {
         let bgrx = PixelFormat::BGRX8888;
         let mut out = Output::new(Shape::new((1, 1, 1), bgrx, 0, 4));
-        out.next_id = Some(u32::MAX - 1);
+        out.claims.next_id = Some(u32::MAX - 1);
         let by = Owner {
             badge: 1,
             session: 1,
