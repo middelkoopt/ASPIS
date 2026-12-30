@@ -12,7 +12,7 @@ use aspis_call::header::{Answer, Cancel, Info, RequestId, ResponseHead};
 use aspis_call::spill::SpillRef;
 use aspis_interfaces::aspis::rpc::node::v1 as node_v1;
 use aspis_object_id::ObjectId;
-use aspis_quic::quinn_proto::{Connection, Dir, StreamId};
+use aspis_quic::quinn_proto::{Connection, Dir, StreamId, WriteError};
 use idl_rt::{
     error::Outcome,
     rpc::v1::types::LimitKind,
@@ -171,8 +171,27 @@ pub(super) fn live<C>(c: &Came<C>, link: LinkId) -> bool {
     c.link == Some(link)
 }
 
-/// Opens a stream for a message that nobody answers. None: not now.
-pub(super) fn note(quic: &mut Connection, request: &PeerRequest) -> Option<StreamId> {
+/// Where a message that nobody answers is ([`note`]).
+pub(super) enum Put {
+    /// All of it is on its way on this stream.
+    Sent(StreamId),
+    /// There was no room for any of it, and this stream is open for it.
+    Waits(StreamId),
+}
+
+/// Sends a message that nobody answers, on the stream that is `open` for it or
+/// on a new one. None: not now.
+///
+/// **A stream without room stays open.** Nothing goes to the peer for it. If
+/// it was reset, the peer would hear of that and say so, and what it says
+/// would be the next turn, in which another stream has no room: the two nodes
+/// would send each other packets without end, for as long as a long message
+/// has the connection's window.
+pub(super) fn note(
+    quic: &mut Connection,
+    open: Option<StreamId>,
+    request: &PeerRequest,
+) -> Option<Put> {
     let mut body = [0; 16];
     let mut w = Writer::new(&mut body);
     request.encode(&mut w).ok()?;
@@ -191,10 +210,15 @@ pub(super) fn note(quic: &mut Connection, request: &PeerRequest) -> Option<Strea
         body: body.len(),
     })?;
     let octets = [front.as_slice(), body].concat();
-    let stream = quic.streams().open(Dir::Uni)?;
+    let stream = match open {
+        Some(open) => open,
+        None => quic.streams().open(Dir::Uni)?,
+    };
     let mut to = quic.send_stream(stream);
-    if to.write(&octets) == Ok(octets.len()) && to.finish().is_ok() {
-        return Some(stream);
+    match to.write(&octets) {
+        Ok(n) if n == octets.len() && to.finish().is_ok() => return Some(Put::Sent(stream)),
+        Err(WriteError::Blocked) => return Some(Put::Waits(stream)),
+        _ => {}
     }
     // Half of it is no use. The rest may have room later.
     stream::reset(quic, stream, Reset::Canceled);

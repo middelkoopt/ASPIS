@@ -89,7 +89,7 @@ use crate::codes::Reset;
 use crate::peer::PeerRequest;
 use crate::peers::limits::PEERS;
 use crate::peers::{Event, LinkId, Peers, Tls, Turn};
-use came::{Came, Seat};
+use came::{Came, Put, Seat};
 pub(crate) use exports::is_session;
 use exports::{Export, Returned};
 use limits::*;
@@ -261,6 +261,8 @@ struct Note {
     request: PeerRequest,
     /// Where it was sent.
     on: Option<(LinkId, StreamId)>,
+    /// The stream that is open for it and had no room yet.
+    open: Option<(LinkId, StreamId)>,
 }
 
 /// A worker's job.
@@ -682,7 +684,13 @@ impl<L: Local> Calls<L> {
                 return true;
             };
             if let Some(quic) = peers.quic(link) {
-                note.on = came::note(quic, &note.request).map(|stream| (link, stream));
+                let open = note.open.take().filter(|(l, _)| *l == link);
+                let open = open.map(|(_, stream)| stream);
+                match came::note(quic, open, &note.request) {
+                    Some(Put::Sent(stream)) => note.on = Some((link, stream)),
+                    Some(Put::Waits(stream)) => note.open = Some((link, stream)),
+                    None => {}
+                }
             }
             true
         });

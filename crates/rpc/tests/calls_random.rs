@@ -42,6 +42,11 @@ use callers::{Arg, Call, ECHO, Echo, Manager, On, Shared, Shop, Thing, Town, bod
 use idl_rt::error::Outcome;
 
 const RUNS: u64 = 2_000;
+/// Seeds that once failed, and always run: a cut that ended while a client gave
+/// up its call, a call that came after its session was given back, and a
+/// release that waited for room, for which the nodes sent each other 75,000
+/// streams.
+const FOUND: [u64; 3] = [9_410, 46_830, 152_828];
 /// The clients of each node. The last of them only calls the echo.
 const CLIENTS: u32 = 3;
 /// Whoever calls the sessions that a hub keeps.
@@ -772,6 +777,9 @@ fn nothing_runs_twice_and_nothing_is_left() {
     let seen = Seen::default();
     if let Some(seed) = one() {
         return run(seed, &seen);
+    }
+    for seed in FOUND {
+        run(seed, &seen);
     }
     let runs = runs(RUNS);
     let next = AtomicU64::new(0);

@@ -383,6 +383,7 @@ impl<L: Local> Calls<L> {
             node: of.0,
             request: PeerRequest::ExportEnded { export: of.1 },
             on: None,
+            open: None,
         });
     }
 
