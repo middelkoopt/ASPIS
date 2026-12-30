@@ -129,7 +129,7 @@ These come from the project brief and aren't re-decided here:
 | [0089](0089-node-networking.md) | Node networking | Proposed | 2026-12-22, updated 2026-12-25 |
 | [0090](0090-a-small-std-for-the-policy-engine.md) | A small std for the policy engine | Proposed | 2026-12-23, updated 2026-12-25 |
 | [0092](0092-the-node-pdp-and-the-policy-service.md) | The node PDP and the policy service | Proposed | 2026-12-23, updated 2026-12-25 |
-| [0093](0093-the-secure-rpc-transport.md) | The secure RPC transport | Proposed | 2026-12-22, updated 2026-12-25 |
+| [0093](0093-the-secure-rpc-transport.md) | The secure RPC transport | Proposed | 2026-12-22, updated 2026-12-30 |
 | [0095](0095-admission-enrollment-and-the-rpc-ca.md) | Admission, enrollment and the RPC CA | Proposed | 2026-12-24, updated 2026-12-25 |
 | [0096](0096-logs-crash-records-and-health-on-one-node.md) | Logs, crash records and health on one node | Proposed | 2026-12-23, updated 2026-12-24 |
 | [0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) | A node's keys and disk are sealed under a passphrase | Proposed | 2026-12-23, updated 2026-12-25 |

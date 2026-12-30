@@ -4,7 +4,7 @@
 # 0093. The secure RPC transport
 
 - **Status:** Proposed
-- **Date:** 2026-12-22, updated 2026-12-25
+- **Date:** 2026-12-22, updated 2026-12-30
 
 ## Context
 
@@ -96,7 +96,7 @@ Claude drafted this record. **Its choices are Claude's defaults. The project own
    | Idle timeout | 30 s |
    | Keep-alive | Every 10 s, while something is held of the peer, or a call to it or from it is under way |
    | A datagram's payload | 1,200 octets, then probed up to 1,452 |
-   | Packets remembered until the peer has them | For each of QUIC's three packet number spaces, 128 that ask for an acknowledgment and the last 64 that don't. At 128, only probes are sent |
+   | Packets remembered until the peer has them | For each of QUIC's three packet number spaces, 128 that ask for an acknowledgment and the last 64 that don't. At 128, only probes are sent, and the first packet on a new path, which may go up to 8 over |
    | Pieces of streams, for a connection | 512 after neighbors are joined, and 32 KiB that only small pieces keep alive. Over it, the connection ends |
    | After an attempt to connect fails | 1 s, doubling to 60 s. With C89 an attempt fails when all addresses have, and the wait ends when the node's own addresses change or a tunnel comes up |
 
