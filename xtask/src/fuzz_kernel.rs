@@ -308,12 +308,14 @@ fn boot(m: &Machine, b: &Boot) -> Ran {
     let (mut heard, mut said) = (Instant::now(), 0);
     let mut panicked: Option<Instant> = None;
     let mut silent = None;
+    let mut status;
     loop {
         q.take_lines(&mut seen);
         if seen.len() != said {
             (heard, said) = (Instant::now(), seen.len());
         }
-        if q.exited().is_some() {
+        status = q.exited();
+        if status.is_some() {
             break;
         }
         if panicked.is_none() && seen.contains("KERNEL PANIC: ") {
@@ -355,7 +357,12 @@ fn boot(m: &Machine, b: &Boot) -> Ran {
             None => End::Finding(m.to_string()),
         }
     } else if seen.lines().any(|l| l == "fuzz: done") {
-        End::Done
+        // Both QEMU and the kernel's last line say how it ended.
+        match o.ended(status.unwrap_or(1), &seen) {
+            Ok(0) => End::Done,
+            Ok(status) => End::Broken(format!("it ended with status {status}")),
+            Err(why) => End::Broken(why),
+        }
     } else {
         End::Broken("QEMU ended with no report and no `fuzz: done`".into())
     };

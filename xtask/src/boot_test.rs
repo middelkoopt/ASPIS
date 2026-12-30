@@ -61,6 +61,7 @@ mod checksums;
 
 use checksums::{CHECKSUMS, checksum};
 
+use crate::accel;
 use crate::echo::Echo;
 use crate::erase_node::{self, Holds};
 use crate::lines::{self, Script};
@@ -10164,12 +10165,24 @@ const PRODUCTION_SHARD: usize = 1;
 /// time on a developer's machine.
 const PROMPT_LIMIT: u64 = 900;
 
+/// What the run `name` needs that the machine lacks, if every run is on the
+/// hypervisor ([`accel::NOT_THERE`]).
+fn lacks(name: &str) -> Option<&'static str> {
+    accel::everywhere()
+        .then(|| accel::not_there(name))
+        .flatten()
+}
+
 /// Builds the production images and does those runs of [`PRODUCTION`] that
 /// `which` picks. Returns the names of those that failed.
 fn production_runs(which: impl Fn(&str) -> bool) -> Vec<String> {
     let runs = PRODUCTION.into_iter().filter(|(name, _)| which(name));
     let mut failed = Vec::new();
     for (n, (name, run)) in runs.enumerate() {
+        if let Some(why) = lacks(name) {
+            eprintln!("xtask: boot test {name}: not on the hypervisor: {why}");
+            continue;
+        }
         if n == 0 {
             build(Flavor::Production);
         }
@@ -10515,6 +10528,10 @@ fn boot_all(which: impl Fn(&Run) -> bool) -> Vec<String> {
     let mut failed = Vec::new();
     let mut unlike: Vec<(&str, String)> = Vec::new();
     for r in runs {
+        if let Some(why) = lacks(r.name) {
+            eprintln!("xtask: boot test {}: not on the hypervisor: {why}", r.name);
+            continue;
+        }
         eprintln!("xtask: boot test {}", r.name);
         let start = Instant::now();
         let passed = boot(r).and_then(|seen| match r.unlike {
@@ -12227,6 +12244,20 @@ mod tests {
             }
         }
         const { assert!(PRODUCTION_SHARD >= 1 && PRODUCTION_SHARD <= NIGHT_SHARDS) };
+    }
+
+    /// Each run that isn't on the hypervisor is there in emulation, and is named
+    /// once, with its reason.
+    #[test]
+    fn what_the_hypervisor_lacks_is_a_run() {
+        let known = |name: &str| {
+            RUNS.iter().any(|r| r.name == name) || PRODUCTION.iter().any(|(n, _)| *n == name)
+        };
+        for (i, (name, why)) in accel::NOT_THERE.iter().enumerate() {
+            assert!(known(name) && !why.is_empty(), "{name}");
+            let mut others = accel::NOT_THERE[i + 1..].iter();
+            assert!(others.all(|(n, _)| n != name), "{name} twice");
+        }
     }
 
     /// No press comes before the key's driver is ready, or before a driver

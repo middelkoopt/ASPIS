@@ -3,6 +3,7 @@
 
 //! Running ASPIS on QEMU `virt` with EDK2 (ADR 0007, rule 1; ADR 0036).
 
+use crate::accel::{self, Accel};
 use crate::lines::{self, ANSWERED, Phrase, Script, Send};
 use crate::link_peer::outside::{Outside, Servers};
 use crate::link_peer::{self, Check, Peer};
@@ -103,6 +104,14 @@ pub struct Options {
     pub flavor: Flavor,
     pub direct: bool,
     pub config: String,
+    /// Whether `--config` named it, for [`Self::accelerate`].
+    pub config_given: bool,
+    /// What `--accel` asks for.
+    pub accel: Option<Accel>,
+    /// Whether the machine is the hypervisor's ([`accel::MACHINE`]), whatever
+    /// `config` says. Without a word it is so in each run of a `test` or a
+    /// `boot-test` that was told to use the hypervisor.
+    pub hvf: bool,
     pub args: String,
     pub expect: Option<String>,
     /// Lines the UART must show before `expect`: a run that sees `expect`
@@ -244,6 +253,9 @@ impl Default for Options {
             flavor: Flavor::Production,
             direct: false,
             config: "a72-v2".into(),
+            config_given: false,
+            accel: None,
+            hvf: accel::everywhere(),
             args: String::new(),
             expect: None,
             require: Vec::new(),
@@ -309,7 +321,11 @@ impl Options {
             match a.as_str() {
                 "--test-build" => o.flavor = Flavor::Test,
                 "--direct" => o.direct = true,
-                "--config" => o.config = value()?,
+                "--config" => {
+                    o.config = value()?;
+                    o.config_given = true;
+                }
+                "--accel" => o.accel = Some(Accel::parse(&value()?)?),
                 "--args" => o.args = value()?,
                 "--expect" => o.expect = Some(value()?),
                 "--require" => o.require.push(value()?),
@@ -433,6 +449,52 @@ impl Options {
         }
         Ok(o)
     }
+
+    /// Decides between emulation and the hypervisor, for `cargo xtask run`,
+    /// and says so where it matters. It ends this program if the hypervisor was
+    /// asked for and can't be used, so nothing is built for nothing.
+    pub fn accelerate(&mut self) {
+        self.hvf = accel::decide(&accel::Asked {
+            accel: self.accel,
+            window: self.window,
+            config: self.config_given,
+            virtualization: self.virtualization,
+            gdb: self.gdb.is_some(),
+            extra: &extra(),
+        });
+    }
+
+    /// What the machine is called, for a run's directory and its log.
+    pub fn machine_name(&self) -> &str {
+        match self.hvf {
+            true => accel::MACHINE,
+            false => &self.config,
+        }
+    }
+
+    /// Whether the kernel runs its own tests in this run, and so says how they
+    /// ended: a test build does, unless it boots a node or only turns the
+    /// machine off.
+    fn tests_the_kernel(&self) -> bool {
+        let other = |w: &str| w.starts_with("test.boot") || w.starts_with("test.power");
+        self.flavor == Flavor::Test && !self.args.split_whitespace().any(other)
+    }
+
+    /// The status of a run that QEMU ended by itself with `status`, after the
+    /// UART showed `seen` ([`accel::status`]). A test build that panics says how
+    /// it ended, unless the machine started again.
+    pub fn ended(&self, status: i32, seen: &str) -> Result<i32, String> {
+        let panicked = seen.rfind("KERNEL PANIC: ");
+        let again = seen.rfind("boot: stub ");
+        let ends_in_panic = self.flavor == Flavor::Test && panicked.is_some() && panicked > again;
+        let must_say = self.tests_the_kernel() || ends_in_panic;
+        accel::status(self.hvf, must_say, status, seen)
+    }
+}
+
+/// More arguments for QEMU, from whoever runs xtask.
+fn extra() -> String {
+    std::env::var("ASPIS_QEMU_EXTRA").unwrap_or_default()
 }
 
 /// The date `ahead` seconds after the build's, in seconds since 1970.
@@ -985,7 +1047,7 @@ fn terminal() -> Option<String> {
 /// and prints how to use them (ADR 0061, rule 1; the `gdb` module).
 pub fn start(o: &Options) -> Qemu {
     let images = o.images.clone().unwrap_or_else(|| o.flavor.out());
-    let extra = std::env::var("ASPIS_QEMU_EXTRA").unwrap_or_default();
+    let extra = extra();
     way_out::check(o, &images, &extra).unwrap_or_else(|e| fail(e));
     // A run with the gdbstub has a directory of its own port's, so a second
     // run at once with `--gdb-port` keeps its own ESP image, variables,
@@ -997,7 +1059,7 @@ pub fn start(o: &Options) -> Qemu {
                 || o.flavor.name().into(),
                 |n| n.to_string_lossy().into_owned()
             ),
-            o.config,
+            o.machine_name(),
             o.smp,
             o.memory,
             if o.virtualization { "-el2" } else { "" },
@@ -1032,8 +1094,14 @@ pub fn start(o: &Options) -> Qemu {
     let qmp = work.join("qmp.sock");
     let _ = fs::remove_file(&qmp);
 
-    let (cpu, gic) = machine(&o.config);
+    let (cpu, gic) = match o.hvf {
+        true => accel::CPU_AND_GIC,
+        false => machine(&o.config),
+    };
     let mut cmd = Command::new("qemu-system-aarch64");
+    if o.hvf {
+        cmd.args(["-accel", "hvf"]);
+    }
     cmd.args([
         "-machine",
         &format!(
@@ -1267,9 +1335,8 @@ fn within<T>(dir: &Path, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     done
 }
 
-/// Boots and returns an exit status: QEMU's own for a run without
-/// `--expect` (a test build ends it through semihosting), or 0 once the
-/// expected text appears.
+/// Boots and returns an exit status: that of the guest for a run without
+/// `--expect` ([`Options::ended`]), or 0 once the expected text appears.
 pub fn run(o: &Options) -> i32 {
     run_capturing(o).0
 }
@@ -1285,6 +1352,7 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
     let mut script = o.script.clone();
     let mut from: Option<Instant> = None;
     let mut pictured = false;
+    let mut by_itself = false;
     let mut typed: Option<Instant> = None;
     let mut keyed: Option<Instant> = None;
     let cut_disk = o.cut.map(|_| {
@@ -1304,6 +1372,7 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
             if o.picture.is_some() {
                 eprintln!("xtask: QEMU ended with status {code} before its picture was taken");
             }
+            by_itself = true;
             break code;
         }
         let before = seen.len();
@@ -1486,6 +1555,12 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
             status = 1;
         }
     }
+    if by_itself {
+        status = o.ended(status, &seen).unwrap_or_else(|why| {
+            eprintln!("xtask: {why}");
+            1
+        });
+    }
     // What came while it lingered counts too.
     if status == 0
         && let Some(r) = lines::any_of(&seen, &o.reject)
@@ -1513,7 +1588,7 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
         eprintln!("xtask: {s:.1} s from the request to the end");
     }
     if o.expect.is_none() {
-        eprintln!("xtask: QEMU exited with status {status}");
+        eprintln!("xtask: the run ended with status {status}");
     }
     (status, seen)
 }

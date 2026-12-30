@@ -37,7 +37,9 @@
 //!                                           and the test images hold what
 //!                                           that check looks for
 //! cargo xtask boot-test [<run>...]          the root server's boot test: the
-//!                                           runs named, or all (`boot_test`)
+//!     [--accel hvf|tcg|auto]                runs named, or all (`boot_test`),
+//!                                           in emulation unless --accel says
+//!                                           otherwise, as `test --qemu` does
 //! cargo xtask matrix [--shard i/6]          the nightly QEMU matrix
 //! cargo xtask lint                          no log line in a package that
 //!                                           holds secrets but `fixed!`'s
@@ -92,6 +94,11 @@
 //! --test-build            boot a test build
 //! --direct                boot aspis.efi from the firmware, without GRUB
 //! --config a72-v2|max-v3  the QEMU configuration (ADR 0036, rule 3)
+//! --accel auto|hvf|tcg    Apple's hypervisor, which runs ASPIS at the speed of
+//!                         the Mac's own processor, or emulation (`accel`).
+//!                         auto takes the hypervisor if it can, says which it
+//!                         took, and is what --window does by itself. Without a
+//!                         window the default is tcg
 //! --args "<args>"         kernel arguments, through GRUB
 //! --expect "<text>"       stop with success once the UART shows <text>
 //! --require "<text>"      fail if --expect matches before <text> showed
@@ -153,6 +160,7 @@
 //! --gdb-port <port>       the gdbstub's port; implies --gdb
 //! ```
 
+mod accel;
 mod boot_test;
 mod echo;
 mod erase_node;
@@ -288,6 +296,7 @@ fn main() {
         "found" => found::run(rest),
         "run" => {
             let mut opts = qemu::Options::parse(rest);
+            opts.accelerate();
             build(opts.flavor);
             if opts.show_keys {
                 boot_test::show_keys(&mut opts);
@@ -299,7 +308,7 @@ fn main() {
             let code = qemu::run(&opts);
             exit(code);
         }
-        "test" => match Tests::parse(rest) {
+        "test" => match Tests::parse(&accel::for_all(rest)) {
             Ok(Tests::Halves(halves)) => test(&halves),
             Ok(Tests::KeepCore) => keep_core(),
             Ok(Tests::NoIommu) => no_iommu(),
@@ -315,7 +324,7 @@ fn main() {
             let image = fuzz_kernel::image(&aspis_kfuzz::plan::Plan::default());
             check_test_programs(&image, "fuzz-worker", false).unwrap_or_else(|e| fail(e));
         }
-        "boot-test" => boot_test::run(rest),
+        "boot-test" => boot_test::run(&accel::for_all(rest)),
         "std-programs" => {
             // The lists first, if they are to be written anew.
             if rest.iter().any(|a| a == "--write") {
@@ -1907,7 +1916,7 @@ enum Half {
 }
 
 const TEST_USAGE: &str = "usage: cargo xtask test [--host [--shard i/4] | --qemu [--shard i/4] \
-                          | --keep-core | --no-iommu]";
+                          | --keep-core | --no-iommu] [--accel hvf|tcg|auto]";
 
 /// The jobs that CI gives the host tests, to run at the same time
 /// ([`host_tests`]).
@@ -2372,7 +2381,7 @@ fn qemu_tests(shard: Option<usize>) {
         ("max-v3", Some(with_pages), " test.disk-key test.slot-key"),
     ] {
         let store = images.is_some();
-        // The in-QEMU tests: they end QEMU through semihosting.
+        // The in-QEMU tests, which say how they ended (`accel::status`).
         // Five minutes, as the matrix allows: C12's tests run threads on
         // every core under TCG, beside whatever else the host runs.
         let mut opts = qemu::Options {
@@ -2388,15 +2397,20 @@ fn qemu_tests(shard: Option<usize>) {
             opts.script = phrase::first_start();
         }
         opts.images = images;
-        eprintln!("xtask: in-QEMU tests on {config}");
+        // On the hypervisor there is one machine, and these are its two images.
+        let on = match opts.hvf {
+            true => format!("{} in place of {config}", opts.machine_name()),
+            false => config.into(),
+        };
+        eprintln!("xtask: in-QEMU tests on {on}");
         let (status, seen) = qemu::run_capturing(&opts);
         let phrases = phrase::phrases(phrase::FIXED);
         if status != 0 || phrase::shown(&seen, &phrases).is_some() {
-            failed.push(format!("in-QEMU tests on {config}"));
+            failed.push(format!("in-QEMU tests on {on}"));
         }
         if let Err(e) = notice::among_the_tests(&seen) {
             eprintln!("xtask: {e}");
-            failed.push(format!("the notice of the test image on {config}"));
+            failed.push(format!("the notice of the test image on {on}"));
         }
         // A production boot through GRUB: the kernel starts the root
         // server (K80), which starts every entry of the boot manifest
@@ -2456,16 +2470,16 @@ fn qemu_tests(shard: Option<usize>) {
         // The first has no store on its disk, and the second one's first start
         // makes one (C22).
         let with = if store { "with" } else { "without" };
-        eprintln!("xtask: production boot through GRUB on {config}, {with} a store");
+        eprintln!("xtask: production boot through GRUB on {on}, {with} a store");
         let start = Instant::now();
         match boot_test::production(opts, store) {
             Ok(()) => {
                 let s = start.elapsed().as_secs_f32();
-                eprintln!("xtask: the production boot on {config} passed in {s:.1} s");
+                eprintln!("xtask: the production boot on {on} passed in {s:.1} s");
             }
             Err(e) => {
-                eprintln!("xtask: the production boot on {config}: {e}");
-                failed.push(format!("production boot on {config}"));
+                eprintln!("xtask: the production boot on {on}: {e}");
+                failed.push(format!("production boot on {on}"));
             }
         }
     }
