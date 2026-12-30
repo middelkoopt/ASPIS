@@ -65,12 +65,14 @@ pub const BOUNDS: Bounds = Bounds {
     octets: 8 << 20,
 };
 
-/// How deep a turn went below [`clear`]'s caller, in octets (measured in QEMU,
-/// on a stack that had been cleared).
-const DEEPEST: usize = 280 << 10;
+/// How much of the stack a turn needs at the most, in octets: what the boot test
+/// `login` measured, on a stack that had been cleared, and one step of that
+/// measure more. It counts from the stack's top, so the part below [`clear`]'s
+/// caller is some 50 KiB less.
+const DEEPEST: usize = 172 << 10;
 /// How much of the stack is cleared after each turn. The program's stack has
 /// 1 MiB (`build.rs`).
-const WIPED: usize = 400 << 10;
+const WIPED: usize = 256 << 10;
 // `wiped` can't tell that it clears too little.
 const _: () = assert!(WIPED >= DEEPEST + DEEPEST / 4);
 

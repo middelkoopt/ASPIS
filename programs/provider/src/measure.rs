@@ -203,6 +203,9 @@ static STACK: AtomicUsize = AtomicUsize::new(0);
 /// Says how deep the stack went since it was cleared last. **It is called
 /// before that is done again.** What the start of the program left there isn't
 /// a turn's, so that is cleared first ([`aspis_rt::testing::clear_stack`]).
+/// Of a turn that made a session or served a method it may say too little:
+/// some 128 KiB of the stack are cleared then (`aspis_provider_sessions`).
+/// `DEEPEST` in `serve.rs` is from before that was so.
 pub fn stack() {
     let used = stack_used().unwrap_or(0) as usize;
     if used >= STACK.load(Relaxed) + STEP {
