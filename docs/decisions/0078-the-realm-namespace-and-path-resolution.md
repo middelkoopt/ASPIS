@@ -4,7 +4,7 @@
 # 0078. The realm namespace and path resolution
 
 - **Status:** Accepted
-- **Date:** 2026-12-14, updated 2026-12-26
+- **Date:** 2026-12-14, updated 2026-12-30
 
 ## Context
 
@@ -204,7 +204,7 @@ sequenceDiagram
 - **How long people wait for names** was measured in QEMU on the development Mac on 2026-12-26, on 4 cores.
   - With 5% of a core a command such as `ld` took about 1 s. Other clients waited 0.4 s at the most while people worked. While the PDP was stopped they waited 2 s once and then about 1 s for each try, and up to 1.4 s while the PDP first started.
   - With production's 1% a command took 2 to 4 s. Others waited up to 5.6 s.
-  - So 5% of a core for a name service that checks people is proposed, and not decided. On a machine with two cores, the core that production's row names is the PDP's too, and has less than 2% left.
+  - So a name service that checks people is to have 5% of core 1 in production (the project owner, 2026-12-30). Production's row, for the one that checks nobody, still has its 1% of core 2. On a machine with two cores that core is the PDP's too, and has less than 2% left.
 - **Checking people takes memory:** 449,120 octets of a heap of 1 MiB, and 654,048 of a stack of 1 MiB, in the same boots. The name service that checks nobody has no heap.
 - **QEMU (Quick Emulator) shows stored directories in test builds alone** (rule 11). C23b's boot tests make names on 1, 4 and 8 cores, and find each one after a restart of the name service, a restart of storage, a reboot and a loss of power. They also show a full store, one that is busy for some seconds, and an authority that comes late. A damaged store and one that fails are shown on the host alone. No test shows production's names stored until its program has the store, which needs C25.
 - **A start with a full store is slow at production's share of 1%.** With 63 directories it took 35 s on the development Mac under QEMU's emulation, on 2026-12-24, and until then `/` answers `not_ready`. A change took 0.2 to 0.5 s there, and 1.0 s at the most. The name service may need a larger share once production's names are stored.

@@ -4,7 +4,7 @@
 # 0105. The command language
 
 - **Status:** Proposed
-- **Date:** 2026-12-25, updated 2026-12-26
+- **Date:** 2026-12-25, updated 2026-12-30
 
 ## Context
 
@@ -93,7 +93,7 @@ For the default that shapes the most others, how text passes through a pipe:
 7. **Text goes through a pipe as lines of columns.**
    - Each row is one line, with one tab between two fields, no header and no total. Dates are written in full, in UTC. A field without a value is `-`.
    - **A field is written in one form,** the one it has in `"…"`: `@@`, `@"`, `@^`, and `@:0a` for what can't be typed. The filters look at what it stands for.
-   - **The columns that always show never change:** none is added, taken away, renamed or moved. `-a` adds more behind them, and new ones come only at its end or by name. `crates/words/columns.lock` holds them, and a test compares it. It binds nobody yet, since the commands run in test images alone. From when on it does is open (Consequences).
+   - **The columns that always show never change:** none is added, taken away, renamed or moved. `-a` adds more behind them, and new ones come only at its end or by name. `crates/words/columns.lock` holds them, and a test compares it. It binds from the first prerelease on, ASPIS SR β1.0 (the project owner, 2026-12-30). Until then a name and the order may still change.
    - **`-col name,name` takes columns by name, in that order.** A name that the table doesn't have is an error, and nothing runs. The guide tells people to use it in every line they keep. This is what is done about the known price of plain text.
    - **A list that is shown again and again, with `-r`, may go into a pipe,** as in `pst -r 5 | fpat -x running`. It has no end, so a filter that shows nothing before the end can't stand behind it: `srf`, `flen` and `fpat -c`. Such a line is an error, and nothing runs.
    - Only filters stand after a `|`: `fpat`, `srf` and `flen`. A command that changes something stands alone on its line, so no list of names is ever fed to one.
@@ -153,7 +153,6 @@ For the default that shapes the most others, how text passes through a pipe:
   - A command that calls any method of any object (L33 in the backlog).
   - Whether the comments of interfaces are kept on a node (L32). Rule 11 uses them only when ASPIS is built.
   - A login over a production node's serial line (D44).
-  - From when on `columns.lock` binds (rule 7): from the first login, or later. That is for the project owner to say.
   - What `//` reaches. The shell has the node's own names alone, so a path that begins with `//` isn't found.
   - A person's own directory, and starting there.
   - What a variable in a link, such as `$(NODE)`, stands for in a person's shell. Until something says it, such a link leads nowhere.

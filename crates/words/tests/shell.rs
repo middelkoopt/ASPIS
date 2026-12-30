@@ -216,15 +216,15 @@ fn lock() -> String {
 }
 
 /// `columns.lock` says what a change of the table does to lines that people
-/// keep. It binds nobody yet, as its head says.
+/// keep. From when on it binds, its head says.
 #[test]
 fn the_columns_are_those_of_the_lock() {
     let now = lock();
     assert_eq!(LOCK, now, "columns.lock would be:\n{now}");
 }
 
-/// What stands in the rows only until somebody builds the interface: dm 4 the
-/// pads. Whoever builds one finds its rows by this test.
+/// What stands in the rows only until somebody builds the interface: nothing any
+/// more. Whoever plans a command for an interface that isn't there names it here.
 #[test]
 fn what_waits_for_others() {
     let mut texts = BTreeSet::new();

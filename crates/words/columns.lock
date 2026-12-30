@@ -5,9 +5,8 @@
 # somebody keeps counts on them. So none of `always` is ever added, taken away,
 # renamed or moved, and `with -a` gets new ones only at its end.
 #
-# It binds nobody yet. The commands run in test images alone, so nobody can have
-# such a line. From when on it binds is for the project owner to say, and until
-# then this sentence stays.
+# It binds from the first prerelease on, ASPIS SR β1.0 (the project owner,
+# 2026-12-30). Until then names and their order may still change.
 ld
   always: name kind
   with -a: object position

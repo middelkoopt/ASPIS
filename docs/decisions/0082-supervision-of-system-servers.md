@@ -4,7 +4,7 @@
 # 0082. Supervision of system servers
 
 - **Status:** Accepted
-- **Date:** 2026-12-14, updated 2026-12-26
+- **Date:** 2026-12-14, updated 2026-12-30
 
 ## Context
 
@@ -84,7 +84,7 @@ Claude drafted this record from the project owner's answers to M3's design quest
    - **`network-time`, the program that asks public time servers, restarts, and isn't critical** (C34c; [0088](0088-time-on-a-node-and-between-nodes.md), rule 11, proposed). It keeps nothing, so a new run only asks again. The date stays with the time service meanwhile.
    - **The network server restarts, and isn't critical** (C29; [0093](0093-the-secure-rpc-transport.md), rule 15, proposed). A node works without other nodes, and nothing that the server holds could be used after its end: its keys belong to its connections, and its sessions to its peers. A restart ends every connection, every call to another node and every session with one, in both directions. The clients bind again. A peer notices after 30 seconds of silence, or when the new run connects to it. A node with one core leaves it out ([0073](0073-the-root-server-and-the-boot-manifest.md), rule 2).
    - **Display SVG restarts, and isn't critical** (C45a; [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), proposed). A node goes on without its screen. Only test images have it so far.
-     - **When it ends,** every surface is gone, and so is the focus. The window manager opens the screen again and draws all of it anew, and the console's text begins with the oldest record of the log ring. Until then the last picture stays, for 30 seconds at most ([0080](0080-the-display-driver-interface-and-the-console-handoff.md), Consequences).
+     - **When it ends,** every surface is gone, and so is the focus. The window manager opens the screen again and draws all of it anew, and the console's text begins with the oldest record of the log ring. Until then the last picture stays, for 30 seconds at most ([0080](0080-the-display-driver-interface-and-the-console-handoff.md), Consequences). Then the screen is black, or one sentence stands on it ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 2). The project owner agreed to all of this on 2026-12-26.
      - **When it is given up,** past its bound, the screen goes dark after that time and stays so. The kernel doesn't draw again after a claim, so the log is on the serial line alone.
      - **`bootfb`'s end doesn't end it,** nor does its end end the window manager: neither grant says `restart_with`. It keeps its documents while `bootfb` is away, looks for it again, and then shows the whole picture. It notices within 5 seconds, also if nothing on the screen changes.
      - **When its window manager ends,** the root server has that grant's sessions ended at Display SVG's endpoint, as with every client that ends. So it hears of it, takes the keys from everybody and shows nothing, before the window manager's next run can open the screen.

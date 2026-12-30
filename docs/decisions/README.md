@@ -53,7 +53,7 @@ These come from the project brief and aren't re-decided here:
 | [0013](0013-abnf-for-protocols-and-calls.md) | ABNF for protocols, formats, and every RPC and IPC call | Accepted | 2026-11-24, updated 2026-12-22 |
 | [0014](0014-versioned-object-apis.md) | Versioned object APIs | Accepted | 2026-11-24, updated 2026-11-25 |
 | [0015](0015-jwt-tokens-and-oidc-identity.md) | Security tokens: JWTs, with OpenID Connect for user and workload identity | Accepted | 2026-11-24, updated 2026-12-25 |
-| [0016](0016-authorization-sparse-merkle-tree.md) | Authorization store: a sparse Merkle tree, revoked by branch | Accepted | 2026-11-24, updated 2026-12-26 |
+| [0016](0016-authorization-sparse-merkle-tree.md) | Authorization store: a sparse Merkle tree, revoked by branch | Accepted | 2026-11-24, updated 2026-12-30 |
 | [0017](0017-openid-federation-membership.md) | Joining OpenID Federation topologies | Accepted | 2026-11-24, updated 2026-12-19 |
 | [0018](0018-cedar-policy-language.md) | Cedar as the realm's policy language and engine | Accepted | 2026-11-24, updated 2026-12-24 |
 | [0019](0019-authzen-decision-protocol.md) | AuthZEN for requesting and receiving authorization decisions | Accepted | 2026-11-24, updated 2026-12-25 |
@@ -98,7 +98,7 @@ These come from the project brief and aren't re-decided here:
 | [0058](0058-jobs-and-budgets.md) | Jobs, memory reservations and limits, and CPU shares | Accepted | 2026-11-25, updated 2026-12-22 |
 | [0059](0059-the-kernel-interface-library.md) | The kernel interface library | Accepted | 2026-11-25, updated 2026-12-12 |
 | [0060](0060-processes-native-spawn-and-elf.md) | Processes, native spawn and the executable format | Accepted | 2026-11-25, updated 2026-12-22 |
-| [0061](0061-debugging.md) | Debugging: the kernel, user threads and crash dumps | Accepted | 2026-11-25, updated 2026-12-26 |
+| [0061](0061-debugging.md) | Debugging: the kernel, user threads and crash dumps | Accepted | 2026-11-25, updated 2026-12-30 |
 | [0062](0062-core-rules-big-endian-fixed-width.md) | Core rules: big-endian, fixed-width binary conventions | Accepted | 2026-11-25, updated 2026-12-22 |
 | [0063](0063-names-and-the-canonical-call-text.md) | Names and the canonical call text | Accepted | 2026-11-25, updated 2026-12-22 |
 | [0064](0064-the-call-header-and-wire-encoding.md) | The call header and the wire encoding | Accepted | 2026-11-25, updated 2026-12-22 |
@@ -115,21 +115,21 @@ These come from the project brief and aren't re-decided here:
 | [0075](0075-the-device-manager-the-smmuv3-and-dma.md) | The device manager, the SMMUv3 and DMA | Accepted | 2026-12-14, updated 2026-12-25 |
 | [0076](0076-the-entropy-service.md) | The entropy service | Accepted | 2026-12-14, updated 2026-12-24 |
 | [0077](0077-the-object-store-and-the-storage-servers.md) | The object store and the storage servers | Accepted | 2026-12-14, updated 2026-12-26 |
-| [0078](0078-the-realm-namespace-and-path-resolution.md) | The realm namespace and path resolution | Accepted | 2026-12-14, updated 2026-12-26 |
+| [0078](0078-the-realm-namespace-and-path-resolution.md) | The realm namespace and path resolution | Accepted | 2026-12-14, updated 2026-12-30 |
 | [0079](0079-base-discovery-and-enumeration.md) | Base discovery and enumeration | Accepted | 2026-12-14, updated 2026-12-26 |
-| [0080](0080-the-display-driver-interface-and-the-console-handoff.md) | The display driver interface and the console handoff | Accepted | 2026-12-14, updated 2026-12-26 |
+| [0080](0080-the-display-driver-interface-and-the-console-handoff.md) | The display driver interface and the console handoff | Accepted | 2026-12-14, updated 2026-12-30 |
 | [0081](0081-shutdown-reboot-and-power.md) | Shutdown, reboot and power | Accepted | 2026-12-14, updated 2026-12-30 |
-| [0082](0082-supervision-of-system-servers.md) | Supervision of system servers | Accepted | 2026-12-14, updated 2026-12-26 |
+| [0082](0082-supervision-of-system-servers.md) | Supervision of system servers | Accepted | 2026-12-14, updated 2026-12-30 |
 | [0083](0083-the-certificate-profile-and-its-library.md) | The certificate profile and its library | Proposed | 2026-12-21, updated 2026-12-26 |
 | [0084](0084-the-authorization-trees-format.md) | The authorization tree's format | Proposed | 2026-12-21, updated 2026-12-26 |
 | [0085](0085-cedar-schemas-and-the-authzen-profile.md) | Cedar schemas from the IDL, and the ASPIS AuthZEN profile | Proposed | 2026-12-21, updated 2026-12-26 |
-| [0086](0086-key-records-and-the-key-service.md) | Key records and the key service | Proposed | 2026-12-22, updated 2026-12-26 |
+| [0086](0086-key-records-and-the-key-service.md) | Key records and the key service | Proposed | 2026-12-22, updated 2026-12-30 |
 | [0087](0087-restores-copies-and-a-nodes-new-authority.md) | Restores, copies and a node's new authority | Proposed | 2026-12-22, updated 2026-12-26 |
 | [0088](0088-time-on-a-node-and-between-nodes.md) | Time on a node and between nodes | Proposed | 2026-12-22, updated 2026-12-26 |
 | [0089](0089-node-networking.md) | Node networking | Proposed | 2026-12-22, updated 2026-12-25 |
-| [0090](0090-a-small-std-for-the-policy-engine.md) | A small std for the policy engine | Proposed | 2026-12-23, updated 2026-12-26 |
+| [0090](0090-a-small-std-for-the-policy-engine.md) | A small std for the policy engine | Proposed | 2026-12-23, updated 2026-12-30 |
 | [0091](0091-the-authorization-service-and-signed-roots.md) | The authorization service and signed roots | Proposed | 2026-12-26, updated 2026-12-30 |
-| [0092](0092-the-node-pdp-and-the-policy-service.md) | The node PDP and the policy service | Proposed | 2026-12-23, updated 2026-12-26 |
+| [0092](0092-the-node-pdp-and-the-policy-service.md) | The node PDP and the policy service | Proposed | 2026-12-23, updated 2026-12-30 |
 | [0093](0093-the-secure-rpc-transport.md) | The secure RPC transport | Proposed | 2026-12-22, updated 2026-12-30 |
 | [0094](0094-the-realm-ceremony-on-one-node.md) | The realm ceremony on one node | Proposed | 2026-12-26, updated 2026-12-30 |
 | [0095](0095-admission-enrollment-and-the-rpc-ca.md) | Admission, enrollment and the RPC CA | Proposed | 2026-12-24, updated 2026-12-25 |
@@ -142,6 +142,6 @@ These come from the project brief and aren't re-decided here:
 | [0102](0102-a-tunnel-to-the-realm.md) | A tunnel to the realm | Proposed | 2026-12-24 |
 | [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md) | Display SVG's surfaces, the focus and the pad for passphrases | Proposed | 2026-12-24, updated 2026-12-30 |
 | [0104](0104-the-svg-profile-and-the-documents-tree.md) | The SVG profile, the document's tree and how it is drawn | Proposed | 2026-12-24, updated 2026-12-26 |
-| [0105](0105-the-command-language.md) | The command language | Proposed | 2026-12-25, updated 2026-12-26 |
+| [0105](0105-the-command-language.md) | The command language | Proposed | 2026-12-25, updated 2026-12-30 |
 | [0106](0106-dm-pads-and-keys.md) | dm's windows, keys, commands and pads | Proposed | 2026-12-26, updated 2026-12-30 |
-| [0107](0107-the-node-manager.md) | The node manager | Proposed | 2026-12-26 |
+| [0107](0107-the-node-manager.md) | The node manager | Proposed | 2026-12-26, updated 2026-12-30 |

@@ -143,7 +143,7 @@ Options weighed:
    - The log records changes. Who was let in and who was refused is each manager's to log ([0096](0096-logs-crash-records-and-health-on-one-node.md), Proposed), and C58 brings those records together.
 9. **How the log ends.**
    - **The contents go after `keep_log_days`,** a setting in the realm's own record: 365 by default, which the project owner decided, and each realm can change it. The log is erased in segments of 512 KiB, each once its newest entry is old enough. A segment is closed after 30 days, so a content can stay that much longer. An entry without a date counts from the next one that has one.
-   - **The links stay for good,** which the project owner decided too. One limit to that is proposed here: there is room for 32,768. From 24,576 on, the service drops the oldest links whose contents are erased, and keeps the number and the hash of the last one that it dropped. The chain holds from there. What is lost is the hash of a single old entry whose contents are gone anyway.
+   - **The links stay for good,** which the project owner decided too, with one limit (2026-12-26): there is room for 32,768. From 24,576 on, the service drops the oldest links whose contents are erased, and keeps the number and the hash of the last one that it dropped. The chain holds from there. What is lost is the hash of a single old entry whose contents are gone anyway.
    - **The log is never erased early to make room.** Usual sets may use 4,928 KiB of the contents' 8 MiB and 27,648 links. Past that, there are shares:
 
      | Whose | Contents | Links |

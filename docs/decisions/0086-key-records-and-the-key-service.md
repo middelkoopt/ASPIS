@@ -4,7 +4,7 @@
 # 0086. Key records and the key service
 
 - **Status:** Proposed
-- **Date:** 2026-12-22, updated 2026-12-26
+- **Date:** 2026-12-22, updated 2026-12-30
 
 ## Context
 
@@ -108,7 +108,7 @@ C25's work has six steps, and the first four are built. **A node in QEMU makes i
    | The row of the next key, if there is one | Rules 3 and 7 |
 
    - **The checks, in order:** the length, the version, the sealing method, the form of the sealed record, and the tag. Then what is inside: its version, the algorithm, every other field's bounds, the authority against the one that the public key gives ([0070](0070-the-object-id-format.md), rule 8), and the private key against the public one. **Nothing uses the slot's key before the method is known, and nothing looks inside before the tag was right.**
-   - **What isn't known or doesn't open is never written over.** The service has then failed for this boot (rule 14), forgets every key, and leaves the slot as it is. It makes no new identity. A mistake there would end the node's. `status` gives a `problem`, and the log says what helps:
+   - **What isn't known or doesn't open is never written over.** The service has then failed for this boot (rule 14), forgets every key, and leaves the slot as it is. It makes no new identity. A mistake there would end the node's. The node starts all the same, and says so (the project owner, 2026-12-26). `status` gives a `problem`, and the log says what helps:
 
    | What is wrong | `problem` | What helps |
    |---|---|---|

@@ -4,7 +4,7 @@
 # 0092. The node PDP and the policy service
 
 - **Status:** Proposed
-- **Date:** 2026-12-23, updated 2026-12-26
+- **Date:** 2026-12-23, updated 2026-12-30
 
 ## Context
 
@@ -187,7 +187,7 @@ Options weighed:
       | The slowest single one that is known, with that schema | 7.6 s, so 32 minutes for 256 |
 
       **The proposal:** 64 templates, and a second limit on how long all of them take together, counted as the passes that Cedar's validator makes over each, and as large as eight of the slowest need, about a minute. By number alone only 15 would fit, too few for a realm. *Neither is built.* C33's last step brings them before `aspis.policy/1` is published. Only administrators write templates.
-    - Both have the restart class `restart` ([0082](0082-supervision-of-system-servers.md), rule 2). Neither is critical in M4. The PDP becomes critical when binds need it (C39). An end after a restore isn't counted (rule 1 there).
+    - Both have the restart class `restart` ([0082](0082-supervision-of-system-servers.md), rule 2). Neither is critical in M4. The PDP becomes critical once logins depend on it (the project owner, 2026-12-26). An end after a restore isn't counted (rule 1 there).
 13. **Tests.** *Built.*
     - **The PDP is compared with unmodified Cedar** on 10,000 questions about made-up realms for each change, and on 400,000 in each night ([0068](0068-the-fuzzing-and-differential-testing-gate.md), rule 9). The other side asks Cedar once, with everything, and never sees the tree. They agree on the decision, on what an answer names, on all that it rests on, and on its end. Each question is also asked with a clock that ends somewhere: then there is the same answer or none. Some call an object by a wrong type, and some are about what a revoked principal owned or a suspended one owns, two rules that the other side has by itself.
     - **The limits in time are tested with a clock of the test's,** on which each piece costs what the test says, so no result depends on the machine.

@@ -4,7 +4,7 @@
 # 0107. The node manager
 
 - **Status:** Proposed
-- **Date:** 2026-12-26
+- **Date:** 2026-12-26, updated 2026-12-30
 
 ## Context
 
@@ -65,7 +65,7 @@ The ways that were compared:
 
 - **It is built, and runs in test images alone** (C39a): `crates/node-manager` and `programs/node-manager`. No production table has it. A production build says that nobody knows yet which node this is, and ends. Before production has it, it needs the policy decision point with a tree in the node's store, the node's identity from the key service, and a person who can log in.
 - **It has much of what matters on a node.** A fault in it could shut the node down, set its clock or show its log. It has no storage and no way to the network.
-- **Its share is a proposal,** 1 ms in every 20 ms of core 1, which is 5%. In QEMU on the development Mac, with 4 cores, a bind took 0.34 to 0.63 s, and 0.22 to 0.41 s of that was the client's own signature. The administrator's first call on a session took up to 0.16 s, and the first page of the log 0.34 to 0.51 s. The guest's took up to 0.26 s, since they were the first of all. Nothing was measured on hardware.
+- **Its share in production is 5% of core 1** (the project owner, 2026-12-30), 1 ms in every 20 ms. In QEMU on the development Mac, with 4 cores, a bind took 0.34 to 0.63 s, and 0.22 to 0.41 s of that was the client's own signature. The administrator's first call on a session took up to 0.16 s, and the first page of the log 0.34 to 0.51 s. The guest's took up to 0.26 s, since they were the first of all. Nothing was measured on hardware.
 - **It used 480,128 of its 1,048,576 octets of heap and 464,232 of its 786,432 octets of stack** in the boot test.
 - **Its longest turn is 18 s,** by its limits and not by a measurement: a question about the session to a policy decision point that hangs, the date, and then 10 s for its own calls to the other servers. A bind takes up to 16 s. So the root server waits 60 s for its answer that it still takes calls.
 - **Every other manager notices a clock that was set up to 5 s later** ([0099](0099-the-token-profile-and-login.md)). A person who binds something else just then may be refused, and a second try works.
