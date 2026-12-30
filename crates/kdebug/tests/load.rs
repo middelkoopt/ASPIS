@@ -337,6 +337,37 @@ fn loaded_matches_catches_each_mismatch() {
     assert!(loaded_matches(&none, &v, ALL));
 }
 
+/// A core without AArch32 reads ones in a breakpoint's `BAS`, whatever was
+/// written there: that is a disabled slot, and nothing else is.
+#[test]
+fn a_disabled_breakpoint_may_read_its_res1_field() {
+    const BAS: u32 = 0b1111 << 5;
+    let mut d = ThreadDebug::NONE;
+    d.set_breakpoint(ALL, 1, 0x1000).unwrap();
+    d.epoch = 7;
+    let mut core = Core::new();
+    core.exit(&d, ALL);
+    let mut good = core.view();
+    for n in [0, 2, 3, 4, 5] {
+        good.bcr[n] = BAS;
+    }
+    assert!(loaded_matches(&d, &good, ALL));
+    for other in [BAS | 1, BAS | 1 << 1, 1 << 5, 1] {
+        let mut v = good;
+        v.bcr[0] = other;
+        assert!(!loaded_matches(&d, &v, ALL), "{other:#x}");
+    }
+    let mut v = good;
+    v.bcr[1] = BAS;
+    assert!(!loaded_matches(&d, &v, ALL), "the slot disabled");
+    let mut v = good;
+    v.wcr[0] = BAS;
+    assert!(
+        !loaded_matches(&d, &v, ALL),
+        "a watchpoint has no such field"
+    );
+}
+
 /// A small deterministic generator, so the model is the same every run.
 struct Lcg(u64);
 

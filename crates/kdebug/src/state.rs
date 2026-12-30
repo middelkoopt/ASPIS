@@ -32,6 +32,7 @@
 
 use crate::compose::{self, Kind, Pair, Refusal};
 use crate::counts::{Counts, MAX_BREAKPOINTS, MAX_WATCHPOINTS};
+use crate::regs::ctrl;
 
 /// The breakpoint slots a thread's state holds, as a `usize`.
 const BPS: usize = MAX_BREAKPOINTS as usize;
@@ -346,6 +347,10 @@ pub struct CoreView {
 /// slot below `counts` holds the thread's value and control, 0 and 0 for a
 /// disabled one; otherwise `MDE` is clear, whatever stale values the
 /// slots hold.
+///
+/// A core without AArch32 reads a breakpoint's `BAS` as ones, whatever was
+/// written (RES1; DDI 0487, `DBGBCR<n>_EL1`), as Apple's do: so a disabled
+/// slot's control may be that field alone.
 pub fn loaded_matches(d: &ThreadDebug, core: &CoreView, counts: Counts) -> bool {
     if !d.has_enabled_slots() {
         return !core.mde;
@@ -354,8 +359,12 @@ pub fn loaded_matches(d: &ThreadDebug, core: &CoreView, counts: Counts) -> bool 
         Kind::Breakpoint => core.bvr.get(w.n as usize).zip(core.bcr.get(w.n as usize)),
         Kind::Watchpoint => core.wvr.get(w.n as usize).zip(core.wcr.get(w.n as usize)),
     };
+    let same = |w: &Write, control: u32| {
+        let res1 = w.kind == Kind::Breakpoint && w.pair.control == 0;
+        control == w.pair.control || res1 && control == ctrl::BAS_MASK_BREAKPOINT
+    };
     core.mde
         && core.epoch == d.epoch
         && load_plan(d, counts)
-            .all(|w| hw(&w).is_some_and(|(v, c)| *v == w.pair.value && *c == w.pair.control))
+            .all(|w| hw(&w).is_some_and(|(v, c)| *v == w.pair.value && same(&w, *c)))
 }
