@@ -18,8 +18,8 @@ use common::{Answer, recorder};
 use idl_rt::kernel::Slot;
 
 const PAGE: usize = 4096;
-/// The object: 2 MiB.
-const PAGES: usize = 512;
+/// The object: 34 MiB, a little more than the shortest large block.
+const PAGES: usize = 34 << 8;
 const LEN: usize = PAGES * PAGE;
 const OBJECT: u64 = 0x30;
 /// `no_memory` of `aspis.kernel.memory`.

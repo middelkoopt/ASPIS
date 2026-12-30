@@ -56,9 +56,9 @@ pub struct Large<A> {
 }
 
 impl<A> Large<A> {
-    /// The octets from which on a block is a large one. No arena here is meant
-    /// for as much in one block.
-    pub const FROM: usize = 1 << 20;
+    /// The octets from which on a block is a large one. No arena can have such
+    /// a block, so nothing is taken away from one.
+    pub const FROM: usize = 32 << 20;
 
     /// `under` has every smaller block. There is no object yet.
     pub const fn new(under: A) -> Self {
