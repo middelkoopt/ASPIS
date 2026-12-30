@@ -27,7 +27,7 @@ use aspis_tree::{
     key::{Key, TokenSlot},
     record::Entry,
 };
-use aspis_x509::Identity;
+use aspis_x509::{Identity, RealmDomain};
 
 use crate::{
     login::Refused,
@@ -56,6 +56,8 @@ impl core::fmt::Debug for Token {
 /// What a token rests on.
 struct Asked {
     login: Login,
+    /// The realm's domain name, which issues its tokens.
+    realm: RealmDomain,
     /// The program's principal.
     program: ObjectId,
     /// The date.
@@ -89,7 +91,7 @@ impl<O: Outside> Provider<O> {
             return Err(Refused::Ended(Ending::TOO_OLD));
         }
         let spec = AccessSpec {
-            realm: &self.realm.domain.clone(),
+            realm: &asked.realm,
             person: asked.login.person,
             program: asked.program,
             key: Thumbprint::of(&key),
@@ -117,7 +119,7 @@ impl<O: Outside> Provider<O> {
         let asked = self.asked(caller, login)?;
         let key = self.key(key)?;
         let spec = WorkloadSpec {
-            program: &Identity::new(self.realm.domain.clone(), asked.program),
+            program: &Identity::new(asked.realm.clone(), asked.program),
             key: &key,
             issued: asked.issued,
             life: PROGRAM_S,
@@ -132,7 +134,7 @@ impl<O: Outside> Provider<O> {
     fn asked(&mut self, caller: &Caller, login: u64) -> Result<Asked, Refused> {
         self.is_not_restored_or_starting()?;
         let login = self.login(caller, login)?;
-        let program = self.program_of(caller)?;
+        let (realm, program) = self.program_of(caller)?;
         // Rounded so that no token makes a login younger than it is.
         let date = self.date().ok_or(Refused::NoDate)?;
         if self.needs_new_key() {
@@ -145,6 +147,7 @@ impl<O: Outside> Provider<O> {
         Ok(Asked {
             typed_ago: now.since(login.typed).div_ceil(SECOND),
             login,
+            realm,
             program,
             issued,
         })
@@ -157,17 +160,17 @@ impl<O: Outside> Provider<O> {
         self.is_not_restored()
     }
 
-    /// The principal that the caller's grant stands for: a service in the
-    /// tree that may act.
-    fn program_of(&self, caller: &Caller) -> Result<ObjectId, Refused> {
+    /// The realm's domain name, and the principal that the caller's grant
+    /// stands for: a service in the tree that may act.
+    fn program_of(&self, caller: &Caller) -> Result<(RealmDomain, ObjectId), Refused> {
         let row = self.programs.iter().find(|p| Some(p.role) == caller.role);
-        let program = row.ok_or(Refused::NotAProgram)?.principal;
+        let place = row.ok_or(Refused::NotAProgram)?.place;
         let tree = self.tree()?;
-        match look::is_service(tree.records, &program) {
-            Ok(true) => Ok(program),
-            Ok(false) => Err(Refused::NotAProgram),
-            Err(_) => Err(NotReady::Tree.into()),
-        }
+        let found = look::realm(tree.records).and_then(|(realm, domain)| {
+            Ok((domain, look::service_at(tree.records, &realm, place)?))
+        });
+        let (domain, program) = found.map_err(|_| NotReady::Tree)?;
+        Ok((domain, program.ok_or(Refused::NotAProgram)?))
     }
 
     /// The caller's key. The realm's own is nobody's.

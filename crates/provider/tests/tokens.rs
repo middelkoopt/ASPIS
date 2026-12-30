@@ -7,6 +7,7 @@
 mod world;
 
 use aspis_interfaces::aspis::login::v1::types::{Ending, WaitsFor};
+use aspis_object_id::{Class, ObjectId, Random};
 use aspis_provider::{
     Caller,
     issue::Token,
@@ -15,7 +16,7 @@ use aspis_provider::{
     outside::{Note, Trouble},
 };
 use aspis_token::{Checker, Login, Now, Thumbprint};
-use aspis_tree::record::PrincipalKind;
+use aspis_tree::{Key, record::PrincipalKind};
 use world::{
     ADAS, BENS, Call, DAY, DISCOVER, MINUTE, NEXT_TOKEN_KEY, PAD, PROGRAM_KEY, Stand, TOKEN_KEY,
     ada, program, public,
@@ -37,7 +38,7 @@ fn renew(stand: &mut Stand, login: u64) -> Result<Token, Refused> {
 
 fn checker() -> Checker {
     let keys = [public(TOKEN_KEY).clone()];
-    Checker::new(world::realm().domain, &keys).unwrap()
+    Checker::new(world::domain(), &keys).unwrap()
 }
 
 fn date(stand: &Stand) -> u64 {
@@ -110,20 +111,30 @@ fn who_has_no_such_grant_gets_none() {
     }
     // The grant's principal has to be a service that may act.
     let login = log_in(&mut stand);
-    for change in [0, 1] {
+    // Another ID with the program's number, which only a fault could make.
+    let twin = ObjectId::from_parts(
+        program().authority(),
+        program().sequence(),
+        1,
+        Class::PRINCIPAL,
+        Random::from_octets([5; 5]),
+    );
+    let kinds = (PrincipalKind::PERSON, PrincipalKind::SERVICE);
+    for change in 0..4 {
         let mut copy = stand.world.borrow().flat.as_ref().clone();
-        if change == 0 {
-            copy.revoke_id(&program());
-        } else {
-            copy.put(world::person_record(
-                program(),
-                Some("p"),
-                PrincipalKind::PERSON,
-                &[],
-            ));
-        }
+        let mut why = Refused::NotAProgram;
+        match change {
+            0 => copy.revoke_id(&program()),
+            1 => copy.put(world::person_record(program(), Some("p"), kinds.0, &[])),
+            2 => copy.put(world::person_record(twin, None, kinds.1, &[])),
+            _ => {
+                why = Refused::NotNow(WaitsFor::TREE);
+                copy.records.remove(&Key::Realm.path());
+                &mut copy
+            }
+        };
         stand.tree(|tree| std::mem::swap(tree, &mut copy));
-        assert_eq!(renew(&mut stand, login), Err(Refused::NotAProgram));
+        assert_eq!(renew(&mut stand, login), Err(why), "{change}");
         stand.tree(|tree| std::mem::swap(tree, &mut copy));
     }
 }

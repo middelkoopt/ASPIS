@@ -197,7 +197,7 @@ fn a_login_leaves_nothing_of_what_was_typed() {
     };
     let token = renew().unwrap();
     let keys = [public(TOKEN_KEY).clone()];
-    let checker = Checker::new(world::realm().domain, &keys).unwrap();
+    let checker = Checker::new(world::domain(), &keys).unwrap();
     let now = Now::new(u64::try_from(token.ends).unwrap() - 300, 0);
     stand.borrow().world.borrow_mut().signs = false;
     let works: [(&str, &dyn Fn()); 2] = [
@@ -230,7 +230,7 @@ fn a_token_that_is_refused_at_the_end_is_cleared() {
     let login = stand.call(|p| p.log_in(&PAD, "ben", NEW)).unwrap().login;
     let key = public(PROGRAM_KEY).to_bytes();
     let keys = [public(TOKEN_KEY).clone()];
-    let checker = Checker::new(world::realm().domain, &keys).unwrap();
+    let checker = Checker::new(world::domain(), &keys).unwrap();
     let takes = |blocks: &[Vec<u8>], ends: i64| {
         let now = Now::new(u64::try_from(ends).unwrap() - 300, 0);
         blocks.iter().any(|block| {

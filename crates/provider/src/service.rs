@@ -17,11 +17,9 @@ use alloc::{vec, vec::Vec};
 
 use aspis_crypto::{Zeroizing, mac::HmacSha256};
 use aspis_interfaces::aspis::login::v1::types::Ending;
-use aspis_object_id::ObjectId;
 use aspis_policy::No;
 use aspis_seal::SealCost;
 use aspis_tree_replica::{Damaged, Time, tree::Held};
-use aspis_x509::RealmDomain;
 
 use crate::{
     logins::Logins,
@@ -67,22 +65,20 @@ const LOOK_AT_TREE: u64 = 15 * SECOND;
 const NAME_LABEL: &[u8] = b"aspis.login.name/1\0";
 const SALT_LABEL: &[u8] = b"aspis.login.salt/1\0";
 
-/// The realm, as the node knows it.
-#[derive(Clone, Debug)]
-pub struct Realm {
-    /// Its domain name, which issues its tokens.
-    pub domain: RealmDomain,
-}
-
 /// A program that may act for a person who logs in through it (ADR 0099,
 /// rule 21): the role of its grant, and the principal that the grant stands
 /// for. **It gets tokens of its own for that principal and no other.**
+///
+/// The boot manifest is written before there is a realm, and can't name the
+/// principal's ID. So it says which of the objects of the realm's founding it
+/// is ([`aspis_ceremony::ids`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Program {
     /// The role, as the boot manifest has it.
     pub role: u32,
-    /// The program's principal, a service in the realm's tree.
-    pub principal: ObjectId,
+    /// The place of the program's principal, a service in the realm's tree: by
+    /// how much its sequence number is higher than the realm's.
+    pub place: u64,
 }
 
 /// Which program calls. **Both come from its session, and never from what it
@@ -119,7 +115,6 @@ impl Again {
 #[derive(Debug)]
 pub struct Provider<O> {
     pub(crate) outside: O,
-    pub(crate) realm: Realm,
     pub(crate) programs: Vec<Program>,
     /// What a new passphrase's hash costs.
     pub(crate) cost: SealCost,
@@ -197,16 +192,15 @@ impl<O: Outside> Provider<O> {
     /// A provider that has read nothing yet. `programs` are those that may act
     /// for a person. None if [`numbers`](crate::numbers) has a cost that isn't
     /// within the bounds.
-    pub fn new(outside: O, realm: Realm, programs: Vec<Program>) -> Option<Self> {
-        Some(Self::with_cost(outside, realm, programs, new_cost()?))
+    pub fn new(outside: O, programs: Vec<Program>) -> Option<Self> {
+        Some(Self::with_cost(outside, programs, new_cost()?))
     }
 
     /// The same, with another cost for new passphrases. The bounds of
     /// [`SealCost`] hold, so only a test build can have a weak one.
-    pub fn with_cost(outside: O, realm: Realm, programs: Vec<Program>, cost: SealCost) -> Self {
+    pub fn with_cost(outside: O, programs: Vec<Program>, cost: SealCost) -> Self {
         Self {
             outside,
-            realm,
             programs,
             cost,
             rows: Rows::new(),

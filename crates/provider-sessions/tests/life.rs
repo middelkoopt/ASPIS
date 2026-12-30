@@ -27,7 +27,7 @@ use aspis_tree::{
     record::{Entry, decode},
 };
 use common::{
-    outside::{ADAS, DISCOVER, PAD, PROGRAM_KEY, first_code, public, realm},
+    outside::{ADAS, DISCOVER, PAD, PROGRAM_KEY, first_code, public},
     serving::programs,
     town::{Town, Us},
     wrong::{before, each_part, sent},
@@ -49,7 +49,7 @@ struct Life {
 
 fn provider(town: &Town) -> Provider<Us> {
     let cost = SealCost::weak_for_tests();
-    Provider::with_cost(town.outside(), realm(), programs(), cost)
+    Provider::with_cost(town.outside(), programs(), cost)
 }
 
 impl Life {

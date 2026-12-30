@@ -31,7 +31,7 @@ use aspis_interfaces::aspis::people::v1::{MINOR, types as stored};
 use aspis_object_id::{Class, ObjectId, Random, Uuid};
 use aspis_policy::{People, Records, administrators, shipped::ADMINISTRATORS_CHANGE};
 use aspis_provider::{
-    Caller, Program, Provider, Realm, actions,
+    Caller, Program, Provider, actions,
     outside::{
         Change, Clock, Date, Epoch, NoAnswer, NoMemory, NotConfirmed, NotMade, NotReplaced,
         NotSigned, Note, Outside, Question, Set, Write,
@@ -106,10 +106,13 @@ pub fn public(name: &str) -> &'static CompositeVerifyingKey {
     &KEYS[name].1
 }
 
-pub fn realm() -> Realm {
-    Realm {
-        domain: RealmDomain::parse("realm.test").unwrap(),
-    }
+/// The realm, and its domain name, as its record has them.
+pub fn realm() -> ObjectId {
+    tree::id(1, Class::REALM)
+}
+
+pub fn domain() -> RealmDomain {
+    RealmDomain::parse("realm.test").unwrap()
 }
 
 /// The administrators' group.
@@ -135,6 +138,14 @@ pub fn ada() -> ObjectId {
 /// The principal of the program that shows the pad.
 pub fn program() -> ObjectId {
     tree::person(900)
+}
+
+/// The program, as the provider knows it, in a realm with this ID.
+pub fn pad_program(realm: &ObjectId) -> Program {
+    Program {
+        role: PAD_ROLE,
+        place: program().sequence() - realm.sequence(),
+    }
 }
 
 pub fn first_code() -> Code {
@@ -276,7 +287,7 @@ impl World {
         record.name = "administrators".into();
         flat.put(entry(&Entry::Group(record)))
             .put(tree::shipped(&ADMINISTRATORS_CHANGE, administrators()))
-            .put(tree::realm_record(tree::id(1, Class::REALM)))
+            .put(tree::realm_record(realm()))
             .put(person_record(
                 ada(),
                 Some("ada"),
@@ -1210,11 +1221,7 @@ fn provider(world: &Rc<RefCell<World>>, cost: SealCost) -> Provider<Node> {
         shown: None,
     };
     node.follow();
-    let programs = vec![Program {
-        role: PAD_ROLE,
-        principal: program(),
-    }];
-    Provider::with_cost(node, realm(), programs, cost)
+    Provider::with_cost(node, vec![pad_program(&realm())], cost)
 }
 
 /// The hash of a record, for a test that writes one itself.

@@ -159,7 +159,7 @@ fn octets(entry: &Entry<'_>) -> Vec<u8> {
 pub fn realm_record(realm: ObjectId) -> (Path, Vec<u8>) {
     let record = Entry::Realm(RealmRecord {
         realm: realm.octets(),
-        domain: "example.org".into(),
+        domain: "realm.test".into(),
         staleness_s: 600,
         keep_log_days: 365,
         emergency_key: None,

@@ -32,6 +32,7 @@ use idl_rt::{
 };
 
 use super::{
+    authz_model::records,
     manager::sign,
     outside::{self, PAD_ROLE, PROGRAM_KEY, public, tree},
     site::{Process, T},
@@ -141,10 +142,7 @@ impl aspis_call::server::Service<aspis_rt::slots::CSlot> for Lent {
 }
 
 pub fn programs() -> Vec<Known> {
-    vec![Known {
-        role: PAD_ROLE,
-        principal: outside::program(),
-    }]
+    vec![outside::pad_program(&records::realm())]
 }
 
 impl Serving {
@@ -186,7 +184,7 @@ impl Serving {
         let guard = Enforcer::new(config, clock, policy, People).unwrap();
         let gate = Gate::new(guard, &shared.open);
         let cost = SealCost::weak_for_tests();
-        let provider = Provider::with_cost(servers, outside::realm(), programs, cost);
+        let provider = Provider::with_cost(servers, programs, cost);
         *self.serve.borrow_mut() = Some(Serve::new(provider, roles, &shared.open, clear));
         let sizes = Sizes {
             limits: LIMITS,

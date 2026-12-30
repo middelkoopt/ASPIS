@@ -60,4 +60,4 @@ pub mod waits;
 
 pub use logins::Login;
 pub use outside::Outside;
-pub use service::{Caller, Program, Provider, Realm};
+pub use service::{Caller, Program, Provider};

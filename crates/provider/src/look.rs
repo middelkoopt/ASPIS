@@ -18,11 +18,15 @@ use aspis_tree::{
     record::{Entry, GroupRecord, PrincipalKind, PrincipalRecord, PrincipalState, check},
 };
 use aspis_tree_replica::{Damaged, tree::Held};
+use aspis_x509::RealmDomain;
 
 use crate::numbers::MAX_TYPED;
 
 /// The number of the tree of principals and groups (ADR 0084, rule 1).
 const PRINCIPALS: u8 = 2;
+/// The bits of a path for a principal's authority and sequence number, which
+/// are the first of its ID: 16 octets and 8, after the tree's number.
+const NAMED: u16 = 8 * (1 + 16 + 8);
 
 /// What is at the path of a principal or a group.
 pub(crate) enum At<'a> {
@@ -280,14 +284,54 @@ pub(crate) fn somebody_can(
     Ok(active.iter().any(can))
 }
 
-/// Whether the tree has such a principal at all, and it is a service that may
-/// act.
-pub(crate) fn is_service(records: &dyn Records, id: &ObjectId) -> Result<bool, Damaged> {
+/// The realm, and its domain name.
+pub(crate) fn realm(records: &dyn Records) -> Result<(ObjectId, RealmDomain), Damaged> {
     use aspis_policy::records::At;
-    Ok(match read(records, &Key::Principal(*id))? {
-        At::Entry(Entry::Principal(record)) => {
-            record.kind == PrincipalKind::SERVICE && record.state == PrincipalState::ACTIVE
+    let At::Entry(Entry::Realm(record)) = read(records, &Key::Realm)? else {
+        return Err(Damaged);
+    };
+    let domain = RealmDomain::parse(&record.domain).map_err(|_| Damaged)?;
+    Ok((ObjectId::from_octets(record.realm), domain))
+}
+
+/// The service whose sequence number is `place` higher than the realm's, under
+/// the same authority, if it is there and may act. Its random part is in no
+/// other place than the tree. **The storage server gives no number twice,** so
+/// there is one at the most, and two are none.
+pub(crate) fn service_at(
+    records: &dyn Records,
+    realm: &ObjectId,
+    place: u64,
+) -> Result<Option<ObjectId>, Damaged> {
+    let Some(sequence) = realm.sequence().checked_add(place) else {
+        return Ok(None);
+    };
+    let mut first = [0; 32];
+    let parts = realm.authority().octets().into_iter();
+    let parts = parts.chain(sequence.to_be_bytes());
+    for (to, octet) in first.iter_mut().zip(parts) {
+        *to = octet;
+    }
+    let under = Path::new(PRINCIPALS, first)
+        .and_then(|path| Prefix::new(&path, NAMED))
+        .ok_or(Damaged)?;
+    let (mut found, mut count) = (None, 0_u32);
+    records.walk(under, None, &mut |at| {
+        if let Place::Record { path, octets } = at
+            && let Some(Key::Principal(id)) = Key::parse(&path)
+        {
+            count += 1;
+            found = match check(&path, octets) {
+                Ok(Entry::Principal(record))
+                    if record.kind == PrincipalKind::SERVICE
+                        && record.state == PrincipalState::ACTIVE =>
+                {
+                    Some(id)
+                }
+                _ => None,
+            };
         }
-        _ => false,
-    })
+        ControlFlow::Continue(())
+    })?;
+    Ok(found.filter(|_| count == 1))
 }
