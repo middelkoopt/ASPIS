@@ -36,11 +36,15 @@ pub fn production() -> Vec<Entry> {
 /// But an entry names the one driver whose disk it uses, and the storage server
 /// can't yet have the disk of whichever driver the machine has.
 ///
+/// **It has nothing that a Raspberry Pi 4 can't start** ([`NOT_ON_A_RASPBERRY_PI_4`]).
+/// The root server doesn't know that a device will never come: whoever waits for
+/// its driver waits as long as that one may take. That was 50 s of a start.
+///
 /// A test build's console driver shows the log too.
 ///
 /// **It is for four cores,** which every such board has ([`RASPBERRY_PI_4_CORES`]):
-/// the unlock service's share is half of one, and a node with fewer cores hasn't
-/// so much left.
+/// the unlock service's share is nearly all of one, and a node with fewer cores
+/// hasn't so much left.
 pub fn raspberry_pi_4(flavor: Flavor) -> Vec<Entry> {
     // As the boot disk's, both are critical: the storage server is.
     let drivers = vec![
@@ -52,7 +56,11 @@ pub fn raspberry_pi_4(flavor: Flavor) -> Vec<Entry> {
         aspis_devices::entries::USB_CONSOLE,
     );
     // It is ready at once and asks as soon as it can.
+    let absent = NOT_ON_A_RASPBERRY_PI_4;
     let mut all = production_on(disk, drivers);
+    all.retain(|e| !absent.iter().any(|name| e.is(name)));
+    let no_wait = |e: Entry| absent.iter().fold(e, |e, name| e.without_wait_for(name));
+    let mut all: Vec<_> = all.into_iter().map(no_wait).collect();
     let store = all.iter().position(|e| e.is(storage::STORAGE));
     let store = store.map(|at| all.remove(at));
     let after = all.iter().position(|e| e.is(console));
@@ -61,6 +69,20 @@ pub fn raspberry_pi_4(flavor: Flavor) -> Vec<Entry> {
     all.extend(store.map(|e| e.waits_for(condition(unlock::UNLOCKED))));
     all
 }
+
+/// Production's entries whose device a Raspberry Pi 4 doesn't have, or has without a
+/// driver, and those that do nothing without a network.
+pub const NOT_ON_A_RASPBERRY_PI_4: [&str; 9] = [
+    aspis_devices::entries::PCIE,
+    devices::VIRTIO_BLK,
+    devices::VIRTIO_NET,
+    devices::VIRTIO_RNG,
+    aspis_devices::entries::POWER_KEY,
+    aspis_devices::entries::PL031,
+    net::IP_SERVER,
+    net::NETWORK_TIME,
+    net::NETWORK_SERVER,
+];
 
 /// The cores that [`raspberry_pi_4`] is for.
 pub const RASPBERRY_PI_4_CORES: Cores = Cores::Online(4);

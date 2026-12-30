@@ -1646,8 +1646,8 @@ fn the_raspberry_pis_generators_row() {
     );
 }
 
-/// The Raspberry Pi 4's table is production's, but that the storage server's disk
-/// is the SD card. Its driver is as the boot disk's, without the PCIe driver and
+/// The Raspberry Pi 4's table is production's without what that board has no device
+/// for, but that the storage server's disk is the SD card. Its driver is as the boot disk's, without the PCIe driver and
 /// without memory that a device reaches.
 #[test]
 fn the_raspberry_pi_4s_table() {
@@ -1661,11 +1661,27 @@ fn the_raspberry_pi_4s_table() {
     let mut without = names(&pis);
     without.retain(|n| !["emmc2", "usb-console", "unlock"].contains(&n.as_str()));
     // Storage waits for a person there, and nobody waits for storage.
+    let absent = entries::NOT_ON_A_RASPBERRY_PI_4;
+    for name in absent {
+        assert!(names(&usual).iter().any(|n| n == name), "{name}");
+    }
     let mut last = names(&usual);
-    last.retain(|n| n != "storage");
+    last.retain(|n| n != "storage" && !absent.contains(&&**n));
     last.push("storage".into());
     assert_eq!(without, last);
-    for name in names(&usual) {
+    // Nobody waits for an entry that isn't there, or has a grant of it.
+    let there = names(&pis);
+    for e in pis.entries.iter() {
+        for w in e.waits.iter() {
+            assert!(!matches!(&w, Wait::Ready(n) if !there.contains(&n.to_string())));
+        }
+        let mut managers = e.grants.iter().map(|g| g.manager.to_string());
+        assert!(managers.all(|m| there.contains(&m)), "{}", &*e.name);
+    }
+    for name in names(&usual)
+        .into_iter()
+        .filter(|n| !absent.contains(&&**n))
+    {
         let same = find(&usual, &name) == find(&pis, &name);
         // An entry that came after storage, or comes after another one here, waits for
         // that.

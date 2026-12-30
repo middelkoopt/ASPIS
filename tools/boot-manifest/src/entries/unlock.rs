@@ -31,8 +31,9 @@ const DONE: u32 = 1;
 
 /// Below the servers that it calls.
 const PRIORITY: u8 = 100;
-/// The core that has the most to spare. The derivation is work for the processor
-/// alone, 2 s of it on a Raspberry Pi 4 that runs fast.
+/// The core that nobody else in the Raspberry Pi 4's table has a share of. The
+/// derivation is work for the processor alone, and a person or the disk waits for
+/// it, so it gets nearly all of that core. Afterwards the service does nothing.
 const CORE: u16 = 3;
 /// What it has without the derivation's memory.
 const PAGES: u32 = 256;
@@ -51,7 +52,7 @@ pub fn unlock(disk: &str, console: &str) -> Entry {
         .thread(
             Thread::on(CORE)
                 .priority(PRIORITY)
-                .budget_us(10_000, 20_000),
+                .budget_us(18_000, 20_000),
         )
         .pages(PAGES, PAGES + HEAP_PAGES + INDEX_PAGES)
         .waits_for(ready(disk))

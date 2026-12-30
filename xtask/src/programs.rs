@@ -679,11 +679,25 @@ pub fn programs(flavor: Flavor) -> &'static [Program] {
     }
 }
 
-/// The programs of the Raspberry Pi 4's image: production's, its disk's driver, the
-/// console on its USB-C port, and the unlock service.
+/// The programs of the Raspberry Pi 4's image: production's that its table has
+/// (`NOT_ON_A_RASPBERRY_PI_4` in `tools/boot-manifest/src/entries/mod.rs`), its
+/// disk's driver, the console on its USB-C port, and the unlock service.
 pub const RASPBERRY_PI_4: &[Program] = &[EMMC2, USB_CONSOLE, UNLOCK];
 pub fn raspberry_pi_4() -> Vec<Program> {
-    [PRODUCTION, RASPBERRY_PI_4].concat()
+    let absent = [
+        PCIE,
+        VIRTIO_BLK,
+        VIRTIO_NET,
+        VIRTIO_RNG,
+        POWER_KEY,
+        PL031,
+        IP_SERVER,
+        NETWORK_TIME,
+        NETWORK_SERVER,
+    ];
+    let mut all = [PRODUCTION, RASPBERRY_PI_4].concat();
+    all.retain(|p| !absent.iter().any(|a| a.name == p.name));
+    all
 }
 
 /// Every program there is.
