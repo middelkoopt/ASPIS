@@ -49,6 +49,7 @@ pub const PACKAGES: &[&str] = &[
     "programs/key-service",
     "programs/network-server",
     "programs/shell",
+    "programs/provider",
     "programs/storage-server",
     "programs/virtio-input",
 ];
@@ -66,6 +67,7 @@ pub const PROGRAMS: &[&str] = &[
     "key-service",
     "network-server",
     "shell",
+    "provider",
     "storage-server",
     "virtio-input",
 ];

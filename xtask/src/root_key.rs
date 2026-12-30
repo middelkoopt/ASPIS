@@ -92,6 +92,61 @@ fn stock() -> Vec<Key> {
         .collect()
 }
 
+/// The committed stock of keys, from which a test build's key service takes
+/// every key. It is in the test image too, so the search has to tell its copy
+/// from one that the service made.
+pub struct Stock(Vec<Key>);
+
+impl Stock {
+    pub fn new() -> Stock {
+        Stock(stock())
+    }
+
+    /// Which key has a public half with this SHA3-256 digest.
+    pub fn by_digest(&self, digest: &str) -> Result<usize, String> {
+        let is = |k: &Key| hex(&sha3_256(&k.public)) == digest;
+        let at = self.0.iter().position(is);
+        at.ok_or(format!("{digest} is no key of the stock"))
+    }
+
+    /// Adds the pieces of a private key to what is looked for.
+    pub fn look_for(&self, n: usize, what: &'static str, secrets: &mut Secrets) {
+        let each = pieces(&self.0[n].private);
+        each.into_iter().for_each(|p| secrets.whole(what, p));
+    }
+
+    pub fn private(&self, n: usize) -> &[u8] {
+        &self.0[n].private
+    }
+
+    /// Whether the find at `at` is a piece of the stock itself: the whole
+    /// private key is around it, and before it the public octets of the key
+    /// before, or behind it its own.
+    ///
+    /// **One side is enough,** since the image's pages may lie anywhere in the
+    /// memory, and an entry may be on two of them.
+    pub fn has_there(&self, n: usize, file: &Path, at: u64) -> Result<bool, String> {
+        let Key { private, public } = &self.0[n];
+        let last = n.checked_sub(1).map(|n| &self.0[n].public);
+        let last = last.map(|p| [&p[p.len() - BESIDE..], private].concat());
+        let own = [private, &public[..BESIDE]].concat();
+        for place in places() {
+            // The piece that begins at `place`, with all of the key before it
+            // or behind it.
+            if let Some(last) = &last
+                && let Some(from) = at.checked_sub((BESIDE + place) as u64)
+                && around(file, from, BESIDE + place + PIECE)? == last[..BESIDE + place + PIECE]
+            {
+                return Ok(true);
+            }
+            if around(file, at, own.len() - place)? == own[place..] {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
 fn octets(digits: &str) -> Vec<u8> {
     let octet = |at| u8::from_str_radix(&digits[at..at + 2], 16).expect("hexadecimal digits");
     (0..digits.len()).step_by(2).map(octet).collect()
@@ -120,7 +175,7 @@ fn both_ways(piece: Vec<u8>) -> [Vec<u8>; 2] {
 
 /// What the run had, by which each find is judged.
 struct Wanted {
-    stock: Vec<Key>,
+    stock: Stock,
     /// Which key of the stock each of [`CLIENTS`] had.
     roots: [usize; 2],
     /// The first seal's recovery key and the second one's, once they are known.
@@ -129,13 +184,10 @@ struct Wanted {
 
 impl Wanted {
     fn new(seen: &str) -> Result<Wanted, String> {
-        let stock = stock();
+        let stock = Stock::new();
         let of = |(says, _): (&str, &str)| {
             let digest = seen.split(says).nth(1).and_then(|r| r.get(..64));
-            let digest = digest.ok_or(format!("no \"{says}\" with a digest"))?;
-            let is = |k: &Key| hex(&sha3_256(&k.public)) == digest;
-            let at = stock.iter().position(is);
-            at.ok_or(format!("{digest} is no key of the stock"))
+            stock.by_digest(digest.ok_or(format!("no \"{says}\" with a digest"))?)
         };
         let roots = [of(CLIENTS[0])?, of(CLIENTS[1])?];
         if roots[0] == roots[1] {
@@ -176,7 +228,7 @@ impl Wanted {
     /// Each secret of the run, and what it is.
     fn secrets(&self) -> Vec<(&'static str, &[u8])> {
         let roots = CLIENTS.iter().zip(self.roots);
-        let roots = roots.map(|((_, what), n)| (*what, &self.stock[n].private[..]));
+        let roots = roots.map(|((_, what), n)| (*what, self.stock.private(n)));
         let recovery = self
             .recovery
             .iter()
@@ -234,35 +286,12 @@ impl Wanted {
         Ok(false)
     }
 
-    /// Whether the find at `at` is a piece of the stock itself: the whole
-    /// private key is around it, and before it the public octets of the key
-    /// before, or behind it its own.
-    ///
-    /// **One side is enough,** since the image's pages may lie anywhere in the
-    /// memory, and an entry may be on two of them.
+    /// Whether the find at `at` is a piece of the stock itself.
     fn is_stock(&self, what: &str, file: &Path, at: u64) -> Result<bool, String> {
-        let Some(who) = CLIENTS.iter().position(|(_, w)| *w == what) else {
-            return Ok(false);
-        };
-        let n = self.roots[who];
-        let Key { private, public } = &self.stock[n];
-        let last = n.checked_sub(1).map(|n| &self.stock[n].public);
-        let last = last.map(|p| [&p[p.len() - BESIDE..], private].concat());
-        let own = [private, &public[..BESIDE]].concat();
-        for place in places() {
-            // The piece that begins at `place`, with all of the key before it
-            // or behind it.
-            if let Some(last) = &last
-                && let Some(from) = at.checked_sub((BESIDE + place) as u64)
-                && around(file, from, BESIDE + place + PIECE)? == last[..BESIDE + place + PIECE]
-            {
-                return Ok(true);
-            }
-            if around(file, at, own.len() - place)? == own[place..] {
-                return Ok(true);
-            }
+        match CLIENTS.iter().position(|(_, w)| *w == what) {
+            Some(who) => self.stock.has_there(self.roots[who], file, at),
+            None => Ok(false),
         }
-        Ok(false)
     }
 }
 
@@ -270,7 +299,7 @@ fn complement(octets: &[u8]) -> Vec<u8> {
     octets.iter().map(|o| !o).collect()
 }
 
-fn find(what: &Secrets, file: &Path) -> Result<Finds, String> {
+pub fn find(what: &Secrets, file: &Path) -> Result<Finds, String> {
     let found = fs::File::open(file).and_then(|f| what.find(f));
     found.map_err(|e| format!("{}: {e}", file.display()))
 }

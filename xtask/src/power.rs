@@ -163,6 +163,31 @@ pub fn with_genesis(
     Ok(disk.0)
 }
 
+/// The octets of an object in this partition, or none if it isn't there.
+pub fn object(
+    partition: Vec<u8>,
+    key: &[u8; KEY_LEN],
+    id: ObjectId,
+) -> Result<Option<Vec<u8>>, String> {
+    let of = |e: aspis_store::Error| format!("the object {id}: {e}");
+    let mut disk = Disk(partition);
+    let mut room = Room::new(disk.blocks());
+    let numbers = Numbers::new(OnePrefix).map_err(|e| e.to_string())?;
+    let (mut store, _) = mount(&mut disk, room.memory(), key, numbers)
+        .map_err(|e| format!("the volume doesn't mount: {e}"))?;
+    let Some(owner) = store.owner(id).map_err(of)? else {
+        return Ok(None);
+    };
+    let size = store.stat(id, owner).map_err(of)?.size;
+    let (mut octets, mut page) = (Vec::new(), Block::ZERO);
+    for n in 0..size.div_ceil(BLOCK_SIZE as u64) {
+        store.read_page(id, n, &mut page).map_err(of)?;
+        octets.extend(page.0);
+    }
+    octets.truncate(size as usize);
+    Ok(Some(octets))
+}
+
 fn shown<S: Source>(store: &mut Store<'_, Disk, S>, set: &Set) -> Result<Stage, String> {
     let [first, second] = SMALL;
     let mut value = [0; 512];

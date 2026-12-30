@@ -47,6 +47,7 @@ aspis-seal = { workspace = true, features = ["passphrase", "testing"] }
 # the realm's two secrets reach the person (C35). Without its `run`, which would
 # build composite signatures (ADR 0069, rule 2).
 aspis-ceremony = { path = "../crates/ceremony", default-features = false }
+# `login-memory` also reads what the realm's provider stored of a person (C38).
 aspis-interfaces.workspace = true
 idl-rt.workspace = true
 # The form of the first administrator's name.

@@ -114,6 +114,7 @@ impl Program {
             (TEST_ENTRY_ENFORCE, TEST_ENTRY),
             (TEST_ENTRY_AUTHZ, TEST_ENTRY),
             (TEST_ENTRY_CHAIN, TEST_ENTRY),
+            (TEST_ENTRY_LOGIN, TEST_ENTRY),
             (NETWORK_SERVER_NODE, NETWORK_SERVER),
             (NAME_SERVICE_PEOPLE, NAME_SERVICE),
             (TEST_DM_KEYS, TEST_DM),
@@ -211,6 +212,13 @@ pub const CEREMONY: Program = program("aspis-ceremony-program", "ceremony");
 /// realm.
 const CEREMONY_NUMBER: &str = "aspis-ceremony-program/example-number";
 
+/// The realm's provider (C38), which only the boot test's table starts so far.
+///
+/// **It is built by a cargo of its own** ([`apart`]), as [`AUTHZ_SERVER`] is.
+pub const PROVIDER: Program = program("aspis-provider-program", "provider");
+/// That number, which a test build alone has.
+const PROVIDER_NUMBER: &str = "aspis-provider-program/example-number";
+
 /// **The programs with a heap** ([`aspis_rt::heap`]; C25). They are built by a
 /// cargo of their own: one build has one set of features for each library, and
 /// a library that uses `alloc` can't be linked into a program without an
@@ -235,6 +243,8 @@ const HEAP_PROGRAMS: &[Program] = &[
     SHELL,
     TEST_DM,
     TEST_DM_KEYS,
+    PROVIDER,
+    TEST_ENTRY_LOGIN,
 ];
 
 /// The policy decision point (C26a).
@@ -412,6 +422,14 @@ pub const NAME_SERVICE_PEOPLE: Program = Program {
 };
 /// The feature that makes it so, which a test build alone has.
 const CHECKS_PEOPLE: &str = "aspis-name-service/people";
+
+/// The same with a program that logs people in at the realm's provider (C38).
+pub const TEST_ENTRY_LOGIN: Program = Program {
+    name: "test-entry-login",
+    ..TEST_ENTRY
+};
+/// The feature that makes it so.
+const LOGS_IN: &str = "aspis-test-entry/login";
 
 /// The program that the clients of the drivers and of the IP server are.
 const TEST_DEVICE: Program = program("aspis-test-device", "test-device");
@@ -669,7 +687,25 @@ pub const CHAIN_TEST: &[Program] = &[
     PDP,
 ];
 
-/// The same with the memory server, for a full tree.
+/// Those of the runs in which a person logs in (C38): the same with the realm's
+/// provider, and its clients in that one program.
+pub const LOGIN_TEST: &[Program] = &[
+    ROOT_SERVER,
+    ENTROPY_SERVICE,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_RNG,
+    VIRTIO_BLK,
+    STORAGE_SERVER,
+    KEY_SERVICE,
+    TIME_SERVICE,
+    AUTHZ_SERVER,
+    PROVIDER,
+    TEST_ENTRY_LOGIN,
+    PDP,
+];
+
+/// [`AUTHZ_TEST`] with the memory server, for a full tree.
 pub const AUTHZ_TEST_MEMORY: &[Program] = &[
     ROOT_SERVER,
     MEMORY_SERVER,
@@ -1015,6 +1051,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(KEYS_TEST)
         .chain(AUTHZ_TEST)
         .chain(CHAIN_TEST)
+        .chain(LOGIN_TEST)
         .chain(AUTHZ_TEST_MEMORY)
         .chain(FOUNDING)
         .chain(FOUNDED_ASKED)
@@ -1045,10 +1082,11 @@ fn all() -> impl Iterator<Item = &'static Program> {
 ///   calls between two nodes alone (C29);
 /// - the key service's clients in the program of the tests' entries, the
 ///   manager that checks tokens with the client that signs them, the
-///   authorization service's client, and all of these together;
+///   authorization service's client, and all of these together, with a program
+///   that logs people in too;
 /// - the tokens of people in the stand-in for dm;
-/// - the enterprise number for examples in the authorization service and in the
-///   ceremony (ADR 0083, rule 9);
+/// - the enterprise number for examples in the authorization service, in the
+///   ceremony and in the realm's provider (ADR 0083, rule 9);
 /// - the name service's check of people (C39a), which knows its node by a
 ///   kernel argument alone.
 ///
@@ -1075,6 +1113,8 @@ pub fn features(flavor: Flavor, list: &[Program]) -> Vec<&'static str> {
         (TEST_ENTRY_AUTHZ, AUTHZ_CLIENT),
         (TEST_ENTRY_CHAIN, WHOLE_CHAIN),
         (TEST_DM_KEYS, SHOWS_TOKENS),
+        (PROVIDER, PROVIDER_NUMBER),
+        (TEST_ENTRY_LOGIN, LOGS_IN),
     ];
     let tests = tests.into_iter().filter(|_| flavor == Flavor::Test);
     let has = |p: Program| list.iter().any(|q| q.name == p.name);
@@ -1119,6 +1159,8 @@ const ALONE: &[Program] = &[
     TEST_ENTRY_AUTHZ,
     TEST_ENTRY_CHAIN,
     TEST_DM_KEYS,
+    PROVIDER,
+    TEST_ENTRY_LOGIN,
 ];
 
 /// The programs without `std`, in the groups that a cargo builds at once:
@@ -1677,6 +1719,18 @@ mod tests {
                 &[SEED_HOOK, TIME_HOOK, AUTHZ_NUMBER, CEREMONY_NUMBER],
             ),
             (FOUNDED, &[SEED_HOOK, TIME_HOOK, AUTHZ_NUMBER]),
+            (
+                LOGIN_TEST,
+                &[
+                    SEED_HOOK,
+                    TIME_HOOK,
+                    FIXED_KEY,
+                    TEST_REALM,
+                    AUTHZ_NUMBER,
+                    PROVIDER_NUMBER,
+                    LOGS_IN,
+                ],
+            ),
         ] {
             let network = list.iter().any(|p| p.package == IP_SERVER.package);
             let always = if network { &[TIME_FLOWS][..] } else { &[] };
@@ -1687,7 +1741,8 @@ mod tests {
 
     /// `network-time` is alone in its command, whatever is built beside it, and
     /// so are the network server, the authorization service with its client, the
-    /// stand-in for it, and the ceremony. So aspis-crypto's `outside` and `quic`, and aspis-x509's
+    /// stand-in for it, the ceremony, and the realm's provider with its client.
+    /// So aspis-crypto's `outside` and `quic`, and aspis-x509's
     /// `example-number`, reach no other program, and aspis-rt's `heap` none
     /// without a heap.
     #[test]
@@ -1699,7 +1754,7 @@ mod tests {
             all
         };
         let every: Vec<Program> = all().filter(|p| !p.has_std()).copied().collect();
-        for (list, of) in [(PRODUCTION, 3), (&every, 14)] {
+        for (list, of) in [(PRODUCTION, 3), (&every, 16)] {
             let groups = apart(list);
             assert_eq!(groups.len(), of);
             for alone in ALONE.iter().map(|p| p.name) {

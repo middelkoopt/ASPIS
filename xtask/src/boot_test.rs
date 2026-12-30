@@ -66,6 +66,7 @@ use crate::erase_node::{self, Holds};
 use crate::lines::{self, Script};
 use crate::link_peer::outside::Servers;
 use crate::link_peer::{self, FAR, NEIGHBOR, Tally};
+use crate::login_memory;
 use crate::phrase::{self, FIXED, Secrets};
 use crate::ppm::Ppm;
 use crate::root_key;
@@ -258,6 +259,9 @@ enum Images {
     Founded,
     /// The same with a client that looks at the realm.
     FoundedAsked,
+    /// The same with the realm's provider, and a program that logs people in
+    /// (C38).
+    Login,
 }
 
 /// The jobs that CI gives the rows of a change, to run at the same time:
@@ -288,14 +292,13 @@ impl Images {
     /// **The night's** third has the IP server's rows, the calls between two
     /// nodes, the authorization service's and the rows with every server, with
     /// the display server or without. Its fourth has those of the time from
-    /// public servers, the policy decision point's, the root key's and the full
-    /// tree. Its fifth has the founding of a realm by a person, and people at
-    /// the managers that check them: the authorization service and the policy
-    /// decision point together, the node manager, with a shell too, and the name
-    /// service. The name
-    /// service's rows with images of their own for one core, a full store and a
-    /// late authority and the key service's client with every purpose are in
-    /// shard 1, for the balance.
+    /// public servers, the policy decision point's, the logins', the root key's
+    /// and the full tree. Its fifth has the founding of a realm by a person, and
+    /// people at the managers that check them: the authorization service and the
+    /// policy decision point together, the node manager, with a shell too, and
+    /// the name service. The name service's rows with images of their own for one
+    /// core, a full store and a late authority and the key service's client with
+    /// every purpose are in shard 1, for the balance.
     ///
     /// Rows of people, of their rights and of a realm's keys are the night's
     /// alone: the project owner decided so on 2026-12-26 (ADR 0036, rule 5).
@@ -349,6 +352,7 @@ impl Images {
             | Images::Enforce
             | Images::AuthzMemory
             | Images::KeysRoot
+            | Images::Login
                 if when == When::Nightly =>
             {
                 4
@@ -472,6 +476,7 @@ impl Images {
             Images::Founding => "founding",
             Images::Founded => "founded",
             Images::FoundedAsked => "founded-asked",
+            Images::Login => "login",
         }
     }
 
@@ -531,6 +536,7 @@ impl Images {
             Images::Founding => programs::FOUNDING,
             Images::Founded => programs::FOUNDED,
             Images::FoundedAsked => programs::FOUNDED_ASKED,
+            Images::Login => programs::LOGIN_TEST,
             _ => programs::BOOT_TEST,
         }
     }
@@ -4597,6 +4603,347 @@ const CHAIN_ON_ONE: Run = Run {
     script: &[(NO_REALM_YET, ""), (FOUNDED, ""), (COMPLETE, "poweroff")],
     ..CHAIN
 };
+/// **A person logs in** (C38; ADR 0099, proposed), from a new disk on: the
+/// realm's provider with every real server that a login needs, each with
+/// production's share. `founder` founds the realm and stores the provider's
+/// first contents with a fixed code. `user` is a program that logs the first
+/// administrator in, and binds things for them with the tokens
+/// (`programs/test-entry/src/login/user.rs`).
+///
+/// - The code opens the first login, with a new passphrase, and works once. The
+///   passphrase opens the next ones.
+/// - The tokens are good for a session with an object's manager, and at the
+///   provider for what `aspis.people` says. The session goes on with newer ones.
+///   Without the program's key they are good for nothing.
+/// - A wrong passphrase and a name that nobody has get the same answer.
+/// - Once the administrator is suspended, their open session at the manager
+///   ends, their logins too, and they get no other.
+///
+/// **All rows of this table are the night's.** What needs hours, or a fault at
+/// one exact moment, is the host's: a login's 24 hours, a tree that is 600 s old,
+/// a commit whose answer is lost (`crates/provider/tests`,
+/// `crates/provider-sessions/tests`).
+///
+/// Lines with `measured`, and the times that `user` says, are for people to read.
+const LOGIN: Run = Run {
+    name: "login",
+    images: Images::Login,
+    config: "max-v3",
+    when: When::Nightly,
+    args: "root.keys.test-key=0",
+    types: FIRST_START,
+    require: &[
+        "founder: founded a realm in ",
+        "provider: serves, and knows 1 people",
+        "user: the code and a new passphrase opened a login after ",
+        "user: the code works once",
+        "user: the passphrase opened a login after ",
+        "user: the first bind took ",
+        "user: the next bind took ",
+        "user: ann has 2 logins, and the realm ",
+        "user: a wrong passphrase and a wrong name get the same answer",
+        "user: a login that is logged out gives no token",
+        "user: the session goes on with newer tokens",
+        "user: stolen tokens are no good without the key",
+        "user: ann is suspended, and her open session ended after ",
+        "user: her logins are over, and she gets no other",
+        "shutdown: provider: finished, after ",
+        "shutdown: authz: finished, after ",
+        "shutdown: storage: finished, after ",
+    ],
+    order: &[
+        (FOUNDED, "ready founder run 1"),
+        (
+            "shutdown: provider: finished",
+            "shutdown: storage: finished",
+        ),
+    ],
+    reject: LOGIN_RUNS_ONCE,
+    script_step: LONG,
+    script: &[
+        // Steps on the way, so that none has the whole boot in its time.
+        (FOUNDED, ""),
+        ("user: the code and a new passphrase", ""),
+        ("user: the first bind took ", ""),
+        (LOGIN_IS_WELL, "poweroff"),
+    ],
+    limit_s: LONGER,
+    end: End::Off(OPERATOR),
+    off_within_s: 60,
+    store: Some(Store::Once),
+    ..EMPTY
+};
+/// What `user` says at its end.
+const LOGIN_IS_WELL: &str = "user: all of it was as it should be";
+/// What no run of the logins shows in which nothing starts again.
+const LOGIN_RUNS_ONCE: &[&str] = &[
+    " panicked: ",
+    " panics: ",
+    "ended founder ",
+    "ended c-shop ",
+    "ended user ",
+    "started provider run 2",
+    "started pdp run 2",
+    "started authz run 2",
+    "started keys run 2",
+    "started time run 2",
+    "started storage run 2",
+    "provider: there is nothing to log in with yet",
+    "provider: slot ",
+    "pdp: its tree is too old",
+    "pdp: denies everything",
+    "not started ",
+    "storage: the volume has stopped",
+    "it didn't answer in time",
+    "no answer from ",
+    "authz: what is stored isn't what it must be",
+    "authz: the tree is damaged",
+    "authz: nobody knows whether a commit was stored",
+];
+
+/// The same disk in two boots. In the first there are wrong tries until the pad
+/// makes everybody wait, and then the machine ends with no shutdown. **In the
+/// second the tries still count,** the passphrase that the code opened the way
+/// for still holds, and the code is still used up.
+const LOGIN_AGAIN: Run = Run {
+    name: "login-again",
+    args: "root.keys.test-key=0 root.user.part=waits",
+    require: &["user: the code and a new passphrase opened a login after "],
+    order: &[],
+    script: &[(FOUNDED, ""), ("user: the code and a new passphrase", "")],
+    end: End::Line("user: after 8 wrong tries the pad waits for 20 s"),
+    off_within_s: 0,
+    linger_ms: 0,
+    store: Some(Store::Again(&LOGIN_AGAIN_SECOND)),
+    ..LOGIN
+};
+const LOGIN_AGAIN_SECOND: Run = Run {
+    name: "login-again",
+    args: "root.keys.test-key=4 root.user.part=again",
+    types: LATER_START,
+    require: &[
+        "storage: mounted the volume of 16384 blocks, generation ",
+        "founder: the realm was there, and has epoch ",
+        "user: the count outlived the hard stop, and the wait was ",
+        "user: the new passphrase outlived it too, and ann hears of all 9 tries",
+        "user: and the code is still used up",
+        "shutdown: provider: finished, after ",
+    ],
+    order: &[],
+    script: &[
+        ("founder: the realm was there", ""),
+        ("user: the count outlived the hard stop", ""),
+        (LOGIN_IS_WELL, "poweroff"),
+    ],
+    end: End::Off(OPERATOR),
+    off_within_s: 60,
+    linger_ms: 500,
+    store: None,
+    ..LOGIN
+};
+
+/// **The provider ends at four points** (`programs/provider/src/dies.rs`), and
+/// starts again each time: once the code is used up and before anybody hears
+/// it, before a try is counted, after that and before what was typed is
+/// checked, and with a login open. No wrong try is lost, the code works once,
+/// and no login outlives it. Then the policy decision point ends: nobody gets
+/// a session, and once it is there again everybody does.
+const LOGIN_KILLED: Run = Run {
+    name: "login-killed",
+    args: "root.keys.test-key=0 root.user.part=killed root.provider.dies=1",
+    require: &[
+        "provider: a test ends this run at its point 1",
+        "provider: a test ends this run at its point 2",
+        "provider: a test ends this run at its point 3",
+        "user: the code was used up by the first try",
+        "user: the wrong try counts whose answer nobody heard",
+        "provider: a test ends this run at its point 4",
+        "user: no login outlives the provider",
+        "user: without the decision point ",
+        "user: the login outlived the decision point",
+        "ready provider run 5",
+        "ready pdp run 2",
+        "shutdown: provider: finished, after ",
+    ],
+    order: &[],
+    reject: &[
+        "ended founder ",
+        "ended c-shop ",
+        "ended user ",
+        "started provider run 6",
+        "started pdp run 3",
+        "started authz run 2",
+        "started keys run 2",
+        "started storage run 2",
+        "provider: there is nothing to log in with yet",
+        "provider: slot ",
+        "pdp: denies everything",
+        "not started ",
+        "storage: the volume has stopped",
+        "authz: the tree is damaged",
+    ],
+    script: &[
+        (FOUNDED, ""),
+        ("provider: a test ends this run at its point 2", ""),
+        ("provider: a test ends this run at its point 4", ""),
+        ("user: the decision point may be killed", "restart pdp"),
+        (LOGIN_IS_WELL, "poweroff"),
+    ],
+    ..LOGIN
+};
+
+/// A node that nobody has told the date. People log in, and there are no
+/// tokens. **The administrator who logged in confirms a date through the
+/// provider,** and there are. A quarter of an hour later a token is over. Then
+/// they put the date back: the realm gets another key for its tokens, and one
+/// of the wrong date is good for nothing.
+const LOGIN_TIME: Run = Run {
+    name: "login-time",
+    args: "root.keys.test-key=0 root.user.part=undated root.founder.undated=1",
+    require: &[
+        "user: without a date there is a login, and no token",
+        "provider: an administrator confirmed the time",
+        "user: the administrator confirmed a date, and there is a token",
+        "user: a token is over after its ten minutes",
+        "provider: an administrator put the time back",
+        "provider: the realm has another key for tokens",
+        "user: after the step back a token by the new key is good",
+        "user: not even at its own date: problem ",
+        "shutdown: provider: finished, after ",
+    ],
+    order: &[(
+        "provider: an administrator put the time back",
+        "provider: the realm has another key for tokens",
+    )],
+    script: &[
+        (FOUNDED, ""),
+        ("user: without a date there is a login", ""),
+        ("user: a token is over after its ten minutes", ""),
+        (LOGIN_IS_WELL, "poweroff"),
+    ],
+    ..LOGIN
+};
+
+/// The disk of a first boot with a login, in another machine: it has another
+/// serial number, as in [`AUTHZ_LOCKED`]. **Nobody logs in, and the pad says
+/// why.**
+const LOGIN_OTHER_DISK: Run = Run {
+    name: "login-other-disk",
+    args: "root.keys.test-key=0 root.user.part=short",
+    require: &["user: the code and a new passphrase opened a login after "],
+    order: &[],
+    script: &[(FOUNDED, ""), ("user: the code and a new passphrase", "")],
+    end: End::Line(LOGIN_IS_WELL),
+    off_within_s: 0,
+    linger_ms: 0,
+    store: Some(Store::Again(&LOGIN_OTHER_DISK_SECOND)),
+    ..LOGIN
+};
+const LOGIN_OTHER_DISK_SECOND: Run = Run {
+    name: "login-other-disk",
+    args: "root.keys.test-key=4 root.user.part=restored",
+    disk_serial: Some("another-machine"),
+    types: LATER_START,
+    require: &[
+        "storage: mounted the volume of 16384 blocks, generation ",
+        MOVED,
+        "user: nobody logs in, since the disk is in another machine",
+    ],
+    order: &[],
+    script: &[
+        ("founder: the realm was there", ""),
+        (LOGIN_IS_WELL, "poweroff"),
+    ],
+    end: End::Off(OPERATOR),
+    off_within_s: 60,
+    linger_ms: 500,
+    store: None,
+    ..LOGIN
+};
+
+/// **What a login leaves behind** (`login_memory`): while one is open, after a
+/// wrong try, the machine's memory is written down, and once more after the
+/// shutdown. No passphrase and no code is in either, and in the second no stored
+/// hash and no key for tokens, which are both in the first. None of them can be
+/// read on the disk. Both memories are searched as [`KEYS_MEMORY`]'s are, too.
+const LOGIN_MEMORY: Run = Run {
+    name: "login-memory",
+    args: "root.keys.test-key=0 root.user.part=held",
+    require: &["shutdown: provider's memory is cleared, after "],
+    order: &[],
+    script: &[
+        (FOUNDED, ""),
+        ("user: the code and a new passphrase", ""),
+        (LOGIN_IS_OPEN, "qemu:stop"),
+        (IS_OPEN, DUMP_OPEN),
+        (IS_OPEN, "qemu:cont"),
+        (IS_OPEN, "poweroff"),
+        ("power: off, reason 1", DUMP_CLEARED),
+        ("ever:power: off, reason 1", "qemu:quit"),
+    ],
+    // With the time to write a GiB down.
+    off_within_s: 120,
+    qemu: &["-no-shutdown"],
+    look: Some(after_a_login),
+    ..LOGIN
+};
+/// What `user` says then, and the same once more, for more than one command.
+const LOGIN_IS_OPEN: &str = "user: a login is open, and the memory may be searched";
+const IS_OPEN: &str = "ever:user: a login is open, and the memory may be searched";
+
+/// [`LOGIN_MEMORY`]'s look.
+fn after_a_login(seen: &str) -> Result<(), String> {
+    let dir = out().join("run-login-memory");
+    let disk = Disk {
+        run: &LOGIN_MEMORY,
+        image: dir.join("store.img"),
+        dir,
+    };
+    let left = disk.look(1, seen)?;
+    let node = left.inside.as_ref().ok_or("no slot")?;
+    login_memory::nowhere(seen, &disk.dir, &left.keys, node, |[up, off]| {
+        memory(&disk.dir.join(up), &left, true, true)?;
+        memory(&disk.dir.join(off), &left, false, true)
+    })
+}
+
+/// **A node with three cores has no login, and goes on** (ADR 0073, rule 2):
+/// it says that it left out the provider and the decision point, though both are
+/// critical, and founds its realm.
+const LOGIN_ON_THREE: Run = Run {
+    name: "login-3-cores",
+    smp: 3,
+    require: &[
+        "founder: founded a realm in ",
+        "not started pdp: it needs 4 cores, and this node has fewer",
+        "not started provider: it needs 4 cores, and this node has fewer",
+        "not started c-shop: it needs 4 cores, and this node has fewer",
+        "not started user: it needs 4 cores, and this node has fewer",
+        "shutdown: authz: finished, after ",
+        "shutdown: storage: finished, after ",
+    ],
+    order: &[
+        (FOUNDED, "ready founder run 1"),
+        ("ready founder run 1", COMPLETE),
+    ],
+    reject: &[
+        " panicked: ",
+        " panics: ",
+        "ended founder ",
+        "started pdp ",
+        "started provider ",
+        "started c-shop ",
+        "started user ",
+        "started authz run 2",
+        "started keys run 2",
+        "started storage run 2",
+        "storage: the volume has stopped",
+        "authz: the tree is damaged",
+    ],
+    script: &[(FOUNDED, ""), (COMPLETE, "poweroff")],
+    ..LOGIN
+};
+
 /// QEMU is killed during the first format. What the disk holds then decides
 /// what is typed in this boot: a new passphrase if nothing was made, and the
 /// present one if there is a volume. So the place of the cut can't fail it.
@@ -5981,6 +6328,14 @@ const RUNS: &[Run] = &[
     CHAIN_AGAIN,
     CHAIN_ON_ONE,
     keys("chain-8-cores", 8, CHAIN),
+    LOGIN,
+    keys("login-8-cores", 8, LOGIN),
+    LOGIN_AGAIN,
+    LOGIN_KILLED,
+    LOGIN_TIME,
+    LOGIN_OTHER_DISK,
+    LOGIN_ON_THREE,
+    LOGIN_MEMORY,
     PDP_SERVES,
     Run {
         name: "pdp-serves-1-core",
@@ -10285,6 +10640,11 @@ fn made(images: Images) -> PathBuf {
     out().join(images.name())
 }
 
+/// That of the runs in which somebody logs in.
+pub fn login_image() -> Vec<u8> {
+    image(Images::Login)
+}
+
 /// The same of the key service's runs.
 pub fn keys_image() -> Vec<u8> {
     image(Images::Keys)
@@ -10393,7 +10753,8 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::FullScreen
         | Images::Founding
         | Images::Founded
-        | Images::FoundedAsked => tool_manifest(&dir, &["--table", images.name()], &built),
+        | Images::FoundedAsked
+        | Images::Login => tool_manifest(&dir, &["--table", images.name()], &built),
     };
     let mut img = initfs(&dir, Flavor::Test, manifest, &built, None);
     let flipped = match images {
@@ -11970,7 +12331,8 @@ mod tests {
                 Images::Chain,
                 Images::FullScreen,
                 Images::Founding,
-                Images::FoundedAsked
+                Images::FoundedAsked,
+                Images::Login
             ]
         );
         // The key service's own rows end in order, so the page is cleared. Some
@@ -11979,7 +12341,7 @@ mod tests {
             let off = matches!(r.end, End::Off(_));
             let hard = matches!(
                 r.images,
-                Images::Authz | Images::AuthzMemory | Images::Chain
+                Images::Authz | Images::AuthzMemory | Images::Chain | Images::Login
             );
             // Each boot of these says itself how it ends.
             let founds = matches!(r.store, Some(Store::Founds(_)));
@@ -12164,7 +12526,7 @@ mod tests {
         }
         // The eleven that boot production's own table draw too, and the four in
         // which the name service checks people.
-        assert_eq!((draw, given, longest), (80, 10, 3));
+        assert_eq!((draw, given, longest), (88, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");

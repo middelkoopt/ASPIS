@@ -172,6 +172,7 @@ mod library;
 mod lines;
 mod link_peer;
 mod log_lint;
+mod login_memory;
 mod names_kept;
 mod notice;
 mod phrase;
@@ -905,6 +906,14 @@ const TEST_INPUT_MARKER: &[u8] = b"ASPIS-TEST-INPUT";
 /// shell that has lines of the tests' own (C87; `programs/shell/src/seam.rs`).
 const TEST_SEAM_MARKER: &[u8] = b"ASPIS-TEST-SEAM!";
 
+/// The marker of the realm's provider (C38; `programs/provider`). It isn't test
+/// code. But no production image may have it as long as ASPIS has no enterprise
+/// number, and no program there founds a realm (ADR 0083, rule 9).
+const PROVIDER_MARKER: &[u8] = b"ASPIS-REALM-PROVIDER";
+/// That of a provider that ends at a point that a boot test asks for
+/// (`programs/provider/src/dies.rs`).
+const PROVIDER_DIES_MARKER: &[u8] = b"ASPIS-PROVIDER-DIES";
+
 /// The marker in ASPIS's build of Rust's `std` itself (C26a; ADR 0090, rule 3;
 /// `third_party/rust-std/aspis/pal.rs`): in what each of
 /// [`programs::STD_PROGRAMS`] loads, and in nothing else. It isn't one of the
@@ -913,7 +922,7 @@ pub const STD_MARKER: &[u8] = b"ASPIS-STD-1";
 
 /// The markers of the programs, which are in an `initfs.img` and in no
 /// kernel image.
-const PROGRAM_MARKERS: [&[u8]; 21] = [
+const PROGRAM_MARKERS: [&[u8]; 22] = [
     RT_TEST_MARKER,
     MONITOR_MARKER,
     PANIC_MARKER,
@@ -935,6 +944,7 @@ const PROGRAM_MARKERS: [&[u8]; 21] = [
     TEST_TREE_MARKER,
     TEST_INPUT_MARKER,
     TEST_SEAM_MARKER,
+    PROVIDER_DIES_MARKER,
 ];
 
 /// The markers of the boot stub, which are in `aspis.efi` alone.
@@ -956,9 +966,11 @@ const STUB_MARKERS: [&[u8]; 1] = [WEAK_COST_MARKER];
 /// ([`TEST_KEYS_MARKER`]), the test identity's ([`TEST_IDENTITY_MARKER`]), the
 /// test realm's ([`TEST_REALM_MARKER`]), that of the program that serves it
 /// ([`TEST_TREE_MARKER`]), that of the server that logs what is typed
-/// ([`TEST_INPUT_MARKER`]) and that of a display server that takes keys from a
-/// test, and of a shell with a test's lines ([`TEST_SEAM_MARKER`]): production images hold none of them.
-const TEST_MARKERS: [&[u8]; 28] = [
+/// ([`TEST_INPUT_MARKER`]), that of a display server that takes keys from a
+/// test, and of a shell with a test's lines ([`TEST_SEAM_MARKER`]), and that of
+/// a provider that ends where a test asks for it ([`PROVIDER_DIES_MARKER`]):
+/// production images hold none of them.
+const TEST_MARKERS: [&[u8]; 29] = [
     b"ASPIS-TEST-BUILD",
     b"ASPIS-TEST-TRAP!",
     b"ASPIS-USER-TESTS",
@@ -987,6 +999,7 @@ const TEST_MARKERS: [&[u8]; 28] = [
     TEST_TREE_MARKER,
     TEST_INPUT_MARKER,
     TEST_SEAM_MARKER,
+    PROVIDER_DIES_MARKER,
 ];
 
 /// The octets of 1.3.6.1.4.1.32473 in an object identifier: the enterprise
@@ -1456,6 +1469,16 @@ fn check_test_markers() {
     for name in ["test-entry", "test-tree"] {
         check_marked(&enforce, name, TEST_TREE_MARKER).unwrap_or_else(|e| fail(e));
     }
+    let login = boot_test::login_image();
+    let provider = programs::PROVIDER.entry;
+    for (name, marker) in [
+        (provider, PROVIDER_MARKER),
+        (provider, PROVIDER_DIES_MARKER),
+        (provider, &EXAMPLE_NUMBER),
+        ("test-entry", TEST_TREE_MARKER),
+    ] {
+        check_marked(&login, name, marker).unwrap_or_else(|e| fail(e));
+    }
     eprintln!("xtask: the test images hold what check-production looks for");
 }
 
@@ -1474,6 +1497,10 @@ fn check_test_markers() {
 /// (C35) are checked too,** though no production image has them yet. Wherever the
 /// key service is, it must seal its record ([`seals_its_slot`]), and the ceremony
 /// must refuse to found a realm.
+///
+/// **The realm's provider (C38) must not be in a production image,** by its
+/// name or by [`PROVIDER_MARKER`]. Its production build is checked by itself: it
+/// has the marker, and nothing of a test.
 fn check_production() {
     let out = Flavor::Production.out();
     for name in ["aspis.efi", "kernel.elf", "initfs.img"] {
@@ -1497,11 +1524,49 @@ fn check_production() {
             fail("the ceremony of a production build doesn't say that it founds no realm");
         }
     }
+    for p in programs::build(Flavor::Production, &[programs::PROVIDER]) {
+        let bytes = fs::read(&p.file).unwrap();
+        provider_to_come(&bytes).unwrap_or_else(|e| fail(e));
+    }
     eprintln!("xtask: production images hold no test code");
+}
+
+/// [`check_production`]'s check of the provider's production build, which is in
+/// no image. Its marker must be where the program loads it, or the check of the
+/// images would be blind.
+fn provider_to_come(program: &[u8]) -> Result<(), String> {
+    let name = programs::PROVIDER.entry;
+    let mut loaded = program_loaded(program).into_iter();
+    if !loaded.any(|l| has_marker(l, PROVIDER_MARKER)) {
+        return Err(format!("the program {name} lacks its marker"));
+    }
+    holds_no_test(name, program)
+}
+
+/// Fails if a production image has the realm's provider ([`check_production`]).
+fn no_provider(name: &str, bytes: &[u8]) -> Result<(), String> {
+    let why = "which no production image may have yet";
+    if has_marker(bytes, PROVIDER_MARKER) {
+        return Err(format!("{name} holds the realm's provider, {why}"));
+    }
+    if name == "initfs.img" {
+        let image = initfs::Image::parse(bytes).map_err(|e| format!("{name}: {e}"))?;
+        let provider = programs::PROVIDER.entry;
+        if image.entry(provider).is_some() {
+            return Err(format!("{name} has an entry \"{provider}\", {why}"));
+        }
+    }
+    Ok(())
 }
 
 /// [`check_production`]'s check of one image.
 fn production_image(name: &str, bytes: &[u8]) -> Result<(), String> {
+    no_provider(name, bytes)?;
+    holds_no_test(name, bytes)
+}
+
+/// The same but for the provider.
+fn holds_no_test(name: &str, bytes: &[u8]) -> Result<(), String> {
     let hlt_f000 = 0xd45e_0000u32.to_le_bytes();
     no_phrase(name, bytes)?;
     for marker in TEST_MARKERS {
@@ -3695,6 +3760,7 @@ const X509_EXAMPLE_USERS: &[&str] = &[
     "crates/rpc/Cargo.toml",
     "programs/ceremony/Cargo.toml",
     "programs/authz-server/Cargo.toml",
+    "programs/provider/Cargo.toml",
     "programs/test-entry/Cargo.toml",
     "programs/test-tree/Cargo.toml",
     "std-programs/pdp/Cargo.toml",
@@ -4542,6 +4608,7 @@ fn lint() {
             let mut groups = programs::apart(programs::programs(flavor));
             groups.push(vec![programs::AUTHZ_SERVER]);
             groups.push(vec![programs::CEREMONY]);
+            groups.push(vec![programs::PROVIDER]);
             if flavor == Flavor::Test {
                 groups.push(vec![programs::NETWORK_TIME]);
                 groups.push(vec![programs::TEST_TREE]);
@@ -4553,6 +4620,7 @@ fn lint() {
                 groups.push(vec![programs::TEST_ENTRY_AUTHZ]);
                 groups.push(vec![programs::TEST_ENTRY_CHAIN]);
                 groups.push(vec![programs::TEST_DM_KEYS]);
+                groups.push(vec![programs::TEST_ENTRY_LOGIN]);
             }
             groups
                 .into_iter()
@@ -5132,6 +5200,28 @@ mod tests {
             let e = production_image("kernel.elf", marker).unwrap_err();
             assert!(e.contains("holds the test marker"), "{e}");
         }
+
+        // The realm's provider, by its marker anywhere or as an entry. Its own
+        // build is right with the marker, and only with it.
+        let mut w = Writer::program();
+        w.patch(layout::TEXT + 0x40, PROVIDER_MARKER);
+        let provider = w.build();
+        let e = production_image("initfs.img", &image_with(provider.clone())).unwrap_err();
+        assert!(e.contains("holds the realm's provider"), "{e}");
+        let e = production_image("kernel.elf", PROVIDER_MARKER).unwrap_err();
+        assert!(e.contains("holds the realm's provider"), "{e}");
+        assert_eq!(provider_to_come(&provider), Ok(()));
+        let e = provider_to_come(&Writer::program().build()).unwrap_err();
+        assert!(e.contains("lacks its marker"), "{e}");
+        let mut w = Writer::program();
+        w.patch(layout::TEXT + 0x40, PROVIDER_MARKER);
+        w.patch(layout::DATA + 0x900, PROVIDER_DIES_MARKER);
+        let e = provider_to_come(&w.build()).unwrap_err();
+        assert!(e.contains("ASPIS-PROVIDER-DIES"), "{e}");
+        let text = include_str!("../../programs/provider/src/main.rs");
+        assert!(text.contains("b\"ASPIS-REALM-PROVIDER\""));
+        let text = include_str!("../../programs/provider/src/dies.rs");
+        assert!(text.contains("b\"ASPIS-PROVIDER-DIES\""));
 
         // A phrase of the tests, as text or as the firmware's characters.
         for phrase in [phrase::FIXED].into_iter().chain(phrase::WRONG) {
@@ -6063,6 +6153,7 @@ mod tests {
             "fuzz/gate/Cargo.toml",
             "programs/ceremony/Cargo.toml",
             "programs/authz-server/Cargo.toml",
+            "programs/provider/Cargo.toml",
             "xtask/Cargo.toml",
         ] {
             assert!(may_use_example_number(anywhere, &product), "{anywhere}");
