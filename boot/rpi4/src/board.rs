@@ -138,9 +138,15 @@ pub fn watch() {
     let _ = Power::watchdog().arm(u32::MAX, 0);
 }
 
-/// Whether somebody has typed `u` on the serial port since the board started.
+/// Forgets what was typed before the loader began. The serial port has room for 16 octets, and what came while the
+/// Pi's firmware had it at another speed is damaged.
+pub fn begin_to_listen() {
+    let _ = (0..1024).map_while(|_| Uart::typed()).count();
+}
+
+/// Whether somebody has typed `u` on the serial port since [`begin_to_listen`].
 pub fn wants_usb() -> bool {
-    // A line that floods doesn't hold this up for good.
+    // A line that floods doesn't hold this up for good, nor does it `begin_to_listen`.
     (0..1024)
         .map_while(|_| Uart::typed())
         .any(|c| c == Some(b'u'))
@@ -163,12 +169,8 @@ pub fn next_over_usb() {
 /// meanwhile.
 pub fn stay() {
     Power::watchdog().disarm();
-    // What was typed before counts for nothing, and a line that floods doesn't hold this up for good.
-    for _ in 0..1024 {
-        if Uart::typed().is_none() {
-            break;
-        }
-    }
+    // What was typed before counts for nothing.
+    begin_to_listen();
     say!("Press Enter to start this board again.");
     while !matches!(Uart::typed(), Some(Some(b'\r' | b'\n'))) {}
 }

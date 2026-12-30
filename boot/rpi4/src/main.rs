@@ -254,6 +254,7 @@ extern "C" fn loader_main(tree: u64, here: u64) -> ! {
         VERSION & 0xffff,
         handoff::current_el()
     );
+    board::begin_to_listen();
     let why = if here != LOADER_AT {
         "it doesn't run where it was linked"
     } else {
