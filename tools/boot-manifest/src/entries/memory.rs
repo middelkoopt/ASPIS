@@ -10,6 +10,13 @@ use crate::table::{Class, Entry, Resource, StopPhase, Thread, role};
 /// The program's name in the image.
 pub const PROGRAM: &str = "memory-server";
 
+/// How long the memory server has to get ready. It waits for no other server,
+/// but the boot waits for it. Of 40 starts on a hosted runner half took over
+/// 2.6 s and one 3.3 s, and on a busy laptop one wasn't ready after the 5 s
+/// that it had. One that hangs is ended after four times as long, which
+/// restarts the node.
+const READY_WITHIN_MS: u32 = 20_000;
+
 /// The memory server (ADR 0074).
 ///
 /// - **Its threads** have 17% of core 1: three of them 1 ms in 20 ms, and one
@@ -44,6 +51,7 @@ pub fn entries() -> Vec<Entry> {
             .keep_pages(1)
             .route("pool", Resource::Pool)
             .route("log", Resource::LogWrite)
+            .ready_within_ms(READY_WITHIN_MS)
             .class(Class::Reboot)
             .lifecycle()
             .liveness_ms(LIVENESS_MS)

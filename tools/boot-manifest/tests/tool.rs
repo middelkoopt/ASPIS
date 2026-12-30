@@ -416,6 +416,18 @@ fn a_driver_has_time_to_get_ready_under_load() {
     assert!(seen >= 2 + 4 + 4, "{seen}");
 }
 
+/// No system server has only the 5 s of an ordinary entry, which two of them
+/// missed on a busy host.
+#[test]
+fn a_system_server_has_more_than_the_usual_time() {
+    let m = manifest(entries::production());
+    for e in m.entries.iter() {
+        let within = e.ready_within_ms;
+        assert!(within >= 10_000, "{}: {within}", &*e.name);
+    }
+    assert_eq!(find(&m, "memory").ready_within_ms, 20_000);
+}
+
 /// The name service's start needs processor time alone, and its share gives it
 /// that at a known rate, on the fastest machine too. Its limit is at least
 /// three times as long, for a host that doesn't give it all of its share.
