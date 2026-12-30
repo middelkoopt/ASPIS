@@ -3,7 +3,7 @@
 
 # Inside a node
 
-*2026-11-24, updated 2026-12-26. C4's third level for one node: the components that run on each machine in a realm. The realm-level view is [Inside a realm](realm-containers.md); the kernel box is opened up in [Inside the kernel](kernel-components.md). Drawn with the C4 model ([ADR 0024](../decisions/0024-diagrams-mermaid-and-c4.md)). For M3 it also follows [0071](../decisions/0071-the-call-runtime.md) to [0082](../decisions/0082-supervision-of-system-servers.md).*
+*2026-11-24, updated 2026-12-30. C4's third level for one node: the components that run on each machine in a realm. The realm-level view is [Inside a realm](realm-containers.md); the kernel box is opened up in [Inside the kernel](kernel-components.md). Drawn with the C4 model ([ADR 0024](../decisions/0024-diagrams-mermaid-and-c4.md)). For M3 it also follows [0071](../decisions/0071-the-call-runtime.md) to [0082](../decisions/0082-supervision-of-system-servers.md).*
 
 A node is one machine or virtual machine running ASPIS: the kernel at EL1 and the user-space servers above it. The kernel holds capabilities, memory and threads and does little else; drivers, storage, networking, cryptography, policy and the user interface all run in user space ([0002](../decisions/0002-capability-security-model.md), [0004](../decisions/0004-network-transparency-and-failure.md), [0009](../decisions/0009-text-as-graphics-console.md)). Every component reaches the kernel through the kernel interface library mapped into its process ([0014](../decisions/0014-versioned-object-apis.md), rule 6), so the views don't draw an edge from every component to the kernel.
 
@@ -461,7 +461,7 @@ stateDiagram-v2
 
 ## 5. The cores
 
-*2026-12-26. The sums are computed by the test `a_first_login_fits_on_four_cores` in `tools/boot-manifest/tests/tool.rs`, from the rows of the boot manifest. The shares marked below as guesses or proposals are Claude's, and nobody has decided them.*
+*2026-12-26, updated 2026-12-30. The sums are computed by the test `a_first_login_fits_on_four_cores` in `tools/boot-manifest/tests/tool.rs`, from the rows of the boot manifest. The shares marked below as guesses are Claude's, and nobody has decided them.*
 
 Each entry of the boot manifest names a core for each of its threads, and what it may use of it at most ([0073](../decisions/0073-the-root-server-and-the-boot-manifest.md), rule 2). The checks refuse a manifest that promises more than a core has. A share is a promise, not what a program uses on a quiet node. A core's number is taken modulo the cores that there are. So on a node with three cores, core 3's shares fall on core 0, and with two, core 2's fall there and core 3's on core 1.
 
@@ -470,17 +470,18 @@ This is what a first login on one node takes of four cores, with production's sh
 | Core | What it has | Sum |
 |---|---|---|
 | 0 | The root server 32%; the disk's driver 5%; the entropy service 4%; the device manager, the PCIe driver and the network card's driver 2% each; the drivers of the watchdog, the power key and the random numbers, and the time service, 1% each; the clock's driver 0.5%; two drivers of a keyboard and a pointer, 5% each | 61.5% |
-| 1 | The memory server 17%; `bootfb` 30% †; dm 10% \*; the provider 10% \*; two shells, 5% each \*; the node manager 5% \* | 82% |
-| 2 | The policy decision point 40%; the key service 12% †; the storage server 10%; the authorization service 10%; the name service 10% ‡ | 82% |
-| | With the network server, 16% | 98% |
+| 1 | The memory server 17%; `bootfb` 30% †; dm 10% \*; the provider 10% \*; two shells, 5% each ¶; the node manager 5% ‡; the name service 5% ‡ | 87% |
+| 2 | The policy decision point 40%; the key service 12% †; the storage server 10%; the authorization service 10% | 72% |
+| | With the network server, 16% | 88% |
 | 3 | Display SVG 49.5% §; the key service's search for keys 4%; the IP server 3.4%; `network-time` 2% | 59% |
 
 - **\* A guess.** The program has no row in this manifest yet.
 - **† More than today's row for production gives:** `bootfb` has 2% until something draws, and its row says that a login needs 30. The key service's row says 4% for production, when it gets there. The boot tests give it 12%, since a login needs signatures.
-- **‡ Proposed to the project owner, and not decided.** The name service has 1% in production. Its share is to be measured again before production stores names.
+- **‡ The project owner's decision of 2026-12-30:** 5% of core 1 each. No production table has the node manager yet. The name service, which checks nobody there, still has 1% of core 2.
+- **¶ One shell has a row,** in boot tests alone so far. The second one's share is a guess.
 - **§ Chosen by measuring** (`crates/display-svg/src/shares.rs`). Boot tests alone have this row so far. It comes to production with dm.
 
-**So a first login fits on four cores,** and core 2 has 2% left. A login doesn't need the network server, which carries calls to other nodes. Production has it all the same, on a node with two cores or more.
+**So a first login fits on four cores.** Core 1 has 13% left, and core 2 has 12%. A login doesn't need the network server, which carries calls to other nodes. Production has it all the same, on a node with two cores or more.
 
 **It doesn't fit on three.** There all of core 3 falls on core 0, which would have 120.5%, with the network server or without it. So Display SVG's row asks for four cores, and a node with fewer leaves it out and keeps the kernel's console.
 
@@ -491,4 +492,4 @@ This is what a first login on one node takes of four cores, with production's sh
 
 **A node with too few cores leaves entries out, says so in its log, and goes on** ([0073](../decisions/0073-the-root-server-and-the-boot-manifest.md), rule 2, `fewest_cores`). It doesn't stop. The boot test `chain-1-core` shows it: the policy decision point and its clients aren't started, and the realm is founded all the same. That boot test's table asks for three cores for the decision point, since it has less beside it than a login has.
 
-**Open: a critical entry can't ask for more than one core.** The manifest refuses one with both marks. The policy decision point is to be critical once binds need it ([0082](../decisions/0082-supervision-of-system-servers.md), rule 2), and it doesn't fit on one core beside the servers that it needs. One of the two rules has to change before a production image has it.
+**Open: a critical entry can't ask for more than one core.** The manifest refuses one with both marks. The policy decision point is to be critical once logins depend on it ([0082](../decisions/0082-supervision-of-system-servers.md), rule 2), and it doesn't fit on one core beside the servers that it needs. One of the two rules has to change before a production image has it.

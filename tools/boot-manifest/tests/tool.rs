@@ -2454,18 +2454,18 @@ mod first_login {
     use super::*;
     use aspis_display_svg::shares::ENDPOINT;
     use entries::display_svg::{DISPLAY_SVG, display_svg};
-    use entries::{authz, bootfb, devices, keys, names, pdp};
+    use entries::{authz, bootfb, devices, keys, names, node, pdp, shell};
 
-    /// In thousandths of a core, on this core: the window system, one shell of
-    /// two, the provider and the node manager. **They are guesses**, until each
-    /// has a row. Whoever adds one takes its constant away.
+    /// In thousandths of a core, on this core: the window system, the provider,
+    /// and a second shell beside the one that has a row. **They are guesses**,
+    /// until each has a row. Whoever adds one takes its constant away.
     const WINDOWS: (u16, u32) = (1, 100);
     const SHELL: (u16, u32) = (1, 50);
     const PROVIDER: (u16, u32) = (1, 100);
-    const NODE_MANAGER: (u16, u32) = (1, 50);
-    /// **A proposal,** in microseconds of a period: production's name service has
-    /// 1% of its core until a login is measured.
-    const NAMES: (u32, u32) = (10_000, 100_000);
+    /// The node manager's and the name service's, in microseconds of a period:
+    /// 5% of core 1 each (the project owner, 2026-12-30). Production's name
+    /// service, which checks nobody, has 1% of core 2 until then.
+    const FOR_PEOPLE: (u32, u32) = (5_000, 100_000);
     /// What the boot tests give the key service for its sessions, 12%.
     /// `keys::server` says 4% for production.
     const SIGNS_US: u32 = 6_000;
@@ -2482,18 +2482,16 @@ mod first_login {
             let thread = Thread::on(core).priority(100);
             Entry::server(name, "server").thread(thread.budget_us(share * 100, 100_000))
         };
-        let guesses = [
-            ("dm", WINDOWS),
-            ("shell-0", SHELL),
-            ("shell-1", SHELL),
-            ("provider", PROVIDER),
-            ("node-manager", NODE_MANAGER),
-        ];
+        let guesses = [("dm", WINDOWS), ("shell-1", SHELL), ("provider", PROVIDER)];
         let input = |name| devices::virtio_input(name, 0, DISPLAY_SVG, ENDPOINT);
+        let names = Thread::on(1).priority(names::NAMES_AT);
+        let names = names.budget_us(FOR_PEOPLE.0, FOR_PEOPLE.1);
         let rows = [
             bootfb::bootfb_with(DRAWS),
             display_svg(),
-            names::stored(NAMES.0, NAMES.1),
+            names::stored(FOR_PEOPLE.0, FOR_PEOPLE.1).thread(names),
+            node::node_manager(FOR_PEOPLE.0, FOR_PEOPLE.1),
+            shell::shell("dm", "pads"),
             keys::server_with(SIGNS_US),
             authz::server(),
             pdp::pdp(authz::AUTHZ, authz::ENDPOINT),
@@ -2524,9 +2522,9 @@ fn sums(entries: &[types::Entry<'_>], cores: usize) -> Vec<u64> {
     (0..cores).map(on).collect()
 }
 
-/// **A first login fits on four cores, and not on three.** Core 2 has nothing
-/// left with the network server. On three, core 0 would have too much, so
-/// Display SVG's row asks for four. The test prints the sums, which are told
+/// **A first login fits on four cores, and not on three.** Core 1 has the least
+/// left, or core 2 with the network server. On three, core 0 would have too much,
+/// so Display SVG's row asks for four. The test prints the sums, which are told
 /// and not held to, so that a row's share may change.
 #[test]
 fn a_first_login_fits_on_four_cores() {
