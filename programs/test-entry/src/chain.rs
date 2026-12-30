@@ -28,6 +28,10 @@ const CALL_MS: u64 = 110_000;
 const LOOK_MS: u64 = 250;
 const RESTART_MS: u64 = 400_000;
 
+/// Where people log in: Ann is suspended.
+#[cfg(feature = "login")]
+pub const SUSPEND: u32 = 10_000;
+
 /// The changes that `c-buys` asks for, by their numbers. A higher one than
 /// these is a new person, whom no session is about.
 pub const GIVE: u32 = 1;
@@ -50,14 +54,19 @@ pub struct Cast {
 
 impl Cast {
     pub fn of(realm: &ObjectId) -> Self {
-        Self {
+        let cast = Self {
             ann: person(realm, 1),
             bob: person(realm, 2),
             program: person(realm, 50),
             thing: object(realm, 110),
             near: object(realm, 111),
             far: object(realm, 112),
-        }
+        };
+        // Where people log in, Ann is the administrator, and the program the
+        // one that logs them in.
+        #[cfg(feature = "login")]
+        let cast = crate::login::cast(realm, cast);
+        cast
     }
 }
 

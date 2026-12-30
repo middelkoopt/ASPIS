@@ -19,6 +19,8 @@
 pub mod c_buys;
 #[cfg(feature = "chain")]
 pub mod c_shop;
+#[cfg(feature = "chain")]
+pub mod names;
 pub mod p_alive;
 pub mod p_asks;
 #[cfg(feature = "enforce")]
@@ -33,7 +35,7 @@ pub mod p_shop;
 pub mod p_sizes;
 pub mod restored;
 #[cfg(feature = "enforce")]
-mod shows;
+pub mod shows;
 
 use core::num::NonZeroU64;
 
@@ -60,7 +62,7 @@ use who::{ITEM, LOOK, READ, may_look};
 
 /// How long the clients wait for what the others have to do first: the longest
 /// is a new run of the decision point, with all that it reads.
-const WAIT_MS: u64 = 100_000;
+pub const WAIT_MS: u64 = 100_000;
 /// The longest that one call may take.
 const CALL_MS: u64 = 30_000;
 
@@ -168,7 +170,7 @@ impl By {
 }
 
 /// The node's count.
-fn now() -> u64 {
+pub fn now() -> u64 {
     match time::now() {
         Ok(n) => n,
         Err(e) => panic!("no clock: {e:?}"),

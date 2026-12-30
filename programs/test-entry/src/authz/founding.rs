@@ -87,18 +87,23 @@ impl<'p> Keys<'p> {
         panic!("the node has no identity");
     }
 
-    /// Makes the key that signs the tree, as soon as the service has found one.
+    /// Makes the key that signs the tree.
     pub fn make_tree(&mut self) -> Id {
+        self.make(Purpose::TREE)
+    }
+
+    /// Makes the key for this purpose, as soon as the service has found one.
+    pub fn make(&mut self, purpose: Purpose) -> Id {
         for _ in 0..LOOKS {
             let req = managing::create::Request {
-                purpose: Purpose::TREE,
+                purpose,
                 unknown_: u(),
             };
             match self.0.create(&opts(), req) {
                 Ok(made) => return made.key,
                 Err(e) => match e.app() {
                     Some(Refused::NotNow(_) | Refused::NoSpare(_)) => sleep_ms(LOOK_MS),
-                    _ => panic!("no key for the tree: {e:?}"),
+                    _ => panic!("no key for {purpose:?}: {e:?}"),
                 },
             }
         }
@@ -182,9 +187,9 @@ pub fn genesis(papers: &Papers, ids: &Ids, keys: &mut Keys<'_>, now: i64) -> Gen
     // needs the secret of this one.
     let emergency_key = [0xe5; 1_216];
     // Where nobody signs a token, any key will do.
-    #[cfg(not(feature = "chain"))]
+    #[cfg(any(not(feature = "chain"), feature = "login"))]
     let token_key = genesis_key.to_bytes();
-    #[cfg(feature = "chain")]
+    #[cfg(all(feature = "chain", not(feature = "login")))]
     let token_key = super::founder::token_key();
     let material = Material {
         domain: &papers.domain,
@@ -203,6 +208,23 @@ pub fn genesis(papers: &Papers, ids: &Ids, keys: &mut Keys<'_>, now: i64) -> Gen
         emergency_key: &emergency_key,
     };
     need("the genesis", genesis::build(&material))
+}
+
+/// The record of this principal in the first change.
+#[cfg(feature = "login")]
+pub fn record(genesis: &Genesis, id: &aspis_object_id::ObjectId) -> Vec<u8> {
+    let path = aspis_tree::Key::Principal(*id).path();
+    let mut records = &genesis.records[..];
+    for change in &genesis.changes {
+        let Some((record, rest)) = records.split_at_checked(change.length as usize) else {
+            break;
+        };
+        if change.path == path {
+            return record.to_vec();
+        }
+        records = rest;
+    }
+    panic!("the genesis has no record of {id}");
 }
 
 /// Sends it, and returns the epoch, which is signed by then. The session goes

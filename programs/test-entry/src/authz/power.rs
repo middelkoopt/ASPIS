@@ -34,7 +34,7 @@ const PAPER: usize = 16_384;
 
 pub fn run(p: &mut Process<'_, '_>) -> ! {
     p.ready();
-    let again::New { ids, today } = again::found(p);
+    let again::New { ids, today, .. } = again::found(p);
     let (mut registry, mut policy) = (client(p, "registry"), client(p, "policy"));
     let mut copy = Copy::new(p, ids.realm);
     let mut epoch = 1;

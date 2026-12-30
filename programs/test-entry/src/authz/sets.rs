@@ -27,6 +27,18 @@ use idl_rt::view::{Array, Bytes, Seq};
 use super::{Client, LOOK_MS, LOOKS, opts, papers::need, u, until};
 use crate::{randomness::again, sleep_ms};
 
+/// The realm's first key for tokens, of which this is the public half.
+#[cfg(feature = "login")]
+pub fn token_key(key: &[u8]) -> Change {
+    let slot = aspis_tree::key::TokenSlot::FIRST;
+    let record = encoded(&Entry::TokenKey(record::TokenKey {
+        slot: slot.get(),
+        key: Bytes::from(key),
+        unknown_: u(),
+    }));
+    Change::Put(Key::TokenKey(slot).path(), record)
+}
+
 /// One change of a set.
 pub enum Change {
     /// A record where there is none.

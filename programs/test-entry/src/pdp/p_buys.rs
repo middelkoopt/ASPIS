@@ -182,8 +182,7 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
 
     // Newer tokens, with a later end.
     let mut by_ann = buyer.who(Some(ANN), 5);
-    let until = until_ms(CALL_MS);
-    match (buyer.binder).renew(&wanted(THING, &READ), lasts.number, &mut by_ann, until) {
+    match buyer.renews(&wanted(THING, &READ), lasts.number, &mut by_ann) {
         Ok(renewed) => assert!(renewed.number == lasts.number && renewed.ends > lasts.ends),
         Err(e) => panic!("no renewal: {e:?}"),
     }

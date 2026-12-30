@@ -22,16 +22,18 @@ mod again;
 pub mod asked;
 #[cfg(feature = "chain")]
 pub mod founder;
-mod founding;
+pub mod founding;
 mod full;
-mod papers;
+pub mod papers;
 mod power;
 mod reads;
 pub mod realm;
-mod sets;
+pub mod sets;
 
 extern crate alloc;
 
+#[cfg(feature = "login")]
+pub use again::hex;
 use alloc::vec;
 
 use aspis_interfaces::aspis::authz::v1::{self as authz, methods, types::Phase};
@@ -70,7 +72,7 @@ fn opts() -> CallOptions {
 
 /// A session by one of the grants, whose requests may have `BUF` octets. While
 /// the service starts again there is none, and this asks until there is.
-fn bound<'p, const BUF: usize>(
+pub fn bound<'p, const BUF: usize>(
     p: &mut Process<'p, '_>,
     grant: &str,
     interface: &'static InterfaceMeta,

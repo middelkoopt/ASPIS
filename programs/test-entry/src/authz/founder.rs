@@ -17,6 +17,10 @@
 //!    date.** Without it the decision point takes no certificate, and nobody
 //!    takes a token.
 //!
+//! In the boot test `login` it does what a realm where people log in needs
+//! besides (`crate::login::founding`): the key for tokens is the key service's,
+//! and Ann is the administrator, whom the genesis has.
+//!
 //! Then it is ready, and serves. It holds no grant on the decision point or on
 //! its clients, so that it starts on a node that is too small for them.
 
@@ -40,8 +44,7 @@ use aspis_session::{Rt, Session};
 use aspis_test_tree::{
     MARKER,
     checked::{DISCOVER, below},
-    papers::DOMAIN,
-    tokens::{Signer, discoverable},
+    tokens::discoverable,
     who::{CASE_TYPE, READ},
 };
 use aspis_tree::{
@@ -78,6 +81,11 @@ use crate::{
     server::{self, Itself, Known},
     timed::Reader,
     until_ms,
+};
+#[cfg(feature = "login")]
+use crate::{
+    chain::SUSPEND,
+    login::founding::{self, token_key},
 };
 
 /// The schema of the manager's things, the IDL compiler's fixture.
@@ -141,7 +149,9 @@ fn right() -> (Change, [u8; 32]) {
 
 /// The key with which `c-buys` signs in the provider's place. The first tree
 /// has it.
+#[cfg(not(feature = "login"))]
 pub fn token_key() -> Vec<u8> {
+    use aspis_test_tree::{papers::DOMAIN, tokens::Signer};
     match Signer::committed(DOMAIN) {
         Some(signer) => signer.provider_key(),
         None => panic!("no keys"),
@@ -251,6 +261,9 @@ struct Desk<'d, 'p, 's> {
     epoch: u64,
     /// The last change's number.
     last: Option<u32>,
+    /// Ann's record, if this boot founded the realm.
+    #[cfg(feature = "login")]
+    administrator: Vec<u8>,
     /// A session with each server's run, until that has ended. The next change
     /// makes another.
     registry: Option<Client<'p, SET>>,
@@ -274,6 +287,12 @@ impl Desk<'_, '_, '_> {
                 } else {
                     submit(&mut policy, take(&cast), None)
                 }
+            }
+            #[cfg(feature = "login")]
+            SUSPEND => {
+                let mut provider = client::<SET>(self.p, "provider");
+                let changes = founding::suspend(&self.realm, &self.administrator);
+                submit(&mut provider, changes, None)
             }
             _ => {
                 let new = newcomer(&self.realm, number);
@@ -372,23 +391,44 @@ impl Service<CSlot> for Desk<'_, '_, '_> {
 
 // ---- The process ------------------------------------------------------------
 
-/// Founds the realm and adds what the test needs. Returns the realm.
+/// Whether nobody is to confirm the date here: the client does that.
+fn is_undated(p: &Process<'_, '_>) -> bool {
+    p.text("undated") == "1"
+}
+
+/// Founds the realm and adds what the test needs.
 #[inline(never)]
-fn founds(p: &mut Process<'_, '_>, registry: &mut Client<'_, SET>) -> ObjectId {
+fn founds(p: &mut Process<'_, '_>, registry: &mut Client<'_, SET>) -> again::New {
     let began = now_ms(p);
-    let realm = again::found(p).ids.realm;
+    let made = if is_undated(p) {
+        again::found_undated(p).0
+    } else {
+        again::found(p)
+    };
+    let realm = made.ids.realm;
     say!(p, "founded a realm in {} ms", now_ms(p) - began);
     let cast = Cast::of(&realm);
     let (template, _) = right();
-    let new = schema().into_iter().chain([template]).collect();
+    let new = schema().into_iter().chain([template]);
+    #[cfg(feature = "login")]
+    let new = new.chain(founding::policies(&realm));
+    let new = new.collect();
     let mut policy = client::<SET>(p, "policy");
     assert_eq!(submit(&mut policy, new, None), Ok(2));
     let mut provider = client::<SET>(p, "provider");
-    let people = [cast.ann, cast.bob].map(|id| sets::principal(&id, None));
-    assert_eq!(submit(&mut provider, people.into(), None), Ok(3));
+    let people = [cast.ann, cast.bob];
+    // The genesis has Ann there.
+    let is_new = |id: &ObjectId| *id != made.ids.administrator;
+    let people = people.into_iter().filter(is_new);
+    let new = people.map(|id| sets::principal(&id, None));
+    #[cfg(feature = "login")]
+    let new = new.chain([token_key(p)]);
+    assert_eq!(submit(&mut provider, new.collect(), None), Ok(3));
     assert_eq!(submit(registry, vec![program(&cast.program)], None), Ok(4));
     say!(p, "each writer added its part of the realm");
-    realm
+    #[cfg(feature = "login")]
+    founding::store_first_contents(p, &realm);
+    made
 }
 
 pub fn run(p: &mut Process<'_, '_>) -> ! {
@@ -402,16 +442,20 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     let again = match s.phase {
         Phase::NO_REALM => false,
         Phase::SERVING => true,
+        // The disk is in another machine. People hear that at the pad.
+        Phase::RESTORED if cfg!(feature = "login") => true,
         _ => panic!("another phase: {s:?}"),
     };
-    let realm = if again {
-        // The founding confirms the date itself.
+    let made = (!again).then(|| founds(p, &mut registry));
+    let realm = match &made {
+        Some(made) => made.ids.realm,
+        None => again::realm(&s),
+    };
+    // The founding confirms the date itself.
+    if again && !is_undated(p) {
         let (day, _) = today(&mut Reader::new(p));
         confirm(p, day);
-        again::realm(&s)
-    } else {
-        founds(p, &mut registry)
-    };
+    }
     let epoch = super::status(&mut registry).epoch;
     let what = if again { "was there" } else { "is new" };
     say!(p, "the realm {what}, and has epoch {epoch}");
@@ -426,6 +470,8 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
         again,
         epoch,
         last: None,
+        #[cfg(feature = "login")]
+        administrator: made.map(|made| made.administrator).unwrap_or_default(),
         registry: Some(registry),
         keys,
     };

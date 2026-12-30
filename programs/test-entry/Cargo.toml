@@ -54,6 +54,14 @@ authz = [
 # and a manager with its client, whom the policy decision point answers from that
 # realm's tree. Only the images of the boot test `chain` have it.
 chain = ["authz", "enforce"]
+# With `chain`, a program that logs people in at the realm's provider, and what
+# its realm needs besides (C38). Only the images of the boot test `login` have it.
+login = [
+    "chain",
+    "dep:aspis-provider",
+    "dep:aspis-token",
+    "aspis-crypto/composite",
+]
 
 [dependencies]
 # The environment's format, which says what an entry does.
@@ -94,6 +102,10 @@ aspis-authzen = { path = "../../crates/authzen" }
 aspis-enforce = { path = "../../crates/enforce", features = ["client"], optional = true }
 aspis-test-tree = { path = "../test-tree", features = ["prover"], optional = true }
 idl-fixtures = { workspace = true, optional = true }
+# The feature `login` (C38): the first contents of the provider's object, and
+# proofs with a key that the key service has.
+aspis-provider = { path = "../../crates/provider", optional = true }
+aspis-token = { path = "../../crates/token", optional = true }
 # Dates, and the time service's client (C34a).
 aspis-time.workspace = true
 # The generated bindings of its own interfaces use it.

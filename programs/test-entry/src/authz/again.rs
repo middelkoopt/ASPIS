@@ -67,10 +67,20 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
 pub struct New {
     pub ids: aspis_ceremony::ids::Ids,
     pub today: i64,
+    /// The first administrator's record.
+    #[cfg(feature = "login")]
+    pub administrator: Vec<u8>,
 }
 
 /// Founds it.
 pub fn found(p: &mut Process<'_, '_>) -> New {
+    let (new, day) = found_undated(p);
+    confirm(p, day);
+    new
+}
+
+/// The same, but nobody has confirmed the day, which it gives too.
+pub fn found_undated(p: &mut Process<'_, '_>) -> (New, aspis_time::Date) {
     let mut keys = Keys::new(p);
     let ids = founding::ids(keys.node());
     let mut dates = Reader::new(p);
@@ -79,8 +89,13 @@ pub fn found(p: &mut Process<'_, '_>) -> New {
     let papers = Papers::signed(&keys.public(Some(tree_key)), today, 1);
     let genesis = founding::genesis(&papers, &ids, &mut keys, today);
     assert_eq!(founding::found(p, &ids, &genesis), 1);
-    confirm(p, day);
-    New { ids, today }
+    let new = New {
+        ids,
+        today,
+        #[cfg(feature = "login")]
+        administrator: founding::record(&genesis, &ids.administrator),
+    };
+    (new, day)
 }
 
 fn first(p: &mut Process<'_, '_>, mut registry: Client<'_, SET>) -> ! {

@@ -69,6 +69,8 @@ mod lender;
 mod lent;
 mod liar;
 mod load;
+#[cfg(feature = "login")]
+mod login;
 mod names;
 mod narrow;
 mod never;
@@ -426,6 +428,8 @@ fn main(start: &mut Start<'_>) -> u64 {
         b"lender" => lender::run(p),
         b"liar" => liar::run(p),
         b"load" => load::run(p),
+        #[cfg(feature = "login")]
+        b"login/user" => login::user::run(p),
         b"names/a" => names::a::run(p),
         b"names/b" => names::b::run(p),
         b"names/before" => names::before::run(p),
