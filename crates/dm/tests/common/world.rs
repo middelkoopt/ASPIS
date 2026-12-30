@@ -405,6 +405,8 @@ impl World {
                 };
                 assert_eq!(self.stage.mode(), Mode::Open);
                 assert_eq!(target, to.unwrap().surface());
+                // Each key goes to the surface it comes from again.
+                assert!(!dm.is_leading());
             }
             _ if dm.person().is_open() => {
                 let pad = dm.entry().surface().unwrap();

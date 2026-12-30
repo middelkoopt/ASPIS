@@ -337,6 +337,78 @@ fn a_question_takes_no_key_before_it_is_on_the_screen() {
     }
 }
 
+/// F1 and Escape at once lead back to the pad, and the focus never moves. What
+/// is typed there later is the pad's, also if a click on dm's line comes first.
+#[test]
+fn a_short_way_to_dms_line_and_back_leaves_nothing_behind() {
+    const LINE: (i32, i32) = (100, 755);
+    let line = |w: &World| {
+        let line = w.dm.line().unwrap().pad().input().unwrap();
+        line.edit().text().to_owned()
+    };
+    let types_and_clicks = |w: &mut World| {
+        for letter in ["s", "e", "c"] {
+            w.down(A, 0, letter);
+            w.up(A);
+        }
+        w.stage.point(PointerAction::DOWN, LINE, 0);
+        w.stage.point(PointerAction::UP, LINE, 0);
+        // Display SVG knows what was hit before dm has a turn.
+        w.stage.work();
+        w.rest();
+    };
+    let mut w = new();
+    w.down(f(1), 0, "");
+    w.up(f(1));
+    w.down(ESCAPE, 0, "");
+    w.up(ESCAPE);
+    w.rest();
+    assert!(!w.dm.is_in_line());
+    w.check();
+    types_and_clicks(&mut w);
+    assert!(w.dm.is_in_line());
+    assert_eq!((&*line(&w), &*w.input()), ("", "sec"));
+    w.check();
+    // dm has turns before it hears that the focus has moved. What comes from the
+    // pad until then is still for the line.
+    let mut w = new();
+    let pad = w.dm.canvas(1).unwrap().surface().unwrap();
+    w.down(f(1), 0, "");
+    w.turn();
+    w.with(|dm, cx| dm.turn(cx));
+    let s = aspis_dm::typed::Key::new(A, aspis_dm::typed::Action::Down, 0, "s");
+    w.hear(stage::Heard::Key(pad, s.unwrap()));
+    w.up(f(1));
+    w.rest();
+    assert_eq!((&*line(&w), &*w.input()), ("s", ""));
+    // Who is on the way to the line already stays on it with a click there.
+    let mut w = new();
+    w.down(f(1), 0, "");
+    w.up(f(1));
+    types_and_clicks(&mut w);
+    assert_eq!((&*line(&w), &*w.input()), ("sec", ""));
+    // The same way without a turn of dm's before the click.
+    let mut w = new();
+    let pad = w.dm.canvas(1).unwrap().surface();
+    let root = w.dm.root().surface().unwrap();
+    let key = |usage, text: &str| {
+        let key = aspis_dm::typed::Key::new(usage, aspis_dm::typed::Action::Down, 0, text);
+        stage::Heard::Key(pad.unwrap(), key.unwrap())
+    };
+    let f1 = |down| stage::Heard::Reserved {
+        key: f(1),
+        modifiers: 0,
+        down,
+        from: pad,
+    };
+    let click = stage::Heard::Pointer(root, aspis_dm::dm::Press::Down, LINE);
+    for heard in [f1(true), f1(false), key(ESCAPE, ""), click, key(A, "s")] {
+        w.hear(heard);
+    }
+    assert!(w.dm.is_in_line());
+    assert_eq!((&*line(&w), &*w.input()), ("", "s"));
+}
+
 /// Whatever is held beside them.
 #[test]
 fn no_program_ever_gets_f12_or_a_function_key() {

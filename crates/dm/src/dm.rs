@@ -286,6 +286,13 @@ impl Dm {
         &self.copied
     }
 
+    /// What comes from one of dm's surfaces is still for somewhere else, since a
+    /// key has led there and the focus hasn't followed yet.
+    pub fn is_leading(&self) -> bool {
+        let is_there = |s: u64| self.root.is(s) || self.view_of(s).is_some();
+        self.left.is_some_and(is_there)
+    }
+
     pub fn is_in_line(&self) -> bool {
         self.in_line
     }
@@ -856,6 +863,11 @@ impl Dm {
         self.interrupt();
         let [line, ..] = root::bottom(self.screen);
         if line.has(x, y) {
+            if !self.in_line {
+                // A click has no order against keys: what comes from a pad until
+                // the focus has moved is the pad's.
+                self.left = None;
+            }
             self.go_to_line();
         } else if let Some(holds) = self.windows.at(x, y).map(|w| w.holds) {
             self.click(holds);
@@ -1523,6 +1535,11 @@ impl Dm {
     fn sync_focus<D: Display, S>(&mut self, cx: &mut Cx<'_, D, S>) {
         let target = self.target();
         let is_open = self.is_open();
+        if target == self.focused {
+            // One of the keys led away and another one back, before anybody else
+            // had the focus. So no word of a change comes that would end it.
+            self.left = self.left.filter(|s| Some(*s) != target);
+        }
         if target.is_some() && target != self.focused && self.focus_not_before <= cx.now {
             // Whoever types a passphrase is to see the pad and nothing else.
             let is_ready = is_open || self.is_drawn(cx.pads);
