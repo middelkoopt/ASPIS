@@ -276,7 +276,7 @@ sequenceDiagram
   - Otherwise it follows the X.509-SVID profile: one URI SAN, `spiffe://<realm-domain>/<object-id-text>`, signed with `id-MLDSA65-RSA3072-PSS-SHA512`, and a life of seven days at most ([0029](../decisions/0029-founding-node-self-signed-certificate.md), rule 2).
   - Only the founding node uses it. It doesn't chain to the realm's root, the one anchor every node trusts, so no other node or realm ever accepts it ([0029](../decisions/0029-founding-node-self-signed-certificate.md), rule 4; [0020](../decisions/0020-realm-certificate-authority.md), rule 10).
   - The key service holds the genesis key, builds the statement itself, and never offers that key for signing ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 10, proposed).
-- **Step 15.** Stored first, so that a loss of power can't leave a realm that nobody can log in to ([0099](../decisions/0099-the-token-profile-and-login.md), rule 17, proposed). No program takes the code yet.
+- **Step 15.** Stored first, so that a loss of power can't leave a realm that nobody can log in to ([0099](../decisions/0099-the-token-profile-and-login.md), rule 17, proposed). The provider takes such a code at a person's first login ([flow 7](#7-logging-in-at-dm)).
 - **Steps 16–17.** Every root of the authorization tree is numbered with a 64-bit epoch and signed with the tree-signing key ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 4; [0020](../decisions/0020-realm-certificate-authority.md), rule 1). The ceremony records the initial certificate in the tree's genesis state, so the first signed root commits to it. It is the only certificate in force that no CA issued ([0029](../decisions/0029-founding-node-self-signed-certificate.md), rule 3). [0094](../decisions/0094-the-realm-ceremony-on-one-node.md), rule 6 lists what else the first tree holds. The certificates, the requests and the CRL are stored beside the tree in the same commit.
 - **Step 18.** The realm is to publish its root certificate, each intermediate's CSR and every certificate issued for an intermediate, over HTTPS under the realm's entity identifier, and in its ASPIS-native federation metadata, which the federation key signs. It is to publish its certificate policy too ([0020](../decisions/0020-realm-certificate-authority.md), rules 8 and 9; [0017](../decisions/0017-openid-federation-membership.md), rule 8). Nothing is published yet. The files are on the root key's disk and beside the tree.
 - **Steps 19–22.** Both secrets are shown once. If the person can't type the recovery key back, both disks are deleted, and there is no realm. In the end the node's disk gets the image for every day, which has no ceremony in it.
@@ -308,7 +308,7 @@ sequenceDiagram
     participant NR as Node replica
     participant K as Kernel
     opt With an<br/>access token
-        C->>OP: access token for<br/>object X, interface I
+        C->>OP: access token,<br/>with these scopes
         OP-->>C: at+jwt, bound to<br/>the client's key
     end
     C->>M: bind(X, I, major, minimum minor),<br/>token and WPT-form proof
@@ -329,7 +329,7 @@ sequenceDiagram
 
 **Notes**
 
-- **Steps 1–2.** A client can get an access token from the provider, which is part of the realm registry ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 2). An access token is a JWS with `typ` `at+jwt`, signed with the composite ML-DSA-65 + RSA-3072 algorithm, bound to its holder's key by `cnf`, and valid for minutes (rule 3). Managers accept access tokens and WITs, never ID tokens ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 2). A workload binds with its workload identity: a WIT bound to a key the instance holds. Its process manager assigns that identity when it starts the instance ([0025](../decisions/0025-twelve-factor-app-contract.md), rules 5 and 11; [0022](../decisions/0022-spiffe-and-wimse-workload-identity.md), rules 4 and 7).
+- **Steps 1–2.** A client can get an access token from the provider ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 2; [flow 7](#7-logging-in-at-dm)). It names the realm as its audience, so one token serves many binds, and the proof says for which one it is shown. An access token is a JWS with `typ` `at+jwt`, signed with the composite ML-DSA-65 + RSA-3072 algorithm, bound to its holder's key by `cnf`, and valid for minutes (rule 3). Managers accept access tokens and WITs, never ID tokens ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 2). A workload binds with its workload identity: a WIT bound to a key the instance holds. Its process manager assigns that identity when it starts the instance ([0025](../decisions/0025-twelve-factor-app-contract.md), rules 5 and 11; [0022](../decisions/0022-spiffe-and-wimse-workload-identity.md), rules 4 and 7).
 - **Step 3.** A bind names an object, an interface ID, a major version and a minimum minor version ([0014](../decisions/0014-versioned-object-apis.md), rule 4). It is a call of `aspis.bind/1` on a badged bind capability, and asks for action groups, or all of them ([0072](../decisions/0072-the-bind-interface-and-bootstrap-binding.md), rules 1 and 3). It carries the token and a proof of possession ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 3) in the WPT form, whose `aud` names the object, interface and version being bound ([0022](../decisions/0022-spiffe-and-wimse-workload-identity.md), rule 4).
 - **Step 4.** A client asking for M.n can use an implementation of M.m whenever m ≥ n ([0014](../decisions/0014-versioned-object-apis.md), rule 3). The manager verifies the token's signature, `iss`, `aud`, times and `cnf`, and the proof ([the security tokens note](security-tokens.md#43-binding-to-an-object-interface)), once per bind. The kernel never sees or parses the token ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 1).
 - **Step 5.** Partitions fail closed. If the node's newest signed root is older than the bound, the manager refuses any new bind it can't confirm ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 7).
@@ -467,7 +467,73 @@ sequenceDiagram
 
 ## 7. Logging in at dm
 
-dm is the console, and login happens in a dm pad ([0011](../decisions/0011-dm-window-system.md), rule 5). A user either authenticates natively to the realm's provider or, if their identity comes from an external provider, uses the device authorization grant while the provider brokers to their home provider in a browser on another device ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 2; [0017](../decisions/0017-openid-federation-membership.md), rule 10).
+dm is the console, and login happens in a dm pad ([0011](../decisions/0011-dm-window-system.md), rule 5). There are two ways. A person of the realm gives a name and a passphrase to the realm's provider. A person whose identity comes from an external provider uses the device authorization grant, while the provider brokers to their home provider in a browser on another device ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 2; [0017](../decisions/0017-openid-federation-membership.md), rule 10).
+
+### With a name and a passphrase
+
+This is built, in test images, but for the pad: in the boot test a program stands in for dm (C38a; [0099](../decisions/0099-the-token-profile-and-login.md), rules 15 to 23, proposed). dm's pad comes with C46a.
+
+```mermaid
+---
+config:
+  sequence:
+    messageAlign: left
+    boxMargin: 16
+---
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant DM as dm
+    participant OP as Provider
+    participant KS as Key service
+    participant SS as Storage server
+    participant AZ as Authorization<br/>service
+    AZ-->>OP: the realm's tree,<br/>followed all the time
+    U->>DM: name and passphrase<br/>at the pad
+    DM->>OP: log_in, of aspis.login/1
+    OP->>KS: is the disk restored,<br/>or in another machine?
+    KS-->>OP: no
+    OP->>SS: count one more wrong try
+    SS-->>OP: it is on the disk
+    OP->>OP: hash what was typed,<br/>and compare
+    break It is wrong
+        OP-->>DM: wrong, and how long<br/>to wait
+    end
+    OP->>OP: active in the tree?
+    OP->>SS: take the try back
+    SS-->>OP: it is on the disk
+    OP-->>DM: a login, and the wrong<br/>tries before it
+    loop At half of a token's life
+        DM->>OP: renew, with scopes<br/>and dm's public key
+        OP->>KS: sign with the token key
+        KS-->>OP: signature
+        OP->>OP: still active?
+        OP-->>DM: access token,<br/>for 10 minutes
+    end
+    DM->>OP: renew_program
+    OP->>KS: sign with the token key
+    KS-->>OP: signature
+    OP-->>DM: WIT for dm, for 1 hour
+```
+
+**Notes**
+
+- **Step 1.** The provider keeps a copy of the authorization tree, whose signed root it checks. If nobody has confirmed for the realm's `staleness_s`, 600 seconds unless it chose otherwise, that the tree is the newest, nobody logs in.
+- **Step 3.** dm binds `aspis.login/1` on a grant of the boot manifest alone, since nobody has a token yet ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 1). The interface is local to the node, so a passphrase never leaves it.
+- **Steps 4–5.** On a restored disk, or one in another machine, the realm's keys are locked. The provider then checks nothing and counts nothing, and the pad says why ([0087](../decisions/0087-restores-copies-and-a-nodes-new-authority.md), rule 6, proposed).
+- **Steps 6–7.** A try counts before it is checked, so no crash hides one. After five wrong tries each further one doubles a wait, from 5 seconds up to 5 minutes. During a wait nothing is checked ([0099](../decisions/0099-the-token-profile-and-login.md), rule 18).
+- **Steps 8–9.** The hash is Argon2id's, with 64 MiB. It takes most of a login's 4 to 8 seconds in QEMU, at the provider's 10% of a core. A name that nobody has costs the same work and gets the same answer.
+- **Steps 10–12.** Whoever is suspended hears that only here, after the right passphrase. The second commit takes back the try that step 6 counted.
+- **Step 13.** The login is a session in the provider's memory, and lasts 24 hours at most. There is no ID token and no refresh token (rule 21).
+- **Steps 14–18.** An access token names the person, dm and dm's key. It is refused if its scopes don't cover `aspis.catalog/1/discover`, since it would be good for no bind (rule 10). The provider signs with no key that the tree doesn't have (rule 22).
+- **Steps 19–22.** The workload identity token (WIT) says which program dm is, and which key it has. The root server attests that by the grant that it gave dm, until the process manager does ([0022](../decisions/0022-spiffe-and-wimse-workload-identity.md), rule 7). [Flow 4](#4-binding-to-an-object-on-the-same-node) goes on from here: dm shows both tokens, with a proof by its key, which the key service has.
+- **A person's first login** has a code in place of a passphrase, and brings the passphrase that they chose (`first_passphrase`). The code is used up in the commit of step 11 (rule 17).
+- **On a node without a date** the login works, and there is no token. If the person is an administrator, the pad shows the hardware clock and asks. The provider hands their answer to the time service (`confirm_time`), and then there are tokens (rule 20).
+- **If the date goes back by more than two minutes,** the provider signs nothing until the key service has given it another token key and the tree has that one in the old one's place (rule 6).
+
+### Through an external provider
+
+Nothing of this is built yet.
 
 ```mermaid
 ---
@@ -486,43 +552,37 @@ sequenceDiagram
     participant XP as External identity<br/>provider
     participant RR as Realm registry
     U->>DM: log in at a dm pad
-    alt native login
-        U->>DM: password, passkey<br/>or smart card
-        DM->>OP: authenticate natively
-        Note over DM,OP: The protocol is not designed yet
-        OP-->>DM: ID token and<br/>refresh token
-    else brokered<br/>login
-        DM->>OP: start a device<br/>authorization grant
-        OP-->>DM: user code and<br/>verification URI
-        DM->>U: show the code<br/>and a QR code
-        U->>B: scan the QR code,<br/>or enter the code
-        B->>LP: choose a<br/>home provider
-        Note over B,LP: Web PKI chain<br/>for the browser
-        LP->>OP: the chosen provider
-        OP->>XP: authorization-code<br/>flow, via the browser
-        XP-->>OP: the user,<br/>authenticated
-        OP->>OP: trust chain, metadata,<br/>trust marks
-        OP->>RR: map iss and sub<br/>to a principal under<br/>the issuer's authority
-        Note right of RR: Recorded in the<br/>principal tree
-        RR-->>OP: principal
-        OP-->>DM: post-quantum<br/>ASPIS tokens
-    end
+    DM->>OP: start a device<br/>authorization grant
+    OP-->>DM: user code and<br/>verification URI
+    DM->>U: show the code<br/>and a QR code
+    U->>B: scan the QR code,<br/>or enter the code
+    B->>LP: choose a<br/>home provider
+    Note over B,LP: Web PKI chain<br/>for the browser
+    LP->>OP: the chosen provider
+    OP->>XP: authorization-code<br/>flow, via the browser
+    XP-->>OP: the user,<br/>authenticated
+    OP->>OP: trust chain, metadata,<br/>trust marks
+    OP->>RR: map iss and sub<br/>to a principal under<br/>the issuer's authority
+    Note right of RR: Recorded in the<br/>principal tree
+    RR-->>OP: principal
+    OP-->>DM: post-quantum<br/>ASPIS tokens
     DM->>OP: access tokens,<br/>as needed
 ```
 
 **Notes**
 
-- **Steps 2–4.** The user authenticates natively with a password, passkey or smart card, since ASPIS has no web browser ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 2). dm receives an ID token and a refresh token ([the security tokens note](security-tokens.md#41-user-login)). For a realm with one node [0099](../decisions/0099-the-token-profile-and-login.md), rules 15 to 23, proposes less: a name and a passphrase, over `aspis.login/1`. dm then holds a session with the provider and asks it for each access token. There is no ID token and no refresh token.
-- **Steps 5–7.** The device authorization grant (RFC 8628) runs against the realm's own provider. External providers therefore need only standard OIDC and federation registration, not device-grant or CIBA support ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 2; [0017](../decisions/0017-openid-federation-membership.md), rule 10).
-- **Steps 8–9.** The browser can't verify composite signatures, so the login page sends its Web PKI chain. ASPIS clients never accept a Web PKI certificate for a name in the realm's domain ([0020](../decisions/0020-realm-certificate-authority.md), rule 11; [the CA note](realm-certificate-authority.md#65-a-browser-reaches-the-login-page)).
-- **Steps 10–12.** The provider brokers with the standard authorization-code flow ([0017](../decisions/0017-openid-federation-membership.md), rule 10). If it has never registered at that external provider, it registers automatically ([the OpenID Federation note](openid-federation.md#41-an-external-user-logs-in-to-dm)).
-- **Step 13.** An external identity is accepted only if its issuer resolves through a valid trust chain to a trust anchor the realm accepts, its Resolved Metadata satisfies the realm's policy, and every trust mark the realm requires is present and active ([0017](../decisions/0017-openid-federation-membership.md), rule 4).
-- **Steps 14–15.** The registry maps `iss` and `sub` to a principal, minted under an authority dedicated to that issuer, and the principal is recorded in the principal tree. Distrusting the issuer is then one branch revocation ([0017](../decisions/0017-openid-federation-membership.md), rules 4 and 5; [the OpenID Federation note](openid-federation.md#5-where-federation-meets-the-aspis-model)).
-- **Step 16.** The realm issues post-quantum-signed ASPIS tokens for use inside the realm ([0017](../decisions/0017-openid-federation-membership.md), rule 4). Tokens from external providers use classical algorithms, and are accepted only at the edge ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 6).
-- **Step 17.** dm and the programs it starts get access tokens for specific objects and interfaces as they need them ([the security tokens note](security-tokens.md#41-user-login)). Access tokens are composite-signed, bound to their holder's key and live for minutes ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 3). A session ends when its token expires, and renewing it needs a fresh token (rule 1).
-- **Open.**
-  - How passkeys and smart cards are checked in a native login. The protocol for a name and a passphrase is proposed in [0099](../decisions/0099-the-token-profile-and-login.md). The realm's CA issues no certificates for people ([0020](../decisions/0020-realm-certificate-authority.md), rule 4).
-  - What dm and the programs it starts present when they bind. Every proof of possession at bind takes the WPT form ([0022](../decisions/0022-spiffe-and-wimse-workload-identity.md), rule 4), and a WPT is bound to a WIT ([the workload identity note](workload-identity.md#2-the-specifications)), so these programs need workload identities too. Whether and how a bind made on the user's behalf carries the user's access token is open.
+- **Steps 2–4.** The device authorization grant (RFC 8628) runs against the realm's own provider, since ASPIS has no web browser. External providers therefore need only standard OIDC and federation registration, not device-grant or CIBA support ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 2; [0017](../decisions/0017-openid-federation-membership.md), rule 10).
+- **Steps 5–6.** The browser can't verify composite signatures, so the login page sends its Web PKI chain. ASPIS clients never accept a Web PKI certificate for a name in the realm's domain ([0020](../decisions/0020-realm-certificate-authority.md), rule 11; [the CA note](realm-certificate-authority.md#65-a-browser-reaches-the-login-page)).
+- **Steps 7–9.** The provider brokers with the standard authorization-code flow ([0017](../decisions/0017-openid-federation-membership.md), rule 10). If it has never registered at that external provider, it registers automatically ([the OpenID Federation note](openid-federation.md#41-an-external-user-logs-in-to-dm)).
+- **Step 10.** An external identity is accepted only if its issuer resolves through a valid trust chain to a trust anchor the realm accepts, its Resolved Metadata satisfies the realm's policy, and every trust mark the realm requires is present and active ([0017](../decisions/0017-openid-federation-membership.md), rule 4).
+- **Steps 11–12.** The registry maps `iss` and `sub` to a principal, minted under an authority dedicated to that issuer, and the principal is recorded in the principal tree. Distrusting the issuer is then one branch revocation ([0017](../decisions/0017-openid-federation-membership.md), rules 4 and 5; [the OpenID Federation note](openid-federation.md#5-where-federation-meets-the-aspis-model)).
+- **Step 13.** The realm issues post-quantum-signed ASPIS tokens for use inside the realm ([0017](../decisions/0017-openid-federation-membership.md), rule 4). Tokens from external providers use classical algorithms, and are accepted only at the edge ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 6).
+- **Step 14.** Access tokens are composite-signed, bound to their holder's key and live for minutes ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 3). A session with a manager ends when its token expires, and renewing it needs a fresh token (rule 1).
+
+**Open, for both ways**
+
+- How passkeys and smart cards are checked in a native login ([design backlog, D105](design-backlog.md#m6-a-console-you-can-log-in-to)). The realm's CA issues no certificates for people ([0020](../decisions/0020-realm-certificate-authority.md), rule 4).
+- What the programs that dm starts present when they bind. A bind on a person's behalf carries the person's access token beside the program's own WIT and proof ([0099](../decisions/0099-the-token-profile-and-login.md), rules 6 and 8, proposed). So each such program needs a workload identity and a key of its own, which come with the process manager (C49a).
 
 ## 8. Revoking a branch
 
