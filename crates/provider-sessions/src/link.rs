@@ -153,7 +153,6 @@ impl<'a, K: Kernel, C, const BUF: usize> Link<'a, K, C, BUF> {
             why: Why::Refused,
             over: true,
         };
-        crate::clean_stack();
         // Apart from the request that the thread serves: its deadline would
         // bound this call too.
         let _apart = self.caller.kernel.serve(None);

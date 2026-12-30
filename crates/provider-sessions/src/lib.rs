@@ -30,11 +30,7 @@
 //! **Secrets.** The token key's signatures are cleared from the session and the
 //! thread's message buffer once they are copied. Rows with hashes go through no
 //! message. The stack is the program's to clear: it passes a function that
-//! does. **But a session that is made in the middle of a turn lasts longer than
-//! the turn.** Its octets that nothing is written to are copied from the stack
-//! with the rest, and in them what lay there before: once a piece of a
-//! passphrase that the call runtime had hashed. So the stack below is cleared
-//! before each method, and before each session (`clean_stack`).
+//! does.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -51,16 +47,6 @@ mod stored;
 mod time;
 mod tree;
 pub mod wire;
-
-/// More than making a session takes of the stack, with a request's 17 KiB in it
-/// a few times.
-const BELOW: usize = 128 << 10;
-
-/// Clears the stack below the caller, so that nothing that is made there next
-/// has a piece of something older in it (module docs).
-fn clean_stack() {
-    aspis_crypto::stack::wiped::<BELOW, _>(|| ());
-}
 
 pub use gate::{Gate, Open};
 pub use keys::{Keys, ROOM as KEYS_ROOM, ROOM_PAGES as KEYS_ROOM_PAGES, Status};

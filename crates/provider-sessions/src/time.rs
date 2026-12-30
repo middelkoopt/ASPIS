@@ -41,8 +41,6 @@ impl<K: Kernel> source::Clock for Dates<'_, K> {
     fn date(&mut self) -> Option<i64> {
         let _apart = self.caller.kernel.serve(None);
         let by = now(&self.caller).after(DATE);
-        // It may have to make its session.
-        crate::clean_stack();
         let said = self.service.now(count(&self.caller, by)).ok()?;
         Some(said.time.seconds())
     }
