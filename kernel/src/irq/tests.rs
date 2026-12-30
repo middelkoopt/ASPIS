@@ -544,6 +544,12 @@ crate::kernel_test!(a_stale_timer_entry_is_counted_apart, {
     // The timer's PPI taken while the timer doesn't assert it, as when a
     // level line drops late on hardware: it is counted apart, the timer
     // isn't touched, and the interrupt is ended.
+    if super::is_a_hypervisors() {
+        // Apple's GIC shows the timer's PPI as pending after software set it,
+        // and gives it to the core only while the timer asserts its line.
+        crate::uart::write("  (a hypervisor's GIC: skipped)\n");
+        return;
+    }
     let irq = irq();
     let t = timer::intid().unwrap();
     assert_eq!(timer::compare_value(), timer::CVAL_DISARMED);

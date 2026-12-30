@@ -452,6 +452,15 @@ fn system_registers(kind: GicKind) -> Result<Found, Missing> {
     })
 }
 
+/// In test builds: whether the interrupt controller is a hypervisor's, which
+/// the CPU's ID register doesn't name. A test that needs something which only
+/// real hardware or the emulator does skips itself there, and says so.
+#[cfg(aspis_test_build)]
+pub fn is_a_hypervisors() -> bool {
+    let layout = crate::mm::gic_layout();
+    layout.is_some_and(|l| system_registers(l.kind) == Ok(Found::ByAnswer))
+}
+
 /// Finds and sets up the interrupt controller (kernel specification, "The
 /// kernel's interrupt controller"): checks its version, sets up the
 /// distributor, then the boot core's redistributor and CPU interface. Any
