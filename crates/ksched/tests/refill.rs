@@ -490,3 +490,67 @@ fn without_the_merge_a_long_trap_is_turned_away_again() {
     }
     assert!(again > 0, "every call went ahead without the merge");
 }
+
+/// How long a thread waits for its budget if it works `each` counts at a time,
+/// in `parts` that lie about evenly in `every` counts: the sum over some 2,000
+/// rounds, and the longest wait. It takes `parts * each` of the budget in each
+/// round, which is less than it has.
+fn waits_for_its_budget(
+    (budget, period): (u64, u64),
+    max: u32,
+    every: u64,
+    (parts, each): (u64, u64),
+) -> (u64, u64) {
+    let mut rng = Lcg(1);
+    let mut st = State::default();
+    let mut ring = [Refill::default(); 4];
+    let mut r = Refills::new(&mut st, &mut ring);
+    r.configure(budget, period, max, 5, 0).unwrap();
+    let (mut now, mut sum, mut longest) = (0, 0, 0);
+    for _ in 0..2_000 * parts {
+        let woken = now;
+        r.unblock(now);
+        let mut left = each;
+        while left > 0 {
+            if !r.sufficient(now) {
+                now = r.next_release(now).unwrap_or(now + 1).max(now + 1);
+                continue;
+            }
+            let run = left.min(r.head().amount);
+            r.charge(now, run, now + run);
+            now += run;
+            left -= run;
+        }
+        let waited = now - woken - each;
+        sum += waited;
+        longest = longest.max(waited);
+        let gap = every / parts;
+        now = now.max(woken + gap / 2 + rng.below(gap));
+    }
+    (sum, longest)
+}
+
+/// A thread that works little and often is stopped for most of a period with two
+/// refills, though it needs less than its share: what it used is merged into the
+/// refill that comes back last. With four it hardly waits. The shares are those
+/// of the display server's two threads and of the framebuffer's driver, in
+/// microseconds, with a frame's work in 8.3 ms (`EXTRA_REFILLS` in
+/// `crates/driver/src/worker.rs`).
+#[test]
+fn often_and_little_waits_with_two_refills() {
+    for (share, parts, name) in [
+        ((2_800, 20_000), (6, 53), "keys"),
+        ((7_000, 20_000), (4, 440), "drawing"),
+        ((1_000, 10_000), (2, 42), "the driver"),
+    ] {
+        let rounds = 2_000 * 8_300;
+        let (two, long) = waits_for_its_budget(share, 2, 8_300, parts);
+        let (four, short) = waits_for_its_budget(share, 4, 8_300, parts);
+        println!("{name}: {two} and at most {long} with two, {four} and {short} with four");
+        // It stands for a part of all time, and once for half a period.
+        assert!(two * 25 > rounds, "{name}: {two} of {rounds}");
+        assert!(long * 2 > share.1, "{name}: {long}");
+        assert!(four * 100 < rounds, "{name}: {four} of {rounds}");
+        assert!(short * 4 < share.1, "{name}: {short}");
+    }
+}

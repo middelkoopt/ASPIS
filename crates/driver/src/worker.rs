@@ -289,12 +289,23 @@ pub fn said(answer: Result<(), CallError<'_, Error<'_>>>) -> Said {
     }
 }
 
+/// How many refills a context has beyond the two that each has: as many as fit
+/// in one of the usual size ([`DEFAULT_SC_BITS`](aspis_rt::thread::DEFAULT_SC_BITS)).
+///
+/// A thread that works a little and often splits its budget into many parts, each
+/// of which comes back one period after it was used. With two refills most of
+/// them are merged into the last one, which comes back the latest. So the thread
+/// waits for up to a whole period, though it has used little (`crates/ksched`'s
+/// `often_and_little_waits_with_two_refills`). More refills take nothing from
+/// anybody: in each period the thread still gets its budget at most.
+pub const EXTRA_REFILLS: u64 = 2;
+
 fn share_of(core: u16, b: Budget) -> Configure {
     Configure {
         core,
         budget: b.budget_us,
         period: b.period_us,
-        extra_refills: 0,
+        extra_refills: EXTRA_REFILLS,
         badge: 0,
     }
 }

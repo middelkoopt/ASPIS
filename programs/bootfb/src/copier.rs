@@ -9,7 +9,7 @@
 //! part: the kernel holds each to its own budget. The main thread's is for
 //! the calls, the copier's for the pixels.
 
-use aspis_driver::worker::{Said, core_of};
+use aspis_driver::worker::{EXTRA_REFILLS, Said, core_of};
 use aspis_driver::{Process, limit};
 use aspis_interfaces::aspis::manager::v1::errors::Error;
 use aspis_rt::row_copier::RowCopier;
@@ -55,7 +55,7 @@ pub fn start(p: &mut Process<'_, '_>) -> RowCopier {
             core,
             budget,
             period,
-            extra_refills: 0,
+            extra_refills: EXTRA_REFILLS,
             badge: 0,
         };
         match p.manager().configure(&context, share, limit()) {

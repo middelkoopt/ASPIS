@@ -6,7 +6,7 @@
 //! threads' shares.
 
 use aspis_call::limits::Timing;
-use aspis_driver::worker::{Budget, Said, core_of};
+use aspis_driver::worker::{Budget, EXTRA_REFILLS, Said, core_of};
 use aspis_driver::{Calls, Process, limit};
 use aspis_interfaces::aspis::manager::v1::errors::Error;
 use aspis_rt::exit::exit;
@@ -96,7 +96,7 @@ fn share(p: &Process<'_, '_>, context: CSlot) {
             core,
             budget: budget_us,
             period: period_us,
-            extra_refills: 0,
+            extra_refills: EXTRA_REFILLS,
             badge: 0,
         };
         match p.manager().configure(&context, share, limit()) {
