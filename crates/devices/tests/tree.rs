@@ -574,6 +574,29 @@ fn the_raspberry_pis_usb_port() {
     assert_eq!(off.skipped(), [(Kind::Usb, Why::Interrupt)]);
 }
 
+#[test]
+fn the_raspberry_pis_watchdog() {
+    let watchdog = |reg: &'static [u32]| {
+        let t = tree(|b| {
+            b.node("watchdog", |b| {
+                b.prop("compatible", b"brcm,bcm2711-pm\0brcm,bcm2835-pm-wdt\0");
+                b.cells("reg", reg);
+            });
+        });
+        tree::read(&t).unwrap()
+    };
+    let t = watchdog(&[0, 0xfe10_0000, 0, 0x114]);
+    assert_eq!(t.skipped(), []);
+    let asks: Vec<Ask> = t.asks().collect();
+    assert_eq!((asks.len(), asks[0].entry), (1, "watchdog"));
+    // One frame, by which the driver knows it from the generic one.
+    let memory = asks[0].resources.memory.as_slice();
+    assert_eq!(memory, [region(0xfe10_0000, 12)]);
+    assert_eq!(asks[0].resources.interrupts.as_slice().len(), 0);
+    let off = watchdog(&[0, 0xfe10_0000, 0, 0x1001]);
+    assert_eq!(off.skipped(), [(Kind::Watchdog, Why::Registers)]);
+}
+
 /// A disabled node, a node below the first level, and `/chosen` count for
 /// nothing.
 #[test]

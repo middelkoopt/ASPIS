@@ -4,7 +4,7 @@
 //! The devices in the flattened device tree (ADR 0075, rule 1; Devicetree
 //! Specification 0.4).
 //!
-//! It knows seven devices, by their `compatible` strings, and ignores all
+//! It knows eight devices, by their `compatible` strings, and ignores all
 //! others:
 //!
 //! | `compatible` | Device | Entry |
@@ -12,6 +12,7 @@
 //! | `pci-host-ecam-generic` | A PCIe host bridge | `pcie` |
 //! | `gpio-keys`, with a key of code 116 on an `arm,pl061` | The power key | `power-key` |
 //! | `arm,sbsa-gwdt` | The watchdog | `watchdog` |
+//! | `brcm,bcm2835-pm-wdt` | The Raspberry Pi 4's watchdog, with its power management | `watchdog` |
 //! | `arm,pl031` | The real-time clock | `pl031` |
 //! | `brcm,bcm2711-rng200` | The Raspberry Pi 4's random number generator | `rng200` |
 //! | `brcm,bcm2711-emmc2` | The Raspberry Pi 4's SD card | `emmc2` |
@@ -21,8 +22,9 @@
 //! interrupt that nobody waits for would only be one more thing to be wrong.
 //!
 //! **The generator's driver gets the page that its registers are in,** and so
-//! does the card's. They are 40 octets and 256, and the kernel gives out whole
-//! pages. The Raspberry Pi 4's tree has nothing else in either.
+//! do the card's and the Raspberry Pi 4's watchdog's. They are 40 octets, 256 and
+//! 276, and the kernel gives out whole pages. That board's tree has nothing else
+//! in any of them.
 //!
 //! **Only children of the root are looked at.** Their addresses are the
 //! processor's, while a deeper node's go through its parents' `ranges`,
@@ -273,6 +275,13 @@ pub fn read(octets: &[u8]) -> Result<Tree, TreeError> {
         } else if is("arm,sbsa-gwdt") {
             // Its two frames, control and then refresh.
             plain(root, node, 2)
+                .map(|resources| Device {
+                    kind: Kind::Watchdog,
+                    resources,
+                })
+                .map_err(|why| (Kind::Watchdog, why))
+        } else if is("brcm,bcm2835-pm-wdt") {
+            page(node)
                 .map(|resources| Device {
                     kind: Kind::Watchdog,
                     resources,

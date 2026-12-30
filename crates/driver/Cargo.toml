@@ -79,6 +79,10 @@ name = "gwdt"
 path = "tests/gwdt.rs"
 
 [[test]]
+name = "pm_wdt"
+path = "tests/pm_wdt.rs"
+
+[[test]]
 name = "pl061"
 path = "tests/pl061.rs"
 

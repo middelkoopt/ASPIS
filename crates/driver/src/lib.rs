@@ -31,10 +31,10 @@
 //! - [`storage`]: the storage server's share, since its program is set up as
 //!   a driver is;
 //! - [`source`]: the loop of a driver that is a source of the entropy service;
-//! - [`gwdt`], [`pl061`] and [`rng200`]: the register logic of the watchdog, of
-//!   the general-purpose I/O (GPIO) controller that the power key is on, and of
-//!   the Raspberry Pi 4's random number generator, tested on the host against
-//!   models;
+//! - [`gwdt`], [`pm_wdt`], [`pl061`] and [`rng200`]: the register logic of the
+//!   watchdog, of the Raspberry Pi 4's, of the general-purpose I/O (GPIO)
+//!   controller that the power key is on, and of the Raspberry Pi 4's random
+//!   number generator, tested on the host against models;
 //! - [`usb_serial`]: the Raspberry Pi 4's USB-C port as a serial port of the
 //!   computer at the other end, tested on the host against a model of both;
 //! - [`typing`]: the screen of such a console, with the line that is typed there.
@@ -59,6 +59,7 @@ pub mod lent;
 pub mod net;
 pub mod pci;
 pub mod pl061;
+pub mod pm_wdt;
 pub mod process;
 pub mod reporter;
 pub mod rng;
