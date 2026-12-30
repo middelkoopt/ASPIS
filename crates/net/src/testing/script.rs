@@ -36,6 +36,8 @@ use super::{
 };
 #[cfg(feature = "time-flows")]
 use super::{tcp, watch::TIME};
+#[cfg(feature = "time-flows")]
+use crate::stack::AddressState;
 use crate::{
     Mac, Prefix,
     dhcp::{Ignored, SERVERS},
@@ -426,7 +428,10 @@ impl Run {
                 // A header that lies.
                 let length = nth(&[20, 21, 100, 1232, 1452, 1453], what);
                 let (_, sent) = self.w.send_time(session, &d, &[0x5a; 1500][..length], now);
-                let own = remote == self.own(what);
+                // One that failed is another node's, whom the stack may know
+                // no better than anybody else behind the router.
+                let is = |(ip, state)| ip == remote && state != AddressState::Failed;
+                let own = self.w.stack.addresses().any(is);
                 let named = self.w.stack.dns_servers().any(|ip| ip == remote);
                 match sent {
                     Sent::Out | Sent::Parked => {
