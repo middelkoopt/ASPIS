@@ -420,9 +420,74 @@ impl Script {
     }
 }
 
+/// How much of the root server's share of the log is used up, worked out from
+/// its lines on the UART as the kernel does it (`klog::limit`): 8 KiB at once,
+/// then 1 KiB a second.
+///
+/// On the hypervisor a node does what a script asks for so soon that the next
+/// step would come while there is no room for the lines about it. The kernel
+/// drops them then, and what a row looks for is missing. So a script's next
+/// line waits until most of the room is back. An emulated node is slower than
+/// that by itself.
+#[derive(Debug, Default)]
+pub struct Room {
+    /// How much of the text was read.
+    from: usize,
+    /// When all the room is back, from the run's start.
+    full_at: Duration,
+}
+
+impl Room {
+    /// The root server's own lines.
+    const TAG: &str = "user:1";
+    /// What it must be able to write: starting the bus and all its drivers
+    /// again takes most of the whole.
+    const NEEDS: u64 = klog::limit::BURST - 512;
+
+    /// Whether there is room at the time `at`, after the UART showed `seen`.
+    pub fn is_there(&mut self, seen: &str, at: Duration) -> bool {
+        let new = seen.get(self.from..).unwrap_or_default();
+        let whole = new.rfind('\n').map_or(0, |end| end + 1);
+        for line in new[..whole].lines() {
+            let text = line
+                .strip_prefix(Self::TAG)
+                .and_then(|l| l.strip_prefix(": "));
+            if let Some(text) = text {
+                let octets = klog::record_octets(Self::TAG.len(), text.trim_end().len());
+                let took = Duration::from_secs(octets) / klog::limit::RATE as u32;
+                self.full_at = self.full_at.max(at) + took;
+            }
+        }
+        self.from += whole;
+        let may_lack = (klog::limit::BURST - Self::NEEDS) as u32;
+        self.full_at <= at + Duration::from_secs(may_lack.into()) / klog::limit::RATE as u32
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Room is used up by the root server's own whole lines alone, and comes
+    /// back at the kernel's rate.
+    #[test]
+    fn room_in_the_log_comes_back() {
+        let s = Duration::from_secs;
+        let mut room = Room::default();
+        assert!(room.is_there("user:1: half a line", s(0)));
+        // 104 octets and their head and tag take 144.
+        let line = |who: &str| format!("{who}: {}\r\n", "x".repeat(104));
+        let mut seen = line("user:10").repeat(500) + &line("kernel").repeat(500);
+        assert!(room.is_there(&seen, s(1)));
+        seen += &line("user:1").repeat(57);
+        // 57 of these are 8,208 octets: 16 more than the whole.
+        assert!(!room.is_there(&seen, s(2)));
+        assert!(!room.is_there(&seen, s(9)));
+        assert!(room.is_there(&seen, s(10)));
+        seen += &line("user:1").repeat(4);
+        assert!(!room.is_there(&seen, s(20)));
+        assert!(room.is_there(&seen, s(21)));
+    }
 
     impl Script {
         /// [`Script::due`] when every line has its end.

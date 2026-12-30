@@ -4,7 +4,7 @@
 //! Running ASPIS on QEMU `virt` with EDK2 (ADR 0007, rule 1; ADR 0036).
 
 use crate::accel::{self, Accel};
-use crate::lines::{self, ANSWERED, Phrase, Script, Send};
+use crate::lines::{self, ANSWERED, Phrase, Room, Script, Send};
 use crate::link_peer::outside::{Outside, Servers};
 use crate::link_peer::{self, Check, Peer};
 use crate::{Flavor, build_dir, esp, fail, gdb, image, ppm::Ppm, source_date_epoch, way_out};
@@ -1360,6 +1360,7 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
     let deadline = o.timeout.map(|t| started + Duration::from_secs(t));
     let mut seen = String::new();
     let mut script = o.script.clone();
+    let mut room = Room::default();
     let mut from: Option<Instant> = None;
     let mut pictured = false;
     let mut by_itself = false;
@@ -1395,7 +1396,11 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
                 refused = refused.or(done.err().map(|e| format!("the lines' file: {e}")));
             }
         }
-        while let Some(send) = script.due(&seen, &q.rest, started.elapsed()) {
+        // On the hypervisor a node is faster than its log.
+        while !o.hvf || room.is_there(&seen, started.elapsed()) {
+            let Some(send) = script.due(&seen, &q.rest, started.elapsed()) else {
+                break;
+            };
             if let Some(typed) = typed.take() {
                 let s = typed.elapsed().as_secs_f32();
                 eprintln!("xtask: {s:.1} s after the passphrase");
@@ -1708,7 +1713,7 @@ fn take(qmp: &Path, p: &Picture) -> Result<(), String> {
 }
 
 /// Saves the screen through QMP, as `format`: QEMU's `png` or `ppm`.
-fn screendump(sock: &Path, out: &Path, format: &str) -> Result<(), String> {
+pub fn screendump(sock: &Path, out: &Path, format: &str) -> Result<(), String> {
     if let Some(dir) = out.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }

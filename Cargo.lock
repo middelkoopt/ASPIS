@@ -3418,6 +3418,7 @@ dependencies = [
  "initfs",
  "kabi",
  "kipc",
+ "klog",
  "nix",
  "object",
  "rustc-demangle",

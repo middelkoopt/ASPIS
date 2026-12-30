@@ -25,6 +25,8 @@ kabi.workspace = true
 # The library's build reads its entry table (C17a).
 aspis-kil-format.workspace = true
 kipc.workspace = true
+# How much a server may write to the log at a time (`lines::Room`).
+klog.workspace = true
 # Every built user program must pass the ELF load policy (C17b).
 aspis-elf.workspace = true
 # The plan `cargo xtask fuzz kernel` gives the kernel-call fuzzer (C71).
