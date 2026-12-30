@@ -191,7 +191,9 @@ fn grub(esp: &Esp<'_>, images: &Path, grub: &Path, boot: &Boot) {
     esp.blank();
     esp.mkdirs(&["/EFI", "/EFI/BOOT", "/aspis", "/aspis/a", "/aspis/b"]);
     esp.copy(grub, "/EFI/BOOT/BOOTAA64.EFI");
-    let cfg = images.join("grub.cfg");
+    // Beside the ESP, not beside the images, which other boots may use now with
+    // arguments of their own.
+    let cfg = esp.img.with_extension("grub.cfg");
     fs::write(&cfg, menu(boot)).unwrap();
     esp.copy(&cfg, MENU);
     esp.copy(&images.join("aspis.efi"), "/aspis/a/aspis.efi");
