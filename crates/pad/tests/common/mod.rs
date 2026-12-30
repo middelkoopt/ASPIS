@@ -197,32 +197,63 @@ pub fn ceil(text: &str, at: usize) -> usize {
     *all.iter().find(|b| **b >= at).unwrap_or(&text.len())
 }
 
+/// What a character is to a layout.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wide {
+    /// The end of a line, or of the text.
+    End,
+    Tab,
+    /// A character with so many columns, 1 or 2.
+    Columns(usize),
+}
+
+/// Each place in a text, with what stands there. The last one is the text's
+/// end. It is the same in every window.
+pub fn places(text: &str) -> Vec<(usize, Wide)> {
+    let all = boundaries(text);
+    let ends = all.iter().skip(1).map(|end| &text[..*end]);
+    let there = all.iter().zip(ends).map(|(at, to_end)| {
+        let wide = match &to_end[*at..] {
+            "\n" => Wide::End,
+            "\t" => Wide::Tab,
+            c => Wide::Columns(c.width().clamp(1, 2)),
+        };
+        (*at, wide)
+    });
+    there.chain([(text.len(), Wide::End)]).collect()
+}
+
 /// Each place in a text with the row and the column of its cell.
 pub fn cells(text: &str, columns: usize, indent: usize, wraps: bool) -> Vec<(usize, usize, usize)> {
+    lay(&places(text), columns, indent, wraps)
+}
+
+/// The same for places that are known.
+pub fn lay(
+    places: &[(usize, Wide)],
+    columns: usize,
+    indent: usize,
+    wraps: bool,
+) -> Vec<(usize, usize, usize)> {
     let (mut row, mut column) = (0, indent);
-    let mut all = Vec::new();
-    let places = boundaries(text);
-    for (nth, at) in places.iter().enumerate() {
-        let c = places.get(nth + 1).map_or("\n", |end| &text[*at..*end]);
-        let wide = match c {
+    let mut all = Vec::with_capacity(places.len());
+    for (at, there) in places {
+        let (wide, needs) = match there {
             // Its place needs a cell.
-            "\n" => 1,
-            "\t" => TAB_STOP - column % TAB_STOP,
-            c => c.width().clamp(1, 2),
+            Wide::End => (1, 1),
+            Wide::Tab => (TAB_STOP - column % TAB_STOP, 1),
+            Wide::Columns(wide) => (*wide, *wide),
         };
-        let needs = if c == "\t" { 1 } else { wide };
         if wraps && column + needs > columns {
             (row, column) = (row + 1, 0);
         }
         all.push((*at, row, column));
-        if c == "\n" {
-            (row, column) = (row + 1, 0);
-        } else if c == "\t" && column == 0 {
-            column = TAB_STOP;
-        } else {
-            column += wide;
+        match there {
+            Wide::End => (row, column) = (row + 1, 0),
+            Wide::Tab if column == 0 => column = TAB_STOP,
+            _ => column += wide,
         }
-        if wraps && c == "\t" {
+        if wraps && *there == Wide::Tab {
             column = column.min(columns);
         }
     }

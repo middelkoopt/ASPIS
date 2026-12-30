@@ -2490,7 +2490,10 @@ pub const PAD_CONTENT: Target = Target {
     paths: &["crates/pad"],
     extra_paths: &[],
     max_len: pad_target::PAD_MAX,
-    timeout_s: TIMEOUT_S,
+    // 64 pictures of the widest windows, two thirds of it the crate's own
+    // work: 0.7 to 0.8 s in the fuzz build on a laptop
+    // (`pad_target::costliest`), and a runner is up to four times as slow.
+    timeout_s: 4,
     rss_limit_mb: RSS_LIMIT_MB,
     malloc_limit_mb: pad_target::HEAP_MIB,
     grammar: None,

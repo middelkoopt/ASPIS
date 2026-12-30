@@ -207,6 +207,31 @@ const RUNS: &[(&str, u64, usize)] = &[
 /// 9 rows, lines that aren't cut, and an input line whose text is.
 const USUAL: &[u8] = &[255, 5, 255, 5, 255, 19, 255, 255, 39, 0, 0, 0, 40, 9, 0, 0];
 
+/// The costliest runs that there can be, as far as anybody found: the most text
+/// that a transcript keeps, in windows as wide as there are, with a full input.
+/// Each other step is another size, or a click far from the last one, and a
+/// picture of all of it. `tests/bounds.rs` holds them to the target's timeout.
+fn costliest() -> [(&'static str, Vec<u8>); 2] {
+    let begins = [
+        255, 5, 255, 5, 255, 19, 255, 255, 39, 0, 0, 5, 255, 13, 1, 1,
+    ];
+    // A program's line of 4,219 times the first piece, which is cut into two.
+    let line = [0, 0, 2, 0, 0, 19, 0];
+    let mut full = begins.to_vec();
+    full.extend(line.repeat(6));
+    full.extend([TYPED, 255]);
+    full.extend([b'a'; 255]);
+    let with = |step: fn(u8) -> [u8; 5]| {
+        let steps = MOST_STEPS as u8 - 7;
+        let steps = (0..steps).flat_map(|n| step(n % 2));
+        full.iter().copied().chain(steps).collect()
+    };
+    [
+        ("widest-windows", with(|n| [0, 10, 5, 250 + 5 * n, 13])),
+        ("far-clicks", with(|n| [0, 12, 0, 13 * n, 59])),
+    ]
+}
+
 /// The seeds.
 pub fn pad_seeds() -> Vec<(String, Vec<u8>)> {
     let mut all = vec![("nothing".into(), Vec::new())];
@@ -218,6 +243,7 @@ pub fn pad_seeds() -> Vec<(String, Vec<u8>)> {
         input.truncate(PAD_MAX);
         all.push((format!("long-run-{seed}"), input));
     }
+    all.extend(costliest().map(|(name, input)| (name.into(), input)));
     let mut add = |name: &str, steps: &[(u8, &[u8])]| {
         let mut input = USUAL.to_vec();
         for (step, octets) in steps {

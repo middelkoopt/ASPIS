@@ -7,9 +7,19 @@
 //! is drawn from nothing, and as a drawer has it who is only told what is
 //! different.
 //!
+//! One thing is kept: which characters a stored line has, and how wide each is
+//! ([`World::known`]). A stored line never changes, so that would come out the
+//! same each time, and it was nearly all of a run's work. Where they are is
+//! worked out anew.
+//!
 //! The fuzz target `pad-content` uses this too.
 
-use std::{collections::VecDeque, ops::Range};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, VecDeque},
+    ops::Range,
+    rc::Rc,
+};
 
 use aspis_pad::{
     Refused,
@@ -26,11 +36,15 @@ use aspis_pad::{
 };
 
 use super::{
-    Choose, DIRTY, PIECES, boundaries, cells, floor,
+    Choose, DIRTY, PIECES, Wide, boundaries, cells, floor,
     input::{MOTIONS, Model as Input, cleaned, plain_words, some_text},
+    lay,
     lines::{KINDS, Plain, Said, plain_lines, read, spans},
-    octets, text,
+    octets, places, text,
 };
+
+/// The places of a stored line, with what stands there.
+type Known = Rc<[(usize, Wide)]>;
 
 /// What a world is made with.
 #[derive(Clone, Copy, Debug)]
@@ -157,6 +171,8 @@ pub struct World {
 
     /// The plain one: every line that was ever written.
     lines: Vec<Plain>,
+    /// The characters of those that are there, by the lines' keys.
+    known: RefCell<BTreeMap<u64, Known>>,
     key: u64,
     gone: usize,
     input: Option<Input>,
@@ -339,13 +355,13 @@ impl Drawer {
         }
     }
 
-    /// Whether it has what one has who draws the picture from nothing.
-    fn check(&self, picture: &Picture<'_>) {
+    /// Whether it has what one has who draws the picture from nothing, whose
+    /// rows of the transcript are `all`.
+    fn check(&self, picture: &Picture<'_>, all: &[Drawn]) {
         for (nth, (number, drawn)) in self.rows.iter().enumerate() {
             assert_eq!(*number, self.rows[0].0 + nth as i64);
             assert!(number.abs() <= limits::ROW_NUMBERS);
-            let row = picture.row(nth).unwrap();
-            assert_eq!(*drawn, draw(&row, picture.columns()));
+            assert_eq!(*drawn, all[nth]);
         }
         assert_eq!(self.rows.len(), picture.rows().len());
         if !self.rows.is_empty() {
@@ -382,6 +398,7 @@ impl World {
             drawer: Drawer::default(),
             reached: Vec::new(),
             lines: Vec::new(),
+            known: RefCell::default(),
             key: 0,
             gone: 0,
             input,
@@ -427,10 +444,20 @@ impl World {
         usize::from(self.gone > 0)
     }
 
+    /// The characters of a stored line, as [`places`] has them.
+    fn known(&self, line: usize) -> Known {
+        let line = &self.lines[line];
+        let mut known = self.known.borrow_mut();
+        let there = known.entry(line.key);
+        there.or_insert_with(|| places(&line.text).into()).clone()
+    }
+
     /// Every row and every place of the transcript.
     fn paper(&self) -> (Vec<Laid>, Vec<Spot>) {
         let mut rows: Vec<Laid> = Vec::new();
-        let mut spots = Vec::new();
+        let there = self.gone..self.lines.len();
+        let known: Vec<Known> = there.clone().map(|line| self.known(line)).collect();
+        let mut spots = Vec::with_capacity(known.iter().map(|k| k.len()).sum());
         if self.gone > 0 {
             rows.push(Laid {
                 line: self.gone - 1,
@@ -438,20 +465,18 @@ impl World {
                 ends: true,
             });
         }
-        for line in self.gone..self.lines.len() {
-            let text = self.text(line);
-            let all = cells(text, self.columns, 0, self.wraps.transcript);
+        for (line, known) in there.zip(known) {
+            let all = lay(&known, self.columns, 0, self.wraps.transcript);
             let first = rows.len();
             for (nth, (at, row, column)) in all.iter().enumerate() {
-                let end = all.get(nth + 1).map_or(text.len(), |next| next.0);
-                let c = &text[*at..end];
-                let wide = match c {
-                    "" => 0,
-                    "\t" if self.wraps.transcript => {
+                let end = all.get(nth + 1).map_or(*at, |next| next.0);
+                let wide = match known[nth].1 {
+                    Wide::End => 0,
+                    Wide::Tab if self.wraps.transcript => {
                         (TAB_STOP - column % TAB_STOP).min(self.columns - column)
                     }
-                    "\t" => TAB_STOP - column % TAB_STOP,
-                    c => 1 + usize::from(wide(c)),
+                    Wide::Tab => TAB_STOP - column % TAB_STOP,
+                    Wide::Columns(wide) => wide,
                 };
                 spots.push(Spot {
                     line,
@@ -630,6 +655,9 @@ impl World {
         let stands = self.held || self.at.is_some();
         change(self);
         self.gone = self.real.transcript().gone() as usize;
+        let there = &self.lines[self.gone..];
+        let is_there = |key: &u64| there.iter().any(|l| l.key == *key);
+        self.known.get_mut().retain(|key, _| is_there(key));
         if stands {
             self.top = Some(top);
         } else {
@@ -1413,6 +1441,7 @@ impl World {
         let below = (rows.len() - shown.end).min(limits::BEYOND);
         assert_eq!(picture.rows().len(), above + shown.len() + below);
         let mut reached = Vec::new();
+        let mut all = Vec::new();
         for (nth, number) in (top - above..shown.end + below).enumerate() {
             let real = picture.row(nth).unwrap();
             let drawn = draw(&real, self.columns);
@@ -1428,6 +1457,7 @@ impl World {
                 }
             };
             assert_eq!(real.id(), Some(id));
+            all.push(drawn);
             if rest {
                 reached.push("rest-in-one-piece");
             }
@@ -1491,7 +1521,7 @@ impl World {
             reached.push("one-new-row");
         }
         self.drawer.draw(&picture, &change);
-        self.drawer.check(&picture);
+        self.drawer.check(&picture, &all);
         assert!(self.shown.tell(&picture).unwrap().is_empty());
         for kind in reached {
             self.reach(kind);
@@ -1513,7 +1543,10 @@ impl World {
             return (drawn, false, false);
         }
         let line = &self.lines[rows[number].line];
-        let here: Vec<&Spot> = spots.iter().filter(|s| s.row == number).collect();
+        // They are in the rows' order.
+        let first = spots.partition_point(|s| s.row < number);
+        let here = spots[first..].iter().take_while(|s| s.row == number);
+        let here: Vec<&Spot> = here.collect();
         let kind = |at: usize| {
             let part = line.parts.iter().rfind(|p| p.0 <= at);
             part.map_or(Kind::Plain, |p| p.2)
