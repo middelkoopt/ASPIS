@@ -9,7 +9,7 @@ mod world;
 use aspis_interfaces::aspis::login::v1::types::{Ending, WaitsFor};
 use aspis_object_id::{Class, ObjectId, Random};
 use aspis_provider::{
-    Caller,
+    Caller, Program,
     issue::Token,
     login::Refused,
     numbers::SECOND,
@@ -304,4 +304,17 @@ fn only_the_realms_own_key_makes_a_token() {
     stand.world.borrow_mut().signs = false;
     assert_eq!(renew(&mut stand, login), not_now);
     assert_eq!(stand.last_note(), Note::Trouble(Trouble::Keys));
+}
+
+/// The boot manifest gives the program its list as a text.
+#[test]
+fn a_list_of_programs_is_read_as_it_is_written() {
+    let of = |role, place| Program { role, place };
+    assert_eq!(Program::list("1:7"), Some(vec![of(1, 7)]));
+    let two = [of(1, 7), of(9, 40)];
+    let text = two.map(|one| one.to_string()).join(" ");
+    assert_eq!(Program::list(&text), Some(two.to_vec()));
+    for bad in ["", " ", "1", "1:", ":7", "1:7 ", "1:7,2:8", "-1:7", "x:7"] {
+        assert_eq!(Program::list(bad), None, "{bad:?}");
+    }
 }

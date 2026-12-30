@@ -71,7 +71,7 @@ const SALT_LABEL: &[u8] = b"aspis.login.salt/1\0";
 ///
 /// The boot manifest is written before there is a realm, and can't name the
 /// principal's ID. So it says which of the objects of the realm's founding it
-/// is ([`aspis_ceremony::ids`]).
+/// is (`aspis_ceremony::ids`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Program {
     /// The role, as the boot manifest has it.
@@ -79,6 +79,28 @@ pub struct Program {
     /// The place of the program's principal, a service in the realm's tree: by
     /// how much its sequence number is higher than the realm's.
     pub place: u64,
+}
+
+impl Program {
+    /// The programs of a text such as `1:7 2:9`, as the boot manifest's
+    /// variable has them: each its role and its place. None if it isn't one.
+    pub fn list(text: &str) -> Option<Vec<Program>> {
+        let one = |text: &str| {
+            let (role, place) = text.split_once(':')?;
+            Some(Program {
+                role: role.parse().ok()?,
+                place: place.parse().ok()?,
+            })
+        };
+        text.split(' ').map(one).collect()
+    }
+}
+
+impl core::fmt::Display for Program {
+    /// As [`Program::list`] reads it.
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{}:{}", self.role, self.place)
+    }
 }
 
 /// Which program calls. **Both come from its session, and never from what it

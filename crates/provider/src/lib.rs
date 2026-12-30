@@ -26,7 +26,7 @@
 //! its own, so whoever owns it hands it one request after another. That is also
 //! why one passphrase is checked at a time.
 //!
-//! No program runs it yet: that is step L7 of the login's plan.
+//! `programs/provider` runs it, in the boot test's images alone so far.
 
 #![no_std]
 // What is typed at the login pad comes from anybody (ADR 0068, rule 4):
