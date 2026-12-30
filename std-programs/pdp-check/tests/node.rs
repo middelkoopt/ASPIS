@@ -381,13 +381,13 @@ fn a_person_who_leaves_sessions_open() {
     assert!(old.iter().all(|r| *r == ended), "{of_guest:?}");
 }
 
-/// The tree as the ceremony leaves it has no key for tokens, so nobody's are
-/// good.
+/// The tree as the ceremony leaves it has a key for tokens, and doesn't know the
+/// program that these name. So nobody gets in with them.
 #[test]
 fn before_there_is_a_provider() {
     let mut place = Place::new(BEGUN);
     for group in node::META.groups {
         let refused = place.binds(Some(ADMINISTRATOR), &[group]).err();
-        assert_eq!(refused, Some("token_rejected"), "{group}");
+        assert_eq!(refused, Some("bind_refused"), "{group}");
     }
 }
