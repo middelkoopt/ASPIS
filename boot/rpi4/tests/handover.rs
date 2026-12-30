@@ -289,6 +289,60 @@ fn power_by_the_firmwares_answer_alone() {
     }
 }
 
+/// A picture as a Raspberry Pi 400 answered for a screen of 1920 x 1080, and answers that are none.
+#[test]
+fn a_picture_by_the_firmwares_answer_alone() {
+    let size = |m: [u32; 8]| Message(m).size();
+    let Message(mut answer) = Message::SIZE;
+    assert_eq!(size(answer), None);
+    answer[1] = 0x8000_0000;
+    assert_eq!(size(answer), None);
+    (answer[5], answer[6]) = (1920, 1080);
+    assert_eq!(size(answer), Some((1920, 1080)));
+    answer[6] = 100_000;
+    assert_eq!(size(answer), None);
+
+    let Message(question) = Message::picture(1920, 1080);
+    assert_eq!(question.len() * 4, question[0] as usize);
+    assert_eq!(Message(question).framebuffer(), None);
+    let mut answer = question;
+    answer[1] = 0x8000_0000;
+    (answer[23], answer[24], answer[28]) = (0xfe40_2000, 0x7e_9000, 1920 * 4);
+    let f = Message(answer).framebuffer().unwrap();
+    assert_eq!((f.base, f.size), (0x3e40_2000, 0x7e_9000));
+    assert_eq!((f.width, f.height, f.stride), (1920, 1080, 1920));
+    // Another depth or order; no memory; memory off a page or too little; a pitch that is too short.
+    for (at, word) in [
+        (15, 16),
+        (19, 1),
+        (23, 0),
+        (23, 0xfe40_2800),
+        (24, 0x7e_8fff),
+        (28, 1919 * 4),
+        (28, 1920 * 4 + 1),
+        (11, 0),
+    ] {
+        let mut wrong = answer;
+        wrong[at] = word;
+        assert_eq!(Message(wrong).framebuffer(), None, "{at} {word:#x}");
+    }
+
+    // The kernel finds its memory set apart, and nothing else of the VideoCore's is anybody's.
+    let picture = (f.base, f.size, MemoryType::Framebuffer);
+    let all = [&PLACED[..], &[picture]].concat();
+    let map = map(&RAM, &RESERVED, &all).unwrap();
+    assert!(map.contains(&(f.base, f.base + f.size, MemoryType::Framebuffer)));
+    assert!(map.contains(&(0x3b30_0000, f.base, MemoryType::FirmwareReserved)));
+    for wrong in [
+        (0x3b2f_f000, 0x2000),
+        (0x1000_0000, 0x1000),
+        (IO_AT, 0x1000),
+    ] {
+        let all = [(wrong.0, wrong.1, MemoryType::Framebuffer)];
+        assert_eq!(self::map(&RAM, &[], &all), Err(Error::NotRam));
+    }
+}
+
 const ALL: Found = Found {
     card: true,
     usb: true,

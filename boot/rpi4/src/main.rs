@@ -41,8 +41,8 @@ use aspis_rpi4::{
     tree::{self, Found},
 };
 use bootinfo::{
-    BootInfo, BootKeys, InitialImage, KernelPlacement, MemoryRange, MemoryType, PAGE_SIZE,
-    PanicRegion, RootServerImage, Stub, Writer, initfs_check, kind, start,
+    BootInfo, BootKeys, Framebuffer, InitialImage, KernelPlacement, MemoryRange, MemoryType,
+    PAGE_SIZE, PanicRegion, RootServerImage, Stub, Writer, initfs_check, kind, start,
 };
 use fdt::Fdt;
 use sha2::{Digest, Sha512};
@@ -336,15 +336,16 @@ impl Host for Slot {
     }
 }
 
-/// Has the VideoCore's firmware turn the USB-C port's controller on, and says whether it did.
+/// Asks the VideoCore's firmware something, and returns the message with its answer.
 ///
 /// It is an error if the firmware doesn't answer: it could still write its answer later, when the kernel has
 /// given that memory to somebody else.
 ///
 /// # Safety
 ///
-/// Call it once, with the caches off: the VideoCore looks past them.
-unsafe fn usb_power() -> Result<bool, &'static str> {
+/// The caches are off, since the VideoCore looks past them. `message` is memory for good that nobody else
+/// uses meanwhile.
+unsafe fn ask<const N: usize>(message: *mut Message<N>) -> Result<Message<N>, &'static str> {
     const READ: *const u32 = 0xfe00_b880 as *const u32;
     const READ_STATUS: *const u32 = 0xfe00_b898 as *const u32;
     const WRITE: *mut u32 = 0xfe00_b8a0 as *mut u32;
@@ -352,15 +353,14 @@ unsafe fn usb_power() -> Result<bool, &'static str> {
     const FULL: u32 = 1 << 31;
     const EMPTY: u32 = 1 << 30;
     const SILENT: &str = "the firmware doesn't answer";
+    const WITHIN_MS: u64 = 2_000;
 
-    static mut MESSAGE: Message = Message::USB_POWER;
-    let message = &raw mut MESSAGE;
     let letter = mailbox::letter(message as u64).ok_or("the firmware can't reach its memory")?;
     let start = now_ms();
     let wait = |status: *const u32, flag| {
         // SAFETY: a status register of the mailbox's; reading it changes nothing.
         while unsafe { status.read_volatile() } & flag != 0 {
-            if now_ms() - start > 1000 {
+            if now_ms() - start > WITHIN_MS {
                 return Err(SILENT);
             }
         }
@@ -378,7 +378,7 @@ unsafe fn usb_power() -> Result<bool, &'static str> {
         if unsafe { READ.read_volatile() } == letter {
             break;
         }
-        if now_ms() - start > 1000 {
+        if now_ms() - start > WITHIN_MS {
             return Err(SILENT);
         }
     }
@@ -386,8 +386,37 @@ unsafe fn usb_power() -> Result<bool, &'static str> {
     Ok(unsafe {
         asm!("dsb sy", options(nostack));
         message.read_volatile()
+    })
+}
+
+/// Has the firmware turn the USB-C port's controller on, and says whether it did.
+///
+/// # Safety
+///
+/// Call it once, with the caches off.
+unsafe fn usb_power() -> Result<bool, &'static str> {
+    static mut MESSAGE: Message<8> = Message::USB_POWER;
+    // SAFETY: the caller's contract, and nobody else has the message.
+    unsafe { ask(&raw mut MESSAGE) }.map(|answer| answer.has_power())
+}
+
+/// Has the firmware make a picture as large as the screen shows, if there is one.
+///
+/// # Safety
+///
+/// Call it once, with the caches off.
+unsafe fn screen() -> Result<Option<Framebuffer>, &'static str> {
+    static mut SIZE: Message<8> = Message::SIZE;
+    static mut PICTURE: Message<32> = Message::picture(0, 0);
+    // SAFETY: the caller's contract, and nobody else has the messages.
+    unsafe {
+        let Some((width, height)) = ask(&raw mut SIZE)?.size() else {
+            return Ok(None);
+        };
+        let picture = &raw mut PICTURE;
+        picture.write_volatile(Message::picture(width, height));
+        ask(picture).map(|answer| answer.framebuffer())
     }
-    .has_power())
 }
 
 /// Up to `N` ranges, as `(base, size)`.
@@ -579,7 +608,7 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
     // written to them: first with all the room the root server may take. The loader itself and its heap are
     // among them for that, and are free RAM again for the kernel.
     let own_len = own_end().next_multiple_of(PAGE_SIZE) - LOADER_AT;
-    let placed = |root_len, keys: &BootKeys| {
+    let own = |root_len, keys: &BootKeys| {
         let [disk_key, slot_key] = disk::places(keys);
         [
             (LOADER_AT, own_len, MemoryType::Usable),
@@ -594,6 +623,16 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
             (PANIC_AT, PANIC_LEN, MemoryType::PanicRegion),
         ]
     };
+    const OWN: usize = 10;
+    // And the picture's memory, which is none of the loader's.
+    let placed = |root_len, keys: &BootKeys, picture: Option<Framebuffer>| {
+        let mut all = [(0, 0, MemoryType::Framebuffer); OWN + 1];
+        all[..OWN].copy_from_slice(&own(root_len, keys));
+        if let Some(p) = picture {
+            (all[OWN].0, all[OWN].1) = (p.base, p.size);
+        }
+        (all, OWN + usize::from(picture.is_some()))
+    };
     let mut map = [MemoryRange {
         base: 0,
         pages: 0,
@@ -601,26 +640,42 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
         uefi_type: 0,
         uefi_attributes: 0,
     }; MAX_RANGES];
-    let mut build = |root_len, keys| {
-        let placed = placed(root_len, keys);
-        memmap::build(ram.get(), reserved.get(), &placed, &mut map).map_err(|e| {
+    let mut build = |root_len, keys: &BootKeys, picture: Option<Framebuffer>| {
+        let (placed, n) = placed(root_len, keys, picture);
+        memmap::build(ram.get(), reserved.get(), &placed[..n], &mut map).map_err(|e| {
             say!("aspis loader: memory map: {e:?}");
             "there is no memory map"
         })
     };
     let no_keys = BootKeys::default();
-    build(ROOT_MAX, &no_keys)?;
+    build(ROOT_MAX, &no_keys, None)?;
 
     // SAFETY: once, and the caches are off.
     let usb = unsafe { usb_power() }?;
     if !usb {
         say!("aspis loader: the USB-C port's controller gets no power");
     }
+    // SAFETY: as above.
+    let mut picture = unsafe { screen() }?;
+    match &picture {
+        Some(p) => say!(
+            "aspis loader: a picture of {} x {} at {:#x}, {} bytes",
+            p.width,
+            p.height,
+            p.base,
+            p.size
+        ),
+        None => say!("aspis loader: no screen"),
+    }
+    // One that isn't in the VideoCore's memory isn't the kernel's to draw in.
+    if picture.is_some() && build(ROOT_MAX, &no_keys, picture).is_err() {
+        picture = None;
+    }
 
     // From here on the firmware's device tree isn't read.
     // SAFETY: once, at EL2, and what is touched after it is checked against the tables.
     let tables = unsafe { caches_on(ram.get()) }?;
-    if placed(ROOT_MAX, &no_keys)
+    if own(ROOT_MAX, &no_keys)
         .iter()
         .any(|&(at, len, _)| !tables.covers(at, len))
     {
@@ -656,7 +711,7 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
     // SAFETY: once, with the caches on, and `build` checked the three places.
     let key_pages = unsafe { disk::keys(image, card.as_mut()) }?;
     let keys = disk::record(&key_pages);
-    let ranges = build(root.span.len() as u64, &keys)?;
+    let ranges = build(root.span.len() as u64, &keys, picture)?;
 
     // SAFETY: free RAM, as `build` checked, and nobody else's.
     let (kernel_mem, info_mem, tree_mem) = unsafe {
@@ -697,6 +752,7 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
         &image,
         &root.record,
         &keys,
+        picture,
     )
     .map_err(|_| "the boot information doesn't fit")?;
 
@@ -713,6 +769,7 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
         || info.root_server_image() != Some(Ok(root.record))
         || info.boot_keys() != keys
         || info.panic_region() != Some(PANIC)
+        || info.framebuffer() != picture
         || Fdt::new(&tree_mem[..tree_len]).is_err()
     {
         return Err("the boot information doesn't read back as written");
@@ -731,7 +788,7 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
     );
 
     // The heap was written out right after the prompt, and nothing here touches the panic region.
-    for (at, len, _) in placed(root.span.len() as u64, &keys)
+    for (at, len, _) in own(root.span.len() as u64, &keys)
         .iter()
         .filter(|p| p.0 != HEAP_AT && p.0 != PANIC_AT)
     {
@@ -749,6 +806,7 @@ const PANIC: PanicRegion = PanicRegion {
     size: PANIC_LEN,
 };
 
+#[allow(clippy::too_many_arguments)] // a record each
 fn write_info(
     mem: &mut [u8],
     map: &[MemoryRange],
@@ -757,6 +815,7 @@ fn write_info(
     image: &InitialImage,
     root: &RootServerImage,
     keys: &BootKeys,
+    picture: Option<Framebuffer>,
 ) -> Result<usize, bootinfo::Full> {
     let mut w = Writer::new(mem)?;
     w.record(kind::COMMAND_LINE, &[COMMAND_LINE.as_bytes()])?;
@@ -770,6 +829,9 @@ fn write_info(
     let n = root.write(&mut payload);
     w.record(kind::ROOT_SERVER_IMAGE, &[&payload[..n]])?;
     w.record(kind::PANIC_REGION, &[&PANIC.to_bytes()])?;
+    if let Some(p) = picture {
+        w.record(kind::FRAMEBUFFER, &[&p.to_bytes()])?;
+    }
     if *keys != BootKeys::default() {
         w.record(kind::BOOT_KEYS, &[&keys.to_bytes()])?;
     }

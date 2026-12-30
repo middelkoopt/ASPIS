@@ -25,7 +25,8 @@ pub enum Error {
     RamOverDevices,
     /// Something of the loader's isn't on page boundaries, or is empty.
     Unaligned,
-    /// Something of the loader's isn't wholly in one range of RAM.
+    /// Something of the loader's isn't wholly in one range of RAM, or the picture's memory isn't wholly in
+    /// the VideoCore's.
     NotRam,
     /// Something of the loader's is in reserved memory.
     Reserved,
@@ -35,7 +36,7 @@ pub enum Error {
 
 /// Writes the map into `out` and returns its length: sorted, without overlaps, neighbors of one kind
 /// joined. `ram` and `reserved` are `(base, size)` in bytes, as the device tree has them; `placed` is
-/// what the loader put into RAM, each with its kind.
+/// what the loader put into RAM, each with its kind, and the picture's memory, which the VideoCore has.
 pub fn build(
     ram: &[(u64, u64)],
     reserved: &[(u64, u64)],
@@ -51,17 +52,21 @@ pub fn build(
             return Err(Error::RamOverDevices);
         }
     }
-    for (i, &(base, size, _)) in placed.iter().enumerate() {
+    for (i, &(base, size, kind)) in placed.iter().enumerate() {
         let end = base.checked_add(size).ok_or(Error::Overflow)?;
         if size == 0 || !base.is_multiple_of(PAGE_SIZE) || !size.is_multiple_of(PAGE_SIZE) {
             return Err(Error::Unaligned);
         }
+        let picture = kind == MemoryType::Framebuffer;
         let mut in_ram = false;
         for &r in ram {
             let (s, e) = inward(r)?;
             in_ram |= s <= base && end <= e;
+            if picture && s < end && base < e {
+                return Err(Error::NotRam);
+            }
         }
-        if !in_ram {
+        if !(in_ram || picture && end <= IO_AT) {
             return Err(Error::NotRam);
         }
         for &r in reserved {
