@@ -27,8 +27,9 @@ use aspis_store::{
 pub struct Version {
     /// Its octets, as many as its size.
     pub octets: Vec<u8>,
-    /// What each may be instead, where a write raced.
-    pub beside: Option<Vec<u8>>,
+    /// What each may be instead: how all of them were before each write that
+    /// raced, since a second one may leave the first in doubt.
+    pub beside: Vec<Vec<u8>>,
     /// Its attributes.
     pub attributes: BTreeMap<u32, Vec<u8>>,
 }
@@ -50,7 +51,7 @@ impl Version {
     /// Makes it longer, with zeros, or shorter.
     pub fn resize(&mut self, size: u64) {
         self.octets.resize(size as usize, 0);
-        if let Some(b) = &mut self.beside {
+        for b in &mut self.beside {
             b.resize(size as usize, 0);
         }
     }
@@ -58,8 +59,8 @@ impl Version {
     /// A client wrote these octets here. Those past the size aren't the
     /// object's.
     pub fn write(&mut self, at: u64, octets: &[u8]) {
-        for all in [Some(&mut self.octets), self.beside.as_mut()] {
-            let to = all.and_then(|a| a.get_mut(at as usize..));
+        for all in core::iter::once(&mut self.octets).chain(&mut self.beside) {
+            let to = all.get_mut(at as usize..);
             for (to, from) in to.into_iter().flatten().zip(octets) {
                 *to = *from;
             }
@@ -68,9 +69,11 @@ impl Version {
 
     /// The same for a write that may be kept or not.
     pub fn raced(&mut self, at: u64, octets: &[u8]) {
-        let before = self.beside.take().unwrap_or_else(|| self.octets.clone());
+        let before = self.octets.clone();
+        let beside = core::mem::take(&mut self.beside);
         self.write(at, octets);
-        self.beside = Some(before);
+        self.beside = beside;
+        self.beside.push(before);
     }
 
     /// Whether a page may be this, which it is from now on. What is past the
@@ -80,17 +83,17 @@ impl Version {
         let to = (from + BLOCK_SIZE).min(self.octets.len());
         let (here, shown) = (&mut self.octets[from..to], &octets[..to - from]);
         if here == shown {
-            // Which of the two it was may still show elsewhere.
-        } else if let Some(b) = &self.beside {
-            let either = here.iter().zip(&b[from..to]).zip(shown);
-            if !either.into_iter().all(|((a, b), s)| a == s || b == s) {
+            // Which of them it was may still show elsewhere.
+        } else {
+            let may_be = |(i, s): (usize, &u8)| {
+                here[i] == *s || self.beside.iter().any(|b| b[from + i] == *s)
+            };
+            if !shown.iter().enumerate().all(may_be) {
                 return false;
             }
             here.copy_from_slice(shown);
-        } else {
-            return false;
         }
-        if let Some(b) = &mut self.beside {
+        for b in &mut self.beside {
             b[from..to].copy_from_slice(shown);
         }
         true

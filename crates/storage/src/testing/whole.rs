@@ -231,6 +231,7 @@ impl Around {
             asks,
             again: 0,
             grows: None,
+            reverts: None,
             reports: 0,
         })
     }
@@ -267,6 +268,11 @@ pub struct Whole<'c, 'm> {
     /// page may leave the memory in that turn before the object grows. What
     /// its client wrote past the end is then zeros.
     pub grows: Option<(ObjectId, u64)>,
+    /// The object that the next turn reverts. The revert drops its changes in
+    /// pieces, and a page may leave the memory between two of them. If the
+    /// revert then fails, the volume has stopped, nothing of the object can be
+    /// committed, and nobody is promised any of its octets.
+    pub reverts: Option<ObjectId>,
     /// How often it reported that it had failed.
     pub reports: u32,
 }
@@ -291,10 +297,15 @@ impl<'c, 'm> Whole<'c, 'm> {
         assert!(turn.evicted <= most_evicted, "{turn:?}");
         self.reaches();
         let grows = self.grows.take();
+        let stopped = self.server.storage().unwrap().is_stopped();
+        let half = self.reverts.take().filter(|_| stopped);
         for left in self.cache.left() {
             let Some((id, size)) = self.object(left.memory) else {
                 continue;
             };
+            if half == Some(id) {
+                continue;
+            }
             let shown = size.saturating_sub(left.page * BLOCK_SIZE as u64);
             let shown = shown.min(BLOCK_SIZE as u64) as usize;
             if shown == 0 {

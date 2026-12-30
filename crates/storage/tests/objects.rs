@@ -166,6 +166,8 @@ impl<'c, 'm> Clients<'_, '_, 'c, 'm> {
                 is.set(c.write(memory, page, within as usize, &what).is_ok());
             }
         });
+        // The page may have been copied before, and is copied again then.
+        self.w.again = 1;
         Some(Raced {
             of,
             at: page * PAGE + within,
@@ -178,6 +180,7 @@ impl<'c, 'm> Clients<'_, '_, 'c, 'm> {
     /// whether it happened.
     fn raced(&mut self, r: &Option<Raced>) -> bool {
         self.w.cache.no_races();
+        self.w.again = 0;
         let Some(r) = r.as_ref().filter(|r| r.landed.get()) else {
             return false;
         };
@@ -480,29 +483,33 @@ impl<'c, 'm> Clients<'_, '_, 'c, 'm> {
         let race = self.race();
         let before = self.all.clone();
         let is = self.call(|s| s.commit(&set, manager));
+        let raced = self.raced(&race);
+        // The commit has the write that raced with it, or some of it, or
+        // nothing.
+        let beside = race.filter(|r| raced && set.contains(&r.of)).map(|r| {
+            let mut v = before.objects[&r.of].current.clone();
+            if let Some(v) = &mut v {
+                v.raced(r.at, &r.octets);
+            }
+            (r.of, v)
+        });
         if is == Err(Refused::Failed) {
-            self.raced(&race);
             self.failed("commit");
             if self.stopped {
                 self.all.commit_in_doubt(&set);
+                self.all.doubt.as_mut().unwrap().extend(beside);
                 self.unknown = set;
             }
             return;
         }
-        let raced = self.raced(&race);
         let of = set.iter().find(|id| self.unknown.contains(id));
         if !self.answer("commit", is, should, *of.unwrap_or(&first)) {
             return;
         }
         self.done.commits += 1;
         self.all.commit(&set);
-        if let Some(r) = race.filter(|r| raced && set.contains(&r.of)) {
-            // The commit has the write, or some of it, or nothing.
-            let mut v = before.objects[&r.of].current.clone();
-            if let Some(v) = &mut v {
-                v.raced(r.at, &r.octets);
-            }
-            self.all.objects.get_mut(&r.of).unwrap().committed = v;
+        if let Some((of, v)) = beside {
+            self.all.objects.get_mut(&of).unwrap().committed = v;
         }
         if self.rng.one_in(6) {
             // The answer is true now, and not only once the server rests.
@@ -525,7 +532,10 @@ impl<'c, 'm> Clients<'_, '_, 'c, 'm> {
         let is = self.call(|s| s.close(id, manager));
         let raced = self.raced(&race);
         match is {
-            Ok(()) if was_open.is_none() => assert_eq!(should, Ok(())),
+            // An object that a change failed on may still be there.
+            Ok(()) if was_open.is_none() => {
+                assert!(should.is_ok() || self.unknown.contains(&id));
+            }
             Ok(()) => {
                 assert!(should.is_ok() && !self.stopped);
                 assert!(!self.w.cache.is_there(was_open.unwrap()));
@@ -570,6 +580,7 @@ impl<'c, 'm> Clients<'_, '_, 'c, 'm> {
             true => Ok(()),
             false => Err(Refused::NoSuchObject),
         };
+        self.w.reverts = Some(id);
         let is = self.call(|s| s.revert(id, manager));
         if self.answer("revert", is, should, id) {
             self.all.revert(id);
@@ -874,10 +885,35 @@ fn seed(seed: u64, done: &mut Done) {
     around.run(|w| all.check_mounted(w.server.storage().unwrap().store()));
 }
 
+/// Two writes that race may each be kept or not, and a third octet is wrong.
+#[test]
+fn a_second_race_leaves_the_first_in_doubt() {
+    let mut v = Version::zeros(4);
+    v.raced(0, &[1, 1, 1]);
+    v.raced(2, &[2, 2]);
+    let shows = |octets: [u8; 4]| {
+        let mut page = [0; PAGE as usize];
+        page[..4].copy_from_slice(&octets);
+        v.clone().shows(0, &page)
+    };
+    for possible in [[0; 4], [1, 1, 1, 0], [1, 1, 2, 2], [0, 0, 2, 2]] {
+        assert!(shows(possible), "{possible:?}");
+    }
+    assert!(!shows([2, 1, 1, 0]));
+    assert!(!shows([1, 1, 3, 0]));
+    assert!(!shows([1, 1, 1, 1]));
+}
+
+/// Seeds that once failed, and always run: a page that left the memory during
+/// a revert that failed, an object that was closed after a change of it had
+/// failed, a write that raced with a commit that failed, one that raced after
+/// another, and one that raced with the copy of its page.
+const FOUND: [u64; 5] = [3_655, 7_858, 16_312, 28_304, 2_003_660];
+
 #[test]
 fn every_object_is_what_its_clients_made_it() {
     let mut done = Done::default();
-    for s in 0..runs(500) {
+    for s in FOUND.into_iter().chain(0..runs(500)) {
         // The seed shows with the panic.
         println!("seed {s}");
         seed(s, &mut done);

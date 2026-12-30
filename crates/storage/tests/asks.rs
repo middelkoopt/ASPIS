@@ -839,6 +839,49 @@ fn a_new_object_after_a_large_deletion() {
     }
 }
 
+/// A page of an object leaves the memory between two parts of its revert, and
+/// then the disk fails once. Nothing of the object can be committed, and the
+/// next run has what was committed.
+#[test]
+fn a_page_leaves_during_a_revert_that_fails() {
+    const PAGES: u64 = 5_000;
+    let mut a = as_the_program(16_384, 1_024);
+    a.run(|w| {
+        dirty(w, 1, PAGES, 1);
+        commit(w, &[id(1)]).unwrap();
+        w.idle();
+        let m = dirty(w, 1, PAGES, 2);
+        w.reclaim(1_024, Phase::Dirty, 1 << 40);
+        // These are as they are in the store, and no commit has them.
+        for page in 0..8 {
+            assert_eq!(w.read(m, page).unwrap()[..], [2; PAGE as usize]);
+        }
+        forget_frames(engine(w.server.storage().unwrap().store())).unwrap();
+        let (disk, from) = (w.disk.clone(), w.asks.looks());
+        w.asks.at_looks(move |a| match a.looks() - from {
+            4 => {
+                a.ask(8, Phase::Clean, 1 << 40);
+            }
+            9 => disk.fault(|d| d.fail_read(0, false)),
+            _ => {}
+        });
+        w.reverts = Some(id(1));
+        let is = w.turn(|s| s.revert(id(1), A));
+        w.asks.no_looks();
+        w.disk.mend();
+        assert_eq!(is, Err(Refused::Failed));
+        assert_eq!(w.cache.resident_pages(m), []);
+        assert_eq!(commit(w, &[id(1)]), Err(Refused::Offline));
+    });
+    a.run(|w| {
+        w.turn(|s| s.open(id(1), A, 0)).unwrap();
+        let m = w.memory(id(1)).unwrap();
+        for page in 0..8 {
+            assert_eq!(w.read(m, page).unwrap()[..], [1; PAGE as usize]);
+        }
+    });
+}
+
 /// The disk gives nothing any more in the middle of a long shrink and of a long revert. The
 /// shrink that got part of the way leaves a shorter object, or a volume that
 /// has stopped. After half of a revert nothing can be committed any more: the
