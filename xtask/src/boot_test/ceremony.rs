@@ -40,7 +40,8 @@ pub(super) enum Then {
     Stops,
     /// The power goes at every write of the founding.
     Power,
-    /// Searches the machine's memory, once the ceremony has ended.
+    /// Searches the machine's memory, twice while the ceremony runs and once
+    /// after its end.
     Memory,
 }
 
@@ -91,8 +92,10 @@ pub(super) const POWER: Run = Run {
     store: Some(Store::Founds(Then::Power)),
     ..FOUND
 };
-/// Neither secret is in the machine's memory once the ceremony has ended, before
-/// the shutdown begins.
+/// What is left of the two secrets in the machine's memory, written down three
+/// times ([`LOOKS`]). **Twice the ceremony's process still lives,** so its own
+/// clearing of its stack, its heap and its messages is what this looks at: the
+/// kernel clears all of a process's memory only when it ends.
 pub(super) const MEMORY: Run = Run {
     name: "ceremony-memory",
     images: Images::Founding,
@@ -203,7 +206,8 @@ enum Meanwhile {
     Nothing,
     /// QEMU is ended once the log is like this, and both disks are kept.
     Ends(Reached),
-    /// The memory is written down before the machine is turned off.
+    /// The memory is written down at each of [`LOOKS`], and before the machine
+    /// is turned off.
     Memory,
 }
 
@@ -231,7 +235,27 @@ struct Machined {
     /// Both disks, and where they are kept.
     disks: [(PathBuf, PathBuf); 2],
     is_ended: bool,
+    /// How many of [`LOOKS`] are done.
+    looks: usize,
 }
+
+/// When the memory is written down while the ceremony runs, by the line that it
+/// logs first in a step, and into which file.
+///
+/// 1. The recovery key is encrypted, and of no use any more. The code is still
+///    needed, so it must be there: that shows that the search sees the memory
+///    of this process.
+/// 2. The code's hash is stored too, and neither may be there.
+///
+/// Both times [`MARK`] must be there once.
+const LOOKS: [(&str, &str); 2] = [
+    ("ceremony: step 8: ", "saved.mem"),
+    ("ceremony: step 10: ", "stored.mem"),
+];
+
+/// What the program's test build leaves all over its stack after each step, and
+/// once on its heap (`programs/ceremony/src/measure.rs`).
+const MARK: &[u8] = b"ASPIS-STACK-LEFT";
 
 const BEFORE: &str = "before.img";
 const STOPPED: [&str; 2] = ["stopped.img", "stopped-root-key.img"];
@@ -262,6 +286,7 @@ impl Machines for Watched {
                 (root_key.into(), dir.join(STOPPED[1])),
             ],
             is_ended: false,
+            looks: 0,
         }))
     }
 
@@ -274,9 +299,33 @@ impl Machines for Watched {
     }
 }
 
-impl Machine for Machined {
-    fn take_lines(&mut self, seen: &mut String) {
-        self.qemu.take_lines(seen);
+impl Machined {
+    /// Stops the machine, and writes its whole memory into a file of the run's.
+    fn write_memory(&self, file: &str) -> Result<(), String> {
+        let dump = format!(
+            "pmemsave {{\"val\": 1073741824, \"size\": 1073741824, \"filename\": \"{file}\"}}"
+        );
+        self.qemu.tell("stop")?;
+        self.qemu.tell(&dump)
+    }
+
+    /// Does what this row does to the machine once the log is so far.
+    fn does(&mut self, seen: &mut String) {
+        if let Meanwhile::Memory = self.does
+            && let Some((line, file)) = LOOKS.get(self.looks)
+            && seen.contains(line)
+        {
+            self.looks += 1;
+            let mut written = self.write_memory(file);
+            // All that it had logged by then.
+            self.qemu.take_lines(seen);
+            if seen.contains("ended founding run 1: ") {
+                written = Err(format!("{file} is too late: the ceremony had ended"));
+            }
+            let written = written.and(self.qemu.tell("cont"));
+            let mut kept = self.kept.borrow_mut();
+            kept.failed = kept.failed.take().or(written.err());
+        }
         let mut kept = self.kept.borrow_mut();
         // All that is in the log of writes from here on came after the line.
         if let Some(log) = &self.write_log
@@ -291,12 +340,33 @@ impl Machine for Machined {
         {
             self.is_ended = true;
             self.qemu.kill();
+            // The power went there, whatever else came in the same moment.
+            seen.truncate(so_far(seen, at));
             for (from, to) in &self.disks {
                 if let Err(e) = copy(from, to) {
                     kept.failed = Some(e);
                 }
             }
         }
+    }
+}
+
+impl Machine for Machined {
+    fn take_lines(&mut self, seen: &mut String) {
+        if self.is_ended {
+            // What came after its end counts for nothing.
+            return self.qemu.take_lines(&mut String::new());
+        }
+        self.qemu.take_lines(seen);
+        self.does(seen);
+    }
+
+    fn finish(&mut self, seen: &mut String) {
+        if self.is_ended {
+            return self.qemu.finish(&mut String::new());
+        }
+        self.qemu.finish(seen);
+        self.does(seen);
     }
 
     fn rest(&self) -> &str {
@@ -305,13 +375,10 @@ impl Machine for Machined {
 
     fn send(&mut self, text: &str) {
         if matches!(self.does, Meanwhile::Memory) && text.trim() == "poweroff" {
-            let dump = format!(
-                "pmemsave {{\"val\": 1073741824, \"size\": 1073741824, \"filename\": \
-                 \"{MEMORY_FILE}\"}}"
-            );
-            let told = ["stop", &dump, "cont"].map(|c| self.qemu.tell(c));
-            let failed = told.into_iter().find_map(Result::err);
-            self.kept.borrow_mut().failed = failed;
+            let written = self.write_memory(MEMORY_FILE);
+            let written = written.and(self.qemu.tell("cont"));
+            let mut kept = self.kept.borrow_mut();
+            kept.failed = kept.failed.take().or(written.err());
         }
         self.qemu.send(text);
     }
@@ -323,6 +390,14 @@ impl Machine for Machined {
     fn wait(&mut self) {
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// How much of the log there was when it first was so far, up to the end of a
+/// line. `at` holds for the whole log, and goes on holding once it does.
+fn so_far(seen: &str, at: Reached) -> usize {
+    let ends: Vec<_> = seen.match_indices('\n').map(|(n, _)| n + 1).collect();
+    let first = ends.partition_point(|end| !at(&seen[..*end]));
+    ends.get(first).copied().unwrap_or(seen.len())
 }
 
 /// Whether the node has said that the realm exists.
@@ -586,10 +661,58 @@ fn power(r: &Run, at: &Place) -> Result<String, String> {
 /// [`MEMORY`].
 fn in_memory(r: &Run, at: &Place) -> Result<String, String> {
     let done = at.founds(r, Meanwhile::Memory, false)?;
+    let judged = left_in(at, &done);
+    for file in LOOKS.map(|(_, file)| file).iter().chain([&MEMORY_FILE]) {
+        let _ = fs::remove_file(at.dir.join(file));
+    }
+    judged.map(|()| done.founded.log)
+}
+
+/// What [`MEMORY`] finds in the files of the machine's memory.
+fn left_in(at: &Place, done: &Done) -> Result<(), String> {
+    let [recovery, code] = &done.secrets;
+    let [first, second] = LOOKS.map(|(_, file)| at.dir.join(file));
+    let of = |e| format!("{}: {e}", first.display());
+    let wanted = wanted(recovery, code)?;
+    let found = fs::File::open(&first).and_then(|f| wanted.find(f));
+    let found = found.map_err(of)?;
+    let (codes, keys): (Vec<_>, Vec<_>) = found
+        .into_iter()
+        .partition(|(what, _)| [CODE, CODE_TEXT].contains(what));
+    if let Some((what, at)) = keys.first() {
+        return Err(format!("{} has {what}, at {at:#x}", first.display()));
+    }
+    eprintln!(
+        "xtask: {} has the code {} times",
+        first.display(),
+        codes.len()
+    );
+    if codes.is_empty() {
+        return Err(of(std::io::Error::other(
+            "no code, so the search is no good, or it came too late",
+        )));
+    }
+    let mut mark = Secrets::new();
+    mark.whole("the stack's mark", MARK.to_vec());
+    for file in [&first, &second] {
+        let found = fs::File::open(file).and_then(|f| mark.find(f));
+        let found = found.map_err(|e| format!("{}: {e}", file.display()))?;
+        if found.len() != 1 {
+            return Err(format!(
+                "{} has the stack's mark {} times and not once, so the ceremony doesn't clear its \
+                 stack after each step",
+                file.display(),
+                found.len()
+            ));
+        }
+    }
+    // Nothing else may have the code from here on.
+    fs::remove_file(&first).map_err(of)?;
+
     // The search is only good if it finds what must be there.
     let mut realm = Secrets::new();
     realm.whole("the realm's ID", done.founded.realm.octets().to_vec());
-    for file in [at.dir.join(MEMORY_FILE), at.names.root_key.clone()] {
+    for file in [second, at.dir.join(MEMORY_FILE), at.names.root_key.clone()] {
         let of = |e| format!("{}: {e}", file.display());
         let found = fs::File::open(&file)
             .and_then(|f| realm.find(f))
@@ -603,9 +726,7 @@ fn in_memory(r: &Run, at: &Place) -> Result<String, String> {
             return Err(of(std::io::Error::other("no ID, so the search is no good")));
         }
     }
-    let judged = nowhere(&done.secrets, &at.dir, &[&done.founded.log]);
-    let _ = fs::remove_file(at.dir.join(MEMORY_FILE));
-    judged.map(|()| done.founded.log)
+    nowhere(&done.secrets, &at.dir, &[&done.founded.log])
 }
 
 /// Boot `n` of the disk, with the images of `r` on it from now on, and the root
@@ -814,6 +935,17 @@ mod tests {
         assert!(!exists(
             "ceremony: the realm on its disk: none\n it exists\n"
         ));
+    }
+
+    /// A slow host may read the line that ends a founding and the program's own
+    /// end at once. The log then ends with that line all the same.
+    #[test]
+    fn what_comes_after_the_end_doesnt_count() {
+        let line = |text: &str| format!("user:8f: founding: ceremony: {text}\r\n");
+        let at = line("step 10: the commit") + &line("the realm b05f0d15-2a0b exists");
+        let all = at.clone() + &line("The realm b05f0d15-2a0b was founded. ") + "root: ended";
+        assert_eq!(so_far(&all, exists), at.len());
+        assert_eq!(so_far(&at, exists), at.len());
     }
 
     #[test]

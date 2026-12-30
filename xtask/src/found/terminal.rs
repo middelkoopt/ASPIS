@@ -10,14 +10,25 @@
 //!
 //! **The two secrets are shown on the terminal's second screen,** as an editor
 //! shows a file. Most terminals keep nothing of it, and the first screen and
-//! what was above it stay as they are. A terminal may keep it all the same, and
-//! the person is told so.
+//! what was above it stay as they are. **[`is_there`] tries that out before
+//! anything is asked,** since a name in `TERM` proves nothing: GNU screen has no
+//! second screen unless somebody turned it on, and tmux can be told to have
+//! none. There the secrets would stay above the prompt, for whoever attaches
+//! later. A terminal may keep what it showed all the same, and the person is
+//! told so.
+//!
+//! **A window that is closed stops a founding, as Control and C do.** The system
+//! ends a program whose terminal goes, by the signal SIGHUP, and nothing could
+//! be deleted then. So this one runs without that signal ([`holds_on`]), and
+//! learns that the terminal is gone from the input's end. Nothing here may
+//! panic because a line has no reader any more.
 //!
 //! `tools/crash-copies/src/terminal.rs` reads a secret in the same way, but
 //! waits for nothing else meanwhile.
 
 use std::io::{self, IsTerminal, Read, Write};
 use std::os::fd::AsFd;
+use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -43,44 +54,153 @@ const ERASES_ALL: u8 = 21;
 /// The second screen, empty, and the first again.
 const SECOND_SCREEN: &str = "\x1b[?1049h\x1b[2J\x1b[H";
 const FIRST_SCREEN: &str = "\x1b[2J\x1b[H\x1b[?1049l";
+/// The second screen with nothing cleared, and the first again.
+const TO_SECOND: &str = "\x1b[?1049h";
+const TO_FIRST: &str = "\x1b[?1049l";
+/// Asks the terminal where its cursor is.
+const WHERE: &str = "\x1b[6n";
+/// How long it may take to say so.
+const ANSWER: Duration = Duration::from_secs(3);
+
+/// Set in the environment of a program that [`holds_on`] has started anew.
+const HOLDS: &str = "ASPIS_FOUND_HOLDS_ON";
 
 /// How the terminal was, in `stty`'s words, while a [`Terminal`] has it.
 static WAS: Mutex<Option<String>> = Mutex::new(None);
 /// Whether the second screen is shown.
 static SHOWS: AtomicBool = AtomicBool::new(false);
 
-/// Refuses if nobody is there to read and to type.
+/// Starts this program anew so that it goes on when its terminal is gone, if it
+/// isn't so yet. It only returns where there is nothing to do.
+///
+/// The standard library can't ignore a signal, and the system's own call is
+/// `unsafe`. The shell can, and what it ignores stays ignored in the program
+/// that takes its place, and in those that it starts.
+pub fn holds_on() -> Result<(), String> {
+    if std::env::var_os(HOLDS).is_some() {
+        return Ok(());
+    }
+    let program = std::env::current_exe().map_err(|e| format!("this program: {e}"))?;
+    let args = std::env::args_os().skip(1);
+    let e = without_hang_up(program, args).env(HOLDS, "1").exec();
+    Err(format!("sh: {e}"))
+}
+
+/// A command that the end of its terminal doesn't end.
+fn without_hang_up(
+    program: impl AsRef<std::ffi::OsStr>,
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+) -> Command {
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", "trap '' HUP; exec \"$0\" \"$@\""]);
+    command.arg(program).args(args);
+    command
+}
+
+/// Refuses if nobody is there to read and to type, or if the terminal can't
+/// take back what it showed.
 pub fn is_there() -> Result<(), String> {
     let kind = std::env::var("TERM").unwrap_or_default();
-    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
-        return Err(
-            "a realm is founded by a person at a terminal, who writes down what is shown once. \
-             Nothing was written."
-                .into(),
-        );
+    let is_terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
+    is_one(is_terminal, &kind)?;
+    let mut terminal = Terminal::new()?;
+    match takes_back(show, || terminal.key_within(ANSWER))? {
+        true => Ok(()),
+        false => Err(NO_SECOND_SCREEN.into()),
     }
-    match kind.as_str() {
-        "" | "dumb" => Err(
-            "this terminal can't take back what it showed, and this shows two secrets. Use \
-             another one. Nothing was written."
-                .into(),
-        ),
-        _ => Ok(()),
+}
+
+const NOBODY: &str = "a realm is founded by a person at a terminal, who writes down what is \
+                      shown once. Nothing was written.";
+const NO_SECOND_SCREEN: &str = "this terminal can't take back what it showed, and this shows two \
+                                secrets. GNU screen can't unless it is told `altscreen on`, and \
+                                tmux can't with `alternate-screen off`. Use a plain terminal \
+                                window. Nothing was written.";
+
+/// What can be said without asking the terminal.
+fn is_one(is_terminal: bool, kind: &str) -> Result<(), String> {
+    match (is_terminal, kind) {
+        (false, _) => Err(NOBODY.into()),
+        (true, "" | "dumb") => Err(NO_SECOND_SCREEN.into()),
+        (true, _) => Ok(()),
     }
+}
+
+/// Whether the terminal has a second screen, and gives the first back. **By
+/// what it does:** on the second screen the cursor goes to another place, and
+/// the change back must bring it to where it was. A terminal that ignores both
+/// changes leaves it in that other place. `next` gives what the terminal
+/// answers, or None if nothing comes. Nothing is cleared, since that would be
+/// what the person still needs.
+fn takes_back(
+    mut show: impl FnMut(&str),
+    mut next: impl FnMut() -> Result<Option<u8>, Stopped>,
+) -> Result<bool, Stopped> {
+    // The start of a line, in case the shell's prompt is still there.
+    show("\r");
+    show(WHERE);
+    let Some(first) = place(&mut next)? else {
+        return Ok(false);
+    };
+    show(TO_SECOND);
+    // It isn't there now, since it is at the start of a line.
+    let other = (1, 3);
+    show(&format!("\x1b[{};{}H", other.0, other.1));
+    show(WHERE);
+    let second = place(&mut next)?;
+    show(TO_FIRST);
+    show(WHERE);
+    let back = place(&mut next)?;
+    let is_good = second == Some(other) && back == Some(first);
+    if !is_good {
+        show(&format!("\x1b[{};{}H", first.0, first.1));
+    }
+    Ok(is_good)
+}
+
+/// Reads where the cursor is, `ESC [ row ; column R`. What else comes, such as
+/// keys that somebody types, is thrown away.
+fn place(
+    next: &mut impl FnMut() -> Result<Option<u8>, Stopped>,
+) -> Result<Option<(u32, u32)>, Stopped> {
+    /// The most octets before it. Who sends more is no terminal.
+    const MOST: usize = 4_096;
+    let mut answer = Vec::new();
+    for _ in 0..MOST {
+        match next()? {
+            None => return Ok(None),
+            Some(0x1b) => answer.clear(),
+            Some(b'R') => {
+                let place = str::from_utf8(&answer).ok();
+                let place = place.and_then(|a| a.strip_prefix('[')?.split_once(';'));
+                let place =
+                    place.and_then(|(row, column)| Some((row.parse().ok()?, column.parse().ok()?)));
+                if place.is_some() {
+                    return Ok(place);
+                }
+            }
+            Some(octet) => answer.push(octet),
+        }
+    }
+    Ok(None)
 }
 
 /// Puts the terminal back as it was, if a [`Terminal`] has it.
 pub fn put_back() {
     if SHOWS.swap(false, Ordering::SeqCst) {
-        print!("{FIRST_SCREEN}");
-        let _ = io::stdout().flush();
+        show(FIRST_SCREEN);
     }
     let was = WAS.lock().map(|mut was| was.take());
     if let Ok(Some(was)) = was
         && let Err(e) = stty(&[&was])
     {
-        eprintln!("xtask: {e}: type `stty sane`");
+        warn(&format!("{e}: type `stty sane`"));
     }
+}
+
+/// Says something that went wrong, if somebody is still there to read it.
+pub fn warn(text: &str) {
+    let _ = writeln!(io::stderr(), "xtask: {text}");
 }
 
 pub struct Terminal {
@@ -122,7 +242,19 @@ impl Terminal {
             Ok(key) if !STOPS.contains(&key) => Ok(key),
             _ => {
                 self.gone = true;
-                println!();
+                show("\n");
+                Err(Stopped)
+            }
+        }
+    }
+
+    /// The same, or None if none comes for that long.
+    fn key_within(&mut self, most: Duration) -> Result<Option<u8>, Stopped> {
+        match self.keys.recv_timeout(most) {
+            Ok(key) if !STOPS.contains(&key) => Ok(Some(key)),
+            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
+            _ => {
+                self.gone = true;
                 Err(Stopped)
             }
         }
@@ -352,6 +484,97 @@ mod tests {
         for keys in [&b"alice\x03\n"[..], b"alice\x04", b"alice", b""] {
             assert_eq!(of(keys).0, Err(Stopped));
         }
+    }
+
+    /// A terminal with a cursor, as far as [`takes_back`] asks it.
+    struct Screens {
+        /// Whether it has a second screen.
+        has_two: bool,
+        /// Whether it says where its cursor is.
+        answers: bool,
+        cursor: (u32, u32),
+        saved: Option<(u32, u32)>,
+        said: std::collections::VecDeque<u8>,
+    }
+
+    impl Screens {
+        fn show(&mut self, text: &str) {
+            match text {
+                "\r" => self.cursor.1 = 1,
+                WHERE if self.answers => {
+                    let (row, column) = self.cursor;
+                    self.said.extend(format!("\x1b[{row};{column}R").bytes());
+                }
+                WHERE => {}
+                TO_SECOND if self.has_two => self.saved = Some(self.cursor),
+                TO_FIRST if self.has_two => self.cursor = self.saved.take().unwrap(),
+                TO_SECOND | TO_FIRST => {}
+                _ => {
+                    let to = text.strip_prefix("\x1b[").and_then(|t| t.strip_suffix('H'));
+                    let (row, column) = to.unwrap().split_once(';').unwrap();
+                    self.cursor = (row.parse().unwrap(), column.parse().unwrap());
+                }
+            }
+        }
+    }
+
+    /// GNU screen without `altscreen on` ignores both changes, and says `xterm`
+    /// or `screen` in `TERM` as any other does.
+    #[test]
+    fn a_terminal_that_takes_nothing_back() {
+        for (has_two, answers, want) in [
+            (true, true, true),
+            (false, true, false),
+            (true, false, false),
+            (false, false, false),
+        ] {
+            for cursor in [(1, 1), (1, 3), (24, 80)] {
+                // Somebody types before the first answer comes.
+                let said = b"ab\x1b[AR\x1b[1;R".iter().copied().collect();
+                let model = std::cell::RefCell::new(Screens {
+                    has_two,
+                    answers,
+                    cursor,
+                    saved: None,
+                    said,
+                });
+                let next = || Ok(model.borrow_mut().said.pop_front());
+                let done = takes_back(|text| model.borrow_mut().show(text), next);
+                assert_eq!(done, Ok(want), "{has_two} {answers} {cursor:?}");
+                // The cursor is where the person's next line goes.
+                let model = model.into_inner();
+                assert_eq!(model.cursor, (cursor.0, 1));
+                assert!(model.saved.is_none());
+            }
+        }
+        assert_eq!(takes_back(|_| {}, || Err(Stopped)), Err(Stopped));
+        // Something that never stops sending is no terminal.
+        assert_eq!(takes_back(|_| {}, || Ok(Some(b'x'))), Ok(false));
+    }
+
+    #[test]
+    fn what_is_no_terminal() {
+        for kind in ["", "dumb", "xterm-256color"] {
+            assert_eq!(is_one(false, kind), Err(NOBODY.into()));
+        }
+        for kind in ["", "dumb"] {
+            assert_eq!(is_one(true, kind), Err(NO_SECOND_SCREEN.into()));
+        }
+        // What these can do is tried out.
+        for kind in ["xterm-256color", "screen", "tmux-256color"] {
+            assert_eq!(is_one(true, kind), Ok(()));
+        }
+    }
+
+    /// The signal that a closed window sends ends a program, and not one that
+    /// was started like this. Its arguments come through as they are.
+    #[test]
+    fn a_closed_window_ends_nothing() {
+        let args = ["-c", "kill -HUP $$; printf %s \"$1\"", "sh", "a 'b' $c"];
+        let args = args.map(std::ffi::OsString::from);
+        let goes_on = without_hang_up("/bin/sh", args).output().unwrap();
+        assert!(goes_on.status.success());
+        assert_eq!(goes_on.stdout, b"a 'b' $c");
     }
 
     /// Everything that is still there is read before the thread ends, and an

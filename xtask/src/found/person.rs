@@ -12,6 +12,7 @@
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use aspis_ceremony::code::Code;
 use aspis_ceremony::hand_over::RecoveryKey;
 use aspis_names::name::is_node_name;
 use aspis_seal::Phrase;
@@ -249,6 +250,15 @@ pub fn recovery_is(typed: &Phrase, key: &RecoveryKey) -> bool {
     same && digits.next().is_none()
 }
 
+/// Whether this is the first administrator's code, as the node will read it.
+pub fn code_is(typed: &Phrase, code: &Code) -> bool {
+    let typed = typed.as_bytes().and_then(Code::read);
+    typed.is_some_and(|typed| {
+        let both = typed.octets().iter().zip(code.octets());
+        both.fold(0, |all, (a, b)| all | (a ^ b)) == 0
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,6 +340,35 @@ mod tests {
             &plain.replacen('1', "2", 1),
             &plain.replacen('1', "g", 1),
             &"0".repeat(64),
+        ] {
+            assert!(!is(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_code_typed_back() {
+        let code = Code::copied(&core::array::from_fn(|i| (i * 11 + 0x1c) as u8)).unwrap();
+        let text = code.text().as_str().to_string();
+        let is = |text: &str| {
+            let mut typed = Phrase::new();
+            assert!(text.chars().all(|c| typed.push(c)));
+            code_is(&typed, &code)
+        };
+        for good in [
+            &text[..],
+            &text.replace('-', ""),
+            &text.replace('-', " "),
+            &text.to_uppercase(),
+        ] {
+            assert!(is(good), "{good}");
+        }
+        for bad in [
+            "",
+            &text[1..],
+            &format!("{text}0"),
+            &text.replacen('1', "2", 1),
+            &text.replacen('1', "l", 1),
+            &"0".repeat(32),
         ] {
             assert!(!is(bad), "{bad}");
         }

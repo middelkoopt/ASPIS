@@ -12,20 +12,24 @@
 //! disk with an image that has the ceremony's program. That program asks its
 //! questions in the log, and the answers go onto a second disk while the node
 //! runs ([`talk`]). The person sees the recovery key and the first
-//! administrator's code once, and types the recovery key back.
+//! administrator's code once, and types both back.
 //!
 //! | File | What it is |
 //! |---|---|
 //! | `X` | The node's disk, with the realm. It boots the everyday image, without the ceremony |
 //! | `X-root-key` | The second disk, with the realm's root key, encrypted under the recovery key |
 //! | `X.founding`, `X-root-key.founding` | The same two until all is done |
-//! | `X.founding.lock` | There while a founding runs |
+//! | `X.founding.lock` | There while a founding of this disk runs |
+//! | `build/found/` | The images of this founding, its log, and a lock: one founding runs at a time |
 //!
 //! **There is a realm once there is a file `X`,** and its name is the last
-//! thing that changes. Whatever fails before that, or if the person stops, both
-//! disks are deleted. If this computer stops, what is left are `.founding`
-//! files, which the next founding deletes: the key that opens what is handed
-//! over was in the memory of a program that ended.
+//! thing that changes. Whatever fails before that, or if the person stops or
+//! closes the window, both disks are deleted. If this computer stops, or
+//! somebody kills the program, what is left are `.founding` files, which the
+//! next founding deletes: the key that opens what is handed over was in the
+//! memory of a program that ended. **In one case they are a realm:** if the
+//! root key's disk has its name and the node's hasn't, only that name is
+//! missing ([`Names::are_free`]).
 //!
 //! **The two secrets come here encrypted** to a key that is made for this one
 //! founding (`aspis_ceremony::hand_over`), and its private half never leaves
@@ -77,8 +81,10 @@ const ROOT_KEY_SERIAL: &str = "ASPIS-ROOT-KEY-1";
 const LIMIT: Duration = Duration::from_secs(4 * 3_600);
 /// How long the node may take to turn itself off.
 const OFF: Duration = Duration::from_secs(300);
-/// How often a person may type the recovery key.
+/// How often a person may type each of the two secrets.
 const TRIES: u32 = 5;
+/// The directory of a person's founding, below the build's.
+const WORK: &str = "found";
 
 const NOT_IN_PRODUCTION: &str = "\
 ASPIS can't found a realm that lasts yet. Every realm's certificates have fields under the
@@ -95,15 +101,21 @@ pub fn run(args: &[String]) {
     let disk = parse(args).unwrap_or_else(|e| fail(e));
     let names = Names::of(&disk).unwrap_or_else(|e| fail(e));
     names.are_free().unwrap_or_else(|e| fail(e));
+    terminal::holds_on().unwrap_or_else(|e| fail(e));
     terminal::is_there().unwrap_or_else(|e| fail(e));
+    let work = build_dir().join(WORK);
+    fs::create_dir_all(&work).unwrap_or_else(|e| fail(format!("{}: {e}", work.display())));
+    let lock = Lock::take(&work.join("lock"), "another founding runs in this folder");
+    let _lock = lock.unwrap_or_else(|e| fail(e));
     build(Flavor::Test);
+    let own = |images: PathBuf, name| own(&images, &work.join(name)).unwrap_or_else(|e| fail(e));
     let mut machines = InQemu {
-        founding: boot_test::founding_images(),
-        everyday: boot_test::founded_images(),
+        founding: own(boot_test::founding_images(), "founding"),
+        everyday: own(boot_test::founded_images(), "everyday"),
         args: ARGS.into(),
         smp: 4,
         config: "a72-v2".into(),
-        work: "found".into(),
+        work: WORK.into(),
         store_mib: STORE_MIB,
         write_log: None,
     };
@@ -114,6 +126,18 @@ pub fn run(args: &[String]) {
     if let Err(why) = done {
         fail(why);
     }
+}
+
+/// Copies a set of images to a directory that only this founding writes to. The
+/// second set goes onto the disk many minutes after it was made, and a boot
+/// test makes its own in the same place.
+fn own(images: &Path, to: &Path) -> Result<PathBuf, String> {
+    fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
+    for file in ["aspis.efi", "initfs.img"] {
+        let from = images.join(file);
+        fs::copy(&from, to.join(file)).map_err(|e| format!("{}: {e}", from.display()))?;
+    }
+    Ok(to.into())
 }
 
 fn parse(args: &[String]) -> Result<PathBuf, String> {
@@ -186,12 +210,21 @@ impl Names {
                 "there is a file {disk} already, and it may have a realm. A realm needs a new \
                  disk. Name another one with --disk. Nothing was written."
             )),
+            // The root key's disk gets its name after all else is done.
+            (false, true) if is_there(&self.disk_now) && !is_there(&self.root_key_now) => {
+                Err(format!(
+                    "a founding was cut off at its very last step. Its realm is whole, and only the \
+                 node's disk has no name yet. Give it its name, and the realm is founded:\n\n    \
+                   mv '{now}' '{disk}'\n\n\
+                 Don't move {root_key}: it is the only copy of that realm's root key. Nothing was \
+                 written.",
+                    now = self.disk_now.display()
+                ))
+            }
             (false, true) => Err(format!(
                 "there is a file {root_key} and no {disk}. It may have the root key of a realm \
-                 whose disk is elsewhere, and be the only copy. If this computer stopped at the \
-                 very end of a founding, it belongs to {}. Move it, or name another disk with \
-                 --disk. Nothing was written.",
-                self.disk_now.display()
+                 whose disk is elsewhere, and be the only copy. Move it, or name another disk \
+                 with --disk. Nothing was written."
             )),
         }
     }
@@ -203,6 +236,17 @@ struct Made(Arc<Mutex<Vec<PathBuf>>>);
 
 /// Those of the founding that a person started, for [`clear_up`].
 static MADE: Mutex<Option<Made>> = Mutex::new(None);
+
+/// Deletes them when it goes, also if this program panics.
+struct Clears<'a>(&'a Made);
+
+impl Drop for Clears<'_> {
+    fn drop(&mut self) {
+        for why in self.0.delete() {
+            terminal::warn(&why);
+        }
+    }
+}
 
 impl Made {
     fn add(&self, file: &Path) {
@@ -245,9 +289,9 @@ pub fn clear_up() {
     let made = MADE.lock().map(|mut made| made.take());
     if let Ok(Some(made)) = made {
         for why in made.delete() {
-            eprintln!("xtask: {why}");
+            terminal::warn(&why);
         }
-        eprintln!("xtask: there is no realm, and the disks of this founding are deleted");
+        terminal::warn("there is no realm, and the disks of this founding are deleted");
     }
 }
 
@@ -255,6 +299,9 @@ pub fn clear_up() {
 pub trait Machine {
     /// Appends the lines that came since the last call.
     fn take_lines(&mut self, seen: &mut String);
+    /// Appends all that are still to come, once it is off. The last ones may be
+    /// on their way when its status is there already.
+    fn finish(&mut self, seen: &mut String);
     /// The line that has no end yet.
     fn rest(&self) -> &str;
     /// Types this.
@@ -377,6 +424,10 @@ impl Machine for qemu::Qemu {
         self.take_lines(seen);
     }
 
+    fn finish(&mut self, seen: &mut String) {
+        self.finish(seen);
+    }
+
     fn rest(&self) -> &str {
         self.rest()
     }
@@ -414,6 +465,7 @@ pub fn found(
 ) -> Result<Founded, String> {
     names.are_free()?;
     let made = Made::default();
+    let _clears = Clears(&made);
     let done = attempt(names, person, machines, limit, &made);
     let undone = made.delete();
     if let Ok(mut all) = MADE.lock() {
@@ -443,7 +495,9 @@ fn finished(names: &Names, founded: &Founded) -> String {
          has both rules the realm. The node doesn't need it to run.\n\n\
          To start the node, which asks for the disk's passphrase each time:\n\n  \
            cargo xtask run --test-build --ask-passphrase --args {ARGS} --disk {disk}\n\n\
-         Don't rename or move the node's disk. The node takes that for another machine.",
+         Don't rename or move the node's disk. The node takes that for another machine.\n\n\
+         A terminal may keep what it showed all the same. Close this window now, and in tmux or\n\
+         GNU screen end the session too.",
         founded.realm,
     )
 }
@@ -456,7 +510,7 @@ fn attempt(
     made: &Made,
 ) -> Result<Founded, String> {
     let given = person::ask(person, names)?;
-    let _lock = Lock::take(&names.lock)?;
+    let _lock = Lock::take(&names.lock, "another founding of the same disk runs")?;
     // Another founding may have ended while the person answered.
     names.are_free()?;
     leftovers(names, person)?;
@@ -521,7 +575,7 @@ fn attempt(
     hand_over(person, &secrets, &given)?;
     drop(secrets);
 
-    // From here on nobody has to do anything.
+    // From here on nobody has to do anything, and nobody has to be there.
     second.forget_hand_over()?;
     drop(second);
     machines.everyday(&names.disk_now)?;
@@ -592,7 +646,8 @@ struct Lock {
 }
 
 impl Lock {
-    fn take(path: &Path) -> Result<Self, String> {
+    /// `busy` says why not, if somebody has it.
+    fn take(path: &Path, busy: &str) -> Result<Self, String> {
         let of = |e: io::Error| format!("{}: {e}", path.display());
         // Whoever had it before may delete the file between the opening and
         // the locking.
@@ -607,10 +662,7 @@ impl Lock {
             match file.try_lock() {
                 Ok(()) => {}
                 Err(TryLockError::WouldBlock) => {
-                    return Err(format!(
-                        "another founding of the same disk runs ({}). Nothing was written.",
-                        path.display()
-                    ));
+                    return Err(format!("{busy} ({}). Nothing was written.", path.display()));
                 }
                 Err(TryLockError::Error(e)) => return Err(of(e)),
             }
@@ -658,7 +710,10 @@ fn run_node(
             return Err(Stopped.into());
         }
         let ended = machine.ended();
-        machine.take_lines(&mut talk.seen);
+        match ended {
+            Some(_) => machine.finish(&mut talk.seen),
+            None => machine.take_lines(&mut talk.seen),
+        }
         if talk.seen.contains("KERNEL PANIC") {
             return Err("The node's kernel panicked.".into());
         }
@@ -679,7 +734,6 @@ fn run_node(
             }
         }
         if let Some(status) = ended {
-            machine.take_lines(&mut talk.seen);
             // Otherwise not all of it may be on the disk.
             let in_order = talk.seen.contains("shutdown: storage: finished, after ")
                 && talk.seen.contains("power: off, reason ");
@@ -730,7 +784,9 @@ impl Typed {
     }
 }
 
-/// Shows the two secrets, and has the recovery key typed back.
+/// Shows the two secrets, and has both typed back. **The code too:** a node
+/// keeps its hash alone, so a digit that was copied wrong would be a realm that
+/// nobody can ever log in to, and nobody would know before the first login.
 fn hand_over(person: &mut dyn Person, secrets: &Secrets, given: &Given) -> Result<(), String> {
     let digits = person::recovery_text(&secrets.recovery);
     let code = secrets.code.text();
@@ -746,28 +802,43 @@ fn hand_over(person: &mut dyn Person, secrets: &Secrets, given: &Given) -> Resul
         given.administrator,
         code.as_str(),
     ));
-    let typed = person.shows(&text, &mut |person| {
-        for left in (0..TRIES).rev() {
-            let typed = person.hidden("Type the recovery key from your paper, then Enter:")?;
-            if person::recovery_is(&typed, &secrets.recovery) {
-                return Ok(());
-            }
-            if left > 0 {
-                person.tell(&format!(
-                    "That isn't the recovery key: 64 digits from 0 to 9 and a to f. Spaces don't \
-                     count. Tries left: {left}."
-                ))?;
-            }
-        }
-        Err(format!(
-            "The recovery key was typed wrong {TRIES} times. A realm whose recovery key nobody \
-             has written down can't be kept."
-        ))
-    });
-    typed?;
+    person.shows(&text, &mut |person| {
+        typed_back(person, "recovery key", 64, &|typed| {
+            person::recovery_is(typed, &secrets.recovery)
+        })?;
+        person.tell("That is the recovery key.")?;
+        typed_back(person, "first code", 32, &|typed| {
+            person::code_is(typed, &secrets.code)
+        })
+    })?;
     person.tell(
-        "That is the recovery key. Both secrets are cleared from this window. A terminal may \
-         keep\nwhat it showed all the same: close this window when you are done.",
+        "Both are right, and they are cleared from this window.\n\
+         Wait a moment: the disks are being finished.",
     )?;
     Ok(())
+}
+
+/// Has one of the secrets typed from the paper.
+fn typed_back(
+    person: &mut dyn Person,
+    what: &str,
+    digits: usize,
+    is_right: &dyn Fn(&Phrase) -> bool,
+) -> Result<(), String> {
+    for left in (0..TRIES).rev() {
+        let typed = person.hidden(&format!("Type the {what} from your paper, then Enter:"))?;
+        if is_right(&typed) {
+            return Ok(());
+        }
+        if left > 0 {
+            person.tell(&format!(
+                "That isn't the {what}: {digits} digits from 0 to 9 and a to f. Spaces and \
+                 hyphens don't count. Tries left: {left}."
+            ))?;
+        }
+    }
+    Err(format!(
+        "The {what} was typed wrong {TRIES} times. A realm whose {what} nobody has written down \
+         can't be kept."
+    ))
 }

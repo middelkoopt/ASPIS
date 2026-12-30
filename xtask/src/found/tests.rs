@@ -61,6 +61,8 @@ enum Fault {
     NoResults,
     /// The everyday image can't be written.
     NoEveryday,
+    /// The program panics while it writes that.
+    Breaks,
 }
 
 struct Model {
@@ -68,6 +70,8 @@ struct Model {
     fault: Fault,
     phase: Phase,
     log: String,
+    /// What comes only once the machine is off, and somebody waits for it.
+    late: String,
     rest: String,
     began: Instant,
     ended: Option<i32>,
@@ -304,6 +308,12 @@ impl Machine for Model {
         *seen += &std::mem::take(&mut self.log);
     }
 
+    fn finish(&mut self, seen: &mut String) {
+        assert!(self.ended.is_some());
+        self.take_lines(seen);
+        *seen += &std::mem::take(&mut self.late);
+    }
+
     fn rest(&self) -> &str {
         &self.rest
     }
@@ -321,7 +331,7 @@ impl Machine for Model {
                 if self.fault != Fault::OffTooSoon {
                     self.say("shutdown: storage: finished, after 12 ms");
                 }
-                self.say("power: off, reason 1");
+                self.late = "[    2.345678] power: off, reason 1\n".into();
                 self.ended = Some(0);
             }
             Phase::Asks { .. } => panic!("typed to nobody"),
@@ -380,6 +390,7 @@ impl Machines for Models {
             fault: self.fault,
             phase: Phase::Prompts(0),
             log: String::new(),
+            late: String::new(),
             rest: String::new(),
             began: Instant::now(),
             ended: None,
@@ -389,6 +400,7 @@ impl Machines for Models {
     fn everyday(&mut self, disk: &Path) -> Result<(), String> {
         match self.fault {
             Fault::NoEveryday => Err("no room".into()),
+            Fault::Breaks => panic!("a test"),
             _ => fs::write(disk, "everyday").map_err(|e| e.to_string()),
         }
     }
@@ -517,7 +529,10 @@ fn wrong_answers() {
     person.wrong = 4;
     dir.found(&mut person, Fault::None).unwrap();
     assert_eq!(dir.files(), BOTH);
-    assert!(person.told.contains("Tries left: 1"));
+    for what in ["the recovery key", "the first code"] {
+        let last = person.told.lines().filter(|l| l.contains("Tries left: 1"));
+        assert_eq!(last.filter(|l| l.contains(what)).count(), 1, "{what}");
+    }
 
     // Five wrong names, before anything is written.
     let dir = Dir::new("too-wrong");
@@ -529,10 +544,20 @@ fn wrong_answers() {
     assert!(dir.files().is_empty());
 }
 
-/// Five wrong recovery keys, after all else went well: there is no realm.
+/// One of the secrets is typed wrong five times, after all else went well: there
+/// is no realm.
 #[test]
-fn a_recovery_key_that_nobody_wrote_down() {
-    struct Forgets(Scripted);
+fn a_secret_that_nobody_wrote_down() {
+    for (forgets, other) in [
+        ("recovery key", "first code"),
+        ("first code", "recovery key"),
+    ] {
+        nobody_wrote_down(forgets, other);
+    }
+}
+
+fn nobody_wrote_down(what: &'static str, other: &str) {
+    struct Forgets(Scripted, &'static str);
     impl Person for Forgets {
         fn tell(&mut self, text: &str) -> Result<(), Stopped> {
             self.0.tell(text)
@@ -541,9 +566,11 @@ fn a_recovery_key_that_nobody_wrote_down() {
             self.0.ask(question)
         }
         fn hidden(&mut self, question: &str) -> Result<Phrase, Stopped> {
-            if question.contains("recovery key") {
-                self.0.wrong = u32::MAX;
-            }
+            self.0.wrong = if question.contains(self.1) {
+                u32::MAX
+            } else {
+                0
+            };
             self.0.hidden(question)
         }
         fn shows(
@@ -562,18 +589,22 @@ fn a_recovery_key_that_nobody_wrote_down() {
             self.0.stops()
         }
     }
-    let dir = Dir::new("forgets");
+    let dir = Dir::new(&format!("forgets-{}", &what[..5]));
     let names = Names::of(&dir.0.join("r.img")).unwrap();
     let mut models = Models {
         fault: Fault::None,
         serial: Rc::default(),
     };
-    let mut person = Forgets(dir.person());
+    let mut person = Forgets(dir.person(), what);
     let done = found(&names, &mut person, &mut models, Duration::from_secs(60));
     let why = done.unwrap_err();
-    assert!(why.contains("typed wrong 5 times"), "{why}");
+    assert!(
+        why.contains(&format!("The {what} was typed wrong 5 times")),
+        "{why}"
+    );
     assert!(why.contains("There is no realm"), "{why}");
-    assert_eq!(person.0.told.matches("isn't the recovery key").count(), 4);
+    let wrong = |what| person.0.told.matches(&format!("isn't the {what}")).count();
+    assert_eq!((wrong(what), wrong(other)), (4, 0));
     assert!(dir.files().is_empty(), "{:?}", dir.files());
 }
 
@@ -585,7 +616,7 @@ fn a_person_who_stops() {
     let mut person = dir.person();
     dir.found(&mut person, Fault::None).unwrap();
     let all = person.asked;
-    assert_eq!(all, 8);
+    assert_eq!(all, 9);
     for file in BOTH {
         fs::remove_file(dir.0.join(file)).unwrap();
     }
@@ -595,8 +626,8 @@ fn a_person_who_stops() {
         let why = dir.found(&mut person, Fault::None).unwrap_err();
         assert!(why.contains("Stopped."), "{why}");
         assert!(dir.files().is_empty(), "{n}: {:?}", dir.files());
-        // The recovery key is the last question.
-        assert_eq!(person.secrets.is_some(), n + 1 == all);
+        // The two secrets are the last questions.
+        assert_eq!(person.secrets.is_some(), n + 2 >= all);
     }
     for text in ["The node starts", "step 2", "step 5", "The realm is made"] {
         let mut person = dir.person();
@@ -643,6 +674,13 @@ fn a_node_that_fails() {
     assert!(why.contains("no room"), "{why}");
     assert!(person.is_done());
     assert!(dir.files().is_empty());
+
+    // This program's own fault.
+    let dir = Dir::new("breaks");
+    let mut person = dir.person();
+    let broken = std::panic::AssertUnwindSafe(|| dir.found(&mut person, Fault::Breaks));
+    assert!(std::panic::catch_unwind(broken).is_err());
+    assert!(dir.files().is_empty(), "{:?}", dir.files());
 }
 
 /// What a founding left whose computer stopped is deleted, and the person is
@@ -657,7 +695,7 @@ fn leftovers_and_two_at_once() {
     ] {
         fs::write(dir.0.join(file), "old").unwrap();
     }
-    let lock = Lock::take(&dir.0.join("r.img.founding.lock")).unwrap();
+    let lock = Lock::take(&dir.0.join("r.img.founding.lock"), "busy").unwrap();
     let before = dir.files();
     let mut person = dir.person();
     let why = dir.found(&mut person, Fault::None).unwrap_err();
@@ -687,14 +725,34 @@ fn names_that_are_taken() {
     assert_eq!(person.asked, 0);
     assert_eq!(BOTH.map(octets), before);
 
-    // As after a stop between the two last changes.
-    fs::rename(dir.0.join("r.img"), dir.0.join("r.img.founding")).unwrap();
+    // As after a stop between the two last changes: the realm is whole, and who
+    // does what the text says has it.
+    let (disk, now) = (dir.0.join("r.img"), dir.0.join("r.img.founding"));
+    let serial = qemu::serial_of(&disk).unwrap();
+    fs::rename(&disk, &now).unwrap();
     let left = dir.files();
     let why = dir.found(&mut dir.person(), Fault::None).unwrap_err();
-    assert!(why.contains("only copy"), "{why}");
-    assert!(why.contains("r.img.founding"), "{why}");
+    assert!(why.contains("Its realm is whole"), "{why}");
     assert_eq!(dir.files(), left);
-    assert_eq!(octets("r.img-root-key"), before[1]);
+    let mut words = why.lines().find_map(|l| l.trim().strip_prefix("mv '"));
+    let (from, to) = words.take().unwrap().split_once("' '").unwrap();
+    fs::rename(from, to.trim_end_matches('\'')).unwrap();
+    assert_eq!(BOTH.map(octets), before);
+    assert_eq!(qemu::serial_of(&disk).unwrap(), serial);
+
+    // The root key's disk of a realm that is elsewhere, alone or beside what
+    // another founding left that was cut off earlier.
+    fs::remove_file(&disk).unwrap();
+    for left in [&[][..], &["r.img.founding", "r.img-root-key.founding"]] {
+        for file in left {
+            fs::write(dir.0.join(file), "old").unwrap();
+        }
+        let why = dir.found(&mut dir.person(), Fault::None).unwrap_err();
+        assert!(why.contains("only copy"), "{why}");
+        assert!(!why.contains("whole"), "{why}");
+        assert_eq!(octets("r.img-root-key"), before[1]);
+        assert_eq!(dir.files().len(), 1 + left.len());
+    }
 
     // Somebody makes a file of this name at the last moment.
     let dir = Dir::new("taken-late");
@@ -707,6 +765,23 @@ fn names_that_are_taken() {
     assert!(made.delete().is_empty());
     assert_eq!(dir.files(), ["b"]);
     assert_eq!(fs::read(&to).unwrap(), b"theirs");
+}
+
+/// A founding has images that nobody else writes to.
+#[test]
+fn its_own_images() {
+    let dir = Dir::new("own");
+    let made = dir.0.join("made");
+    fs::create_dir(&made).unwrap();
+    assert!(own(&made, &dir.0.join("none")).is_err());
+    for file in ["aspis.efi", "initfs.img"] {
+        fs::write(made.join(file), "the realm's").unwrap();
+    }
+    let ours = own(&made, &dir.0.join("ours")).unwrap();
+    for file in ["aspis.efi", "initfs.img"] {
+        fs::write(made.join(file), "another's").unwrap();
+        assert_eq!(fs::read(ours.join(file)).unwrap(), b"the realm's");
+    }
 }
 
 /// Without `--test-build` nothing is written, and the text says why and what

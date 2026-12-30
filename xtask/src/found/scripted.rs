@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! A person for the tests, who answers as one would. **They know only what they
-//! are shown:** the recovery key that they type back is the one that they read
-//! in the text.
+//! are shown:** the two secrets that they type back are those that they read in
+//! the text.
 //!
 //! They keep both secrets, for a test to look for. So no command that a person
 //! starts has this one: only the boot test and this module's own tests do.
@@ -19,8 +19,8 @@ pub struct Scripted {
     pub domain: String,
     pub administrator: String,
     pub passphrase: String,
-    /// How often the names, the passphrase and the recovery key are typed
-    /// wrong first.
+    /// How often the names, the passphrase and the two secrets are typed wrong
+    /// first.
     pub wrong: u32,
     /// They stop when they are asked for the so many-th time, from 0.
     pub stops_at: Option<u32>,
@@ -38,7 +38,7 @@ pub struct Scripted {
     pub secrets: Option<[Zeroizing<String>; 2]>,
     /// Whether the secrets are shown now.
     is_shown: bool,
-    tries: [u32; 4],
+    tries: [u32; 5],
 }
 
 impl Scripted {
@@ -55,7 +55,7 @@ impl Scripted {
             told: String::new(),
             secrets: None,
             is_shown: false,
-            tries: [0; 4],
+            tries: [0; 5],
         }
     }
 
@@ -75,7 +75,10 @@ impl Scripted {
         if is_now {
             return Err(Stopped);
         }
-        let recovery = self.secrets.as_ref().map(|[key, _]| key.to_string());
+        let shown = |n: usize| match &self.secrets {
+            Some(secrets) => secrets[n].to_string(),
+            None => panic!("nobody has shown them this: {question}"),
+        };
         let (kind, right) = if question.contains("The realm's name") {
             (0, self.domain.clone())
         } else if question.contains("same name once more") {
@@ -91,7 +94,9 @@ impl Scripted {
         } else if question.contains("Type \"found\"") {
             return Ok("found".into());
         } else if question.contains("Type the recovery key") {
-            (3, recovery.expect("nobody has shown them a recovery key"))
+            (3, shown(0))
+        } else if question.contains("Type the first code") {
+            (4, shown(1))
         } else {
             panic!("a question that nobody expects: {question}");
         };

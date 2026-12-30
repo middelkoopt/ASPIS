@@ -7,9 +7,9 @@
 //! person's machine reads the questions from the log and writes the answers
 //! onto the second disk while this node runs. So the program **looks at that
 //! part of the disk until its octets are others** and hold whole answers, and
-//! starts another run, which begins with a new look at the node. The second
-//! and third question of a founding name the realm, so there is more than one
-//! round.
+//! starts another run, which begins with a new look at the node. The fourth
+//! and fifth question of a founding name the realm, so they can only be asked
+//! once the second has its answer, and there is more than one round.
 //!
 //! **What is half written is no answer.** The other machine clears the header
 //! first and writes it last, and `aspis_ceremony::disk` checks the octets
@@ -53,7 +53,7 @@ const WIPED: usize = 512 << 10;
 /// build (`measure`). Those with X-Wing and the first login's hash go 95,360.
 /// The step after them hands in the first tree, 869,176 octets deep. It has no
 /// secret any more, and what it leaves deeper than [`WIPED`] is public.
-const DEEPEST: usize = 111_912;
+pub const DEEPEST: usize = 111_912;
 const _: () = assert!(WIPED >= DEEPEST + DEEPEST / 4);
 
 /// Which octets the answers' sectors had.
