@@ -80,6 +80,7 @@ pub mod crypto_repo;
 pub mod crypto_targets;
 pub mod device_targets;
 pub mod dict;
+pub mod engine;
 pub mod entropy_targets;
 pub mod generate;
 pub mod gpt_targets;

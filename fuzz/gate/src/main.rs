@@ -80,7 +80,7 @@ use std::{
     time::Instant,
 };
 
-use fuzz_gate::{PROBES, TARGETS, Target, harness};
+use fuzz_gate::{PROBES, TARGETS, Target, engine, harness};
 
 /// Counts the harness's own allocations, so `measure` can read each
 /// seed's peak (the targets themselves declare their limits).
@@ -509,7 +509,7 @@ fn probe() {
     ] {
         let file = dir.join(input);
         fs::write(&file, input).unwrap();
-        let out = Command::new(binary("oracle-probe"))
+        let out = engine::command(&binary("oracle-probe"))
             .arg(format!("-artifact_prefix={}/", dir.display()))
             .arg(&file)
             .output()
@@ -599,7 +599,7 @@ pub fn replay_targets(
         for i in 0..repeat {
             let start = Instant::now();
             let s = status(
-                Command::new(&bin)
+                engine::command(&bin)
                     .current_dir(root())
                     .arg("-runs=0")
                     .args(harness::libfuzzer_flags(t))

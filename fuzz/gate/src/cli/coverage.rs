@@ -43,6 +43,7 @@ use std::{
 use fuzz_gate::{
     Target,
     crypto_repo::vectors::json,
+    engine,
     harness::{self, Coverage},
 };
 
@@ -122,33 +123,6 @@ struct Measured {
     paths: Vec<Option<String>>,
 }
 
-/// What a failed replay's standard error says went wrong: the panic,
-/// libFuzzer's report and the input it saved, or the last lines when it
-/// has none of them.
-fn why(stderr: &str) -> String {
-    const SAYS: &[&str] = &[
-        "panicked at",
-        "ALARM:",
-        "libFuzzer:",
-        "Test unit written to",
-    ];
-    let lines: Vec<&str> = stderr.lines().collect();
-    let said: Vec<&str> = lines
-        .iter()
-        .enumerate()
-        .filter(|&(i, l)| {
-            // A panic's message is on the line after its place.
-            SAYS.iter().any(|s| l.contains(s)) || (i > 0 && lines[i - 1].contains("panicked at"))
-        })
-        .map(|(_, l)| *l)
-        .collect();
-    if said.is_empty() {
-        lines[lines.len().saturating_sub(10)..].join("\n")
-    } else {
-        said.join("\n")
-    }
-}
-
 /// One target's coverage, or why there is none.
 fn one(t: &Target) -> Result<Measured, String> {
     let dir = fuzz_build().join("coverage").join(t.name);
@@ -162,7 +136,7 @@ fn one(t: &Target) -> Result<Measured, String> {
     if inputs.is_empty() {
         return Err("no seeds: run cargo xtask fuzz build".into());
     }
-    let s = Command::new(&bin)
+    let s = engine::command(&bin)
         .current_dir(root())
         .arg("-runs=0")
         .args(harness::libfuzzer_flags(t))
@@ -178,7 +152,7 @@ fn one(t: &Target) -> Result<Measured, String> {
             "the instrumented replay failed ({}); run cargo xtask fuzz replay {}\n{}",
             s.status,
             t.name,
-            why(&String::from_utf8_lossy(&s.stderr))
+            engine::why(&String::from_utf8_lossy(&s.stderr))
         ));
     }
     let profraw: Vec<PathBuf> = fs::read_dir(&raw)

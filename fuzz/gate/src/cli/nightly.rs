@@ -33,9 +33,9 @@
 //! to 86, and C46's `pad-content` to 87 and `words-line` to 88, 8 targets
 //! each.
 
-use std::{fs, process::Command};
+use std::fs;
 
-use fuzz_gate::{Target, harness};
+use fuzz_gate::{Target, engine, harness};
 
 use crate::{
     binary,
@@ -57,7 +57,7 @@ fn merge(t: &Target) -> bool {
     fs::create_dir_all(&fresh).unwrap();
     let before = fs::read_dir(&corpus).map(|r| r.count()).unwrap_or(0);
     let artifacts = fuzz_build().join("artifacts").join(t.name);
-    let ok = Command::new(binary(t.name))
+    let ok = engine::command(&binary(t.name))
         .current_dir(root())
         .arg("-merge=1")
         .args(harness::libfuzzer_flags(t))

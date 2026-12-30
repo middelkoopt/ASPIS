@@ -252,6 +252,10 @@ name = "harness"
 path = "tests/harness.rs"
 
 [[test]]
+name = "engine"
+path = "tests/engine.rs"
+
+[[test]]
 name = "late_alarm"
 path = "tests/late_alarm.rs"
 

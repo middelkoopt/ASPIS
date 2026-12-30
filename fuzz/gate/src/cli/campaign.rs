@@ -41,7 +41,7 @@ use std::{
 };
 
 use fuzz_gate::{
-    TARGETS, Target,
+    TARGETS, Target, engine,
     harness::{self, RunRecord},
     late_alarm,
     verdict::{self, Ended},
@@ -229,6 +229,8 @@ pub fn run_target(t: &Target, opts: &RunOpts) -> Outcome {
     // its SIGINT lands while only a merge subprocess runs
     // (harness::INNER_LOG).
     let backstop = u64::from(opts.time) * 2 + 600;
+    // libFuzzer is time's child, not the harness's, so it doesn't begin with
+    // the harness's peak memory (fuzz_gate::engine).
     let mut cmd = Command::new("/usr/bin/time");
     cmd.arg("-p")
         .arg(&bin)
@@ -486,7 +488,9 @@ fn replay_once(t: &Target, input: &Path, log: &Path) -> Result<u64, String> {
     let limit = Duration::from_secs(late_alarm::replay_limit_s(t));
     let file = fs::File::create(log).unwrap_or_else(|e| fail(format!("{}: {e}", log.display())));
     let start = Instant::now();
-    let mut child = Command::new(binary(t.name))
+    let mut child = engine::command(&binary(t.name))
+        // A group of its own, so a kill reaches libFuzzer too.
+        .process_group(0)
         .current_dir(root())
         .args(harness::libfuzzer_flags(t))
         .arg(input)
@@ -499,7 +503,7 @@ fn replay_once(t: &Target, input: &Path, log: &Path) -> Result<u64, String> {
             break s;
         }
         if start.elapsed() > limit {
-            let _ = child.kill();
+            engine::kill_group(child.id());
             let _ = child.wait();
             return Err(format!(
                 "its replay still ran after {} s ({})",
@@ -664,7 +668,7 @@ pub fn tmin(args: &[String]) {
     let artifacts = fuzz_build().join("artifacts").join(t.name);
     fs::create_dir_all(&artifacts).unwrap();
     let out = artifacts.join(format!("minimized-{file}"));
-    let s = Command::new(binary(t.name))
+    let s = engine::command(&binary(t.name))
         .current_dir(root())
         .args(["-minimize_crash=1", "-max_total_time=60"])
         .args(harness::libfuzzer_flags(t))
