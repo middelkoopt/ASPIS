@@ -33,8 +33,6 @@
 //! to 86, and C46's `pad-content` to 87 and `words-line` to 88, 8 targets
 //! each.
 
-use std::fs;
-
 use fuzz_gate::{Target, engine, harness};
 
 use crate::{
@@ -46,38 +44,49 @@ use crate::{
     fail, fuzz_build, replay_targets, root, shard_targets,
 };
 
-/// Merges a target's corpus into a fresh directory, keeping only inputs
-/// that add coverage, and swaps it in.
-fn merge(t: &Target) -> bool {
-    let corpus = fuzz_build().join("corpus").join(t.name);
-    let fresh = fuzz_build().join("corpus.new").join(t.name);
-    if fresh.exists() {
-        fs::remove_dir_all(&fresh).unwrap();
-    }
-    fs::create_dir_all(&fresh).unwrap();
-    let before = fs::read_dir(&corpus).map(|r| r.count()).unwrap_or(0);
+/// Merges a target's corpus ([`engine::Merge`]), and gives what of it
+/// failed, for the nightly's last line.
+fn merge(t: &Target) -> Vec<String> {
     let artifacts = fuzz_build().join("artifacts").join(t.name);
-    let ok = engine::command(&binary(t.name))
-        .current_dir(root())
-        .arg("-merge=1")
-        .args(harness::libfuzzer_flags(t))
-        .arg(format!("-artifact_prefix={}/", artifacts.display()))
-        .arg(&fresh)
-        .arg(&corpus)
-        .output()
-        .is_ok_and(|o| o.status.success());
-    if !ok {
-        eprintln!(
-            "xtask fuzz: merge {}: failed; the corpus is kept as it was",
-            t.name
-        );
-        return false;
+    let log = fuzz_build()
+        .join("logs")
+        .join(format!("{}-merge.log", t.name));
+    let merged = engine::Merge {
+        program: &binary(t.name),
+        flags: &harness::libfuzzer_flags(t),
+        cwd: &root(),
+        corpus: &fuzz_build().join("corpus").join(t.name),
+        fresh: &fuzz_build().join("corpus.new").join(t.name),
+        artifacts: &artifacts,
+        log: &log,
     }
-    fs::remove_dir_all(&corpus).unwrap();
-    fs::rename(&fresh, &corpus).unwrap();
-    let after = fs::read_dir(&corpus).map(|r| r.count()).unwrap_or(0);
-    eprintln!("xtask fuzz: merge {}: {before} inputs to {after}", t.name);
-    true
+    .run();
+    let mut failed = Vec::new();
+    for f in &merged.findings {
+        eprintln!(
+            "xtask fuzz: finding: merge {}: the corpus had an input that ends libFuzzer: {}",
+            t.name,
+            artifacts.join(f).display()
+        );
+    }
+    if !merged.findings.is_empty() {
+        failed.push(format!("{} (finding in the merge)", t.name));
+    }
+    match merged.inputs {
+        Some((before, after)) => {
+            eprintln!("xtask fuzz: merge {}: {before} inputs to {after}", t.name)
+        }
+        None => {
+            eprintln!(
+                "xtask fuzz: merge {}: failed; the corpus is kept as it was: {} (log {})",
+                t.name,
+                merged.why,
+                log.display()
+            );
+            failed.push(format!("{} (merge)", t.name));
+        }
+    }
+    failed
 }
 
 /// `nightly [--time s] [--budget s] [--jobs n] [--seed s] [--shard i/n]`.
@@ -136,9 +145,7 @@ pub fn nightly(args: &[String]) {
         if !campaign::run_target(t, &opts).passed {
             failed.push(format!("{} (finding)", t.name));
         }
-        if !merge(t) {
-            failed.push(format!("{} (merge)", t.name));
-        }
+        failed.extend(merge(t));
     }
     failed.extend(
         coverage::coverage_of(&targets)

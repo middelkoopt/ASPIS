@@ -354,6 +354,9 @@ jobs:
           path: |
             build/fuzz/artifacts
             build/fuzz/logs
+            build/fuzz/coverage/*/crash-*
+            build/fuzz/coverage/*/timeout-*
+            build/fuzz/coverage/*/oom-*
           retention-days: 7
           if-no-files-found: ignore
 
