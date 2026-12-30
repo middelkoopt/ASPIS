@@ -52,7 +52,7 @@ These come from the project brief and aren't re-decided here:
 | [0012](0012-posix-compatibility-layer.md) | POSIX compatibility: a user-space personality on ASPIS APIs | Accepted | 2026-11-24, updated 2026-12-24 |
 | [0013](0013-abnf-for-protocols-and-calls.md) | ABNF for protocols, formats, and every RPC and IPC call | Accepted | 2026-11-24, updated 2026-12-22 |
 | [0014](0014-versioned-object-apis.md) | Versioned object APIs | Accepted | 2026-11-24, updated 2026-11-25 |
-| [0015](0015-jwt-tokens-and-oidc-identity.md) | Security tokens: JWTs, with OpenID Connect for user and workload identity | Accepted | 2026-11-24, updated 2026-12-25 |
+| [0015](0015-jwt-tokens-and-oidc-identity.md) | Security tokens: JWTs, with OpenID Connect for user and workload identity | Accepted | 2026-11-24, updated 2026-12-30 |
 | [0016](0016-authorization-sparse-merkle-tree.md) | Authorization store: a sparse Merkle tree, revoked by branch | Accepted | 2026-11-24, updated 2026-12-30 |
 | [0017](0017-openid-federation-membership.md) | Joining OpenID Federation topologies | Accepted | 2026-11-24, updated 2026-12-19 |
 | [0018](0018-cedar-policy-language.md) | Cedar as the realm's policy language and engine | Accepted | 2026-11-24, updated 2026-12-24 |
@@ -109,7 +109,7 @@ These come from the project brief and aren't re-decided here:
 | [0069](0069-cryptography-libraries.md) | The cryptography libraries: RustCrypto and dalek | Accepted | 2026-11-26, updated 2026-12-26 |
 | [0070](0070-the-object-id-format.md) | The object ID format | Accepted | 2026-11-29, updated 2026-12-26 |
 | [0071](0071-the-call-runtime.md) | The call runtime: request IDs, the reply cache and deadlines | Accepted | 2026-12-14, updated 2026-12-24 |
-| [0072](0072-the-bind-interface-and-bootstrap-binding.md) | The bind interface and bootstrap binding | Accepted | 2026-12-14, updated 2026-12-26 |
+| [0072](0072-the-bind-interface-and-bootstrap-binding.md) | The bind interface and bootstrap binding | Accepted | 2026-12-14, updated 2026-12-30 |
 | [0073](0073-the-root-server-and-the-boot-manifest.md) | The root server and the boot manifest | Accepted | 2026-12-14, updated 2026-12-26 |
 | [0074](0074-the-memory-server.md) | The memory server | Accepted | 2026-12-14, updated 2026-12-23 |
 | [0075](0075-the-device-manager-the-smmuv3-and-dma.md) | The device manager, the SMMUv3 and DMA | Accepted | 2026-12-14, updated 2026-12-25 |

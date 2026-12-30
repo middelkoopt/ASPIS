@@ -4,7 +4,7 @@
 # 0072. The bind interface and bootstrap binding
 
 - **Status:** Accepted
-- **Date:** 2026-12-14, updated 2026-12-26
+- **Date:** 2026-12-14, updated 2026-12-30
 
 ## Context
 
@@ -84,6 +84,7 @@ Claude drafted this record from the options set out for the project owner, who a
    - **Above the line the same bind carries credentials** (C39a; [0099](0099-the-token-profile-and-login.md), rules 24 and 25, proposed). From M3 on, one bind message, one parser and one version negotiation serve every client.
      - The grant still bounds what can be bound. Tokens never widen it: the bind has to be allowed by the grant and by the realm's policies.
      - A manager that takes tokens refuses a bind without them, with `bind_refused`. The exception is a grant whose role is on a list of the manager's own, for its clients below the line. The list is empty unless the manager fills it.
+     - **The login is above the line and takes no tokens.** `aspis.login/1` is bound on the grant alone, since nobody has a token before it ([0015](0015-jwt-tokens-and-oidc-identity.md), rule 1).
      - `word()` gives the manager's word: 16 octets that it draws at each start, and that every proof is made for. It needs no credentials, and tells nothing else.
      - `renew(number, credentials)` shows new tokens for an open session, on the bind capability that it was bound with, and gives its new end. A refusal leaves the session as it was. A number that isn't a session of that capability gets `session_ended`. If the tokens are another person's or another program's, the answer is `bind_refused`.
      - Binds from another node are at 1.0 and carry no tokens yet. How they will is open (D89, D92).
