@@ -620,10 +620,15 @@ impl Connection {
                     debug_assert!(untracked_bytes <= segment_size as u64);
 
                     let bytes_to_send = segment_size as u64 + untracked_bytes;
-                    // The window counts octets, and small packets cost more to remember
+                    // The window counts octets, and small packets cost more to remember. What was
+                    // sent to a path that the peer left doesn't hold back the first packet on the
+                    // new one, which has the PATH_CHALLENGE and starts the loss detection timer.
+                    let max_unacked_packets = match self.path.in_flight.ack_eliciting {
+                        0 => (self.config.max_unacked_packets).saturating_add(MAX_FIRST_ON_PATH),
+                        _ => self.config.max_unacked_packets,
+                    };
                     if self.path.in_flight.bytes + bytes_to_send >= self.path.congestion.window()
-                        || self.spaces[space_id].unacked_ack_eliciting()
-                            >= self.config.max_unacked_packets
+                        || self.spaces[space_id].unacked_ack_eliciting() >= max_unacked_packets
                     {
                         space_idx += 1;
                         congestion_blocked = true;
@@ -1247,6 +1252,7 @@ impl Connection {
                     debug!("path validation failed");
                     if let Some((_, prev)) = self.prev_path.take() {
                         self.path = prev;
+                        self.set_loss_detection_timer(now);
                     }
                     self.path.challenge = None;
                     self.path.challenge_pending = false;
@@ -3230,6 +3236,8 @@ impl Connection {
             // the previous path.
             self.prev_path = Some((self.rem_cids.active(), prev));
         }
+        // The timer was for packets on the old path. The first packet on this one sets it again.
+        self.set_loss_detection_timer(now);
 
         self.timers.set(
             Timer::PathValidation,
@@ -4189,6 +4197,10 @@ fn get_max_ack_delay(params: &TransportParameters) -> Duration {
 
 // Prevents overflow and improves behavior in extreme circumstances
 const MAX_BACKOFF_EXPONENT: u32 = 16;
+
+/// How many packets may go over `max_unacked_packets` because each was the first on a new path. A
+/// peer that moves on and on and acknowledges nothing gets no more than these.
+const MAX_FIRST_ON_PATH: usize = 8;
 
 /// Minimal remaining size to allow packet coalescing, excluding cryptographic tag
 ///

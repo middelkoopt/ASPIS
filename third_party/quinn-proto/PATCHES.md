@@ -3,7 +3,7 @@
 
 # quinn-proto, and what ASPIS changed in it
 
-*2026-12-22, C29. This is quinn-proto 0.11.19, with 14 later fixes from its own repository, three more put in by hand, a port to `no_std`, three new functions, BBR taken out, a seed that isn't printed, one limit for all that a connection keeps of its peer's data, and limits for what it remembers of the packets that it sent. Nothing here was sent upstream.*
+*2026-12-22, C29, updated 2026-12-30. This is quinn-proto 0.11.19, with 14 later fixes from its own repository, four more put in by hand, a port to `no_std`, three new functions, BBR taken out, a seed that isn't printed, one limit for all that a connection keeps of its peer's data, and limits for what it remembers of the packets that it sent. Nothing here was sent upstream.*
 
 ## Where it comes from
 
@@ -40,6 +40,7 @@ Each applied without a change, in this order.
 | `55489d21` and `4fb7c665` (pull request 3057) | A generator that gives only connection IDs in use made the endpoint loop for ever. It now gives up after 64 | Upstream's version stands on a new way to accept connections, which is left out. `accept` sends the same refusal with the functions that 0.11.19 has. Upstream's tests came along |
 | `a40ce371`, NewReno's part (pull request 3113, open against `main`) | An overflow in NewReno's window | The rest of the pull request is about controllers that ASPIS doesn't choose |
 | ASPIS's own, found by the seeded runs of `aspis-rpc` (2026-12-22) | A client whose handshake is complete at its end sends 1-RTT packets, which the server drops until it has the client's certificates. If a piece of those is lost, and the packets fill the congestion window, the piece was never sent again, and both ends waited for the idle timeout. A probe now takes such a piece with it, as RFC 9002, section 6.2.4 says. `crates/quic`'s test `a_lost_piece_of_the_handshake_goes_before_a_full_window` loses each datagram in turn | There is no fix to take: upstream's `main` had the same code that day |
+| `31f7f12f` (pull request 2660, issue 2658), which is on `main` and not on `0.11.x`, whose head was `ae95a333` on 2026-12-30 | A peer moves to another address and isn't found there, so the connection goes back to the old path, where nothing is on its way. The timer for the packets to the new address ran on. When it ended, a debug assertion in `pto_time_and_space` failed; without assertions, one more timeout is counted, and nothing is sent. Found by the fuzz target `quic-datagram`. `crates/quic`'s test `a_peer_that_cannot_be_reached_where_it_moved` has the case | It is one line, in `handle_timeout`, and the rest of the pull request is a test |
 
 ## Fixes left out
 
@@ -118,6 +119,7 @@ quinn remembers each packet until the peer says that it came, or until it counts
 |---|---|
 | In each packet number space, at most 64 packets that ask for no acknowledgment are remembered, wherever they are in the row. For one more, the oldest is forgotten | Nothing in them has to be sent again. Upstream kept 1,000 of the newest |
 | `TransportConfig::max_unacked_packets` is new: how many packets that do ask for one may wait in each space. Then only probes are sent, as when the congestion window is full. By default there is no limit, as before. ASPIS sets 128 | Each of them may have to be sent again, so none can be forgotten. 128 KiB are at most 110 whole packets, so this holds back only very many short ones |
+| The first packet on a new path may go up to 8 over that limit, and `migrate` sets the loss detection timer | The packets that wait count for the whole connection, and those on their way for each path. A peer that moved while 128 waited wasn't sent the PATH_CHALLENGE, and nothing else either until it acknowledged something. The old path's timer ran on, with the end that pull request 2660 is about, which its line alone doesn't mend. `crates/quic`'s tests `a_peer_that_moves_while_the_most_packets_wait` and `a_peer_that_moves_on_and_on` have both sides |
 | `ConnectionStats::unacknowledged` is new: both numbers | The tests and the fuzz target `quic-datagram` hold the bounds to it |
 
 - **Probes go over the second limit, and stay few.** The time to the next one doubles until the peer acknowledges something. If that is an old packet, its age is the new sample of the round-trip time, so the next probe waits longer. The most that a test got was 142 packets.
@@ -129,7 +131,7 @@ quinn remembers each packet until the peer says that it came, or until it counts
 
 ## The tests
 
-quinn-proto's own tests need `std`, `ring` and upstream's manifest, so they aren't part of ASPIS's gate. They were run once on a copy of these sources in upstream's repository, with its manifest, a `std` feature added and on, on 2026-12-22: 333 passed, and none failed. They were run again on the same day after the change to what a connection keeps, and after the one to the probes, with the same result, and after the one to what it remembers of sent packets: 332 passed, which are all that these sources have; the tests of `assembler.rs` take its limits by name, and `insert` there now asks the `Keeper` for one stream alone. ASPIS tests this copy in `crates/quic`, against the published 0.11.19 in `fuzz/quinn-oracle`, and with the fuzz target `quic-datagram`.
+quinn-proto's own tests need `std`, `ring` and upstream's manifest, so they aren't part of ASPIS's gate. They were run once on a copy of these sources in upstream's repository, with its manifest, a `std` feature added and on, on 2026-12-22: 333 passed, and none failed. They were run again on the same day after the change to what a connection keeps, and after the one to the probes, with the same result, and after the one to what it remembers of sent packets: 332 passed, which are all that these sources have; the tests of `assembler.rs` take its limits by name, and `insert` there now asks the `Keeper` for one stream alone. They weren't run again after the two changes of 2026-12-30 to the loss detection timer. ASPIS tests this copy in `crates/quic`, against the published 0.11.19 in `fuzz/quinn-oracle`, and with the fuzz target `quic-datagram`.
 
 ## Its `unsafe`, read on 2026-12-22
 

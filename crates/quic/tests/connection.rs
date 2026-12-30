@@ -15,7 +15,7 @@ use aspis_quic::config;
 use aspis_quic::quinn_proto::{self, ConnectError, Dir, Endpoint, ReadError, Side};
 use aspis_quic::session::initial_keys;
 use aspis_quic::{Answer, Identity};
-use common::net::{AT_ONCE, CLIENT, LATENCY, Log, Net, Peer, Plan, Reply, SERVER, lock};
+use common::net::{AT_ONCE, CLIENT, End, LATENCY, Log, Net, Peer, Plan, Reply, SERVER, lock};
 use common::ours::{Node, glue};
 use zeroize::Zeroizing;
 
@@ -232,6 +232,142 @@ fn a_lost_piece_of_the_handshake_goes_before_a_full_window() {
         let took = net.now - start;
         assert!(took < Duration::from_secs(10), "{lost}: {took:?}");
     }
+}
+
+/// A connected pair without a stream, and a switch that loses all that the
+/// server sends.
+fn quiet_pair() -> (Net<Node, Node>, Rc<Cell<bool>>) {
+    let quiet = Plan {
+        payload: 0,
+        ..CLIENT
+    };
+    let mut net = net(quiet, SERVER);
+    let deaf = Rc::new(Cell::new(false));
+    let lost = deaf.clone();
+    net.tamper = Some(Box::new(move |to_server, packet| {
+        match lost.get() && !to_server {
+            true => Vec::new(),
+            false => vec![packet.to_vec()],
+        }
+    }));
+    net.connect();
+    net.run_until(Net::both_connected).unwrap();
+    run_for(&mut net, 1000);
+    (net, deaf)
+}
+
+fn run_for(net: &mut Net<Node, Node>, ms: u64) {
+    net.run_for(Duration::from_millis(ms)).unwrap();
+}
+
+/// The client says something from this port, and is there from now on.
+fn move_to(net: &mut Net<Node, Node>, port: u16) {
+    net.client_port = port;
+    let (_, client) = net.client.connection.as_mut().unwrap();
+    client.ping();
+}
+
+/// Whether the server gets what the client says on a new stream.
+fn is_heard(net: &mut Net<Node, Node>) -> bool {
+    let (_, client) = net.client.connection.as_mut().unwrap();
+    let id = client.streams().open(Dir::Uni).unwrap();
+    assert_eq!(client.send_stream(id).write(b"here"), Ok(4));
+    run_for(net, 3000);
+    assert_eq!(
+        [log(&net.client), log(&net.server)].map(|l| &l.lost),
+        [&None, &None]
+    );
+    let (_, server) = net.server.connection.as_mut().unwrap();
+    server.streams().accept(Dir::Uni) == Some(id)
+}
+
+/// The client moves, and nothing reaches it at its new address. The server
+/// goes back to the old one, where it had nothing on its way. The timer for
+/// what it had sent to the new one ran on (upstream's issue 2658, which the
+/// fuzz target `quic-datagram` found too).
+#[test]
+fn a_peer_that_cannot_be_reached_where_it_moved() {
+    let _lock = lock();
+    let (mut net, deaf) = quiet_pair();
+    let old = net.server.connection.as_ref().unwrap().1.remote_address();
+    deaf.set(true);
+    // Enough that the server may answer with more than one packet.
+    net.client_port = 3;
+    let (_, client) = net.client.connection.as_mut().unwrap();
+    let id = client.streams().open(Dir::Uni).unwrap();
+    assert_eq!(client.send_stream(id).write(&[b'x'; 5000]), Ok(5000));
+    run_for(&mut net, 100);
+    let (_, server) = net.server.connection.as_ref().unwrap();
+    assert!(server.remote_address() != old && !server.remote_address_validated());
+    // The server speaks a little later than it asked who is there, so the
+    // timer for that outlasts the three timeouts after which nobody was. The
+    // client is silent.
+    net.server.connection.as_mut().unwrap().1.ping();
+    net.client_port = 1;
+    let end = net.now + Duration::from_secs(15);
+    while net.now < end {
+        let _ = net.server.turn(net.now).unwrap();
+        let wake = net.server.wake().unwrap_or(end);
+        net.now = wake.max(net.now).min(end);
+    }
+    let (_, server) = net.server.connection.as_ref().unwrap();
+    assert_eq!(server.remote_address(), old);
+    deaf.set(false);
+    run_for(&mut net, 3000);
+    let (_, server) = net.server.connection.as_mut().unwrap();
+    assert_eq!(server.streams().accept(Dir::Uni), Some(id));
+    assert!(is_heard(&mut net));
+}
+
+/// The most packets that a server may wait for are on their way to a client,
+/// and are lost.
+fn most_packets_wait(net: &mut Net<Node, Node>) {
+    for _ in 0..config::UNACKNOWLEDGED_PACKETS {
+        let (_, server) = net.server.connection.as_mut().unwrap();
+        server.ping();
+        run_for(net, 1);
+    }
+    assert_eq!(waiting(net), config::UNACKNOWLEDGED_PACKETS);
+}
+
+fn waiting(net: &Net<Node, Node>) -> usize {
+    let (_, server) = net.server.connection.as_ref().unwrap();
+    server.stats().unacknowledged.ack_eliciting
+}
+
+/// The client moves while the server waits for as many acknowledgments as it
+/// may. The first packet to the new address goes out all the same, so the
+/// client is found there, and says what never came.
+#[test]
+fn a_peer_that_moves_while_the_most_packets_wait() {
+    let _lock = lock();
+    let (mut net, deaf) = quiet_pair();
+    deaf.set(true);
+    most_packets_wait(&mut net);
+    deaf.set(false);
+    move_to(&mut net, 3);
+    run_for(&mut net, 1000);
+    let (_, server) = net.server.connection.as_ref().unwrap();
+    assert_eq!(server.remote_address().port(), 3);
+    assert!(server.remote_address_validated());
+    assert!(waiting(&net) < 5, "{} packets wait", waiting(&net));
+    assert!(is_heard(&mut net));
+}
+
+/// One that moves again and again and acknowledges nothing gets a few such
+/// packets, and the server doesn't remember more and more.
+#[test]
+fn a_peer_that_moves_on_and_on() {
+    let _lock = lock();
+    let (mut net, deaf) = quiet_pair();
+    deaf.set(true);
+    most_packets_wait(&mut net);
+    for port in 3..100 {
+        move_to(&mut net, port);
+        run_for(&mut net, 10);
+    }
+    println!("{} packets wait", waiting(&net));
+    assert!(waiting(&net) <= config::UNACKNOWLEDGED_PACKETS + 16);
 }
 
 /// The same seeds and the same times give the same datagrams, so a failure

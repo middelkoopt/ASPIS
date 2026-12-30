@@ -187,6 +187,11 @@ pub struct Net<A, B> {
     pub sent: Vec<(bool, Vec<u8>)>,
     /// Somebody on the way, who gives what arrives in place of a datagram.
     pub tamper: Option<Box<Tamper>>,
+    /// Where the client's datagrams come from. Those of the server find it
+    /// there, whatever address they were sent to.
+    pub client_port: u16,
+    /// A time at which there is something to do, though nobody has a timer.
+    stop: Option<Duration>,
     wire: VecDeque<(Duration, bool, Vec<u8>)>,
     steps: usize,
 }
@@ -204,6 +209,8 @@ impl<A: End, B: End> Net<A, B> {
             drop_every: None,
             sent: Vec::new(),
             tamper: None,
+            client_port: 1,
+            stop: None,
             wire: VecDeque::new(),
             steps: 0,
         }
@@ -247,7 +254,7 @@ impl<A: End, B: End> Net<A, B> {
                 return Ok(());
             }
             let wire = self.wire.front().map(|(at, ..)| *at);
-            let times = [wire, self.client.wake(), self.server.wake()];
+            let times = [wire, self.client.wake(), self.server.wake(), self.stop];
             let Some(next) = times.into_iter().flatten().min() else {
                 return Err(format!("nothing left to do at {:?}", self.now));
             };
@@ -257,13 +264,23 @@ impl<A: End, B: End> Net<A, B> {
                     break;
                 };
                 let out = if to_server {
-                    self.server.receive(self.now, address(1), &packet)
+                    self.server
+                        .receive(self.now, address(self.client_port), &packet)
                 } else {
                     self.client.receive(self.now, address(2), &packet)
                 };
                 self.send(!to_server, out);
             }
         }
+    }
+
+    /// Lets so much time pass, and no more.
+    pub fn run_for(&mut self, time: Duration) -> Result<(), String> {
+        let end = self.now + time;
+        self.stop = Some(end);
+        let done = self.run_until(|net| net.now >= end);
+        self.stop = None;
+        done
     }
 
     pub fn both_connected(&self) -> bool {

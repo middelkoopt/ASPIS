@@ -1369,6 +1369,15 @@ pub fn datagram_seeds() -> Vec<(String, Vec<u8>)> {
                 ],
             )
         }),
+        ("moved-while-the-most-packets-wait", {
+            // The peer acknowledges none of 130 packets, then moves twice.
+            let mut steps: Vec<(u8, &[u8])> = vec![(OPEN, &[1])];
+            steps.extend(vec![(WRITE, &[0, b'x'][..]); 130]);
+            for port in [&[9], &[10]] {
+                steps.extend([(MOVE, &port[..]), (LONG_DATA, &[1]), (WAIT, &[8, 0])]);
+            }
+            connected(&[], &steps)
+        }),
         (
             "token",
             input(DIALS | CONNECTED, &[], &[(DATA, &[7, 3, 1, 2, 3])]),
