@@ -731,13 +731,31 @@ pub fn build(flavor: Flavor) -> PathBuf {
 /// Builds what starts a Raspberry Pi 4 without UEFI (`boot/rpi4`) into
 /// `build/<flavor>/rpi4/`: the initial image and its digest, and the loader,
 /// `loader.bin`, which carries that digest and the kernel. The image has
-/// production's table, but for the disk's driver, and a test build's has the
-/// boot monitor and the console on the USB-C port too. The kernel is the
+/// production's table without what the board has no device for, and with its own
+/// drivers, and a test build's has the boot monitor too. The kernel is the
 /// flavor's own.
+///
+/// **Its programs have no debug information,** as the kernel in the loader has
+/// none: the Pi's firmware loads all of it and checks its signature, at some 7
+/// MB/s for both. It is nine tenths of the octets. The programs with it stay in
+/// `build/<flavor>/programs/`, for a debugger, and whoever has a release's commit
+/// can build them again (ADR 0038, rule 1).
 fn raspberry_pi_4(flavor: Flavor) {
     let out = flavor.out().join("rpi4");
     fs::create_dir_all(&out).unwrap();
-    let built = programs::build(flavor, &programs::raspberry_pi_4());
+    let mut built = programs::build(flavor, &programs::raspberry_pi_4());
+    let stripped = out.join("programs");
+    let _ = fs::remove_dir_all(&stripped);
+    fs::create_dir_all(&stripped).unwrap();
+    for p in &mut built {
+        let to = stripped.join(p.file.file_name().expect("a program's file"));
+        without_debug_information(&p.file, &to);
+        // As the build looked at the whole one.
+        if let Err(e) = programs::check(&fs::read(&to).unwrap()) {
+            fail(format!("{}: {e}", to.display()));
+        }
+        p.file = to;
+    }
     let options: &[&str] = match flavor {
         Flavor::Production => &["--rpi4"],
         Flavor::Test => &["--rpi4", "--test"],
@@ -751,6 +769,16 @@ fn raspberry_pi_4(flavor: Flavor) {
         "xtask: built the Raspberry Pi 4's {} initfs.img and loader.bin in {}",
         flavor.name(),
         out.display()
+    );
+}
+
+/// Copies an ELF file without its debug information. The symbols stay.
+fn without_debug_information(from: &Path, to: &Path) {
+    run_cmd(
+        Command::new(llvm_tool("llvm-objcopy"))
+            .arg("--strip-debug")
+            .arg(from)
+            .arg(to),
     );
 }
 
@@ -769,12 +797,7 @@ fn raspberry_pi_4_loader(flavor: Flavor, digest: &Path, out: &Path) {
         Flavor::Test => "test.boot test.on-panic=halt",
     };
     let kernel = out.join("kernel.elf");
-    run_cmd(
-        Command::new(llvm_tool("llvm-objcopy"))
-            .arg("--strip-debug")
-            .arg(flavor.out().join("kernel.elf"))
-            .arg(&kernel),
-    );
+    without_debug_information(&flavor.out().join("kernel.elf"), &kernel);
     // A folder of its own: the other builds for this target set other flags.
     let target = root().join("target/rpi4");
     run_cmd(
