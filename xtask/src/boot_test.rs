@@ -8979,8 +8979,10 @@ const NAMES_PEOPLE: Run = Run {
             "restart names",
         ),
     ],
-    // So no root record is half written when the machine is cut off.
+    // The storage server writes its second root record 10 s after the last
+    // change. Neither may be half written when the machine is cut off.
     also: &["trusted: changes no more names"],
+    linger_ms: 12_000,
     end: End::Line("p-names: all of it was as it should be"),
     limit_s: LONG,
     store: Some(Store::Once),
