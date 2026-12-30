@@ -81,7 +81,7 @@ fn lent(pages: &Pages) -> Heap {
 }
 
 #[test]
-fn a_large_block_is_the_object_and_its_pages_go_back_cleared() {
+fn a_large_block_is_the_object_and_nothing_of_it_is_left() {
     let seen = kernel(Rc::default());
     let pages = Pages::new();
     let heap = lent(&pages);
@@ -95,15 +95,10 @@ fn a_large_block_is_the_object_and_its_pages_go_back_cleared() {
             assert!(!pages.is_clear());
             heap.dealloc(block, layout(size));
         }
-        assert!(pages.is_clear(), "cleared before the pages go back");
+        assert!(pages.is_clear(), "cleared when it is freed");
     }
-    let seen = seen.borrow();
-    let after = &seen[mapped..];
-    assert_eq!(after.len(), 2, "one call for each block");
-    for call in after {
-        assert_eq!(call.method, memory_v1::decommit::INDEX);
-        assert_eq!((call.target, &call.input), (OBJECT, &vec![0, PAGES as u64]));
-    }
+    // The pages stay.
+    assert_eq!(seen.borrow().len(), mapped);
 }
 
 #[test]
@@ -131,6 +126,32 @@ fn one_large_block_at_a_time_and_none_that_does_not_fit() {
         assert_eq!(again, pages.0);
         heap.dealloc(again, layout(from));
     }
+}
+
+/// The pages are taken before a block needs them, once each, and never under a
+/// block.
+#[test]
+fn the_pages_can_be_taken_ahead() {
+    kernel(Rc::default());
+    let pages = Pages::new();
+    let none = Clearing::new(Large::new(System));
+    assert!(!none.inner().warm(1), "nothing was lent yet");
+    let heap = lent(&pages);
+    let large = heap.inner();
+    assert!(large.warm(PAGES / 2));
+    // SAFETY: the block is live from `alloc` to `dealloc`.
+    unsafe {
+        let block = heap.alloc(layout(LEN));
+        block.write_bytes(0xa5, LEN);
+        assert!(large.warm(PAGES), "a block has them");
+        let all = std::slice::from_raw_parts(block, LEN);
+        assert!(all.iter().all(|octet| *octet == 0xa5));
+        heap.dealloc(block, layout(LEN));
+    }
+    assert!(large.warm(PAGES / 2 - 1));
+    assert!(!large.warm(PAGES));
+    assert!(!large.warm(PAGES), "all are there");
+    assert!(pages.is_clear());
 }
 
 #[test]
