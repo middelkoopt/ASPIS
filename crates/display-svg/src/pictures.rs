@@ -11,11 +11,28 @@
 //! ([`PIXELS`](crate::limits::PIXELS)). If the heap has none all the same, a
 //! picture has no pixels until it gets another size. Its document is drawn into
 //! nothing then, and nobody sees the surface.
+//!
+//! # Two pictures that take turns
+//!
+//! A surface and the screen have two pictures each: one that is drawn into, and
+//! the last whole one. **When the first is whole, the two are exchanged,** and
+//! nothing is copied. Then the other one is a picture behind. What it lacks is
+//! noted, and copied to it when the next drawing begins, but for what that
+//! draws anew. So a window full of text that changes all of the time isn't
+//! copied at all.
+//!
+//! **What only moved is copied from the last whole picture,** each pixel from
+//! where it was ([`Scroll`]). That picture stays as it is until the next one is
+//! whole, so a drawing that was dropped begins again from it.
+//!
+//! So these pixels of a picture that is drawn into may be any: older ones, and
+//! half drawn ones. They are its own surface's all the same, and none is shown
+//! before all of them are drawn or copied.
 
 use alloc::vec::Vec;
 
 use aspis_raster::{Canvas, Format, MAX_SIDE, PixelRect};
-use aspis_svg::{Damage, GROUND, Glyphs, Placed, Size, Surfaces, Tools};
+use aspis_svg::{Damage, GROUND, Glyphs, Placed, Scroll, Size, Surfaces, Tools, work::copied};
 
 use crate::{
     arrow::{Arrow, Strip, field},
@@ -62,6 +79,11 @@ impl Picture {
         PixelRect::sized(0, 0, self.width, self.height)
     }
 
+    /// Its pixels, where an element shows it that covers these.
+    const fn lies_at(&self, covers: &PixelRect) -> PixelRect {
+        PixelRect::sized(covers.x0, covers.y0, self.width, self.height)
+    }
+
     fn canvas(&mut self, format: Format) -> Option<Canvas<'_>> {
         let stride = self.width as usize * PIXEL_OCTETS;
         let canvas = Canvas::new(&mut self.octets, self.width, self.height, stride, format);
@@ -95,6 +117,89 @@ impl Picture {
             }
         }
     }
+
+    /// Takes pixels from another picture of the same size, each from where it
+    /// was. Both places lie in the pictures.
+    fn copy_moved(&mut self, from: &Self, scroll: &Scroll) {
+        let (to, was) = (scroll.to, scroll.from());
+        let fits = self.area().contains(&to) && from.area().contains(&was);
+        debug_assert!(fits, "{scroll:?} isn't in the pictures");
+        if !fits {
+            return;
+        }
+        for (y, from_y) in (to.y0..to.y1).zip(was.y0..was.y1) {
+            let place = self.place(y, to.x0, to.x1);
+            let (Some(to), row) = (self.octets.get_mut(place), from.row(from_y, was.x0, was.x1))
+            else {
+                continue;
+            };
+            if to.len() == row.len() {
+                to.copy_from_slice(row);
+            }
+        }
+    }
+}
+
+/// A picture that is drawn into, and the last whole one.
+#[derive(Debug, Default)]
+struct Turns {
+    drawn: Picture,
+    whole: Picture,
+    /// Where the first may differ from the other. Nobody says so of what is
+    /// outside of the pictures.
+    behind: Damage,
+}
+
+impl Turns {
+    /// The ground everywhere.
+    fn new(size: Size) -> Self {
+        Self {
+            drawn: Picture::new(size),
+            whole: Picture::new(size),
+            behind: Damage::NONE,
+        }
+    }
+
+    /// Before a drawing begins that moves these pixels and draws those of `new`:
+    /// makes all others those of the last whole picture. Answers the units of
+    /// work.
+    fn begin(&mut self, scroll: Option<Scroll>, new: &Damage) -> u32 {
+        let moved = scroll.map_or(PixelRect::EMPTY, |s| s.to);
+        let mut work = 0;
+        for part in self.behind.rects() {
+            // Most often it is all of what is drawn now.
+            if moved.contains(part) || new.rects().iter().any(|r| r.contains(part)) {
+                continue;
+            }
+            for part in part.without(&moved) {
+                self.drawn.copy(&self.whole, &part);
+                work += copied(&Damage::of(part));
+            }
+        }
+        if let Some(scroll) = scroll {
+            self.drawn.copy_moved(&self.whole, &scroll);
+            work += copied(&Damage::of(moved));
+        }
+        self.behind = *new;
+        self.behind.add(moved);
+        work
+    }
+
+    /// The drawing goes on, and may have changed these pixels too.
+    fn goes_on(&mut self, touched: &Damage) {
+        self.behind.add_all(touched);
+    }
+
+    /// What was drawn is whole, and differs from the last one in these pixels
+    /// alone.
+    fn exchange(&mut self, drawn: &Damage) {
+        core::mem::swap(&mut self.drawn, &mut self.whole);
+        self.behind = *drawn;
+    }
+
+    const fn octets(&self) -> usize {
+        self.drawn.octets.len() + self.whole.octets.len()
+    }
 }
 
 /// What a person looks at: the buffer that the program hands to the display's
@@ -110,10 +215,10 @@ pub trait Glass {
 #[derive(Debug)]
 struct Pair {
     surface: u64,
-    canvas: Picture,
-    shown: Picture,
+    /// The canvas and the shown picture.
+    both: Turns,
     /// It has been drawn once.
-    whole: bool,
+    is_there: bool,
 }
 
 /// Every picture that there is, and the tools that draw them ([`Easel`]).
@@ -122,8 +227,10 @@ pub struct Pictures<L> {
     tools: Tools<L>,
     format: Format,
     pairs: Vec<Pair>,
-    back: Picture,
-    front: Picture,
+    /// The screen's back and its front.
+    screen: Turns,
+    /// Drawings that began with a move.
+    moves: u64,
     /// All of the back is new.
     cleared: bool,
     /// The text cursor in the drawing of the back.
@@ -146,8 +253,8 @@ impl<L> Pictures<L> {
             tools,
             format,
             pairs: Vec::with_capacity(SURFACES),
-            back: Picture::default(),
-            front: Picture::default(),
+            screen: Turns::default(),
+            moves: 0,
             cleared: false,
             block: None,
             arrow,
@@ -167,15 +274,19 @@ impl<L> Pictures<L> {
     /// The size of the screen's pictures.
     pub const fn screen(&self) -> Size {
         Size {
-            width: self.front.width,
-            height: self.front.height,
+            width: self.front_picture().width,
+            height: self.front_picture().height,
         }
     }
 
     /// The last whole frame, from this pixel of this row up to that one, as far
     /// as it has them. Four octets for each.
     pub fn front(&self, y: i32, x0: i32, x1: i32) -> &[u8] {
-        self.front.row(y, x0, x1)
+        self.front_picture().row(y, x0, x1)
+    }
+
+    const fn front_picture(&self) -> &Picture {
+        &self.screen.whole
     }
 
     /// Whether the glass is another picture than the front with the arrow there
@@ -193,7 +304,7 @@ impl<L> Pictures<L> {
     /// `aspis.display/1` wants it. Some of it may be as it was. The first is the
     /// whole screen.
     pub fn put(&mut self, arrow: Option<(i32, i32)>, glass: &mut impl Glass) -> Damage {
-        let screen = self.front.area();
+        let screen = self.front_picture().area();
         let mut new = core::mem::replace(&mut self.lacks, Damage::NONE);
         if arrow != self.points {
             for points in [self.points, arrow].into_iter().flatten() {
@@ -207,7 +318,7 @@ impl<L> Pictures<L> {
             let all = new.rects().iter();
             new = Damage::of(all.fold(PixelRect::EMPTY, |all, part| all.union(part)));
         }
-        let front = &self.front;
+        let front = &self.screen.whole;
         let strip = arrow.zip(self.arrow).map(|(points, arrow)| {
             let below = |y, x0, x1| front.row(y, x0, x1);
             arrow.over(points, self.format, &screen, below)
@@ -224,18 +335,57 @@ impl<L> Pictures<L> {
     /// was lost. The next [`Pictures::put`] writes the whole screen.
     pub fn again(&mut self) {
         self.points = None;
-        self.lacks = Damage::of(self.front.area());
+        self.lacks = Damage::of(self.front_picture().area());
     }
 
     /// The octets of all pictures.
     pub fn octets(&self) -> usize {
-        let of = |p: &Picture| p.octets.len();
-        let pairs = self.pairs.iter().map(|p| of(&p.canvas) + of(&p.shown));
-        pairs.sum::<usize>() + of(&self.back) + of(&self.front)
+        let pairs = self.pairs.iter().map(|p| p.both.octets());
+        pairs.sum::<usize>() + self.screen.octets()
     }
 
     fn pair(&mut self, surface: u64) -> Option<&mut Pair> {
         self.pairs.iter_mut().find(|p| p.surface == surface)
+    }
+}
+
+impl<L> Pictures<L> {
+    /// How many drawings began with pixels that only moved, for whoever measures.
+    pub const fn moves(&self) -> u64 {
+        self.moves
+    }
+
+    /// Whoever's pictures these are: a surface's, or the screen's.
+    fn turns(&mut self, whose: Option<u64>) -> Option<&mut Turns> {
+        match whose {
+            Some(surface) => self.pair(surface).map(|p| &mut p.both),
+            None => Some(&mut self.screen),
+        }
+    }
+
+    /// Before the drawing of a surface's canvas begins, or of the back: moves
+    /// what is to be moved, and brings all else up to date but for what is drawn
+    /// anew. Answers the units of work.
+    pub(crate) fn begin(
+        &mut self,
+        whose: Option<u64>,
+        scroll: Option<Scroll>,
+        new: &Damage,
+    ) -> u32 {
+        if whose.is_none() && self.cleared {
+            // It is the ground's, all of it is drawn, and nothing is older.
+            debug_assert!(scroll.is_none(), "a new document moves nothing");
+            return 0;
+        }
+        self.moves += u64::from(scroll.is_some());
+        self.turns(whose).map_or(0, |t| t.begin(scroll, new))
+    }
+
+    /// After each piece of it: what it may have changed so far.
+    pub(crate) fn goes_on(&mut self, whose: Option<u64>, touched: &Damage) {
+        if let Some(turns) = self.turns(whose) {
+            turns.goes_on(touched);
+        }
     }
 }
 
@@ -244,7 +394,7 @@ impl<L: Glyphs> Pictures<L> {
     pub(crate) fn for_surface(&mut self, surface: u64) -> Option<(&mut Tools<L>, Canvas<'_>)> {
         let format = self.format;
         let pair = self.pairs.iter_mut().find(|p| p.surface == surface)?;
-        Some((&mut self.tools, pair.canvas.canvas(format)?))
+        Some((&mut self.tools, pair.both.drawn.canvas(format)?))
     }
 
     /// All that draws the back: with the surfaces in `seen`.
@@ -258,7 +408,8 @@ impl<L: Glyphs> Pictures<L> {
             block: self.block,
             red: self.format.pixel(BLOCK),
         };
-        Some((&mut self.tools, shown, self.back.canvas(self.format)?))
+        let back = self.screen.drawn.canvas(self.format)?;
+        Some((&mut self.tools, shown, back))
     }
 }
 
@@ -275,19 +426,30 @@ struct Shown<'a> {
 /// mark away, since each painted pixel gets a 0.
 const MARK: u8 = 1;
 
+impl Shown<'_> {
+    /// The last whole picture of a surface, if it may be seen.
+    fn picture(&self, placed: &Placed) -> Option<&Picture> {
+        let its = |p: &&Pair| p.surface == placed.surface && p.is_there;
+        let pair = self.pairs.iter().find(its)?;
+        let seen = self.seen.contains(&placed.surface);
+        seen.then_some(&pair.both.whole)
+    }
+}
+
 impl Surfaces for Shown<'_> {
+    /// Every pixel that its picture has is its own.
+    fn hides(&self, placed: &Placed, pixels: &PixelRect) -> bool {
+        self.picture(placed)
+            .is_some_and(|p| p.lies_at(&placed.covers).contains(pixels))
+    }
+
     /// One that was never drawn or isn't to be seen leaves what is below.
     fn draw(&mut self, placed: &Placed, canvas: &mut Canvas<'_>) {
-        let its = |p: &&Pair| p.surface == placed.surface && p.whole;
-        let Some(pair) = self.pairs.iter().find(its) else {
+        let Some(picture) = self.picture(placed) else {
             return;
         };
-        if !self.seen.contains(&placed.surface) {
-            return;
-        }
-        let picture = &pair.shown;
         let covers = placed.covers;
-        let has = PixelRect::sized(covers.x0, covers.y0, picture.width, picture.height);
+        let has = picture.lies_at(&covers);
         let part = canvas.clip().intersect(&covers).intersect(&has);
         for y in part.y0..part.y1 {
             // It lies in `has`, so this is no less than 0.
@@ -361,7 +523,7 @@ impl<L> Pictures<L> {
             return;
         };
         let red = self.format.pixel(BLOCK);
-        let Some(mut canvas) = self.back.canvas(self.format) else {
+        let Some(mut canvas) = self.screen.drawn.canvas(self.format) else {
             return;
         };
         // Two parts of the drawing may share pixels, so no mark goes before all
@@ -390,8 +552,8 @@ impl<L> Easel for Pictures<L> {
 
     fn set_screen(&mut self, size: Size) {
         // The old ones go first.
-        (self.back, self.front) = (Picture::default(), Picture::default());
-        (self.back, self.front) = (Picture::new(size), Picture::new(size));
+        self.screen = Turns::default();
+        self.screen = Turns::new(size);
         self.cleared = true;
         self.again();
     }
@@ -400,9 +562,8 @@ impl<L> Easel for Pictures<L> {
         debug_assert!(self.pair(surface).is_none(), "it is new");
         self.pairs.push(Pair {
             surface,
-            canvas: Picture::new(size),
-            shown: Picture::new(size),
-            whole: false,
+            both: Turns::new(size),
+            is_there: false,
         });
     }
 
@@ -411,11 +572,13 @@ impl<L> Easel for Pictures<L> {
             return;
         };
         // In this order there is never more than two of the larger size.
-        pair.canvas = Picture::default();
+        let both = &mut pair.both;
+        both.drawn = Picture::default();
         let mut shown = Picture::new(size);
-        shown.copy(&pair.shown, &shown.area());
-        pair.shown = shown;
-        pair.canvas = Picture::new(size);
+        shown.copy(&both.whole, &shown.area());
+        both.behind = Damage::of(shown.area());
+        both.whole = shown;
+        both.drawn = Picture::new(size);
     }
 
     fn end(&mut self, surface: u64) {
@@ -424,33 +587,33 @@ impl<L> Easel for Pictures<L> {
 
     fn show(&mut self, surface: u64, drawn: &Damage) {
         if let Some(pair) = self.pair(surface) {
-            for part in drawn.rects() {
-                pair.shown.copy(&pair.canvas, part);
-            }
-            pair.whole = true;
+            pair.both.exchange(drawn);
+            pair.is_there = true;
         }
     }
 
     fn clear(&mut self) {
-        self.back.octets.fill(0);
+        self.screen.drawn.octets.fill(0);
         self.cleared = true;
     }
 
     fn frame(&mut self, drawn: &Damage) -> bool {
         self.block_over_root(drawn);
-        let all = Damage::of(self.front.area());
-        let new = if core::mem::take(&mut self.cleared) {
-            &all
+        let area = self.front_picture().area();
+        let mut new = Damage::NONE;
+        if core::mem::take(&mut self.cleared) {
+            new.add(area);
         } else {
-            drawn
-        };
-        let mut any = false;
-        for part in new.rects() {
-            let part = part.intersect(&self.front.area());
-            self.front.copy(&self.back, &part);
-            self.lacks.add(part);
-            any |= !part.is_empty();
+            for part in drawn.rects() {
+                new.add(part.intersect(&area));
+            }
         }
-        any
+        // Without a drawing the back may be older than the front.
+        if new.is_empty() {
+            return false;
+        }
+        self.screen.exchange(&new);
+        self.lacks.add_all(&new);
+        true
     }
 }

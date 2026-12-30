@@ -43,6 +43,22 @@ use wall::{Paper, Wall, Watched};
 
 const STEPS: u32 = 150;
 
+/// The rows of a client's text that scrolls, and what they say.
+const ROWS: u32 = 16;
+const SAYS: [&str; 11] = [
+    "total 12",
+    "notes of today",
+    "",
+    "a longer line, past the edge",
+    "\u{e9}\u{20ac} and more",
+    "$ ls",
+    "one",
+    "another one",
+    "$ list files here",
+    "  with spaces",
+    "end",
+];
+
 fn runs() -> u64 {
     let scale = std::env::var("KSCHED_RUNS_SCALE").ok();
     let scale: u64 = scale.map_or(1, |s| s.parse().expect("a number"));
@@ -439,6 +455,50 @@ impl Run {
                 ops.extend(rect(free, at, ink));
             }
             _ => {}
+        }
+        self.next_known.insert(s, known);
+        self.send(s, &octets(&ops));
+    }
+
+    /// A client's text goes on, in one of the two ways that programs have: the
+    /// group around it is moved, or each row gets the text of another one.
+    fn scroll(&mut self) {
+        let mut all = self.all();
+        all.retain(|s| self.s.desk.describe(*s).unwrap().kind != Kind::Root);
+        let Some(s) = self.r.of(&all) else { return };
+        if matches!(self.s.answer(s), Err(Refusal::Checking)) {
+            return;
+        }
+        let mut known = self.known[&s].clone();
+        let group = known.iter().find(|(_, shape)| *shape == Shape::Group);
+        let of = |group: u32, row: u32| 10_000 + group * ROWS + row;
+        let far = self.r.below(9) as i32;
+        let says = |row: u32| SAYS[(row as usize + far as usize) % SAYS.len()];
+        let by = [Step::Translate(n(0), n(-13 * far))];
+        let mut ops = vec![];
+        match group {
+            None => {
+                let free = known.iter().map(|(h, _)| *h).max().unwrap_or(0) + 1;
+                known.push((free, Shape::Group));
+                ops.push(create(free, Shape::Group));
+                for row in 0..ROWS {
+                    let (element, y) = (of(free, row), 13 * row as i32);
+                    ops.extend(line(element, 2, y, says(row), color(hue(s), 200)));
+                    ops.push(Op::Insert {
+                        element,
+                        into: free,
+                        before: None,
+                    });
+                }
+                ops.push(insert(free));
+            }
+            Some((group, _)) if self.r.one_in(2) => ops.push(stage::moves(*group, &by)),
+            Some((group, _)) => {
+                ops.extend((0..ROWS).map(|row| Op::Text {
+                    element: of(*group, row),
+                    text: says(row),
+                }));
+            }
         }
         self.next_known.insert(s, known);
         self.send(s, &octets(&ops));
@@ -942,7 +1002,8 @@ impl Run {
             12..16 => self.end(),
             16..22 => self.resize(),
             22..36 => self.arrange(),
-            36..66 => self.draw(),
+            36..52 => self.draw(),
+            52..66 => self.scroll(),
             66..72 => self.hostile(),
             72..86 => self.sane(),
             86..88 => {
@@ -1034,6 +1095,8 @@ fn every_pixel_is_whose_it_should_be() {
                     run.rest();
                 }
             }
+            let moves = run.s.easel.real.moves();
+            *run.seen.entry("pixels that were moved").or_default() += moves;
             run.seen
         });
         let Ok(of_run) = told else {
@@ -1061,6 +1124,7 @@ fn every_pixel_is_whose_it_should_be() {
         "an arrow that waits for the block to go",
         "an end",
         "an entry",
+        "pixels that were moved",
         "shown",
     ] {
         assert!(seen.get(what).is_some_and(|n| *n > 50), "{what}: {seen:?}");

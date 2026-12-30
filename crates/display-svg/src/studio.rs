@@ -87,7 +87,6 @@
 use alloc::vec::Vec;
 
 use aspis_raster::PixelRect;
-use aspis_svg::work::copied;
 
 use crate::{
     document::{Block, Cursor, Damage, Document, Easel, Fixed, PIXEL, Placed, Refused},
@@ -1033,8 +1032,8 @@ impl<D: Document> Studio<D> {
             .map(|(i, _)| i)
     }
 
-    /// Draws a piece of one document. Returns the work, with that to copy a
-    /// picture that is done, and which pixels it has then.
+    /// Draws a piece of one document. Returns the work, and which pixels of the
+    /// picture differ from the one before when it is done.
     fn paint(&mut self, at: usize, budget: u32, easel: &mut D::Easel) -> (u32, Option<Damage>) {
         let now = self.tick();
         // The root's drawing copies the pictures of these.
@@ -1053,10 +1052,9 @@ impl<D: Document> Studio<D> {
         let seen = seen.get(..count).unwrap_or(&[]);
         let p = s.document.paint(s.surface, seen, easel, budget);
         // A document that says it did nothing mustn't be asked for ever.
-        let mut work = p.work.max(1);
+        let work = p.work.max(1);
         let mut drawn = None;
         if p.done {
-            work = work.saturating_add(copied(&p.drawn));
             drawn = Some(p.drawn);
             s.canvas = s.now;
             if s.kind != Kind::Root {

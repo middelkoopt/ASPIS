@@ -542,7 +542,9 @@ fn all_checks_together_have_a_budget() {
 }
 
 /// To copy a picture is work as well. A window that is drawn anew is copied
-/// three times: when it is shown, into the frame, and with that to the front.
+/// once, into the frame: its two pictures are exchanged, and so are the
+/// screen's. The copies that the exchanged ones lack then are paid for by the
+/// next change that draws less.
 #[test]
 fn copies_are_work() {
     let mut s = desk();
@@ -559,8 +561,25 @@ fn copies_are_work() {
     s.change(surface, &[set(1, color)]).unwrap();
     s.rest();
     let took = s.studio.work() - before;
-    let want = drawn + 3 * once;
+    // The document's ground is hidden by the rectangle, and the root's by the
+    // window.
+    let want = drawn / 2 + once;
     assert!((want..want + 60).contains(&took), "{took}, not {want}");
+    // Each of the two pairs is brought up to date once, and not again.
+    for (n, lacks) in [2 * once, 0].into_iter().enumerate() {
+        let before = s.studio.work();
+        let small = PixelRect::sized(5, 5, 4, 4);
+        let color = Color::rgb(n as u8, 9, 9);
+        if n == 0 {
+            s.change(surface, &rect(2, small, color)).unwrap();
+        } else {
+            let color = Attribute::Fill(Ink::Color(color));
+            s.change(surface, &[set(2, color)]).unwrap();
+        }
+        s.rest();
+        let took = s.studio.work() - before;
+        assert!((lacks..lacks + 60).contains(&took), "{took}, not {lacks}");
+    }
 }
 
 /// The kernel's console stays until there is something to show in its place: a

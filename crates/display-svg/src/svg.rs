@@ -87,6 +87,20 @@ impl<L: Glyphs> Document for Svg<L> {
         budget: u32,
     ) -> Painted {
         let document = &mut self.document;
+        let whose = (!self.root).then_some(surface);
+        let mut begun = 0;
+        if !document.drawing() {
+            // The root document's surfaces are copied to their places as fast as
+            // the back would be moved.
+            let scroll = (!self.root).then(|| document.begin()).flatten();
+            let new = match scroll {
+                Some(_) => document.to_draw(),
+                None => *document.damage(),
+            };
+            begun = easel.begin(whose, scroll, &new);
+        }
+        // The copies are one piece, with as much of the drawing as fits.
+        let budget = budget.saturating_sub(begun).max(1);
         let painted = if self.root {
             easel
                 .for_root(seen)
@@ -99,11 +113,18 @@ impl<L: Glyphs> Document for Svg<L> {
                 .map(|(tools, mut canvas)| document.paint(tools, &mut (), &mut canvas, budget))
         };
         debug_assert!(painted.is_some(), "each document has a canvas");
-        painted.unwrap_or(Painted {
+        let mut painted = painted.unwrap_or(Painted {
             work: budget,
             done: false,
             drawn: Damage::NONE,
-        })
+        });
+        painted.work = painted.work.saturating_add(begun);
+        let touched = match painted.done {
+            true => painted.drawn,
+            false => document.in_progress(),
+        };
+        easel.goes_on(whose, &touched);
+        painted
     }
 
     fn drop_paint(&mut self) {
