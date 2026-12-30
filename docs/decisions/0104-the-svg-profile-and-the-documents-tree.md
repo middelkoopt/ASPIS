@@ -4,7 +4,7 @@
 # 0104. The SVG profile, the document's tree and how it is drawn
 
 - **Status:** Proposed
-- **Date:** 2026-12-24, updated 2026-12-26
+- **Date:** 2026-12-24, updated 2026-12-30
 
 ## Context
 
@@ -99,7 +99,11 @@ Three things shaped it:
 
 ### Drawing
 
-11. **Only what changed is drawn again.** The document keeps the damage as at most 16 rectangles, which is what `aspis.display` takes for one frame ([0080](0080-the-display-driver-interface-and-the-console-handoff.md), Consequences). When there are more, the two whose union wastes least become one. A repair starts at the topmost plain rectangle that hides all below it.
+11. **Only what changed is drawn again.** The document keeps the damage as at most 16 rectangles, which is what `aspis.display` takes for one frame ([0080](0080-the-display-driver-interface-and-the-console-handoff.md), Consequences). When there are more, the two whose union wastes least become one. A repair starts at the topmost plain rectangle that hides all below it, or at a surface that does.
+    - **Pixels that only moved are moved, not drawn.** From its own changes, and never from pixels, the document finds one rectangle whose pixels are what others were in the picture that was drawn last, a number of whole pixels away. It knows both ways in which text scrolls: a group whose transform changes, and rows that each get the text of another one. Letters are compared, all of them.
+    - **Everything in doubt is drawn:** what changed in another way, came or went, and what stays where it is while text goes by below or above it. Only a plain ground that covers both places isn't.
+    - The caller makes the move, since only it has the last picture. One that doesn't ask gets damage that draws all, as before. One move waits at a time. A later one is joined to it, or the damage takes its place.
+    - A move is taken if it and what is drawn after it are at most two thirds of the work to draw all. The search is counted in the batch's steps, has a bound, and takes no memory. It isn't begun if what changed is less work than the search.
 
 12. **A drawing stops at a budget and goes on where it stopped.**
     - It passes its budget by at most one piece of 2,048 units, and nearly always by one unit.
@@ -130,7 +134,7 @@ Three things shaped it:
 
 15. **These are not settled, and each comes with an edit of this record:**
     - **The text stack** (C44a, its third step): the fonts of [0034](0034-noto-fonts-under-ofl.md) in place of the console's letters, shaping, and what a program that asks for a width gets. Until then a letter is one character of the console's glyph atlases, at the nearest of their three sizes, upright and unscaled whatever the transform. A character that has no picture is drawn as U+FFFD, and so are the controls of writing direction, so that a text can't be made to look like another.
-    - **All other strokes** (its fourth step), with joins, caps and dashes; gradients, `clipPath` and `opacity` on a group; and moving the pixels of a text that scrolls, where all of them are drawn again today.
+    - **All other strokes** (its fourth step), with joins, caps and dashes; gradients, and `clipPath` and `opacity` on a group.
     - **Reading and writing files** (its fifth step): XML, and the text forms of CSS, paths and colors, with `style`, `defs` and `use`. An element that a file has and the profile doesn't is then left out, and the reader says so.
     - **The rest of [0010](0010-svg-core-primitive.md), rules 1 to 4 and 11** (C44b): pictures, patterns, masks, blending and filters; documents and fonts as objects; isolated decoders; and the render service.
 
