@@ -80,7 +80,7 @@
 # second boot finds again, on 1 and 8 cores, a disk that is copied, 19 sets with
 # a loss of power at every write of them, judged on the host, and the largest
 # sets of a full tree, seven rows of 63 to 160 s and about 12 minutes together,
-# and with that service and the policy decision point together on 8 cores, 92 to
+# and with that service and the policy decision point together on 8 cores, 89 to
 # 114 s. On a runner that is too slow for the largest sets, the full tree's row
 # sends them in parts, for up to 4 minutes more, and with the display server
 # (C45a): on 8 cores of the second configuration what runs on 4 with each

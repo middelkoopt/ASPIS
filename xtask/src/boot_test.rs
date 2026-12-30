@@ -4365,7 +4365,7 @@ const CHAIN: Run = Run {
         ),
         (CHAIN_IS_WELL, "poweroff"),
     ],
-    // It took 90 to 102 s here, and CI's runners take up to 3.3 times as long.
+    // It took 87 to 105 s here, and CI's runners take up to 3.3 times as long.
     limit_s: LONGER,
     end: End::Off(OPERATOR),
     off_within_s: 60,

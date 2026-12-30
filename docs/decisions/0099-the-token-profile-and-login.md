@@ -4,7 +4,7 @@
 # 0099. The token profile and login
 
 - **Status:** Proposed
-- **Date:** 2026-12-24, updated 2026-12-26
+- **Date:** 2026-12-24, updated 2026-12-30
 
 ## Context
 
@@ -368,7 +368,7 @@ What was read, on 2026-12-24:
   - The first bind after a new tree takes 50 to 200 ms, since the PDP reads the policies first.
   - In the boot test `enforce` the manager has 7 % of a core. There a bind takes its client 0.4 to 0.8 s, the making of the proof included.
 - **60 seconds are enough to ask again about every session.** In the same boot test 7 sessions took 163 to 279 ms, on 1, 4 and 8 cores, so 25 to 40 ms each. By that, 64 would take about 3 s, and all 256 about 10 s. That is an estimate: more than 7 weren't measured in QEMU. On the host, with the real PDP, 64 took 18 ms. **It isn't enough** if all 256 sessions have about 1,000 methods each. Then those that weren't used end. No interface has so many. Nor was it measured beside the largest tree, after which a PDP needed up to 42 s to answer at all ([0092](0092-the-node-pdp-and-the-policy-service.md), Consequences).
-- **With the real authorization service** (the boot test `chain`), a session whose right was taken away ended 0.6 to 1.3 s after the call that took it, with a client that used the session every 50 ms. Most of that was the set. The 60 seconds of rule 27 are tested on the host, with a modeled clock, and no boot waits for them.
+- **With the real authorization service** (the boot test `chain`), a session whose right was taken away ended 0.5 to 1.3 s after the call that took it, with a client that used the session every 50 ms. Most of that was the set. The 60 seconds of rule 27 are tested on the host, with a modeled clock, and no boot waits for them.
 - **A manager that checks tokens is no small program.** The test's had at most 486 KB of heap in use, with 8 sessions, and 273 KB of stack. That is more than the 256 KiB that a thread has by default. L8 has to look at the name service's.
 - **A dead PDP is felt a little by everybody.** In the boot test the longest call on an open session took about 1 s, in 6 s without a PDP.
 - The token library, with the names that it needs, adds about 25 KB of code to a program that has the cryptography already, and its writers 12 KB more.
