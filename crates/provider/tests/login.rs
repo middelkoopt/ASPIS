@@ -555,6 +555,9 @@ fn a_call_that_waits_for_something_counts_nothing() {
         assert_eq!(stand.world.borrow().commits, commits);
     };
     fails(&|w| w.restored = true, Refused::Restored);
+    // Such a disk gives no tree either, and people hear what is wrong.
+    let moved = |w: &mut World| (w.restored, w.tree_is_fresh) = (true, false);
+    fails(&moved, Refused::Restored);
     fails(&|w| w.has_memory = false, Refused::NotNow(WaitsFor::MEMORY));
     fails(
         &|w| w.random_fails = true,

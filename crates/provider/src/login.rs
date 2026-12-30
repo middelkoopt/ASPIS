@@ -406,7 +406,14 @@ impl<O: Outside> Provider<O> {
     /// Whether anybody's passphrase may be checked now.
     fn may_check(&mut self) -> Result<(), Refused> {
         let now = self.outside.now();
-        self.ready(now.after(CALL_LIMIT))?;
+        if let Err(why) = self.ready(now.after(CALL_LIMIT)) {
+            // A disk that was moved gives no tree, and that is no reason to
+            // wait: a person has to do something.
+            return Err(match self.outside.is_restored() {
+                Ok(true) => Refused::Restored,
+                _ => why.into(),
+            });
+        }
         self.logins.prune(now);
         self.is_not_restored()
     }
