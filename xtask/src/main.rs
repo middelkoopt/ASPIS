@@ -1432,7 +1432,9 @@ fn check_test_markers() {
     check_marked(&boot_test::authz_image(), authz, &EXAMPLE_NUMBER).unwrap_or_else(|e| fail(e));
     let founding = boot_test::founding_image();
     let ceremony = programs::CEREMONY.entry;
-    check_marked(&founding, ceremony, &EXAMPLE_NUMBER).unwrap_or_else(|e| fail(e));
+    for mark in [&EXAMPLE_NUMBER, CEREMONY_AREAS[0], CEREMONY_AREAS[1]] {
+        check_marked(&founding, ceremony, mark).unwrap_or_else(|e| fail(e));
+    }
     if has_marker(&founding, OPEN_KEY) {
         fail("the image that founds a realm holds the mark of a recovery key in the open");
     }
