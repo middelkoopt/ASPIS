@@ -37,6 +37,7 @@ members = [
     "crates/driver",
     "crates/pci",
     "crates/virtio",
+    "crates/virtio-gpu",
     "crates/memory-server",
     "crates/pager",
     "crates/entropy",
@@ -231,6 +232,7 @@ aspis-devices = { path = "crates/devices" }
 # The PCIe driver's logic, and the virtio drivers' library (ADR 0075; C20b).
 aspis-pci = { path = "crates/pci" }
 aspis-virtio = { path = "crates/virtio" }
+aspis-virtio-gpu = { path = "crates/virtio-gpu" }
 kvm = { path = "crates/kvm" }
 kjob = { path = "crates/kjob" }
 initfs = { path = "crates/initfs" }

@@ -1,0 +1,206 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+
+//! A device that is late, silent, or answers what makes no sense, at every
+//! step of a session.
+
+mod common;
+
+use aspis_display::Refusal;
+use aspis_virtio_gpu::Fail;
+use aspis_virtio_gpu::modes::FALLBACK;
+use aspis_virtio_gpu::screen::Ended;
+use common::driver::each;
+use common::{Bench, Did, LIMIT_MS, Lie, Picture, SMALL, owner, play, rect};
+
+/// All that a client does, each step once. The names of those that the device
+/// failed at.
+fn session(b: &mut Bench) -> Result<Vec<&'static str>, Ended> {
+    let by = owner(1, 1);
+    let mut failed = Vec::new();
+    let mut step = |b: &mut Bench, name, r: Result<(), Fail>| {
+        match r {
+            Ok(()) => {}
+            Err(Fail::No(Refusal::OutputGone)) => {
+                failed.push(name);
+                // The client has nothing, and the device nothing of it.
+                assert_eq!(b.gpu.owner(), None, "{name}");
+                assert!(b.world.borrow().mappings.iter().all(Option::is_none));
+                b.gpu.claim(by, 0).unwrap();
+            }
+            Err(Fail::Over(why)) => return Err(why),
+            Err(Fail::No(why)) => panic!("{name}: {why:?}"),
+        }
+        Ok(())
+    };
+    let r = b.gpu.claim(by, 0).map(|_| ());
+    step(b, "claim", r)?;
+    let mode = b.mode();
+    // A client that lost its buffers makes new ones, and tries again.
+    for n in 1..=3 {
+        for _ in 0..3 {
+            let m = b.memory(mode.octets());
+            b.write(m, &Picture::of(mode, n));
+            let r = b.import(by, m);
+            step(b, "import", r.map(|_| ()))?;
+            let Ok(id) = r else { continue };
+            let r = b
+                .gpu
+                .present(by.badge, 0, id, [rect(0, 0, mode.width, mode.height)]);
+            step(b, "present", r.map(|_| ()))?;
+            if r.is_err() {
+                continue;
+            }
+            assert_eq!(b.screen().unwrap(), Picture::of(mode, n));
+            assert_eq!(b.world.borrow().presented, r.unwrap());
+            let r = b.gpu.drop_buffer(by.badge, id);
+            step(b, "drop", r)?;
+            break;
+        }
+    }
+    let r = b
+        .gpu
+        .set_pointer(by.badge, 0, Some(&[1; 16]), (2, 2), (0, 0));
+    step(b, "set_pointer", r)?;
+    let r = b.gpu.move_pointer(by.badge, 0, (5, 5), true);
+    step(b, "move_pointer", r)?;
+    let r = b.gpu.set_mode(by.badge, 0, 1280, 800);
+    step(b, "set_mode", r)?;
+    b.gpu.settle(|_| false)?;
+    b.gpu.darken()?;
+    b.rest()?;
+    assert!(!b.back(|d| d.on));
+    Ok(failed)
+}
+
+/// How many commands an honest session has.
+fn steps() -> u32 {
+    let mut b = Bench::start(Some(SMALL), |_| {}).unwrap();
+    assert_eq!(session(&mut b), Ok(vec![]));
+    b.did().len() as u32
+}
+
+/// The kinds, each with whether the driver must notice at a command that has
+/// an answer.
+const LIES: [(Lie, bool); 14] = [
+    (Lie::Never, true),
+    (Lie::Late(6_000), true),
+    (Lie::Late(4_000), false),
+    (Lie::Twice, false),
+    (Lie::Other, true),
+    (Lie::Length(0), true),
+    (Lie::Length(23), true),
+    (Lie::Length(u32::MAX), true),
+    (Lie::Type(0), true),
+    (Lie::Type(0x1200), true),
+    (Lie::Type(0x1101), true),
+    (Lie::Fence(1), true),
+    (Lie::Fence(1 << 63), true),
+    (Lie::NoFence, true),
+];
+
+/// One at each step: the client hears of it at most once, everything is as new
+/// after it, and no call takes too long.
+#[test]
+fn one_at_each_step() {
+    let steps = steps();
+    assert!(steps > 35, "{steps}");
+    for (lie, must) in LIES {
+        let mut heard = 0;
+        for at in 1..=steps {
+            let mut b = match Bench::start(Some(SMALL), |d| d.lies.push((at, lie))) {
+                Ok(b) => b,
+                Err(why) => panic!("{lie:?} at {at}: {why}"),
+            };
+            let failed = session(&mut b);
+            let failed = failed.unwrap_or_else(|e| panic!("{lie:?} at {at}: {e}"));
+            assert!(failed.len() <= 1, "{lie:?} at {at}: {failed:?}");
+            heard += failed.len();
+            let now = b.gpu.device().now();
+            assert!(now < 20_000 + 2 * LIMIT_MS, "{lie:?} at {at}: {now} ms");
+        }
+        assert!(!must || heard >= 15, "{lie:?}: heard of {heard}");
+        if lie == Lie::Twice || lie == Lie::Late(4_000) {
+            println!("{lie:?}: heard of {heard}");
+        }
+    }
+}
+
+/// A second one soon after the first, at each step: the run is over, and then
+/// nothing is done any more.
+#[test]
+fn two_end_the_run() {
+    let mut over = 0;
+    for at in 1..=steps() {
+        let started = Bench::start(Some(SMALL), |d| {
+            d.lies = vec![(at, Lie::Never), (at + 6, Lie::Type(0x1200))];
+        });
+        let Ok(mut b) = started else {
+            over += 1;
+            continue;
+        };
+        if let Err(why) = session(&mut b) {
+            over += 1;
+            assert_eq!(why, Ended::Again);
+            b.did();
+            let r = b.gpu.claim(owner(9, 1), 0);
+            assert_eq!(r, Err(Fail::Over(why)));
+            assert_eq!(b.gpu.darken(), Err(why));
+            assert_eq!(b.gpu.look(), Err(why));
+            assert_eq!(b.did(), []);
+        }
+    }
+    assert!(over >= 15, "{over}");
+}
+
+/// After a minute without one it is started anew again.
+#[test]
+fn a_minute_later() {
+    let mut b = Bench::start(None, |_| {}).unwrap();
+    for n in 1..5 {
+        b.gpu.claim(owner(n, 1), 0).unwrap();
+        b.back(|d| d.lies.push((1, Lie::Type(0x1202))));
+        let m = b.memory(FALLBACK.octets());
+        let r = b.import(owner(n, 1), m);
+        assert_eq!(r, Err(Fail::No(Refusal::OutputGone)));
+        assert!(b.did().contains(&Did::Reset));
+        b.gpu.device().pass(60_000);
+    }
+}
+
+/// It can't be reset. The memory that it may still read stays mapped.
+#[test]
+fn a_device_that_stays_down() {
+    let mut b = Bench::start(None, |_| {}).unwrap();
+    let (_, buffer) = b.client(owner(1, 1), 1);
+    let all = rect(0, 0, 1024, 768);
+    b.gpu.present(owner(1, 1).badge, 0, buffer, [all]).unwrap();
+    b.gpu.device().ring(|d| d.reset_looks = u32::MAX);
+    b.back(|d| d.lies.push((1, Lie::Never)));
+    let r = b.gpu.drop_buffer(owner(1, 1).badge, buffer);
+    assert!(matches!(r, Err(Fail::Over(Ended::Fault(_)))), "{r:?}");
+    assert_eq!(b.world.borrow().mappings.iter().flatten().count(), 1);
+}
+
+/// Any lies, in any session. `play` judges.
+#[test]
+fn seeded_lies() {
+    let seen = std::sync::Mutex::new([0u32; 3]);
+    each(2_000, |r| {
+        let mut script = vec![0; 80 + r.below(300) as usize];
+        for o in &mut script {
+            *o = r.next() as u8;
+        }
+        script[0] |= 1;
+        let s = play(&script);
+        let mut all = seen.lock().unwrap();
+        for (to, from) in all.iter_mut().zip([s.frames, s.gone, s.ended]) {
+            *to = to.saturating_add(from);
+        }
+    });
+    let [frames, gone, ended] = *seen.lock().unwrap();
+    assert!(
+        frames > 1_000 && gone > 500 && ended > 200,
+        "{frames} {gone} {ended}"
+    );
+}
