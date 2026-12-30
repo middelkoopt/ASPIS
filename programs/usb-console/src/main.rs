@@ -57,6 +57,8 @@ fn monitor(p: &mut Process<'_, '_>) -> Monitor {
     }
 }
 
+/// The port of the log.
+const LOG: usize = 0;
 /// The registers take 64 KiB, with the FIFOs.
 const REGISTER_BITS: u8 = 16;
 
@@ -87,7 +89,7 @@ fn next(records: &mut LogStream, line: &mut Line) -> bool {
 }
 
 fn run(p: &mut Process<'_, '_>) -> u64 {
-    let mut usb = Serial::new(p.registers("mmio0", REGISTER_BITS));
+    let mut usb = Serial::new(p.registers("mmio0", REGISTER_BITS), 1);
     let mut irq = Irq::named(p, "irq0");
     let ring = LogRing::from(Slot(p.named("records").address));
     let mut records = match log_ring::Calls::read(&ring, None) {
@@ -109,15 +111,15 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
             say!(p, "the USB controller is started again: {why}");
             start(&mut usb);
         }
-        if usb.is_open() != was_open {
-            was_open = usb.is_open();
+        if usb.is_open(LOG) != was_open {
+            was_open = usb.is_open(LOG);
             let now = if was_open { "open" } else { "closed" };
             say!(p, "the port is {now}");
             if !was_open {
                 screen.closed();
             }
         }
-        if let Some(packet) = usb.typed()
+        if let Some(packet) = usb.typed(LOG)
             && was_open
         {
             screen.typed(packet.octets(), |line| {
@@ -125,8 +127,8 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
                 typed::put(&monitor, line);
             });
         }
-        while usb.has_room() && screen.more(|line| next(&mut records, line)) {
-            let sent = usb.send(screen.left());
+        while usb.has_room(LOG) && screen.more(|line| next(&mut records, line)) {
+            let sent = usb.send(LOG, screen.left());
             screen.went(sent);
         }
         irq.done();

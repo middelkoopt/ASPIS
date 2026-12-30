@@ -5409,26 +5409,26 @@ fn usb_requests_catches_a_wrong_driver() {
             }
         }
 
-        fn is_open(&self) -> bool {
+        fn is_open(&self, port: usize) -> bool {
             match self.1 {
                 Bug::AlwaysOpen => true,
                 Bug::NeverOpen => false,
-                _ => self.0.is_open(),
+                _ => self.0.is_open(port),
             }
         }
 
-        fn has_room(&self) -> bool {
-            self.0.has_room() || self.1 == Bug::AlwaysRoom
+        fn has_room(&self, port: usize) -> bool {
+            self.0.has_room(port) || self.1 == Bug::AlwaysRoom
         }
 
-        fn send(&mut self, octets: &[u8]) -> usize {
+        fn send(&mut self, port: usize, octets: &[u8]) -> usize {
             let went = match self.1 {
-                Bug::LeavesOut if octets.len() > 1 => self.0.send(&octets[1..]) + 1,
+                Bug::LeavesOut if octets.len() > 1 => self.0.send(port, &octets[1..]) + 1,
                 Bug::Changes => {
                     let other: Vec<u8> = octets.iter().map(|o| o ^ 1).collect();
-                    self.0.send(&other)
+                    self.0.send(port, &other)
                 }
-                _ => self.0.send(octets),
+                _ => self.0.send(port, octets),
             };
             match self.1 {
                 Bug::TakesAll => octets.len(),
@@ -5436,8 +5436,8 @@ fn usb_requests_catches_a_wrong_driver() {
             }
         }
 
-        fn typed(&mut self) -> Option<Vec<u8>> {
-            let got = self.0.typed().map(|t| t.octets().to_vec());
+        fn typed(&mut self, port: usize) -> Option<Vec<u8>> {
+            let got = self.0.typed(port).map(|t| t.octets().to_vec());
             match self.1 {
                 Bug::Mishears => got.map(|t| t.iter().map(|o| o ^ 1).collect()),
                 Bug::HearsTwice => got.or(Some(b"help".to_vec())),
@@ -5504,6 +5504,7 @@ fn usb_requests_seeds_do_what_they_say() {
         ("reset-with-a-request", &["reset"]),
         ("types", &["answered", "opened", "typed"]),
         ("enters", &["answered", "entered", "opened", "typed"]),
+        ("second-port", &["answered", "arrived", "opened", "typed"]),
         ("types-and-configures", &["answered", "opened", "typed"]),
         ("clears-a-halt", &["answered", "arrived", "opened"]),
     ] {

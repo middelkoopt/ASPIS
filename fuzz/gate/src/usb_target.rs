@@ -13,9 +13,9 @@
 //! |---|---|---|
 //! | [`op::REQUEST`] | 8 | A request, as it is on the cable, whose answer nobody fetches |
 //! | [`op::ASK`] | 8 | A request up to its end, whose answer is checked |
-//! | [`op::FETCH`] | 1 | A packet is fetched: of an answer, or if the octet is odd, of the log |
-//! | [`op::PACKET`] | 2 | A packet is sent: for a request, or with bit 7 as what is typed. The low bits are its length, modulo 65, and the second octet fills it |
-//! | [`op::SAY`] | 1 | The driver is given so many octets of the log |
+//! | [`op::FETCH`] | 1 | A packet is fetched: of an answer, or if the octet is odd, of what a port says: the second's with bit 1 |
+//! | [`op::PACKET`] | 2 | A packet is sent: for a request, or with bit 7 as what is typed. The low bits are its length, modulo 65, and past that it is typed at the second port. The second octet fills it |
+//! | [`op::SAY`] | 1 | The driver is given so many octets to send: at the second port from 128 on |
 //! | [`op::RESET`] | 0 | The bus is reset |
 //! | others | 0 | The driver looks |
 //!
@@ -43,7 +43,7 @@ use std::collections::BTreeSet;
 
 use aspis_boot::command::MAX_LINE;
 use aspis_driver::typing::Screen;
-use aspis_driver::usb_serial::{ADDRESS_BITS, DATA_EP, DCFG, PACKET, SENDS, Serial};
+use aspis_driver::usb_serial::{ADDRESS_BITS, DCFG, PACKET, PORTS, SENDS, Serial, data_ep};
 
 #[path = "../../../crates/driver/tests/usb/mod.rs"]
 pub mod model;
@@ -104,81 +104,111 @@ fn length(setup: [u8; 8]) -> usize {
     u16::from_le_bytes([setup[6], setup[7]]).into()
 }
 
+/// The port that a request to an interface is for: its first interface is that of
+/// its settings.
+fn port(setup: [u8; 8]) -> Option<usize> {
+    let index = usize::from(u16::from_le_bytes([setup[4], setup[5]]));
+    (0..PORTS).find(|p| 2 * p == index)
+}
+
 /// Whether the request is one with data of the computer's that is taken.
 fn sets_line(setup: [u8; 8]) -> bool {
-    kind(setup) == request::SET_LINE && length(setup) == 7
+    kind(setup) == request::SET_LINE && length(setup) == 7 && port(setup).is_some()
 }
 
 /// What was sent, and the driver hasn't looked at.
 enum Sent {
     Request([u8; 8]),
     Data(Vec<u8>),
-    Typed(Vec<u8>),
+    Typed(usize, Vec<u8>),
 }
 
 /// What the port must be, by what was sent to it.
 struct Known {
     configured: bool,
-    open: bool,
     address: u8,
-    line: [u8; 7],
-    wants_line: bool,
-    /// The packet of the log that is on its way.
-    said: Option<Vec<u8>>,
-    /// What was typed, and the driver hasn't handed on.
-    typed: Option<Vec<u8>>,
-    /// What makes lines of it.
-    screen: Screen,
+    /// The port whose line's settings are to come.
+    wants_line: Option<usize>,
+    ports: [KnownPort; PORTS],
     /// The descriptions, by their kind and number: what a computer that asks
     /// nothing else gets.
     texts: Vec<((u8, u8), Vec<u8>)>,
 }
 
+/// What one of the ports must be.
+struct KnownPort {
+    open: bool,
+    line: [u8; 7],
+    /// The packet that is on its way to the computer.
+    said: Option<Vec<u8>>,
+    /// What was typed, and the driver hasn't handed on.
+    typed: Option<Vec<u8>>,
+    /// What makes lines of it.
+    screen: Screen,
+}
+
+impl KnownPort {
+    fn new() -> KnownPort {
+        KnownPort {
+            open: false,
+            line: [0x00, 0xc2, 0x01, 0x00, 0, 0, 8],
+            said: None,
+            typed: None,
+            screen: Screen::new(),
+        }
+    }
+}
+
 impl Known {
     fn reset(&mut self) {
         self.configured = false;
-        self.open = false;
         self.address = 0;
-        self.wants_line = false;
-        self.said = None;
-        self.typed = None;
+        self.wants_line = None;
+        for p in &mut self.ports {
+            (p.open, p.said, p.typed) = (false, None, None);
+        }
     }
 
     /// What a request does.
     fn heeds(&mut self, sent: Sent, kinds: &mut BTreeSet<&'static str>) {
         let setup = match sent {
             Sent::Request(setup) => setup,
-            Sent::Typed(octets) => {
-                self.typed = Some(octets);
+            Sent::Typed(port, octets) => {
+                self.ports[port].typed = Some(octets);
                 return;
             }
             Sent::Data(octets) => {
-                if std::mem::take(&mut self.wants_line)
+                if let Some(port) = self.wants_line.take()
                     && let Ok(line) = octets.try_into()
                 {
-                    self.line = line;
+                    self.ports[port].line = line;
                     kinds.insert("line-set");
                 }
                 return;
             }
         };
-        self.wants_line = sets_line(setup);
+        self.wants_line = port(setup).filter(|_| sets_line(setup));
         match (kind(setup), value(setup)) {
             (request::ADDRESS, address) => self.address = address as u8 & 0x7f,
             (request::CONFIGURE, to @ (0 | 1)) => {
                 self.configured = to == 1;
-                self.open &= self.configured;
-                self.typed = None;
-                if self.said.take().is_some() {
-                    kinds.insert("dropped");
+                for p in &mut self.ports {
+                    p.open &= self.configured;
+                    p.typed = None;
+                    if p.said.take().is_some() {
+                        kinds.insert("dropped");
+                    }
                 }
             }
             (request::LINE_STATE, state) => {
+                let Some(p) = port(setup).map(|p| &mut self.ports[p]) else {
+                    return;
+                };
                 let open = self.configured && state & 1 == 1;
-                if open != self.open {
+                if open != p.open {
                     kinds.insert(if open { "opened" } else { "closed" });
                 }
-                self.open = open;
+                p.open = open;
             }
             _ => {}
         }
@@ -199,8 +229,9 @@ impl Known {
             }
             request::CONFIGURATION => vec![self.configured.into()],
             request::FORM => vec![0],
-            request::LINE => self.line.to_vec(),
-            request::CLEAR_ENDPOINT | request::ADDRESS | request::LINE_STATE => vec![],
+            request::LINE => self.ports[port(setup)?].line.to_vec(),
+            request::LINE_STATE => port(setup).map(|_| vec![])?,
+            request::CLEAR_ENDPOINT | request::ADDRESS => vec![],
             request::CONFIGURE if value <= 1 => vec![],
             request::SET_FORM if value == 0 => vec![],
             _ => return None,
@@ -234,18 +265,20 @@ fn look<P: Port>(
     for s in sent.drain(..) {
         known.heeds(s, kinds);
     }
-    assert_eq!(bench.serial.is_open(), known.open, "open");
-    let room = known.open && known.said.is_none();
-    assert_eq!(bench.serial.has_room(), room, "room");
     let address = bench.device.borrow().at(DCFG) & ADDRESS_BITS;
     assert_eq!(address >> 4, u32::from(known.address), "address");
-    let typed = bench.serial.typed();
-    assert_eq!(typed, known.typed.take(), "typed");
-    known.screen.typed(&typed.unwrap_or_default(), |line| {
-        let printable = line.iter().all(|c| matches!(c, b' '..=b'~'));
-        assert!(printable && line.len() <= MAX_LINE, "a line: {line:x?}");
-        kinds.insert("entered");
-    });
+    for (n, port) in known.ports.iter_mut().enumerate() {
+        assert_eq!(bench.serial.is_open(n), port.open, "open: {n}");
+        let room = port.open && port.said.is_none();
+        assert_eq!(bench.serial.has_room(n), room, "room: {n}");
+        let typed = bench.serial.typed(n);
+        assert_eq!(typed, port.typed.take(), "typed: {n}");
+        port.screen.typed(&typed.unwrap_or_default(), |line| {
+            let printable = line.iter().all(|c| matches!(c, b' '..=b'~'));
+            assert!(printable && line.len() <= MAX_LINE, "a line: {line:x?}");
+            kinds.insert("entered");
+        });
+    }
 }
 
 /// Runs a script with a driver, and returns the kinds that it reached.
@@ -257,13 +290,9 @@ pub fn run<P: Port>(data: &[u8], make: impl FnOnce(Serial<Shared>) -> P) -> Vec<
     let texts = [(1, 0), (2, 0), (3, 0), (3, 1), (3, 2), (3, 3)];
     let mut known = Known {
         configured: false,
-        open: false,
         address: 0,
-        line: [0x00, 0xc2, 0x01, 0x00, 0, 0, 8],
-        wants_line: false,
-        said: None,
-        typed: None,
-        screen: Screen::new(),
+        wants_line: None,
+        ports: [KnownPort::new(), KnownPort::new()],
         texts: texts
             .map(|(what, which)| {
                 let text = bench.descriptor(what, which, u16::MAX);
@@ -304,13 +333,15 @@ pub fn run<P: Port>(data: &[u8], make: impl FnOnce(Serial<Shared>) -> P) -> Vec<
             op::FETCH => {
                 let [from] = input.take();
                 let log = from & 1 == 1;
-                match bench.fetch(if log { DATA_EP } else { 0 }) {
+                let port = usize::from(from >> 1 & 1);
+                let said = &mut known.ports[port].said;
+                match bench.fetch(if log { data_ep(port) } else { 0 }) {
                     Got::Packet(p) if log => {
-                        assert_eq!(Some(p), known.said.take(), "the log");
+                        assert_eq!(Some(p), said.take(), "what is said");
                         kinds.insert("arrived");
                     }
                     Got::Packet(p) => assert!(p.len() <= PACKET),
-                    Got::Nothing if log => assert_eq!(known.said, None, "a packet is lost"),
+                    Got::Nothing if log => assert_eq!(*said, None, "a packet is lost"),
                     _ => {}
                 }
             }
@@ -321,8 +352,10 @@ pub fn run<P: Port>(data: &[u8], make: impl FnOnce(Serial<Shared>) -> P) -> Vec<
                     if bench.send(0, &octets) {
                         sent.push(Sent::Data(octets));
                     }
-                } else if bench.send(DATA_EP, &octets) {
-                    sent.push(Sent::Typed(octets));
+                } else if let port = usize::from(usize::from(how & 0x7f) > PACKET)
+                    && bench.send(data_ep(port), &octets)
+                {
+                    sent.push(Sent::Typed(port, octets));
                     kinds.insert("typed");
                 }
             }
@@ -330,15 +363,17 @@ pub fn run<P: Port>(data: &[u8], make: impl FnOnce(Serial<Shared>) -> P) -> Vec<
                 let [len] = input.take();
                 let octets: Vec<u8> = (0..len).collect();
                 look(&mut bench, &mut known, &mut sent, &mut kinds);
-                let went = bench.serial.send(&octets);
-                let fits = if bench.serial.is_open() && known.said.is_none() {
+                let n = usize::from(len >> 7);
+                let went = bench.serial.send(n, &octets);
+                let port = &mut known.ports[n];
+                let fits = if port.open && port.said.is_none() {
                     octets.len().min(SENDS)
                 } else {
                     0
                 };
                 assert_eq!(went, fits, "what the port takes");
                 if went > 0 {
-                    known.said = Some(octets[..went].to_vec());
+                    port.said = Some(octets[..went].to_vec());
                 }
             }
             op::RESET => {
@@ -356,9 +391,11 @@ pub fn run<P: Port>(data: &[u8], make: impl FnOnce(Serial<Shared>) -> P) -> Vec<
     }
     bench.reset();
     bench.enumerate();
-    bench.open(true);
-    bench.says(b"still there");
-    bench.hears(b"help");
+    for port in 0..PORTS {
+        bench.open(port, true);
+        bench.says(port, b"still there");
+        bench.hears(port, b"help");
+    }
     kinds.into_iter().collect()
 }
 
@@ -404,7 +441,7 @@ pub fn requests_seeds() -> Vec<(String, Vec<u8>)> {
                 ask([0x80, 6, 2, 3, 9, 4, 0xff, 0]),
                 open(),
                 say(20),
-                say(200),
+                say(100),
                 line_state(0),
             ],
         ),
@@ -482,6 +519,17 @@ pub fn requests_seeds() -> Vec<(String, Vec<u8>)> {
                 open(),
                 vec![op::PACKET, 0x80 | 64, b'x'].repeat(2),
                 vec![op::PACKET, 0x80 | 2, b'\r', op::PACKET, 0x80 | 3, 0x1b],
+            ],
+        ),
+        // The second port alone, and then both.
+        (
+            "second-port",
+            vec![
+                configure(1),
+                ask([0x21, 0x22, 1, 0, 2, 0, 0, 0]),
+                vec![op::SAY, 200, op::FETCH, 3, op::PACKET, 0x80 | 70, b'x'],
+                line_state(1),
+                vec![op::SAY, 9, op::SAY, 137, op::FETCH, 3, op::FETCH, 1],
             ],
         ),
         // The configuration is chosen again behind what is typed.

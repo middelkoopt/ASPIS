@@ -20,10 +20,10 @@ use aspis_driver::usb_serial::*;
 pub trait Port {
     fn start(&mut self, pause: &mut dyn FnMut()) -> Result<(), Failed>;
     fn poll(&mut self) -> Result<(), Failed>;
-    fn is_open(&self) -> bool;
-    fn has_room(&self) -> bool;
-    fn send(&mut self, octets: &[u8]) -> usize;
-    fn typed(&mut self) -> Option<Vec<u8>>;
+    fn is_open(&self, port: usize) -> bool;
+    fn has_room(&self, port: usize) -> bool;
+    fn send(&mut self, port: usize, octets: &[u8]) -> usize;
+    fn typed(&mut self, port: usize) -> Option<Vec<u8>>;
 }
 
 impl Port for Serial<Shared> {
@@ -35,20 +35,20 @@ impl Port for Serial<Shared> {
         Serial::poll(self)
     }
 
-    fn is_open(&self) -> bool {
-        Serial::is_open(self)
+    fn is_open(&self, port: usize) -> bool {
+        Serial::is_open(self, port)
     }
 
-    fn has_room(&self) -> bool {
-        Serial::has_room(self)
+    fn has_room(&self, port: usize) -> bool {
+        Serial::has_room(self, port)
     }
 
-    fn send(&mut self, octets: &[u8]) -> usize {
-        Serial::send(self, octets)
+    fn send(&mut self, port: usize, octets: &[u8]) -> usize {
+        Serial::send(self, port, octets)
     }
 
-    fn typed(&mut self) -> Option<Vec<u8>> {
-        Serial::typed(self).map(|t| t.octets().to_vec())
+    fn typed(&mut self, port: usize) -> Option<Vec<u8>> {
+        Serial::typed(self, port).map(|t| t.octets().to_vec())
     }
 }
 
@@ -232,7 +232,7 @@ impl<P: Port> Bench<P> {
     pub fn new(device: Device, make: impl FnOnce(Serial<Shared>) -> P) -> Bench<P> {
         let device = Rc::new(RefCell::new(device));
         Bench {
-            serial: make(Serial::new(Shared(device.clone()))),
+            serial: make(Serial::new(Shared(device.clone()), PORTS)),
             device,
         }
     }
@@ -359,24 +359,26 @@ impl<P: Port> Bench<P> {
         assert_eq!(self.ask([0x80, 8, 0, 0, 0, 0, 1, 0]).unwrap(), [1]);
     }
 
-    /// A program there opens the port, or closes it.
-    pub fn open(&mut self, yes: bool) {
-        self.ask([0x21, 0x22, yes.into(), 0, 0, 0, 0, 0]).unwrap();
-        assert_eq!(self.serial.is_open(), yes);
+    /// A program there opens a port, or closes it.
+    pub fn open(&mut self, port: usize, yes: bool) {
+        let control = 2 * port as u8;
+        self.ask([0x21, 0x22, yes.into(), 0, control, 0, 0, 0])
+            .unwrap();
+        assert_eq!(self.serial.is_open(port), yes);
     }
 
     /// Somebody types a packet, and the driver hands it on.
-    pub fn hears(&mut self, octets: &[u8]) {
-        assert!(self.send(DATA_EP, octets));
+    pub fn hears(&mut self, port: usize, octets: &[u8]) {
+        assert!(self.send(data_ep(port), octets));
         self.poll();
-        assert_eq!(self.serial.typed(), Some(octets.to_vec()));
+        assert_eq!(self.serial.typed(port), Some(octets.to_vec()));
     }
 
     /// The driver sends one packet, and the computer gets it.
-    pub fn says(&mut self, octets: &[u8]) {
-        assert!(self.serial.has_room());
-        assert_eq!(self.serial.send(octets), octets.len());
-        assert_eq!(self.fetch(DATA_EP), Got::Packet(octets.to_vec()));
+    pub fn says(&mut self, port: usize, octets: &[u8]) {
+        assert!(self.serial.has_room(port));
+        assert_eq!(self.serial.send(port, octets), octets.len());
+        assert_eq!(self.fetch(data_ep(port)), Got::Packet(octets.to_vec()));
         self.poll();
     }
 }

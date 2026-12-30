@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The controller of the Raspberry Pi 4's USB-C port (`brcm,bcm2708-usb` in the
-//! device tree) as a serial port of the computer that it is plugged into.
+//! device tree) as one or two serial ports of the computer that it is plugged into.
 //!
 //! The controller is Synopsys's DWC2, version 2.80a, which has no public manual.
 //! Its registers and the order of its start are from TinyUSB
@@ -126,10 +126,16 @@ pub const PACKET: usize = 64;
 /// The longest that [`Serial::send`] takes. It is less than a full packet: after
 /// one of those the computer waits for more before it hands on what it has.
 pub const SENDS: usize = PACKET - 1;
-/// The endpoint of the data, both ways, and the one that would tell of modem
-/// lines, which never happens.
-pub const DATA_EP: u64 = 1;
-pub const NOTICE_EP: u64 = 2;
+/// The most ports.
+pub const PORTS: usize = 2;
+/// The endpoint of a port's data, both ways.
+pub const fn data_ep(port: usize) -> u64 {
+    2 * port as u64 + 1
+}
+/// The one that would tell of its modem lines, which never happens.
+pub const fn notice_ep(port: usize) -> u64 {
+    2 * port as u64 + 2
+}
 
 /// The most entries of the receive FIFO that one [`Serial::poll`] takes. The
 /// interrupt stays on for the others.
@@ -148,26 +154,41 @@ pub const TEST_ID: [u8; 4] = [0x09, 0x12, 0x01, 0x00];
 #[rustfmt::skip]
 static DEVICE: [u8; 18] = [
     18, 1, 0x00, 0x02,  // USB 2.0
-    2, 0, 0, PACKET as u8, // a communications device
+    0xef, 2, 1, PACKET as u8, // functions that say themselves what they are
     TEST_ID[0], TEST_ID[1], TEST_ID[2], TEST_ID[3],
     0x00, 0x01, 1, 2, 3, 1, // version 1.0, its three texts, one configuration
 ];
 
+const HEAD_LEN: usize = 9;
+const FUNCTION_LEN: usize = 66;
+const LONGEST_ANSWER: usize = HEAD_LEN + PORTS * FUNCTION_LEN;
+
+/// The head of the description of a configuration with so many ports. What it
+/// draws is USB-C's to settle, not this table's: it says that it has power of its
+/// own.
 #[rustfmt::skip]
-static CONFIGURATION: [u8; 67] = [
-    // Two interfaces. What it draws is USB-C's to settle, not this table's: it
-    // says that it has power of its own.
-    9, 2, 67, 0, 2, 1, 0, 0xc0, 0,
-    9, 4, 0, 0, 1, 2, 2, 0, 0,  // interface 0: control, of the kind ACM
-    5, 0x24, 0, 0x20, 0x01,     // CDC 1.2
-    5, 0x24, 1, 0, 1,           // no calls; the data is on interface 1
-    4, 0x24, 2, 0x02,           // it takes the line's settings and state
-    5, 0x24, 6, 0, 1,           // interfaces 0 and 1 belong together
-    7, 5, 0x80 | NOTICE_EP as u8, 3, 16, 0, 16,
-    9, 4, 1, 0, 2, 10, 0, 0, 0, // interface 1: data
-    7, 5, DATA_EP as u8, 2, PACKET as u8, 0, 0,
-    7, 5, 0x80 | DATA_EP as u8, 2, PACKET as u8, 0, 0,
-];
+const fn head(ports: usize) -> [u8; HEAD_LEN] {
+    [9, 2, (HEAD_LEN + ports * FUNCTION_LEN) as u8, 0, 2 * ports as u8, 1, 0, 0xc0, 0]
+}
+
+/// The description of one port: two interfaces that belong together.
+#[rustfmt::skip]
+const fn function(port: usize) -> [u8; FUNCTION_LEN] {
+    let (control, data) = (2 * port as u8, 2 * port as u8 + 1);
+    let (data_ep, notice_ep) = (data_ep(port) as u8, notice_ep(port) as u8);
+    [
+        8, 11, control, 2, 2, 2, 0, 0,
+        9, 4, control, 0, 1, 2, 2, 0, 0,  // control, of the kind ACM
+        5, 0x24, 0, 0x20, 0x01,           // CDC 1.2
+        5, 0x24, 1, 0, data,              // no calls
+        4, 0x24, 2, 0x02,                 // it takes the line's settings and state
+        5, 0x24, 6, control, data,
+        7, 5, 0x80 | notice_ep, 3, 16, 0, 16,
+        9, 4, data, 0, 2, 10, 0, 0, 0,
+        7, 5, data_ep, 2, PACKET as u8, 0, 0,
+        7, 5, 0x80 | data_ep, 2, PACKET as u8, 0, 0,
+    ]
+}
 
 /// Its maker, its name and its number, by which the computer names the port.
 const TEXTS: [&str; 3] = ["ASPIS", "ASPIS console", "aspis"];
@@ -197,21 +218,29 @@ enum Asked {
     Nothing,
     /// It sends `answer[at..len]`.
     Answers { at: usize, len: usize },
-    /// The line's settings are to come.
-    WantsLine,
+    /// The settings of this port's line are to come.
+    WantsLine(usize),
 }
 
-/// The serial port.
+/// The serial ports of one cable.
 #[derive(Debug)]
 pub struct Serial<R> {
     registers: R,
     /// The last request.
     setup: [u32; 2],
     asked: Asked,
-    answer: [u8; CONFIGURATION.len()],
+    answer: [u8; LONGEST_ANSWER],
+    configured: bool,
+    ports: [Port; PORTS],
+    /// How many of them there are.
+    count: usize,
+}
+
+/// One serial port.
+#[derive(Clone, Copy, Debug)]
+struct Port {
     /// The settings of the line, which nothing here heeds: 115200 8N1.
     line: [u8; 7],
-    configured: bool,
     /// A program on the computer has the port open.
     open: bool,
     /// A packet of data is on its way.
@@ -219,6 +248,24 @@ pub struct Serial<R> {
     /// The last packet that was typed, and whether it waits to be taken.
     typed: Typed,
     waits: bool,
+}
+
+impl Port {
+    const NEW: Port = Port {
+        line: [0x00, 0xc2, 0x01, 0x00, 0, 0, 8],
+        open: false,
+        sending: false,
+        typed: Typed::NONE,
+        waits: false,
+    };
+
+    /// All but the line's settings is as at first.
+    fn begin(&mut self) {
+        *self = Port {
+            line: self.line,
+            ..Port::NEW
+        };
+    }
 }
 
 /// A packet of what was typed.
@@ -240,20 +287,32 @@ impl Typed {
 }
 
 impl<R: Registers> Serial<R> {
-    /// Takes the controller as it is. [`Serial::start`] makes it ready.
-    pub fn new(registers: R) -> Self {
+    /// Takes the controller as it is, for `ports` serial ports, of which there are
+    /// [`PORTS`] at the most. [`Serial::start`] makes it ready.
+    pub fn new(registers: R, ports: usize) -> Self {
         Serial {
             registers,
             setup: [0; 2],
             asked: Asked::Nothing,
-            answer: [0; CONFIGURATION.len()],
-            line: [0x00, 0xc2, 0x01, 0x00, 0, 0, 8],
+            answer: [0; LONGEST_ANSWER],
             configured: false,
-            open: false,
-            sending: false,
-            typed: Typed::NONE,
-            waits: false,
+            ports: [Port::NEW; PORTS],
+            count: ports.clamp(1, PORTS),
         }
+    }
+
+    /// The ports there are.
+    fn all(&self) -> core::ops::Range<usize> {
+        0..self.count
+    }
+
+    /// The port whose data this endpoint has.
+    fn port_of(&self, ep: u64) -> Option<usize> {
+        self.all().find(|&p| data_ep(p) == ep)
+    }
+
+    fn port(&mut self, port: usize) -> Option<&mut Port> {
+        self.ports.get_mut(..self.count)?.get_mut(port)
     }
 
     fn get(&self, at: u64) -> u32 {
@@ -316,7 +375,8 @@ impl<R: Registers> Serial<R> {
         self.begin()?;
         self.set(DOEPMSK, 0);
         self.set(DIEPMSK, DONE);
-        self.set(DAINTMSK, 1 << DATA_EP | 1);
+        let data = self.all().fold(0, |bits, p| bits | 1 << data_ep(p));
+        self.set(DAINTMSK, data | 1);
         self.set(GINTSTS, u32::MAX);
         self.set(GINTMSK, RECEIVED | BUS_RESET | SPEED_KNOWN | IN_EVENT);
         self.set(GAHBCFG, INTERRUPTS);
@@ -328,11 +388,9 @@ impl<R: Registers> Serial<R> {
     /// anew, at address 0.
     fn begin(&mut self) -> Result<(), Failed> {
         self.configured = false;
-        self.open = false;
-        self.sending = false;
-        self.forget();
+        self.ports.iter_mut().for_each(Port::begin);
         self.asked = Asked::Nothing;
-        for ep in 0..=NOTICE_EP {
+        for ep in 0..=notice_ep(PORTS - 1) {
             self.change(ep_out(ep), 0, SET_NAK);
             if self.get(ep_in(ep)) & ENABLE != 0 {
                 self.change(ep_in(ep), 0, SET_NAK | DISABLE);
@@ -342,8 +400,11 @@ impl<R: Registers> Serial<R> {
         // FIFO for each IN endpoint, as size and place.
         self.set(GRXFSIZ, 256);
         self.set(tx_fifo(0), 64 << 16 | 256);
-        self.set(tx_fifo(DATA_EP), 256 << 16 | 320);
-        self.set(tx_fifo(NOTICE_EP), 16 << 16 | 576);
+        for port in 0..PORTS {
+            let at = 320 + 272 * port as u32;
+            self.set(tx_fifo(data_ep(port)), 256 << 16 | at);
+            self.set(tx_fifo(notice_ep(port)), 16 << 16 | (at + 256));
+        }
         self.set(GRSTCTL, FLUSH_TX | ALL_TX);
         self.until(GRSTCTL, FLUSH_TX, 0, "empty its transmit FIFOs")?;
         self.set(GRSTCTL, FLUSH_RX);
@@ -374,48 +435,53 @@ impl<R: Registers> Serial<R> {
             self.set(ep_in(0) + EVENTS, DONE);
             self.answer_on();
         }
-        if self.get(ep_in(DATA_EP) + EVENTS) & DONE != 0 {
-            self.set(ep_in(DATA_EP) + EVENTS, DONE);
-            self.sending = false;
+        for port in self.all() {
+            let events = ep_in(data_ep(port)) + EVENTS;
+            if self.get(events) & DONE != 0 {
+                self.set(events, DONE);
+                if let Some(p) = self.port(port) {
+                    p.sending = false;
+                }
+            }
         }
         Ok(())
     }
 
     /// Whether a program on the computer has the port open.
-    pub fn is_open(&self) -> bool {
-        self.open
+    pub fn is_open(&self, port: usize) -> bool {
+        self.ports.get(port).is_some_and(|p| p.open)
     }
 
-    /// What was typed since the last call, if anything was, and lets more come.
-    /// **Call it after each [`Serial::poll`],** also when nobody wants it: the
-    /// computer waits meanwhile, and a program there can't close the port.
-    pub fn typed(&mut self) -> Option<Typed> {
-        if !core::mem::take(&mut self.waits) {
+    /// What was typed at the port since the last call, if anything was, and lets
+    /// more come. **Call it for each port after each [`Serial::poll`],** also when
+    /// nobody wants it: the computer waits meanwhile, and a program there can't
+    /// close the port.
+    pub fn typed(&mut self, port: usize) -> Option<Typed> {
+        let p = self.port(port)?;
+        if !core::mem::take(&mut p.waits) {
             return None;
         }
-        self.listen(DATA_EP);
-        Some(core::mem::replace(&mut self.typed, Typed::NONE))
-    }
-
-    /// Drops what was typed and not taken.
-    fn forget(&mut self) {
-        (self.typed, self.waits) = (Typed::NONE, false);
+        let typed = core::mem::replace(&mut p.typed, Typed::NONE);
+        self.listen(data_ep(port));
+        Some(typed)
     }
 
     /// Whether [`Serial::send`] would take something now.
-    pub fn has_room(&self) -> bool {
-        self.configured && self.open && !self.sending
+    pub fn has_room(&self, port: usize) -> bool {
+        self.configured && self.ports.get(port).is_some_and(|p| p.open && !p.sending)
     }
 
     /// Sends the first [`SENDS`] octets, or what there is, and returns how many
     /// that were: none without [`Serial::has_room`].
-    pub fn send(&mut self, octets: &[u8]) -> usize {
-        if !self.has_room() || octets.is_empty() {
+    pub fn send(&mut self, port: usize, octets: &[u8]) -> usize {
+        if !self.has_room(port) || octets.is_empty() {
             return 0;
         }
         let packet = octets.get(..SENDS).unwrap_or(octets);
-        self.sending = true;
-        self.put(DATA_EP, packet);
+        if let Some(p) = self.port(port) {
+            p.sending = true;
+        }
+        self.put(data_ep(port), packet);
         packet.len()
     }
 
@@ -461,24 +527,31 @@ impl<R: Registers> Serial<R> {
                     }
                 }
                 got.len = PACKET.min(octets as usize);
-                if ep == DATA_EP {
-                    self.typed = got;
+                let place = self.port_of(ep).and_then(|p| self.port(p));
+                if let Some(p) = place {
+                    p.typed = got;
                 } else if ep == 0
-                    && self.asked == Asked::WantsLine
+                    && let Asked::WantsLine(port) = self.asked
                     && let Ok(line) = got.octets().try_into()
+                    && let Some(p) = self.port(port)
                 {
-                    self.line = line;
+                    p.line = line;
                 }
             }
             GOT_ALL if ep == 0 => {
                 self.set(ep_out(0) + EVENTS, DONE);
-                if self.asked == Asked::WantsLine {
+                if matches!(self.asked, Asked::WantsLine(_)) {
                     self.accept();
                 }
             }
-            GOT_ALL if ep == DATA_EP => {
-                self.set(ep_out(DATA_EP) + EVENTS, DONE);
-                self.waits = self.configured;
+            GOT_ALL => {
+                let configured = self.configured;
+                if let Some(port) = self.port_of(ep) {
+                    self.set(ep_out(ep) + EVENTS, DONE);
+                    if let Some(p) = self.port(port) {
+                        p.waits = configured;
+                    }
+                }
             }
             _ => {}
         }
@@ -551,24 +624,49 @@ impl<R: Registers> Serial<R> {
     }
 
     fn configure(&mut self, yes: bool) -> Result<(), Failed> {
-        // It may choose the same one again, with a packet still on its way.
-        self.drop_packet(DATA_EP)?;
         self.configured = yes;
-        self.sending = false;
-        self.forget();
-        if !yes {
-            self.open = false;
-        }
         let active = |kind| if yes { kind | ACTIVE | DATA0 } else { 0 } | SET_NAK;
-        let data = PACKET as u32 | BULK;
+        let bulk = PACKET as u32 | BULK;
         let uses = |ep: u64| (ep as u32) << FIFO_AT;
-        self.set(ep_in(DATA_EP), active(data | uses(DATA_EP)));
-        self.set(ep_out(DATA_EP), active(data));
-        self.set(ep_in(NOTICE_EP), active(16 | INTERRUPT | uses(NOTICE_EP)));
-        if yes {
-            self.listen(DATA_EP);
+        for port in self.all() {
+            let (data, notice) = (data_ep(port), notice_ep(port));
+            // It may choose the same one again, with a packet still on its way.
+            self.drop_packet(data)?;
+            if let Some(p) = self.port(port) {
+                let open = p.open && yes;
+                p.begin();
+                p.open = open;
+            }
+            self.set(ep_in(data), active(bulk | uses(data)));
+            self.set(ep_out(data), active(bulk));
+            self.set(ep_in(notice), active(16 | INTERRUPT | uses(notice)));
+            if yes {
+                self.listen(data);
+            }
         }
         Ok(())
+    }
+
+    /// Answers with the description of the configuration.
+    fn answer_configuration(&mut self) {
+        let mut out = [0; LONGEST_ANSWER];
+        let functions = (0..PORTS)
+            .flat_map(function)
+            .take(self.count * FUNCTION_LEN);
+        let mut len = 0;
+        for (to, from) in out
+            .iter_mut()
+            .zip(head(self.count).into_iter().chain(functions))
+        {
+            *to = from;
+            len += 1;
+        }
+        self.answer(out.get(..len).unwrap_or(&[]));
+    }
+
+    /// The port whose control interface a request names, if it is one.
+    fn asked_port(&self, index: u32) -> Option<usize> {
+        self.all().find(|&p| index == 2 * p as u32)
     }
 
     /// Takes back a packet that the computer didn't fetch, if there is one: the
@@ -587,6 +685,40 @@ impl<R: Registers> Serial<R> {
         Ok(())
     }
 
+    /// Does what the computer asks of one port. Whether that is known.
+    fn obey_port(&mut self, class: u32, port: usize) -> bool {
+        let [first, second] = self.setup;
+        let Some(line) = self.port(port).map(|p| p.line) else {
+            return false;
+        };
+        match class {
+            // SET_LINE_CODING.
+            0x2021 => {
+                let good = second >> 16 == line.len() as u32;
+                if good {
+                    self.asked = Asked::WantsLine(port);
+                    self.listen(0);
+                }
+                good
+            }
+            // GET_LINE_CODING.
+            0x21a1 => {
+                self.answer(&line);
+                true
+            }
+            // SET_CONTROL_LINE_STATE: bit 0 is DTR, "data terminal ready", which is
+            // on while a program has the port open.
+            _ => {
+                let open = self.configured && first >> 16 & 1 != 0;
+                if let Some(p) = self.port(port) {
+                    p.open = open;
+                }
+                self.accept();
+                true
+            }
+        }
+    }
+
     /// Does what the computer asks, or refuses it with a stall, which its next
     /// request ends.
     fn obey(&mut self) -> Result<(), Failed> {
@@ -603,7 +735,7 @@ impl<R: Registers> Serial<R> {
                     true
                 }
                 2 => {
-                    self.answer(&CONFIGURATION);
+                    self.answer_configuration();
                     true
                 }
                 3 => self.answer_text(value & 0xff),
@@ -639,12 +771,12 @@ impl<R: Registers> Serial<R> {
             // CLEAR_FEATURE of an endpoint, which begins with DATA0 again.
             0x0102 => {
                 let ep = u64::from(index & 0x7f);
-                if self.configured && (ep == DATA_EP || index == 0x80 | NOTICE_EP as u32) {
-                    let at = if index & 0x80 != 0 {
-                        ep_in(ep)
-                    } else {
-                        ep_out(ep)
-                    };
+                let to_computer = index & 0x80 != 0;
+                let known = self
+                    .all()
+                    .any(|p| ep == data_ep(p) || to_computer && ep == notice_ep(p));
+                if self.configured && known {
+                    let at = if to_computer { ep_in(ep) } else { ep_out(ep) };
                     self.change(at, STALL, DATA0);
                 }
                 self.accept();
@@ -659,24 +791,11 @@ impl<R: Registers> Serial<R> {
                 self.accept();
                 true
             }
-            // SET_LINE_CODING and GET_LINE_CODING.
-            0x2021 if second >> 16 == self.line.len() as u32 => {
-                self.asked = Asked::WantsLine;
-                self.listen(0);
-                true
-            }
-            0x21a1 => {
-                let line = self.line;
-                self.answer(&line);
-                true
-            }
-            // SET_CONTROL_LINE_STATE: bit 0 is DTR, "data terminal ready", which is
-            // on while a program has the port open.
-            0x2221 => {
-                self.open = self.configured && value & 1 != 0;
-                self.accept();
-                true
-            }
+            // The line's settings and its state, of the port that `index` names.
+            class @ (0x2021 | 0x21a1 | 0x2221) => match self.asked_port(index) {
+                None => false,
+                Some(port) => self.obey_port(class, port),
+            },
             _ => false,
         };
         if !done {
