@@ -7194,6 +7194,7 @@ const SCREEN_TYPING: Run = Run {
         "display-svg: it has the display, 1024x768, with the kernel's console: 1",
         "ready test-screen run 1",
     ],
+    script_step: WHOLE_BOOT,
     script: &[
         BOTH_DRIVERS,
         BOTH_DRIVERS,
@@ -7275,6 +7276,8 @@ const SCREEN_TYPING: Run = Run {
     qemu: &[],
     ..SCREEN
 };
+/// This comes at the end of the boot, so a row that begins with it gives that step
+/// [`WHOLE_BOOT`].
 const BOTH_DRIVERS: (&str, &str) = ("virtio-input: the input server has the device", "");
 const FIRST_HAS_IT: &str = "test-screen: the first window has the focus";
 const SECOND_HAS_IT: &str = "test-screen: the second window has the focus";
@@ -7297,6 +7300,7 @@ const SCREEN_POINTER: Run = Run {
     keyboards: true,
     args: "",
     require: &["ready test-screen run 1"],
+    script_step: WHOLE_BOOT,
     script: &[
         BOTH_DRIVERS,
         BOTH_DRIVERS,
@@ -7353,6 +7357,7 @@ const SCREEN_SECRET: Run = Run {
     keyboards: true,
     args: "",
     require: &["ready test-screen run 1"],
+    script_step: WHOLE_BOOT,
     script: &[
         BOTH_DRIVERS,
         BOTH_DRIVERS,
@@ -7426,6 +7431,7 @@ const SCREEN_TRICK: Run = Run {
         "test-screen: the root document: ",
         "test-screen: its own keys: ",
     ],
+    script_step: WHOLE_BOOT,
     script: &[
         BOTH_DRIVERS,
         BOTH_DRIVERS,
@@ -7468,6 +7474,7 @@ const SCREEN_GONE: Run = Run {
         "late ",
         "display-svg: the display's driver",
     ],
+    script_step: WHOLE_BOOT,
     script: &[
         BOTH_DRIVERS,
         BOTH_DRIVERS,
@@ -7516,6 +7523,7 @@ const SCREEN_INPUT_RESTART: Run = Run {
         "display-svg: the display's driver",
         "test-screen: the second window: ",
     ],
+    script_step: WHOLE_BOOT,
     script: &[
         BOTH_DRIVERS,
         BOTH_DRIVERS,
@@ -7585,6 +7593,7 @@ const SCREEN_ECHO: Run = Run {
     keyboards: true,
     args: "root.test-screen.does=echo",
     require: &["ready test-screen run 1"],
+    script_step: WHOLE_BOOT,
     script: &[
         BOTH_DRIVERS,
         BOTH_DRIVERS,
@@ -11728,6 +11737,20 @@ mod tests {
         assert_eq!(waits(&KEY_ENDS_STORELESS), all);
         assert_eq!(waits(&KEY_ENDS_DISKLESS), [key, screen]);
         assert!(waits(&[]).is_empty());
+    }
+
+    /// The drivers of a keyboard come last in a boot. A first step that waits for
+    /// them once took 19 s on a developer's machine, and 113 when that one ran
+    /// slowly.
+    #[test]
+    fn a_first_step_that_waits_for_a_keyboard_has_a_whole_boot() {
+        let begins = |r: &&Run| r.script.first().is_some_and(|(w, _)| *w == BOTH_DRIVERS.0);
+        let rows: Vec<&Run> = RUNS.iter().filter(begins).collect();
+        assert!(rows.len() >= 7, "{}", rows.len());
+        for r in rows {
+            assert!(r.script_step >= WHOLE_BOOT, "{}", r.name);
+            assert!(r.limit_s > r.script_step, "{}", r.name);
+        }
     }
 
     #[test]
