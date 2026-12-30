@@ -4,7 +4,7 @@
 # 0022. Workload identity that conforms to SPIFFE and WIMSE
 
 - **Status:** Accepted
-- **Date:** 2026-11-24, updated 2026-12-24
+- **Date:** 2026-11-24, updated 2026-12-30
 
 ## Context
 
@@ -50,6 +50,7 @@ The analysis finds the two compatible with ASPIS, given the rules below.
    - A workload's identity is assigned when the process manager starts it, from the capabilities involved: the program object and the service principal. It is never derived from a process ID.
    - Cedar policy decides which principal may hold which identity URI ([0020](0020-realm-certificate-authority.md), rule 6).
    - System services start before the process manager can ask anybody. Their node names them: such a service's principal is made under its node's authority ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 4, proposed).
+   - **Until the process manager runs (C49), the root server attests the programs of the boot manifest,** by the grants that it gives them. It started each one from an image that the boot had checked, so whoever holds a grant with a certain role is the program that the manifest names for it. The provider has a list of these roles, with a principal for each. It gives a WIT for the caller's own principal and for no other, and only while the authorization tree has that principal as one that may act ([0099](0099-the-token-profile-and-login.md), rule 21, proposed).
 8. **The POSIX personality serves the SPIFFE Workload API.**
    - For unmodified software, the POSIX personality ([0012](0012-posix-compatibility-layer.md)) serves the SPIFFE Workload Endpoint: gRPC on a Unix socket named by `SPIFFE_ENDPOINT_SOCKET`.
    - Native interfaces back it, and it identifies each caller through the POSIX process server.
