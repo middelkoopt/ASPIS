@@ -61,7 +61,7 @@ mod checksums;
 
 use checksums::{CHECKSUMS, checksum};
 
-use crate::accel;
+use crate::accel::{self, Need};
 use crate::echo::Echo;
 use crate::erase_node::{self, Holds};
 use crate::lines::{self, Script};
@@ -10124,10 +10124,14 @@ pub fn run(names: &[String]) {
     let all = |r: &Run| names.is_empty() && r.when != When::ByHand;
     let mut failed = boot_all(|r| all(r) || named(r.name));
     failed.extend(production_runs(|name| names.is_empty() || named(name)));
+    accel::counted();
     if !failed.is_empty() {
         fail(format!("failed: {}", failed.join(", ")));
     }
-    eprintln!("xtask: the boot test passed");
+    match accel::not_run() {
+        0 => eprintln!("xtask: the boot test passed"),
+        n => eprintln!("xtask: what was run of the boot test passed, and {n} runs were NOT RUN"),
+    }
 }
 
 /// The rows of every change, for `cargo xtask test`, after a test build: those
@@ -10165,13 +10169,40 @@ const PRODUCTION_SHARD: usize = 1;
 /// time on a developer's machine.
 const PROMPT_LIMIT: u64 = 900;
 
-/// What the run `name` needs that the machine lacks, if every run is on the
-/// hypervisor ([`accel::NOT_THERE`]).
-fn lacks(name: &str) -> Option<&'static str> {
-    accel::everywhere()
-        .then(|| accel::not_there(name))
-        .flatten()
+/// What the row `r` needs of its machine, by its kind: this is what decides
+/// whether a developer's Mac runs it on the hypervisor ([`accel::place`]). A new
+/// row needs nothing here.
+///
+/// - **A row in [`accel::NOT_THERE`]** needs the emulator.
+/// - **One of a pair,** whose names end with [`ON_BOTH`], is there twice for the
+///   two configurations. The one with the GICv2, which is the Raspberry Pi 4's,
+///   stays emulated. On the hypervisor both would be the same boot. If the other
+///   needs the emulator, this one is all that runs there.
+/// - **All others** name the usual configuration, or the other so that both have
+///   some rows, and it is not what they test.
+fn need(r: &Run) -> Need {
+    if let Some(why) = accel::not_there(r.name) {
+        return Need::Emulator(why);
+    }
+    let [first, second] = ON_BOTH;
+    let pair = r.name.strip_suffix(first).map(|of| format!("{of}{second}"));
+    let is_there = |name: &str| {
+        let mut rows = RUNS.iter();
+        accel::not_there(name).is_none() && rows.any(|o| o.name == name && o.when == r.when)
+    };
+    match pair {
+        Some(other) if is_there(&other) => Need::Rather(FOR_THE_GICV2),
+        _ => Need::Nothing,
+    }
 }
+
+/// How the names of two rows end that differ in their configuration alone.
+const ON_BOTH: [&str; 2] = ["-a72-v2", "-max-v3"];
+/// Why the first of them is emulated.
+pub const FOR_THE_GICV2: &str = "it is there for the GICv2";
+
+/// The configuration of each run of [`PRODUCTION`].
+const PRODUCTION_CONFIG: &str = "a72-v2";
 
 /// Builds the production images and does those runs of [`PRODUCTION`] that
 /// `which` picks. Returns the names of those that failed.
@@ -10179,14 +10210,13 @@ fn production_runs(which: impl Fn(&str) -> bool) -> Vec<String> {
     let runs = PRODUCTION.into_iter().filter(|(name, _)| which(name));
     let mut failed = Vec::new();
     for (n, (name, run)) in runs.enumerate() {
-        if let Some(why) = lacks(name) {
-            eprintln!("xtask: boot test {name}: not on the hypervisor: {why}");
-            continue;
-        }
         if n == 0 {
             build(Flavor::Production);
         }
-        eprintln!("xtask: boot test {name}");
+        let need = accel::not_there(name).map_or(Need::Nothing, Need::Emulator);
+        if !accel::begin(&format!("boot test {name}"), PRODUCTION_CONFIG, need) {
+            continue;
+        }
         let start = Instant::now();
         match run() {
             Ok(()) => {
@@ -10528,11 +10558,9 @@ fn boot_all(which: impl Fn(&Run) -> bool) -> Vec<String> {
     let mut failed = Vec::new();
     let mut unlike: Vec<(&str, String)> = Vec::new();
     for r in runs {
-        if let Some(why) = lacks(r.name) {
-            eprintln!("xtask: boot test {}: not on the hypervisor: {why}", r.name);
+        if !accel::begin(&format!("boot test {}", r.name), r.config, need(r)) {
             continue;
         }
-        eprintln!("xtask: boot test {}", r.name);
         let start = Instant::now();
         let passed = boot(r).and_then(|seen| match r.unlike {
             Some(before) => differ(&mut unlike, r.name, &seen, before),
@@ -12257,6 +12285,30 @@ mod tests {
             assert!(known(name) && !why.is_empty(), "{name}");
             let mut others = accel::NOT_THERE[i + 1..].iter();
             assert!(others.all(|(n, _)| n != name), "{name} twice");
+        }
+    }
+
+    /// A Mac that has the hypervisor still boots some rows of a change with the
+    /// Raspberry Pi 4's GICv2, each beside one that does the same there. All
+    /// others but those of the table go there.
+    #[test]
+    fn a_pair_has_one_row_on_each_machine() {
+        let row = |name: &str| RUNS.iter().find(|r| r.name == name).unwrap();
+        for of in ["empty", "main", "devices", "devices-pci", "faults"] {
+            let [first, second] = ON_BOTH.map(|end| row(&format!("{of}{end}")));
+            assert_eq!(need(first), Need::Rather(FOR_THE_GICV2), "{of}");
+            assert_eq!(need(second), Need::Nothing, "{of}");
+            assert_eq!([first.config, second.config], ["a72-v2", "max-v3"]);
+        }
+        for name in ["store", "keys-purposes", "memory-a72-v2", "main-1-core"] {
+            assert_eq!(need(row(name)), Need::Nothing, "{name}");
+        }
+        for r in RUNS {
+            match need(r) {
+                Need::Nothing => {}
+                Need::Rather(_) => assert_eq!(r.config, "a72-v2", "{}", r.name),
+                Need::Emulator(why) => assert_eq!(accel::not_there(r.name), Some(why)),
+            }
         }
     }
 

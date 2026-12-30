@@ -335,9 +335,11 @@ fn main() {
         "grub" => {
             grub();
         }
-        "matrix" => match shard(rest, boot_test::NIGHT_SHARDS) {
+        "matrix" => match shard(&accel::for_all(rest), boot_test::NIGHT_SHARDS) {
             Ok(shard) => matrix(shard),
-            Err(e) => fail(format!("{e}\nusage: cargo xtask matrix [--shard i/6]")),
+            Err(e) => fail(format!(
+                "{e}\nusage: cargo xtask matrix [--shard i/6] [--accel hvf|tcg|auto]"
+            )),
         },
         "lint" => lint(),
         "grammars" => grammars::check(),
@@ -1958,16 +1960,17 @@ fn test(halves: &[Half]) {
             Half::Qemu(shard) => qemu_tests(*shard),
         }
     }
-    eprintln!(
-        "xtask: {} passed",
-        match halves {
-            [Half::Host(None)] => "host tests".into(),
-            [Half::Host(Some(i))] => format!("shard {i} of the host tests"),
-            [Half::Qemu(None)] => "the images' checks and the tests in QEMU".into(),
-            [Half::Qemu(Some(i))] => format!("shard {i} of the tests in QEMU"),
-            _ => String::from("all tests"),
-        }
-    );
+    let all = match halves {
+        [Half::Host(None)] => "host tests".into(),
+        [Half::Host(Some(i))] => format!("shard {i} of the host tests"),
+        [Half::Qemu(None)] => "the images' checks and the tests in QEMU".into(),
+        [Half::Qemu(Some(i))] => format!("shard {i} of the tests in QEMU"),
+        _ => String::from("all tests"),
+    };
+    match accel::not_run() {
+        0 => eprintln!("xtask: {all} passed"),
+        n => eprintln!("xtask: {all}: what was run passed, and {n} boots were NOT RUN"),
+    }
 }
 
 /// The grammars, the interfaces, and every test that runs on the host. The
@@ -2347,6 +2350,7 @@ fn qemu_tests(shard: Option<usize>) {
     if shard.is_some_and(|i| i != 1) {
         build(Flavor::Test);
         let failed = boot_test::for_test(shard);
+        accel::counted();
         if !failed.is_empty() {
             fail(format!("failed: {}", failed.join(", ")));
         }
@@ -2376,11 +2380,24 @@ fn qemu_tests(shard: Option<usize>) {
     // passphrase, and there are both pages with keys (C22, C25). The first time
     // there is none. The boot test has the images with the first page alone.
     let with_pages = with_key_pages();
-    for (config, images, more) in [
-        ("a72-v2", None, ""),
-        ("max-v3", Some(with_pages), " test.disk-key test.slot-key"),
-    ] {
-        let store = images.is_some();
+    // A Mac runs the second on the hypervisor as well, whose GIC and CPU are
+    // another machine's. In emulation both keep their configurations, since only
+    // there the kernel's tests see a GICv2, an ITS and `RNDR`.
+    const FOR_BOTH: accel::Need = accel::Need::Rather("the kernel's tests need both of GitHub's");
+    let mut kernels = vec![(false, FOR_BOTH), (true, FOR_BOTH)];
+    if accel::machines() == accel::Machines::Each {
+        kernels.push((true, accel::Need::Nothing));
+    }
+    for (store, need) in kernels {
+        let (config, images, more) = match store {
+            false => ("a72-v2", None, ""),
+            true => (
+                "max-v3",
+                Some(with_pages.clone()),
+                " test.disk-key test.slot-key",
+            ),
+        };
+        accel::begin("in-QEMU tests", config, need);
         // The in-QEMU tests, which say how they ended (`accel::status`).
         // Five minutes, as the matrix allows: C12's tests run threads on
         // every core under TCG, beside whatever else the host runs.
@@ -2402,7 +2419,6 @@ fn qemu_tests(shard: Option<usize>) {
             true => format!("{} in place of {config}", opts.machine_name()),
             false => config.into(),
         };
-        eprintln!("xtask: in-QEMU tests on {on}");
         let (status, seen) = qemu::run_capturing(&opts);
         let phrases = phrase::phrases(phrase::FIXED);
         if status != 0 || phrase::shown(&seen, &phrases).is_some() {
@@ -2412,6 +2428,16 @@ fn qemu_tests(shard: Option<usize>) {
             eprintln!("xtask: {e}");
             failed.push(format!("the notice of the test image on {on}"));
         }
+    }
+    for (config, store, need) in [
+        ("a72-v2", false, accel::Need::Rather(boot_test::FOR_THE_GICV2)),
+        ("max-v3", true, accel::Need::Nothing),
+    ] {
+        // The first has no store on its disk, and the second one's first start
+        // makes one (C22).
+        let with = if store { "with" } else { "without" };
+        let what = format!("production boot through GRUB, {with} a store");
+        accel::begin(&what, config, need);
         // A production boot through GRUB: the kernel starts the root
         // server (K80), which starts every entry of the boot manifest
         // (ADR 0073). The boot doesn't wait for the drivers, which the
@@ -2467,10 +2493,7 @@ fn qemu_tests(shard: Option<usize>) {
             },
             ..qemu::Options::default()
         };
-        // The first has no store on its disk, and the second one's first start
-        // makes one (C22).
-        let with = if store { "with" } else { "without" };
-        eprintln!("xtask: production boot through GRUB on {on}, {with} a store");
+        let on = opts.machine_name().to_string();
         let start = Instant::now();
         match boot_test::production(opts, store) {
             Ok(()) => {
@@ -2489,13 +2512,15 @@ fn qemu_tests(shard: Option<usize>) {
     // programs, in one boot of the test kernel in fuzz mode on max-v3 (ADR
     // 0068, rule 13). The programs are fixed, so this is no fuzzing (rule
     // 11), and it keeps the fuzzer's harness working between nights.
-    eprintln!("xtask: the kernel-call fuzzer's regressions");
+    let any = accel::Need::Nothing;
+    accel::begin("the kernel-call fuzzer's regressions", "max-v3", any);
     if !fuzz_kernel::regressions_for_test() {
         failed.push("the kernel-call fuzzer's regressions".into());
     }
     // LLDB attaches to QEMU's gdbstub through the file `--gdb` writes, and
     // stops at a breakpoint in the kernel (ADR 0061, rule 1).
-    eprintln!("xtask: LLDB attaches through --gdb's attach.lldb");
+    let debugger = accel::Need::Rather("LLDB needs the processor's debug registers");
+    accel::begin("LLDB attaches through --gdb's attach.lldb", "a72-v2", debugger);
     if let Err(e) = gdb::lldb_case() {
         eprintln!("xtask: {e}");
         failed.push("LLDB attach".into());
@@ -2505,6 +2530,11 @@ fn qemu_tests(shard: Option<usize>) {
     // same boot has a console narrower than the notice, so the kernel must
     // lay the notice out for it (ADR 0101, rule 3). Letters this large leave
     // no room for all of it on this screen, so only the serial line is read.
+    accel::begin(
+        "quoted kernel arguments through GRUB, and a narrow console",
+        "a72-v2",
+        any,
+    );
     let opts = qemu::Options {
         flavor: Flavor::Production,
         config: "a72-v2".into(),
@@ -2518,7 +2548,6 @@ fn qemu_tests(shard: Option<usize>) {
         reject: vec!["error at byte".into()],
         ..qemu::Options::default()
     };
-    eprintln!("xtask: quoted kernel arguments through GRUB, and a narrow console");
     let (status, seen) = qemu::run_capturing(&opts);
     if status != 0 {
         failed.push("quoted kernel arguments".into());
@@ -2543,6 +2572,7 @@ fn qemu_tests(shard: Option<usize>) {
     // production image so far, and the picture must show the report below
     // the title (ADR 0042, rule 7), all of it, on the smallest screen.
     let on_screen = build_dir().join("screen-panic.ppm");
+    accel::begin("forced panic", "a72-v2", any);
     let opts = qemu::Options {
         flavor: Flavor::Test,
         config: "a72-v2".into(),
@@ -2566,7 +2596,6 @@ fn qemu_tests(shard: Option<usize>) {
         }),
         ..qemu::Options::default()
     };
-    eprintln!("xtask: forced panic");
     let (status, seen) = qemu::run_capturing(&opts);
     if status != 0 {
         failed.push("forced panic".into());
@@ -2588,6 +2617,7 @@ fn qemu_tests(shard: Option<usize>) {
     // contents: the stub refuses it before the kernel (K80). A test build
     // waives the whole image's digest, so the entry's own check is the
     // one that refuses.
+    accel::begin("a root server whose digest doesn't match", "a72-v2", any);
     let opts = qemu::Options {
         flavor: Flavor::Test,
         config: "a72-v2".into(),
@@ -2596,15 +2626,15 @@ fn qemu_tests(shard: Option<usize>) {
         reject: vec!["first light".into()],
         ..qemu::Options::default()
     };
-    eprintln!("xtask: a root server whose digest doesn't match");
     if qemu::run(&opts) != 0 {
         failed.push("corrupt root server".into());
     }
-    eprintln!("xtask: an initial image with no root server");
+    accel::begin("an initial image with no root server", "a72-v2", any);
     if let Err(e) = no_root_server_case() {
         eprintln!("xtask: {e}");
         failed.push("no root server".into());
     }
+    accel::counted();
     if !failed.is_empty() {
         fail(format!("failed: {}", failed.join(", ")));
     }
@@ -2729,6 +2759,8 @@ fn taken_over_panics(build_id: &str) -> Vec<String> {
     let mut failed = Vec::new();
     for (state, line, check) in runs {
         let file = |ext: &str| build_dir().join(format!("screen-panic-{state}.{ext}"));
+        let what = format!("forced panic on a {state} screen");
+        accel::begin(&what, "a72-v2", accel::Need::Nothing);
         let opts = qemu::Options {
             flavor: Flavor::Test,
             config: "a72-v2".into(),
@@ -2749,9 +2781,8 @@ fn taken_over_panics(build_id: &str) -> Vec<String> {
             }),
             ..qemu::Options::default()
         };
-        eprintln!("xtask: forced panic on a {state} screen");
         if qemu::run(&opts) != 0 {
-            failed.push(format!("forced panic on a {state} screen"));
+            failed.push(what);
         }
     }
     failed
@@ -2766,7 +2797,11 @@ fn no_iommu() {
     let id = fs::read_to_string(Flavor::Test.out().join("kernel.build-id"))
         .unwrap_or_else(|e| fail(format!("the test kernel's build ID: {e}")));
     let mut failed = Vec::new();
-    for config in ["a72-v2", "max-v3"] {
+    for (config, need) in [
+        ("a72-v2", accel::Need::Rather(boot_test::FOR_THE_GICV2)),
+        ("max-v3", accel::Need::Nothing),
+    ] {
+        accel::begin("in-QEMU tests, with no IOMMU", config, need);
         let opts = qemu::Options {
             flavor: Flavor::Test,
             config: config.into(),
@@ -2775,11 +2810,11 @@ fn no_iommu() {
             timeout: Some(300),
             ..qemu::Options::default()
         };
-        eprintln!("xtask: in-QEMU tests on {config}, with no IOMMU");
         if qemu::run(&opts) != 0 {
             failed.push(config);
         }
     }
+    accel::counted();
     if failed.is_empty() {
         eprintln!("xtask: all tests passed with no IOMMU");
     } else {
@@ -2798,6 +2833,8 @@ fn keep_core() {
     build(Flavor::Test);
     let id = fs::read_to_string(Flavor::Test.out().join("kernel.build-id"))
         .unwrap_or_else(|e| fail(format!("the test kernel's build ID: {e}")));
+    let any = accel::Need::Nothing;
+    accel::begin("in-QEMU tests, keeping the crash dump", "a72-v2", any);
     let opts = qemu::Options {
         flavor: Flavor::Test,
         config: "a72-v2".into(),
@@ -2805,7 +2842,6 @@ fn keep_core() {
         timeout: Some(300),
         ..qemu::Options::default()
     };
-    eprintln!("xtask: in-QEMU tests on a72-v2, keeping the crash dump");
     let (status, seen) = qemu::run_capturing(&opts);
     if status != 0 {
         fail(format!("the in-QEMU tests failed: status {status}"));
@@ -3072,7 +3108,7 @@ fn matrix(shard: Option<usize>) {
         Vec::new()
     };
     for (i, o) in runs.iter().enumerate() {
-        let name = format!(
+        let what = format!(
             "{}, {} cores, {}{}{}",
             o.config,
             o.smp,
@@ -3080,12 +3116,24 @@ fn matrix(shard: Option<usize>) {
             if o.virtualization { ", EL2" } else { "" },
             if o.iommu { "" } else { ", no IOMMU" }
         );
-        eprintln!("xtask: matrix {}/{}: {name}", i + 1, runs.len());
-        if qemu::run(o) != 0 {
-            failed.push(name);
+        // What this grid tests is the machine. Only the CPU and the GIC that
+        // are most like the Mac's go to its hypervisor.
+        let need = match (o.config.as_str(), o.virtualization) {
+            ("max-v3", false) => accel::Need::Nothing,
+            _ => accel::Need::Rather("it is there for its configuration"),
+        };
+        let name = format!("matrix {}/{}: {what}", i + 1, runs.len());
+        accel::begin(&name, &o.config, need);
+        let o = qemu::Options {
+            hvf: accel::now(),
+            ..o.clone()
+        };
+        if qemu::run(&o) != 0 {
+            failed.push(what);
         }
     }
     failed.extend(boot_test::for_matrix(shard));
+    accel::counted();
     if failed.is_empty() {
         eprintln!(
             "xtask: all {} matrix runs passed, and the boot test's",

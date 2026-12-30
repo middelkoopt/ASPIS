@@ -109,8 +109,8 @@ pub struct Options {
     /// What `--accel` asks for.
     pub accel: Option<Accel>,
     /// Whether the machine is the hypervisor's ([`accel::MACHINE`]), whatever
-    /// `config` says. Without a word it is so in each run of a `test` or a
-    /// `boot-test` that was told to use the hypervisor.
+    /// `config` says. Without a word it is what [`accel::begin`] decided for the
+    /// boot that is being made.
     pub hvf: bool,
     pub args: String,
     pub expect: Option<String>,
@@ -255,7 +255,7 @@ impl Default for Options {
             config: "a72-v2".into(),
             config_given: false,
             accel: None,
-            hvf: accel::everywhere(),
+            hvf: accel::now(),
             args: String::new(),
             expect: None,
             require: Vec::new(),

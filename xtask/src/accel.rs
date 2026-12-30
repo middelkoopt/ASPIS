@@ -4,21 +4,26 @@
 //! Whether QEMU emulates the processor or runs ASPIS on the Mac's own, through
 //! Apple's Hypervisor framework (HVF) (ADR 0036, rule 2).
 //!
-//! **Emulation is the judge.** CI, `matrix` and the kernel-call fuzzer never
-//! use anything else, and `test` and `boot-test` only when they are asked to.
-//! On the hypervisor a run is 5 to 30 times as fast, with real caches and a
-//! real memory order, and so it shows other faults than emulation does.
+//! **On a Mac that can, a local boot runs on the hypervisor by itself.** It is
+//! 5 to 30 times as fast there, with real caches and a real memory order, and so
+//! it shows other faults than emulation does. GitHub's boots are all emulated,
+//! on the two configurations of ADR 0036, rule 3, and so is every boot on Linux.
+//! **`--accel tcg`, or [`VARIABLE`] with that value, has a Mac do the same,** for
+//! the whole run once some chunks are joined, and to look for the cause of a
+//! failure on GitHub.
+//!
+//! **What was asked for** is the option, else the variable, else the default
+//! ([`choose`]). `auto` takes the hypervisor if it can. It never fails for it: it
+//! says in one sentence what is used, and why not the other. That macOS has the
+//! hypervisor doesn't say that QEMU may use it, so [`trial`] starts QEMU once.
 //!
 //! **There is one machine on the hypervisor,** [`MACHINE`]: the Mac's own
 //! processor, with Apple's GICv3, which has a GICv2m frame for MSIs and no ITS.
-//! A row of the boot test keeps its cores, memory and devices, and its CPU and
-//! GIC are this machine's. [`NOT_THERE`] names the rows that need something
-//! else.
-//!
-//! **`auto`**, which `run --window` uses by itself, takes the hypervisor if it
-//! can. It never fails for it: it says in one sentence what is used, and why
-//! not the other ([`choose`]). That macOS has the hypervisor doesn't say that
-//! QEMU may use it, so [`trial`] starts QEMU once.
+//! A boot keeps its cores, memory and devices, and its CPU and GIC are this
+//! machine's. `test`, `boot-test` and `matrix` decide for each boot by what it
+//! needs ([`Need`], [`place`]), and say so in a line of its own ([`begin`]). At
+//! the end they count both kinds ([`counted`]), so that no run looks like more
+//! than it was.
 //!
 //! **How a run ends there.** QEMU's status is 0 however a test build ended,
 //! since there is no semihosting. The kernel's line [`EXIT`] says it, and
@@ -26,7 +31,7 @@
 
 use std::io::{Read as _, Write as _};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::fail;
@@ -51,18 +56,40 @@ pub enum Accel {
 
 impl Accel {
     pub fn parse(name: &str) -> Result<Accel, String> {
+        Accel::named(name).ok_or(format!("bad --accel {name}; use auto, hvf or tcg"))
+    }
+
+    fn named(name: &str) -> Option<Accel> {
         match name {
-            "auto" => Ok(Accel::Auto),
-            "tcg" => Ok(Accel::Tcg),
-            "hvf" => Ok(Accel::Hvf),
-            _ => Err(format!("bad --accel {name}; use auto, hvf or tcg")),
+            "auto" => Some(Accel::Auto),
+            "tcg" => Some(Accel::Tcg),
+            "hvf" => Some(Accel::Hvf),
+            _ => None,
         }
     }
+}
+
+/// The variable that does what `--accel` does, for each command that takes the
+/// option and wasn't given it.
+pub const VARIABLE: &str = "ASPIS_ACCEL";
+
+/// What was asked for, by the option or else by [`VARIABLE`], whose empty value
+/// asks for nothing.
+fn asked_for(option: Option<Accel>, variable: &str) -> Result<Option<Accel>, String> {
+    // A wrong value is an error whether or not the option hides it.
+    let by_variable = match variable {
+        "" => None,
+        name => Some(Accel::named(name).ok_or(format!(
+            "bad {VARIABLE}={name}; use auto, hvf or tcg, or unset it"
+        ))?),
+    };
+    Ok(option.or(by_variable))
 }
 
 /// What a run asks for that has to do with the processor.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Asked<'a> {
+    /// By the option or the variable.
     pub accel: Option<Accel>,
     pub window: bool,
     /// Whether `--config` was given.
@@ -82,6 +109,9 @@ pub struct Host {
     pub arm64: bool,
     /// macOS's word that it has the hypervisor (`kern.hv_support`).
     pub hypervisor: bool,
+    /// Whether this is one of CI's machines, which set `CI`. Those with macOS
+    /// use nothing by themselves either that GitHub's Linux ones don't have.
+    pub ci: bool,
 }
 
 impl Host {
@@ -96,7 +126,13 @@ impl Host {
             macos,
             arm64: cfg!(target_arch = "aarch64"),
             hypervisor: macos && says(),
+            ci: std::env::var_os("CI").is_some(),
         }
+    }
+
+    /// Whether a boot tries the hypervisor that nobody asked for.
+    fn is_a_developers_mac(self) -> bool {
+        self.macos && !self.ci
     }
 
     /// Why this machine has no hypervisor for ASPIS, if it has none.
@@ -112,8 +148,8 @@ impl Host {
     }
 }
 
-/// What a run uses, and the sentence that says so, if anybody asked or looks at
-/// a window.
+/// What a run uses, and the sentence that says so. There is none where nobody
+/// asked and there is nothing to choose: on Linux and in CI.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
     pub hvf: bool,
@@ -136,12 +172,12 @@ pub fn choose(
 ) -> Result<Choice, String> {
     let accel = match asked.accel {
         Some(accel) => accel,
-        None if asked.window => Accel::Auto,
+        None if asked.window || host.is_a_developers_mac() => Accel::Auto,
         None => Accel::Tcg,
     };
     let emulation = |why: Option<String>| Choice {
         hvf: false,
-        said: (asked.accel.is_some() || asked.window).then(|| match why {
+        said: (asked.accel.is_some() || accel == Accel::Auto).then(|| match why {
             Some(why) => format!("{USES_TCG}: {why}"),
             None => USES_TCG.into(),
         }),
@@ -246,38 +282,206 @@ fn reason(says: &str) -> Option<String> {
     Some(line.into())
 }
 
-/// Whether `test` or `boot-test` was told to use the hypervisor.
-static EVERYWHERE: AtomicBool = AtomicBool::new(false);
-
-/// Whether each run uses the hypervisor that says nothing else.
-pub fn everywhere() -> bool {
-    EVERYWHERE.load(Ordering::Relaxed)
-}
-
 /// Decides what one run uses, says so, and ends this program if there is no such
 /// machine.
 pub fn decide(asked: &Asked<'_>) -> bool {
-    let choice = choose(asked, Host::of_this_program(), trial).unwrap_or_else(|e| fail(e));
-    if let Some(said) = choice.said {
-        eprintln!("xtask: {said}");
-    }
-    choice.hvf
+    decided(asked).0
 }
 
-/// Takes `--accel` out of the arguments of `test` or `boot-test`, and has every
-/// run of the command use what it says ([`everywhere`]). Without it they stay in
-/// emulation.
+/// The same, with the sentence.
+fn decided(asked: &Asked<'_>) -> (bool, Option<String>) {
+    let variable = std::env::var(VARIABLE).unwrap_or_default();
+    let accel = asked_for(asked.accel, &variable).unwrap_or_else(|e| fail(e));
+    let asked = Asked { accel, ..*asked };
+    let choice = choose(&asked, Host::of_this_program(), trial).unwrap_or_else(|e| fail(e));
+    if let Some(said) = &choice.said {
+        eprintln!("xtask: {said}");
+    }
+    (choice.hvf, choice.said)
+}
+
+/// The machines that the boots of a `test`, a `boot-test` or a `matrix` get.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Machines {
+    /// Each its configuration, in emulation.
+    #[default]
+    Emulated,
+    /// [`MACHINE`], or none.
+    Hypervisor,
+    /// Whichever fits it ([`Need`]).
+    Each,
+}
+
+/// What a boot needs of its machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Need {
+    /// Its cores, memory and devices. Its configuration was only the usual one.
+    Nothing,
+    /// The same, but it is there for the configuration that it names, or
+    /// another boot of the same run does the same on [`MACHINE`]. So it goes
+    /// there only if all do.
+    Rather(&'static str),
+    /// What [`MACHINE`] hasn't got.
+    Emulator(&'static str),
+}
+
+/// Where a boot runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Hypervisor,
+    /// With the reason, if others run on the hypervisor.
+    Emulated(Option<&'static str>),
+    /// It isn't run, and has not passed.
+    Nowhere(&'static str),
+}
+
+/// Where a boot with this need runs. This is the whole rule.
+pub fn place(machines: Machines, need: Need) -> Place {
+    match (machines, need) {
+        (Machines::Emulated, _) => Place::Emulated(None),
+        (Machines::Each, Need::Rather(why) | Need::Emulator(why)) => Place::Emulated(Some(why)),
+        (Machines::Hypervisor, Need::Emulator(why)) => Place::Nowhere(why),
+        (Machines::Hypervisor | Machines::Each, _) => Place::Hypervisor,
+    }
+}
+
+impl Place {
+    /// The line about the boot `what`, which names the configuration `config`.
+    fn said(self, what: &str, config: &str) -> String {
+        match self {
+            Place::Hypervisor => {
+                format!("{what}: on {MACHINE}, Apple's hypervisor, in place of {config}")
+            }
+            Place::Emulated(None) => format!("{what}: on {config}, emulated"),
+            Place::Emulated(Some(why)) => format!("{what}: on {config}, emulated: {why}"),
+            Place::Nowhere(why) => format!("{what}: NOT RUN, not on the hypervisor: {why}"),
+        }
+    }
+}
+
+/// How many boots ran where.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Count {
+    hypervisor: usize,
+    emulated: usize,
+    not_run: usize,
+}
+
+impl Count {
+    /// The lines for the end of a command.
+    fn said(self) -> Vec<String> {
+        let Count {
+            hypervisor,
+            emulated,
+            not_run,
+        } = self;
+        let parts = [
+            (hypervisor, "on Apple's hypervisor"),
+            (emulated, "emulated"),
+            (not_run, "NOT RUN"),
+        ];
+        let parts = parts.iter().filter(|(n, _)| *n > 0);
+        let parts: Vec<String> = parts.map(|(n, what)| format!("{n} {what}")).collect();
+        let all = hypervisor + emulated + not_run;
+        if all == 0 {
+            return Vec::new();
+        }
+        let mut lines = vec![format!("{all} boots: {}", parts.join(", "))];
+        if hypervisor > 0 {
+            lines.push(format!(
+                "GitHub emulates all of them, and so does --accel tcg or {VARIABLE}=tcg here"
+            ));
+        }
+        lines
+    }
+}
+
+/// What the command that runs has decided and done.
+#[derive(Debug, Default)]
+struct State {
+    machines: Machines,
+    /// Why there is no hypervisor, if it was wanted.
+    without: Option<String>,
+    /// Whether the boot that is being made is on the hypervisor.
+    now: bool,
+    count: Count,
+}
+
+static STATE: Mutex<State> = Mutex::new(State {
+    machines: Machines::Emulated,
+    without: None,
+    now: false,
+    count: Count {
+        hypervisor: 0,
+        emulated: 0,
+        not_run: 0,
+    },
+});
+
+fn state() -> MutexGuard<'static, State> {
+    STATE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the boots of this command get.
+pub fn machines() -> Machines {
+    state().machines
+}
+
+/// Whether the boot that is being made is on the hypervisor ([`begin`]).
+pub fn now() -> bool {
+    state().now
+}
+
+/// Decides where the boot `what` runs, says so and counts it. Each
+/// `qemu::Options` that is made from here on is for that machine. `false` if it
+/// can't be run.
+pub fn begin(what: &str, config: &str, need: Need) -> bool {
+    let mut state = state();
+    let place = place(state.machines, need);
+    state.now = place == Place::Hypervisor;
+    match place {
+        Place::Hypervisor => state.count.hypervisor += 1,
+        Place::Emulated(_) => state.count.emulated += 1,
+        Place::Nowhere(_) => state.count.not_run += 1,
+    }
+    eprintln!("xtask: {}", place.said(what, config));
+    !matches!(place, Place::Nowhere(_))
+}
+
+/// Says at the end of a command how many boots ran where, and why there was no
+/// hypervisor if it was wanted.
+pub fn counted() {
+    let state = state();
+    for line in state.count.said().iter().chain(&state.without) {
+        eprintln!("xtask: {line}");
+    }
+}
+
+/// How many boots of this command weren't run, which its last line must say.
+pub fn not_run() -> usize {
+    state().count.not_run
+}
+
+/// Takes `--accel` out of the arguments of `test`, `boot-test` or `matrix`, and
+/// decides which machines the boots of the command get ([`machines`]).
 pub fn for_all(args: &[String]) -> Vec<String> {
     let (accel, rest) = taken(args).unwrap_or_else(|e| fail(e));
-    if accel.is_some() {
-        let extra = std::env::var("ASPIS_QEMU_EXTRA").unwrap_or_default();
-        let asked = Asked {
-            accel,
-            extra: &extra,
-            ..Asked::default()
-        };
-        EVERYWHERE.store(decide(&asked), Ordering::Relaxed);
-    }
+    let extra = std::env::var("ASPIS_QEMU_EXTRA").unwrap_or_default();
+    let variable = std::env::var(VARIABLE).unwrap_or_default();
+    let accel = asked_for(accel, &variable).unwrap_or_else(|e| fail(e));
+    let asked = Asked {
+        accel,
+        extra: &extra,
+        ..Asked::default()
+    };
+    let (hvf, said) = decided(&asked);
+    let mut state = state();
+    state.machines = match (hvf, accel) {
+        (false, _) => Machines::Emulated,
+        (true, Some(Accel::Hvf)) => Machines::Hypervisor,
+        (true, _) => Machines::Each,
+    };
+    state.without = said.filter(|_| !hvf && accel != Some(Accel::Tcg));
     rest
 }
 
@@ -331,7 +535,8 @@ pub fn status(hvf: bool, must_say: bool, qemu: i32, seen: &str) -> Result<i32, S
 }
 
 /// The rows of the boot test that [`MACHINE`] can't run, each with what it needs
-/// that isn't there. They are reported as not run, never as passed.
+/// that isn't there. They are emulated, or not run if all must be on the
+/// hypervisor. A row that only fails there for another reason isn't one of them.
 pub const NOT_THERE: &[(&str, &str)] = &[];
 
 /// Why the row `name` doesn't run on the hypervisor, if it doesn't.
@@ -349,12 +554,16 @@ mod tests {
         macos: true,
         arm64: true,
         hypervisor: true,
+        ci: false,
     };
     const LINUX: Host = Host {
         macos: false,
         arm64: true,
         hypervisor: false,
+        ci: false,
     };
+    /// GitHub's machines, the Linux ones of today and one with macOS.
+    const CI: [Host; 2] = [Host { ci: true, ..LINUX }, Host { ci: true, ..MAC }];
 
     /// What is chosen, whether QEMU was tried, and that nothing else is said
     /// than one sentence.
@@ -398,13 +607,10 @@ mod tests {
         assert!(said.contains("--accel tcg"), "{said}");
     }
 
-    /// CI and every unattended run stay in emulation, and say nothing new.
+    /// On Linux and in CI every run that names nothing is emulated, as it was
+    /// before there was a hypervisor, and nothing is said or tried.
     #[test]
-    fn without_a_window_nothing_changes() {
-        for host in [MAC, LINUX] {
-            let found = chosen(NOTHING, host, true);
-            assert_eq!(found, (Ok(false), String::new(), false));
-        }
+    fn on_linux_and_in_ci_nothing_changes() {
         let config = Asked {
             config: true,
             virtualization: true,
@@ -412,7 +618,97 @@ mod tests {
             extra: "-accel hvf",
             ..NOTHING
         };
-        assert_eq!(chosen(config, MAC, true), (Ok(false), String::new(), false));
+        for host in [LINUX, CI[0], CI[1]] {
+            for asked in [NOTHING, config] {
+                let found = chosen(asked, host, true);
+                assert_eq!(found, (Ok(false), String::new(), false));
+            }
+        }
+    }
+
+    /// A developer's Mac uses the hypervisor by itself, and says so. If it can't,
+    /// it says that too.
+    #[test]
+    fn a_developers_mac_uses_it_by_itself() {
+        let (hvf, said, tried) = chosen(NOTHING, MAC, true);
+        assert_eq!((hvf, tried), (Ok(true), true));
+        assert!(said.contains("--accel tcg"), "{said}");
+        let (hvf, said, tried) = chosen(NOTHING, MAC, false);
+        assert_eq!((hvf, tried), (Ok(false), true));
+        assert!(said.contains("HV_DENIED"), "{said}");
+        for (asked, host, word) in against().into_iter().filter(|(_, h, _)| h.macos) {
+            let asked = Asked {
+                window: false,
+                ..asked
+            };
+            let (hvf, said, tried) = chosen(asked, host, true);
+            assert_eq!((hvf, tried), (Ok(false), false), "{said}");
+            assert!(said.contains(word), "{said}");
+        }
+    }
+
+    #[test]
+    fn the_option_comes_before_the_variable() {
+        use Accel::{Auto, Hvf, Tcg};
+        assert_eq!(asked_for(None, ""), Ok(None));
+        for (name, is) in [("auto", Auto), ("tcg", Tcg), ("hvf", Hvf)] {
+            assert_eq!(asked_for(None, name), Ok(Some(is)));
+            assert_eq!(asked_for(Some(Tcg), name), Ok(Some(Tcg)));
+            assert_eq!(asked_for(Some(is), ""), Ok(Some(is)));
+        }
+        for bad in ["TCG", "kvm", " tcg", "1"] {
+            for option in [None, Some(Tcg)] {
+                let why = asked_for(option, bad).unwrap_err();
+                assert!(why.contains(VARIABLE) && why.contains(bad), "{why}");
+            }
+        }
+    }
+
+    /// The rule for the machine of each boot, whole.
+    #[test]
+    fn a_boots_machine_is_by_what_it_needs() {
+        use Machines::{Each, Emulated, Hypervisor};
+        let (rather, needs) = (Need::Rather("why"), Need::Emulator("RNDR"));
+        for (machines, need, is) in [
+            (Emulated, Need::Nothing, Place::Emulated(None)),
+            (Emulated, rather, Place::Emulated(None)),
+            (Emulated, needs, Place::Emulated(None)),
+            (Each, Need::Nothing, Place::Hypervisor),
+            (Each, rather, Place::Emulated(Some("why"))),
+            (Each, needs, Place::Emulated(Some("RNDR"))),
+            (Hypervisor, Need::Nothing, Place::Hypervisor),
+            (Hypervisor, rather, Place::Hypervisor),
+            (Hypervisor, needs, Place::Nowhere("RNDR")),
+        ] {
+            assert_eq!(place(machines, need), is, "{machines:?} {need:?}");
+            let said = is.said("boot test x", "a72-v2");
+            assert!(said.starts_with("boot test x: ") && !said.contains('\n'));
+            assert_eq!(said.contains("hypervisor, in place"), is == Place::Hypervisor);
+            assert_eq!(said.contains(", emulated"), matches!(is, Place::Emulated(_)));
+            assert_eq!(said.contains("NOT RUN"), matches!(is, Place::Nowhere(_)));
+        }
+        assert_eq!(Machines::default(), Emulated);
+    }
+
+    /// The count never leaves out what wasn't run, nor that GitHub does
+    /// otherwise.
+    #[test]
+    fn the_boots_are_counted_by_where_they_ran() {
+        let count = |hypervisor, emulated, not_run| {
+            let count = Count {
+                hypervisor,
+                emulated,
+                not_run,
+            };
+            count.said()
+        };
+        assert_eq!(count(0, 0, 0), [""; 0]);
+        assert_eq!(count(0, 94, 0), ["94 boots: 94 emulated"]);
+        let said = count(80, 13, 1);
+        let first = "94 boots: 80 on Apple's hypervisor, 13 emulated, 1 NOT RUN";
+        assert_eq!(said[0], first);
+        assert!(said[1].starts_with("GitHub emulates all of them"));
+        assert_eq!(said.len(), 2);
     }
 
     /// All that speaks against the hypervisor, with a word of what is said.
