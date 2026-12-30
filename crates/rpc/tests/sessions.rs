@@ -425,6 +425,38 @@ fn a_lost_session_of_a_patient_client() {
     p.end(&[0, 1]);
 }
 
+/// A client's first call with a session is lost, and its second brings the
+/// session. The other node's manager calls on it, and closes it at once. That
+/// call's packet is lost, so it comes after the release: nobody has the
+/// session then, and it ends.
+#[test]
+fn a_call_that_comes_after_its_session_was_given_back() {
+    let mut p = Pair::new(30);
+    let mine = p.own(A);
+    let (id, until) = (p.town.fresh(), p.town.now() + 30 * SECOND);
+    p.town.net.cut.insert((A, B));
+    let mine = [mine];
+    let first = p.town.pass(p.far, does::KEEP, id, until, &[0], &mine);
+    p.town.run_for(6 * MS);
+    p.town.leave(p.far, first, true);
+    p.town.net.cut.clear();
+    let second = p.town.pass(p.far, does::KEEP, id, until, &[0], &mine);
+    assert!(p.town.wait(second).got.is_reply());
+    p.town.run_for(SECOND);
+    let kept = p.kept(B);
+    p.hubs[B].borrow_mut().kept.clear();
+
+    p.town.net.cut.insert((A, B));
+    let call = p.start(kept, does::NEW, 0, &[]);
+    p.town.run_for(6 * MS);
+    p.town.net.cut.clear();
+    p.town.close(B, &Thing::Proxy(kept.badge));
+    assert!(p.town.wait(call).got.is_reply());
+    p.town.run_for(100 * SECOND);
+    let h = p.town.held();
+    assert_eq!((h[A].exports, h[B].imports, p.live(A)), (0, 0, 0));
+}
+
 /// A client that shares its session keeps its own badge as it was.
 #[test]
 fn a_client_that_shares_its_session() {

@@ -730,10 +730,14 @@ impl<L: Local> Calls<L> {
         let places = self.places.values().filter(|p| !p.there);
         let places = places.map(|p| p.since.saturating_add(LONG_IN));
         let kept = self.kept.iter().filter(|k| !k.waiting).map(|k| k.until);
-        let imports = self.imports.values().filter(|i| i.proxies == 0);
+        // One that is still called goes with the end of that call.
+        let imports = self
+            .imports
+            .iter()
+            .filter(|((node, export), i)| i.proxies == 0 && !self.is_called(node, *export));
         let exports = self.exports.values().filter(|e| e.is_unsure());
         let all = outs.chain(came).chain(places).chain(kept);
-        let all = all.chain(imports.map(|i| i.until));
+        let all = all.chain(imports.map(|(_, i)| i.until));
         let all = all.chain(self.returned.iter().map(|r| r.until));
         // Whoever has a worker now wakes this when it is done.
         let unclosed = self.unclosed.iter().filter(|_| self.may_close_again());

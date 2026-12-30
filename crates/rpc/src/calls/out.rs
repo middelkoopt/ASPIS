@@ -953,11 +953,22 @@ impl<L: Local> Calls<L> {
         }
     }
 
+    /// Whether a call on this session of another node's may still be on its
+    /// way there. The session isn't given back before: the release goes on a
+    /// stream of its own, and may come first. The other node would then take
+    /// the call for a sign that somebody here still has the session, and keep
+    /// it for ever.
+    pub(super) fn is_called(&self, node: &ObjectId, export: u64) -> bool {
+        is_called(&self.outs, node, export)
+    }
+
     /// Gives back the imports that nobody has any more.
     pub(super) fn forget_imports(&mut self, now: u64, also: impl Fn(&Import) -> bool) {
         let notes = &mut self.notes;
+        let outs = &self.outs;
         self.imports.retain(|(node, export), i| {
-            let stays = i.proxies > 0 || (i.until > now && !also(i));
+            let stays =
+                i.proxies > 0 || (i.until > now && !also(i)) || is_called(outs, node, *export);
             if !stays && i.received > 0 {
                 notes.push(Note {
                     node: *node,
@@ -1804,6 +1815,11 @@ impl<L: Local> Calls<L> {
             .filter_map(|c| c.waits_to_write())
             .any(|o| o < order)
     }
+}
+
+fn is_called<L: Local>(outs: &[Out<L>], node: &ObjectId, export: u64) -> bool {
+    outs.iter()
+        .any(|o| o.node == *node && o.session == export && o.road.is_some())
 }
 
 /// What brought a session that a call passes.
