@@ -35,9 +35,9 @@ use fuzz_gate::{
 #[global_allocator]
 static ALLOC: fuzz_alloc::Bounded = fuzz_alloc::Bounded::unlimited();
 
-/// The allocator's peak and the processor time are process-wide, so this
-/// file's tests take turns: another test's allocations would otherwise
-/// count against the oracle test's peak, and its work against every cost.
+/// The processor time is process-wide, so this file's tests take turns:
+/// another test's work would otherwise count against every cost. The oracle
+/// test's peak is its own thread's (`fuzz_alloc::mine`).
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn serial() -> std::sync::MutexGuard<'static, ()> {
