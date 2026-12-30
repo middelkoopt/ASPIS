@@ -24,7 +24,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use aspis_boot::check::Flavor;
+use aspis_boot::check::{Cores, Flavor};
 use boot_manifest::test_entries::Table;
 use boot_manifest::{Programs, broken, entries, record_but, summary, table};
 
@@ -85,7 +85,12 @@ fn run() -> Result<String, String> {
         None => table::manifest(entries::production()),
     };
     let short = |name: &str| test_table.is_some_and(|t| t.may_be_short(name));
-    let (octets, sums) = record_but(&m, flavor, &programs, &short)?;
+    let cores = if rpi4 {
+        entries::RASPBERRY_PI_4_CORES
+    } else {
+        Cores::Any
+    };
+    let (octets, sums) = record_but(&m, flavor, &programs, cores, &short)?;
     write(octets)?;
     Ok(summary(&m, &sums))
 }

@@ -157,8 +157,10 @@ const RNG200: Program = program("aspis-rng200", "rng200");
 /// The driver of the Raspberry Pi 4's SD card, which only that board's image has
 /// ([`raspberry_pi_4`]).
 const EMMC2: Program = program("aspis-emmc2", "emmc2");
-/// The console on that board's USB-C port, which only a test build's image has.
+/// The console on that board's USB-C port, and who asks there for the disk's
+/// passphrase.
 const USB_CONSOLE: Program = program("aspis-usb-console", "usb-console");
+const UNLOCK: Program = program("aspis-unlock-service", initfs::UNLOCK_NAME);
 
 /// The entropy service (C21).
 pub const ENTROPY_SERVICE: Program = program("aspis-entropy-service", "entropy-service");
@@ -189,6 +191,7 @@ pub const KEY_SERVICE: Program = program("aspis-key-service", "key-service");
 /// allocator, as all others are.
 const HEAP_PROGRAMS: &[Program] = &[
     KEY_SERVICE,
+    UNLOCK,
     TEST_ENTRY_KEYS,
     NETWORK_TIME,
     TEST_TREE,
@@ -676,13 +679,11 @@ pub fn programs(flavor: Flavor) -> &'static [Program] {
     }
 }
 
-/// The programs of the Raspberry Pi 4's image: production's, its disk's driver,
-/// and in a test build the console on its USB-C port.
-pub fn raspberry_pi_4(flavor: Flavor) -> Vec<Program> {
-    match flavor {
-        Flavor::Production => [PRODUCTION, &[EMMC2]].concat(),
-        Flavor::Test => [PRODUCTION, &[EMMC2, USB_CONSOLE]].concat(),
-    }
+/// The programs of the Raspberry Pi 4's image: production's, its disk's driver, the
+/// console on its USB-C port, and the unlock service.
+pub const RASPBERRY_PI_4: &[Program] = &[EMMC2, USB_CONSOLE, UNLOCK];
+pub fn raspberry_pi_4() -> Vec<Program> {
+    [PRODUCTION, RASPBERRY_PI_4].concat()
 }
 
 /// Every program there is.
@@ -690,7 +691,7 @@ pub fn raspberry_pi_4(flavor: Flavor) -> Vec<Program> {
 fn all() -> impl Iterator<Item = &'static Program> {
     PRODUCTION
         .iter()
-        .chain(&[EMMC2, USB_CONSOLE])
+        .chain(RASPBERRY_PI_4)
         .chain(TEST)
         .chain(KERNEL_FUZZ)
         .chain(BOOT_TEST_MEMORY)

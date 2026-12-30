@@ -180,7 +180,7 @@ Claude drafted this record from the options set out for the project owner, who a
    | 0x0232 | reserved | interface | interface | `aspis.surface` | One surface of Display SVG: its document, and the keys and clicks that come to it ([0010](0010-svg-core-primitive.md), rules 7 to 9). C45a writes it |
    | 0x0233 | reserved | interface | interface | `aspis.screen` | The screen, for the window manager alone: it makes surfaces, says who gets the keys, and hears of the attention key ([0010](0010-svg-core-primitive.md), rule 8; [0011](0011-dm-window-system.md)). C45a writes it |
    | 0x0234 | reserved | interface | interface | `aspis.input.source` | Through which the drivers of keyboards and pointers push what happened. C86 writes it |
-   | 0x0235 | reserved | interface | spare | — | System interfaces |
+   | 0x0235 | reserved | interface | interface | `aspis.console` | A console on a serial line, at which one program at a time talks to a person ([0106](0106-a-console-on-a-serial-line-and-the-unlock-service.md), proposed) |
    | 0x0236 | reserved | interface | interface | `aspis.login` | Logging in with a name and a passphrase, and what a session is asked ([0099](0099-the-token-profile-and-login.md), rules 15 to 21, proposed). C38 writes it |
    | 0x0237 | reserved | interface | interface | `aspis.people` | The realm's people, their accounts and their logins ([0099](0099-the-token-profile-and-login.md), proposed). C38 writes it |
    | 0x0238–0x0fff | reserved | interface | spare | — | System interfaces |

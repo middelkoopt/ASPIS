@@ -26,6 +26,8 @@
 
 use core::fmt;
 
+use zeroize::Zeroize;
+
 use crate::Registers;
 
 pub const GOTGCTL: u64 = 0x000;
@@ -261,6 +263,7 @@ impl Port {
 
     /// All but the line's settings is as at first.
     fn begin(&mut self) {
+        self.typed.octets.zeroize();
         *self = Port {
             line: self.line,
             ..Port::NEW
@@ -270,7 +273,7 @@ impl Port {
 
 /// A packet of what was typed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Typed {
+struct Typed {
     octets: [u8; PACKET],
     len: usize,
 }
@@ -281,8 +284,16 @@ impl Typed {
         len: 0,
     };
 
-    pub fn octets(&self) -> &[u8] {
+    fn octets(&self) -> &[u8] {
         self.octets.get(..self.len).unwrap_or(&self.octets)
+    }
+
+    /// Puts a word in its place, of `len` octets in all.
+    fn put(&mut self, at: usize, word: u32, len: usize) {
+        for (to, from) in self.octets.iter_mut().skip(at).zip(word.to_le_bytes()) {
+            *to = from;
+        }
+        self.len = len.min(PACKET);
     }
 }
 
@@ -452,18 +463,22 @@ impl<R: Registers> Serial<R> {
         self.ports.get(port).is_some_and(|p| p.open)
     }
 
-    /// What was typed at the port since the last call, if anything was, and lets
-    /// more come. **Call it for each port after each [`Serial::poll`],** also when
-    /// nobody wants it: the computer waits meanwhile, and a program there can't
-    /// close the port.
-    pub fn typed(&mut self, port: usize) -> Option<Typed> {
-        let p = self.port(port)?;
+    /// Hands `take` what was typed at the port since the last call, if anything was,
+    /// clears it, and lets more come. Whether there was something. **Call it for
+    /// each port after each [`Serial::poll`],** also when nobody wants it: the
+    /// computer waits meanwhile, and a program there can't close the port.
+    pub fn typed(&mut self, port: usize, take: impl FnOnce(&[u8])) -> bool {
+        let Some(p) = self.port(port) else {
+            return false;
+        };
         if !core::mem::take(&mut p.waits) {
-            return None;
+            return false;
         }
-        let typed = core::mem::replace(&mut p.typed, Typed::NONE);
+        take(p.typed.octets());
+        p.typed.octets.zeroize();
+        p.typed.len = 0;
         self.listen(data_ep(port));
-        Some(typed)
+        true
     }
 
     /// Whether [`Serial::send`] would take something now.
@@ -519,18 +534,19 @@ impl<R: Registers> Serial<R> {
                 self.obey()?;
             }
             GOT_DATA => {
+                // What was typed may be a passphrase, so it goes straight to its place.
+                let typed_at = self.port_of(ep);
                 let mut got = Typed::NONE;
                 for i in 0..octets.div_ceil(4) as usize {
-                    let word = self.get(fifo(0)).to_le_bytes();
-                    for (to, from) in got.octets.iter_mut().skip(4 * i).zip(word) {
-                        *to = from;
-                    }
+                    let word = self.get(fifo(0));
+                    let to = match typed_at.and_then(|p| self.port(p)) {
+                        Some(p) => &mut p.typed,
+                        None => &mut got,
+                    };
+                    to.put(4 * i, word, octets as usize);
                 }
-                got.len = PACKET.min(octets as usize);
-                let place = self.port_of(ep).and_then(|p| self.port(p));
-                if let Some(p) = place {
-                    p.typed = got;
-                } else if ep == 0
+                if typed_at.is_none()
+                    && ep == 0
                     && let Asked::WantsLine(port) = self.asked
                     && let Ok(line) = got.octets().try_into()
                     && let Some(p) = self.port(port)

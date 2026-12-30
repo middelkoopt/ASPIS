@@ -2239,6 +2239,7 @@ fn reasons_read_as_sentences() {
         Reason::ReadsLog,
         Reason::TypesCommands,
         Reason::SecondTypist,
+        Reason::StorageBeforeUnlock,
     ] {
         let t = r.to_string();
         assert!(
@@ -2337,6 +2338,80 @@ fn rule_41_who_reads_the_log() {
     assert_eq!(
         on(&m, ALL, Flavor::Production),
         Err(at(DRIVER, Reason::ReadsLog))
+    );
+}
+
+// Rule 43.
+
+/// The nodes that rule 43 is tried on: [`with_storage`]'s with the unlock service
+/// behind it, for whose condition the storage server waits.
+fn with_unlock(f: impl Fn(&mut Vec<Entry<'static>>)) -> Result<Sums, Refusal> {
+    let mut e = entries();
+    let mut unlock = entry("unlock");
+    unlock.executable = s(UNLOCK_PROGRAM);
+    unlock.routes = seq(vec![route("disk_key", Resource::DiskKey)]);
+    unlock.never_debug = true;
+    unlock.stops = StopPhase::Server;
+    let mut storage = unlock.clone();
+    storage.name = s("storage");
+    storage.executable = s(DISK_KEY_PROGRAM);
+    storage.stops = StopPhase::Storage;
+    storage.waits = seq(vec![Wait::Condition(s("unlocked"))]);
+    e.extend([unlock, storage]);
+    f(&mut e);
+    let mut m = manifest_of(e);
+    let unlocked = Condition {
+        name: s("unlocked"),
+        entry: s("unlock"),
+        detail: 1,
+        within_ms: 1_000,
+    };
+    m.conditions = seq(m.conditions.iter().chain([unlocked]).collect());
+    let inputs = Inputs {
+        executable: &|n| ["server", DISK_KEY_PROGRAM, UNLOCK_PROGRAM].contains(&n),
+        ..inputs()
+    };
+    check(&m, &inputs)
+}
+
+#[test]
+fn rule_43_the_unlock_service() {
+    const UNLOCK: usize = 4;
+    const STORAGE: usize = 5;
+    let refused = |i, why| Err(at(i, why));
+    with_unlock(|_| {}).expect("passes");
+    // The boot looks for the same program.
+    assert_eq!(UNLOCK_PROGRAM, initfs::UNLOCK_NAME);
+    // Nobody waits for it, or for something else, or there is no storage server.
+    for waits in [vec![], vec![Wait::Ready(s("unlock"))]] {
+        assert_eq!(
+            with_unlock(|e| e[STORAGE].waits = seq(waits.clone())),
+            refused(STORAGE, Reason::StorageBeforeUnlock)
+        );
+    }
+    assert_eq!(
+        with_unlock(|e| _ = e.remove(STORAGE)),
+        refused(UNLOCK, Reason::StorageBeforeUnlock)
+    );
+    // It is held to what the storage server is.
+    type Change = fn(&mut Entry<'static>);
+    let changes: [(Change, Reason); 4] = [
+        (|e| e.routes = Seq::default(), Reason::StorageWithoutDiskKey),
+        (|e| e.never_debug = false, Reason::DiskKeyDebugged),
+        (|e| e.stops = StopPhase::Storage, Reason::DiskKeyPhase),
+        (|e| e.jobs.limit_pages = 90_000, Reason::TooMuchToClear),
+    ];
+    for (change, why) in changes {
+        assert_eq!(
+            with_unlock(|e| change(&mut e[UNLOCK])),
+            refused(UNLOCK, why)
+        );
+    }
+    // The derivation's memory, which no other marked entry may have.
+    with_unlock(|e| e[UNLOCK].jobs.limit_pages = 75_000).expect("passes");
+    assert_eq!(
+        with_unlock(|e| e[STORAGE].jobs.limit_pages = 75_000),
+        refused(STORAGE, Reason::TooMuchToClear)
     );
 }
 

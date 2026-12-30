@@ -48,7 +48,10 @@ impl Port for Serial<Shared> {
     }
 
     fn typed(&mut self, port: usize) -> Option<Vec<u8>> {
-        Serial::typed(self, port).map(|t| t.octets().to_vec())
+        let mut got = None;
+        let any = Serial::typed(self, port, |octets| got = Some(octets.to_vec()));
+        assert_eq!(any, got.is_some());
+        got
     }
 }
 
@@ -365,6 +368,11 @@ impl<P: Port> Bench<P> {
         self.ask([0x21, 0x22, yes.into(), 0, control, 0, 0, 0])
             .unwrap();
         assert_eq!(self.serial.is_open(port), yes);
+    }
+
+    /// What the driver hands on of what was typed.
+    pub fn typed(&mut self, port: usize) -> Option<Vec<u8>> {
+        self.serial.typed(port)
     }
 
     /// Somebody types a packet, and the driver hands it on.

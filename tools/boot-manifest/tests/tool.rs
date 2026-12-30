@@ -114,10 +114,20 @@ fn find<'m>(m: &Manifest<'m>, name: &str) -> types::Entry<'m> {
 #[test]
 fn who_holds_secrets_is_never_debugged() {
     let tests = Table::ALL.iter().map(|t| (t.name(), t.manifest()));
-    let all: Vec<_> = [("production", manifest(entries::production()))]
-        .into_iter()
-        .chain(tests)
-        .collect();
+    let pis = |flavor| {
+        (
+            "a Raspberry Pi 4's",
+            manifest(entries::raspberry_pi_4(flavor)),
+        )
+    };
+    let all: Vec<_> = [
+        ("production", manifest(entries::production())),
+        pis(Flavor::Production),
+        pis(Flavor::Test),
+    ]
+    .into_iter()
+    .chain(tests)
+    .collect();
     for (table, m) in &all {
         for e in m.entries.iter() {
             let holds = secret_packages::PROGRAMS.contains(&&*e.executable);
@@ -358,8 +368,8 @@ fn the_boot_tests_tables_pass() {
             [_, true] => &with_keys,
         };
         let short = |name: &str| t.may_be_short(name);
-        let (octets, _) =
-            record_but(&m, Flavor::Test, p, &short).unwrap_or_else(|e| panic!("{}: {e}", t.name()));
+        let (octets, _) = record_but(&m, Flavor::Test, p, Cores::Any, &short)
+            .unwrap_or_else(|e| panic!("{}: {e}", t.name()));
         assert_eq!(decode(&octets).expect("decodes"), m);
     }
     let m = Table::Failures.manifest();
@@ -1026,7 +1036,7 @@ fn the_stub_makes_the_pages_that_a_table_has_routes_for() {
     let tests = Table::ALL.map(|t| (t.name(), t.manifest(), Flavor::Test, Some(t)));
     for (name, m, flavor, table) in production.into_iter().chain(tests) {
         let short = |entry: &str| table.is_some_and(|t| t.may_be_short(entry));
-        let made = record_but(&m, flavor, &programs_of(&m), &short);
+        let made = record_but(&m, flavor, &programs_of(&m), Cores::Any, &short);
         let (octets, _) = made.expect(name);
         let has = |r| {
             let mut entries = m.entries.iter();
@@ -1649,11 +1659,21 @@ fn the_raspberry_pi_4s_table() {
         m.entries.iter().map(|e| e.name.to_string()).collect()
     };
     let mut without = names(&pis);
-    without.retain(|n| n != "emmc2");
-    assert_eq!(without, names(&usual));
+    without.retain(|n| !["emmc2", "usb-console", "unlock"].contains(&n.as_str()));
+    // Storage waits for a person there, and nobody waits for storage.
+    let mut last = names(&usual);
+    last.retain(|n| n != "storage");
+    last.push("storage".into());
+    assert_eq!(without, last);
     for name in names(&usual) {
         let same = find(&usual, &name) == find(&pis, &name);
-        assert_eq!(same, name != "storage", "{name}");
+        // An entry that came after storage, or comes after another one here, waits for
+        // that.
+        assert_eq!(
+            same,
+            !["storage", "names", "bootfb"].contains(&&*name),
+            "{name}"
+        );
     }
 
     let (disk, card) = (find(&usual, "virtio-blk"), find(&pis, "emmc2"));
@@ -1675,45 +1695,75 @@ fn the_raspberry_pi_4s_table() {
     // A production root server takes it, and a test build's, whose monitor has a
     // share of core 0 too.
     for flavor in [Flavor::Production, Flavor::Test] {
-        record(&pis, flavor, &programs_of(&pis)).unwrap_or_else(|e| panic!("{flavor:?}: {e}"));
+        record_pis(&pis, flavor, &programs_of(&pis)).unwrap_or_else(|e| panic!("{flavor:?}: {e}"));
     }
 }
 
-/// A test build's has one entry more, the console on the USB-C port, which reads
-/// the log, serves nobody, and is no loss. A production root server refuses it.
+/// The record of a table for that board.
+fn record_pis(m: &Manifest<'_>, flavor: Flavor, p: &Programs) -> Result<(), String> {
+    record_but(m, flavor, p, entries::RASPBERRY_PI_4_CORES, &|_| false).map(drop)
+}
+
+/// Its console on the USB-C port, which a test build's shows the log at too, and
+/// the unlock service, for which its storage waits. A production root server
+/// refuses a test build's.
 #[test]
-fn the_raspberry_pi_4s_second_console() {
+fn the_raspberry_pi_4s_console_and_unlock_service() {
     let (pis, tests) = (
         manifest(entries::raspberry_pi_4(Flavor::Production)),
         manifest(entries::raspberry_pi_4(Flavor::Test)),
     );
-    let mut without: Vec<_> = tests.entries.iter().collect();
-    without.retain(|e| &*e.name != "usb-console");
-    assert!(without.into_iter().eq(pis.entries.iter()));
-
-    let e = find(&tests, "usb-console");
-    let routes: Vec<_> = e
-        .routes
-        .iter()
-        .map(|r| (r.name.to_string(), r.resource))
-        .collect();
+    let others = |m: &Manifest<'static>| {
+        let all = m.entries.iter().filter(|e| *e.name != *"usb-console");
+        all.collect::<Vec<_>>()
+    };
+    assert_eq!(others(&tests), others(&pis));
+    let routes = |m| {
+        let e = find(m, "usb-console");
+        assert_eq!((e.serves.iter().count(), e.grants.iter().count()), (1, 0));
+        assert!(e.critical);
+        e.routes.iter().map(|r| r.resource).collect::<Vec<_>>()
+    };
+    assert_eq!(routes(&pis), [Resource::LogWrite]);
     assert_eq!(
-        routes,
+        routes(&tests),
         [
-            ("log".to_string(), Resource::LogWrite),
-            ("records".to_string(), Resource::LogRead),
-            ("typed".to_string(), Resource::MonitorInput)
+            Resource::LogWrite,
+            Resource::LogRead,
+            Resource::MonitorInput
         ]
     );
-    assert_eq!((e.serves.iter().count(), e.grants.iter().count()), (0, 0));
-    assert_eq!((e.critical, e.on_late), (false, OnLate::GoOn));
     let source = programs_dir().join("usb-console/src/main.rs");
     let text = std::fs::read_to_string(source).expect("read");
-    assert!(text.contains("with(start, \"usb-console\", run)"));
+    for name in ["records", "typed"] {
+        assert!(text.contains(&format!("(\"{name}\")")), "{name}");
+    }
+
+    let e = find(&pis, "unlock");
+    let on = |name: &str| {
+        let g = e.grants.iter().find(|g| *g.name == *name).expect(name);
+        let groups = g.allows.iter().next().and_then(|a| a.groups);
+        let groups = groups.map(|g| g.iter().map(|g| g.to_string()).collect::<Vec<_>>());
+        (g.manager.to_string(), g.role, groups)
+    };
+    // It can't write to the disk.
+    assert_eq!(
+        on("disk"),
+        ("emmc2".into(), None, Some(vec!["read".into()]))
+    );
+    let role = Some(aspis_driver::console::UNLOCK);
+    assert_eq!(on("console"), ("usb-console".into(), role, None));
+    assert_eq!(on("entropy").2, Some(vec!["draw".into()]));
+    assert!(e.critical && e.never_debug);
+    let text = std::fs::read_to_string(programs_dir().join("unlock/src/main.rs")).expect("read");
+    assert!(text.contains("const HEAP_PAGES: u64 = (288 << 20) / 4_096;"));
+    let last = pis.entries.iter().last().expect("an entry");
+    assert_eq!(&*last.name, "storage");
 
     let programs = programs_of(&tests);
-    record(&tests, Flavor::Test, &programs).expect("a test build's");
-    let refused = record(&tests, Flavor::Production, &programs).expect_err("production's");
+    record_pis(&tests, Flavor::Test, &programs).expect("a test build's");
+    record_pis(&pis, Flavor::Production, &programs_of(&pis)).expect("a production build's");
+    let refused = record_pis(&tests, Flavor::Production, &programs).expect_err("production's");
     assert!(refused.contains("log ring"), "{refused}");
 }
 

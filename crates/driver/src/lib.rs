@@ -37,7 +37,9 @@
 //!   number generator, tested on the host against models;
 //! - [`usb_serial`]: the Raspberry Pi 4's USB-C port as a serial port of the
 //!   computer at the other end, tested on the host against a model of both;
-//! - [`typing`]: the screen of such a console, with the line that is typed there.
+//! - [`typing`]: the screen of the one with the log, and the line that is typed
+//!   there;
+//! - [`mod@console`]: the other one, at which one program at a time has the focus.
 //!
 //! **A driver that can't go on panics.** The root server logs the message,
 //! and starts the entry again as the manifest says. What a device or a
@@ -51,6 +53,7 @@
 
 pub mod blk;
 pub mod block;
+pub mod console;
 pub mod device;
 pub mod gwdt;
 pub mod input;

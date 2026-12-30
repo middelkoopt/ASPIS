@@ -24,7 +24,9 @@ use core::cell::Cell;
 use aspis_boot::ENTRIES;
 use aspis_boot::badge::Run;
 use aspis_boot::cells::Work;
-use aspis_boot::check::{Cores as Online, Flavor, Inputs, ROOT_SHARES, Sums, check};
+use aspis_boot::check::{
+    Cores as Online, Flavor, Inputs, ROOT_SHARES, Sums, UNLOCK_PROGRAM, check,
+};
 #[cfg(aspis_test_build)]
 use aspis_boot::command::Part;
 use aspis_boot::env::{DEADLINE_SCALE, RootKey, deadline_scale, root_key};
@@ -214,7 +216,10 @@ pub fn run(start: &mut Start<'_>) -> ! {
     let key = start.object("disk_key");
     let mut page = |slot: Option<CSlot>| slot.map(|slot| (slot, maker.addresses(1)));
     let (disk, slot) = (page(key), page(routes::slot_key(start)));
-    shutdown::know(&m, scale, disk, slot);
+    // The boot hands over an empty page if the unlock service is to fill it. Then
+    // nobody knows yet whether there is a store.
+    let keyed = key.is_some() && !m.entries.iter().any(|e| *e.executable == *UNLOCK_PROGRAM);
+    shutdown::know(&m, scale, keyed, disk, slot);
     supervise::know(&m, scale);
     #[cfg(aspis_test_build)]
     monitor::know(&m);
@@ -283,7 +288,7 @@ pub fn run(start: &mut Start<'_>) -> ! {
         reboots: last.0,
         region: last.1,
         limited: false,
-        keyed: key.is_some(),
+        keyed,
         power: Power::from(Slot(given(start, "power").0)),
         scale,
     };
@@ -461,7 +466,7 @@ struct Supervision {
     region: Option<Region>,
     /// The log and the plan know that it may not.
     limited: bool,
-    /// The boot stub handed over the page with the disk's key.
+    /// The boot stub handed over the page with the disk's key, and it is in there.
     keyed: bool,
     /// The one capability, which P and W name too.
     power: Power,

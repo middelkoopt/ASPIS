@@ -33,7 +33,9 @@ use aspis_boot::check::{
     MONITOR_SHARE, NETWORK_PROGRAM, ROOT_SHARES, Reason, Refusal, SHUTDOWN_SHARE, Spawn, Sums,
     WATCHDOG_OFFER, check, is_segment, reserved_pages, share_on,
 };
-use aspis_boot::manifest::types::{Class, Entry, Manifest, Resource, Start, StopPhase, Wait};
+use aspis_boot::manifest::types::{
+    Class, Condition, Entry, Manifest, Resource, Start, StopPhase, Wait,
+};
 use aspis_boot::plan::Plan;
 use aspis_boot::supervise::Supervisor;
 use aspis_boot::{ENTRIES, decode, encode, encoded_len, env};
@@ -165,6 +167,7 @@ kinds! {
         Reason::ReadsLog => "reads-log",
         Reason::TypesCommands => "types-commands",
         Reason::SecondTypist => "second-typist",
+        Reason::StorageBeforeUnlock => "storage-before-unlock",
     }
 }
 
@@ -425,7 +428,7 @@ fn promises(m: &Manifest<'_>, sums: &Sums, cores: impl Iterator<Item = usize>, f
     }
     assert!(done.iter().all(|&d| d), "an entry that never starts");
     restore(&entries);
-    disk_key(&entries);
+    disk_key(m, &entries);
     slot_key(&entries);
     shutdown(m, &entries, find);
     supervision(m, &entries, find);
@@ -484,22 +487,39 @@ fn restore(entries: &[Entry<'_>]) {
     assert!(there || own + others == 0, "a restore that nobody hears of");
 }
 
-/// Who gets the page with the disk's key: the storage server and nobody else.
-/// There is one at most, no debugger reads it, and it stops in storage's
-/// phase, before the root server clears the page.
-fn disk_key(entries: &[Entry<'_>]) {
-    let storage = |e: &&Entry<'_>| &*e.executable == "storage-server";
+/// Who gets the page with the disk's key: the storage server and the unlock
+/// service, and nobody else. There is one of each at most, no debugger reads it,
+/// and storage stops in its own phase, before the root server clears the page, and
+/// after the unlock service. Storage waits for a condition of that one's.
+fn disk_key(m: &Manifest<'_>, entries: &[Entry<'_>]) {
     let pages = |e: &Entry<'_>| {
         let mine = |r: &aspis_boot::manifest::types::Route<'_>| r.resource == Resource::DiskKey;
         e.routes.iter().filter(mine).count()
     };
+    let of = |program: &str, phase| {
+        let mut all = entries.iter().filter(|e| *e.executable == *program);
+        let one = all.next();
+        assert!(all.next().is_none(), "two of {program}");
+        if let Some(e) = one {
+            assert_eq!(pages(e), 1, "no key");
+            assert!(e.never_debug && e.stops == phase, "a key kept");
+        }
+        one
+    };
+    let storage = of("storage-server", StopPhase::Storage);
+    let unlock = of("unlock", StopPhase::Server);
     let total: usize = entries.iter().map(pages).sum();
-    let servers: Vec<_> = entries.iter().filter(storage).collect();
-    assert!(servers.len() <= 1, "two storage servers");
-    assert_eq!(total, servers.len(), "a key for nobody, or for another");
-    for e in servers {
-        assert_eq!(pages(e), 1, "no key");
-        assert!(e.never_debug && e.stops == StopPhase::Storage, "a key kept");
+    let known = storage.iter().chain(&unlock).count();
+    assert_eq!(total, known, "a key for nobody, or for another");
+    if let Some(unlock) = unlock {
+        let storage = storage.expect("nothing to unlock");
+        let its = |name: &str| {
+            let mut all = m.conditions.iter();
+            all.any(|c| *c.name == *name && c.entry == unlock.name)
+        };
+        let mut waits = storage.waits.iter();
+        let waits = waits.any(|w| matches!(w, Wait::Condition(name) if its(&name)));
+        assert!(waits, "storage starts before its key is there");
     }
 }
 
@@ -695,8 +715,11 @@ fn shutdown(m: &Manifest<'_>, entries: &[Entry<'_>], find: impl Fn(&str) -> usiz
     // A run's limit, and what its service job keeps beside a run.
     let holds =
         |e: &Entry<'_>| u64::from(e.jobs.limit_pages) + reserved_pages(e) - u64::from(e.jobs.pages);
-    let marked = entries.iter().filter(|e| e.never_debug);
+    let is_unlock = |e: &&Entry<'_>| *e.executable == *"unlock";
+    let marked = entries.iter().filter(|e| e.never_debug && !is_unlock(e));
     assert!(marked.map(holds).sum::<u64>() <= 16_384, "over 64 MiB");
+    let unlock = entries.iter().filter(is_unlock);
+    assert!(unlock.map(holds).sum::<u64>() <= 81_920, "over 320 MiB");
 
     let ms: Vec<u64> = m.shutdown.phase_ms.iter().map(u64::from).collect();
     let &[_, _, servers, turn_ms, seed, last, devices, secrets, _] = &ms[..] else {
@@ -1213,6 +1236,33 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
         let mut all = entries();
         all.push(e);
         add(name, TEST, &manifest_of(all));
+    }
+
+    // The unlock service before it, and one that it doesn't wait for.
+    for (name, waits) in [("unlock", true), ("storage-before-unlock", false)] {
+        let mut e = entry("unlock");
+        e.executable = s("unlock");
+        e.routes = seq(vec![route("disk_key", Resource::DiskKey)]);
+        e.never_debug = true;
+        e.stops = StopPhase::Server;
+        let mut storage = e.clone();
+        storage.name = s("storage");
+        storage.executable = s("storage-server");
+        storage.stops = StopPhase::Storage;
+        if waits {
+            storage.waits = seq(vec![Wait::Condition(s("unlocked"))]);
+        }
+        let mut all = entries();
+        all.extend([e, storage]);
+        let mut m = manifest_of(all);
+        let unlocked = Condition {
+            name: s("unlocked"),
+            entry: s("unlock"),
+            detail: 1,
+            within_ms: 1_000,
+        };
+        m.conditions = seq(m.conditions.iter().chain([unlocked]).collect());
+        add(name, TEST, &m);
     }
 
     // A client that reads the log, in a production build and in a test build.

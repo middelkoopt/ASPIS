@@ -143,6 +143,8 @@ pub struct Driver<'a, K: Kernel, B: Buffers> {
     caller: Caller<'a, K>,
     grant: CSlot,
     buffers: B,
+    /// It asks for the group `write` too.
+    writes: bool,
     limit: Limit,
     client: Option<block::Client<Session<'a, K>>>,
     /// The buffer's capability, in a slot of the server's, and its mapping.
@@ -158,9 +160,18 @@ impl<'a, K: Kernel, B: Buffers> Driver<'a, K, B> {
             caller: caller.clone(),
             grant,
             buffers,
+            writes: true,
             client: None,
             buffer: None,
         }
+    }
+
+    /// The same to read alone, over a grant that allows no more: for the unlock
+    /// service (ADR 0106).
+    pub fn reading(caller: &Caller<'a, K>, grant: CSlot, buffers: B) -> Self {
+        let mut driver = Self::new(caller, grant, buffers);
+        driver.writes = false;
+        driver
     }
 
     /// Gives up the session and its buffer.
@@ -189,9 +200,13 @@ impl<'a, K: Kernel, B: Buffers> Driver<'a, K, B> {
 
     fn bind(&mut self) -> Result<(), Failed> {
         let groups = ["read".into(), "write".into()];
+        let (groups, label) = match self.writes {
+            true => (&groups[..], "storage"),
+            false => (&groups[..1], "unlock"),
+        };
         let want = Want {
-            groups: Some(&groups),
-            ..Want::all(&block::META, "storage")
+            groups: Some(groups),
+            ..Want::all(&block::META, label)
         };
         let kernel = &self.caller.kernel;
         let r = apart(kernel, self.limit, |until| {

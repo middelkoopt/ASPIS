@@ -1578,6 +1578,7 @@ fn a_manifest_let_by_is_caught() {
         "reads-log": Reason::ReadsLog,
         "types-commands": Reason::TypesCommands,
         "second-typist": Reason::SecondTypist,
+        "storage-before-unlock": Reason::StorageBeforeUnlock,
     };
     for (name, broken) in cases {
         let seed = call_seed(boot_manifest_seeds(), name);
@@ -1593,6 +1594,7 @@ fn a_manifest_let_by_is_caught() {
         "keys",
         "reads-log-in-a-test",
         "types-commands-in-a-test",
+        "unlock",
         "servers",
         "restart-with",
         "restart-bound",
@@ -5437,7 +5439,7 @@ fn usb_requests_catches_a_wrong_driver() {
         }
 
         fn typed(&mut self, port: usize) -> Option<Vec<u8>> {
-            let got = self.0.typed(port).map(|t| t.octets().to_vec());
+            let got = Port::typed(&mut self.0, port);
             match self.1 {
                 Bug::Mishears => got.map(|t| t.iter().map(|o| o ^ 1).collect()),
                 Bug::HearsTwice => got.or(Some(b"help".to_vec())),

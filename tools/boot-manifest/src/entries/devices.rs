@@ -14,6 +14,7 @@
 //! turns the power off while the shutdown runs. The others stop with the
 //! devices.
 
+use aspis_boot::check::Flavor;
 use aspis_devices::entries::{EMMC2, PCIE, POWER_KEY, RNG200, USB_CONSOLE, WATCHDOG};
 use aspis_devices::roles::role;
 use aspis_driver::{blk, input as keyboard, net};
@@ -222,15 +223,28 @@ pub fn emmc2() -> Entry {
     disk(driver(EMMC2)).stops(StopPhase::Device)
 }
 
-/// The driver of the console on the Raspberry Pi 4's USB-C port, which shows the
-/// log and takes the boot monitor's commands. Only a test build may have it, for
-/// both reasons. It gets 2% of core 1, serves nobody, and nothing waits for it.
-pub fn usb_console() -> Entry {
-    driver(USB_CONSOLE)
+/// The endpoint of the console's driver (`programs/usb-console/src/main.rs`).
+pub const CONSOLE: &str = "console";
+
+/// The driver of the Raspberry Pi 4's USB-C port, which serves `aspis.console`
+/// with 2% of core 1. A client's entry has a grant on it, whose role says what the
+/// console calls it (`aspis_driver::console::name_of`). What is typed there may be a
+/// passphrase, so nobody may read the driver's memory.
+///
+/// **A test build's shows the log too,** and takes the boot monitor's commands.
+/// Only such a build may have an entry that does either.
+pub fn usb_console(flavor: Flavor) -> Entry {
+    let e = driver(USB_CONSOLE)
         .thread(Thread::on(1).priority(DRIVERS_AT).budget_us(1_000, 50_000))
-        .route("records", Resource::LogRead)
-        .route("typed", Resource::MonitorInput)
-        .stops(StopPhase::Device)
+        .serves_on_another_thread(CONSOLE, DRIVERS_AT)
+        .never_debug()
+        .stops(StopPhase::Device);
+    if matches!(flavor, Flavor::Test) {
+        e.route("records", Resource::LogRead)
+            .route("typed", Resource::MonitorInput)
+    } else {
+        e
+    }
 }
 
 /// What every disk's driver has: it serves `aspis.block`, with 5% of core 0.

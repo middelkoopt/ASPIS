@@ -132,7 +132,7 @@ These come from the project brief and aren't re-decided here:
 | [0093](0093-the-secure-rpc-transport.md) | The secure RPC transport | Proposed | 2026-12-22, updated 2026-12-30 |
 | [0095](0095-admission-enrollment-and-the-rpc-ca.md) | Admission, enrollment and the RPC CA | Proposed | 2026-12-24, updated 2026-12-25 |
 | [0096](0096-logs-crash-records-and-health-on-one-node.md) | Logs, crash records and health on one node | Proposed | 2026-12-23, updated 2026-12-24 |
-| [0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) | A node's keys and disk are sealed under a passphrase | Proposed | 2026-12-23, updated 2026-12-25 |
+| [0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) | A node's keys and disk are sealed under a passphrase | Proposed | 2026-12-23, updated 2026-12-30 |
 | [0098](0098-encrypted-copies-of-crashed-servers.md) | Encrypted copies of crashed servers' memory | Proposed | 2026-12-23, updated 2026-12-24 |
 | [0099](0099-the-token-profile-and-login.md) | The token profile and login | Proposed | 2026-12-24, updated 2026-12-26 |
 | [0100](0100-input-from-keyboards-and-pointers.md) | Input from keyboards and pointers | Proposed | 2026-12-24, updated 2026-12-26 |
@@ -141,3 +141,4 @@ These come from the project brief and aren't re-decided here:
 | [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md) | Display SVG's surfaces, the focus and the pad for passphrases | Proposed | 2026-12-24, updated 2026-12-26 |
 | [0104](0104-the-svg-profile-and-the-documents-tree.md) | The SVG profile, the document's tree and how it is drawn | Proposed | 2026-12-24, updated 2026-12-26 |
 | [0105](0105-the-command-language.md) | The command language | Proposed | 2026-12-25, updated 2026-12-26 |
+| [0106](0106-a-console-on-a-serial-line-and-the-unlock-service.md) | A console on a serial line, and the unlock service | Proposed | 2026-12-30 |

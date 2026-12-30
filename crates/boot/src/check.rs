@@ -52,6 +52,7 @@
 //! | 40 | The page with the genesis slot's key goes to one entry, whose program is the key service ([`SLOT_KEY_PROGRAM`]), and each entry of that program gets it. The entry has `never_debug`, so its memory is cleared in a shutdown, before the page is. It has a grant on the entry that gets the page with the disk's key, so a node without a store goes on without it, for want of its manager |
 //! | 41 | Only a test build has an entry that reads the log ring |
 //! | 42 | Only a test build has an entry that types at the boot monitor, and it has one at the most |
+//! | 43 | The unlock service ([`UNLOCK_PROGRAM`]) gets the page with the disk's key too, has `never_debug`, and stops in the phase `server`. The storage server waits for a condition that it makes. What it may hold passes rule 22's limit, for the derivation, and has one of its own ([`MAX_UNLOCK_PAGES`]) |
 //!
 //! `lifecycle` counts as the entry's offer number 0, of `aspis.lifecycle`,
 //! for rules 4 and 10. So do the pool as number 1, of `aspis.memory.manage`,
@@ -185,6 +186,9 @@ pub const MIN_KEPT_PHASE_MS: u32 = 500;
 /// The most pages that the entries with `never_debug` may hold together,
 /// their pieces aside: 64 MiB. A shutdown ends their jobs, with no deadline.
 pub const MAX_CLEARED_PAGES: u64 = (64 << 20) / kmem::PAGE_SIZE;
+/// The same for the unlock service alone, whose derivation takes 256 MiB. It gives
+/// them back before it is done, so only a shutdown while it derives clears so much.
+pub const MAX_UNLOCK_PAGES: u64 = (320 << 20) / kmem::PAGE_SIZE;
 
 /// The objects that a storage server may have open, each of which needs
 /// [`CACHE_ROW_BITS`] of the cache job's piece for its records
@@ -243,6 +247,9 @@ pub const SERVICE_LIMIT: &str = "SERVICE_LIMIT";
 /// the boot stub gives a page exactly when the image has it
 /// (`initfs::STORAGE_SERVER_NAME`).
 pub const DISK_KEY_PROGRAM: &str = "storage-server";
+/// The executable whose entry fills that page, if the boot handed it over empty
+/// (rule 43; `initfs::UNLOCK_NAME`).
+pub const UNLOCK_PROGRAM: &str = "unlock";
 /// The executable whose entry gets the page with the genesis slot's key (rule
 /// 40): the boot stub makes that page exactly when the image has it
 /// (`initfs::KEY_SERVICE_NAME`).
@@ -613,6 +620,10 @@ pub enum Reason {
     TypesCommands,
     /// So does another one.
     SecondTypist,
+    // Rule 43.
+    /// The storage server doesn't wait for the unlock service, or there is none
+    /// beside it.
+    StorageBeforeUnlock,
     // The marks of C25, C29 and C49.
     /// The capability table's size isn't in [`TABLE_BITS`].
     BadTable,
@@ -759,6 +770,9 @@ impl fmt::Display for Reason {
             ReadsLog => "reads the log ring, which only a test build allows",
             TypesCommands => "types at the boot monitor, which only a test build has",
             SecondTypist => "types at the boot monitor, and so does another entry",
+            StorageBeforeUnlock => {
+                "is the storage server and doesn't wait for the unlock service, or is that alone"
+            }
             BadTrustedCore => "has a trusted core that isn't one of 1 to 7",
         })
     }
@@ -1356,33 +1370,49 @@ fn once(m: &Manifest<'_>) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Rule 37.
+/// Rules 37 and 43.
 fn disk_key(m: &Manifest<'_>) -> Result<(), Refusal> {
-    let mut has = false;
+    let (mut storage, mut unlock) = (None, None);
     for (i, e) in m.entries.iter().enumerate() {
         let routes = e.routes.iter().filter(|r| r.resource == Resource::DiskKey);
         let routes = routes.count();
-        let is_storage = *e.executable == *DISK_KEY_PROGRAM;
+        let (has, phase) = match &*e.executable {
+            DISK_KEY_PROGRAM => (&mut storage, StopPhase::Storage),
+            UNLOCK_PROGRAM => (&mut unlock, StopPhase::Server),
+            _ if routes == 0 => continue,
+            _ => return Err(at(i, Reason::DiskKeyNotStorage)),
+        };
         if routes == 0 {
-            if is_storage {
-                return Err(at(i, Reason::StorageWithoutDiskKey));
-            }
-            continue;
+            return Err(at(i, Reason::StorageWithoutDiskKey));
         }
-        if !is_storage {
-            return Err(at(i, Reason::DiskKeyNotStorage));
-        }
-        if routes > 1 || core::mem::replace(&mut has, true) {
+        if routes > 1 || has.replace(i).is_some() {
             return Err(at(i, Reason::SecondDiskKey));
         }
         if !e.never_debug {
             return Err(at(i, Reason::DiskKeyDebugged));
         }
-        if e.stops != StopPhase::Storage {
+        if e.stops != phase {
             return Err(at(i, Reason::DiskKeyPhase));
         }
     }
-    Ok(())
+    let Some(unlock) = unlock else {
+        return Ok(());
+    };
+    let i = storage.ok_or(at(unlock, Reason::StorageBeforeUnlock))?;
+    let its = m.entries.iter().nth(unlock).map(|e| e.name);
+    let makes = |name: &str| {
+        let mut all = m.conditions.iter();
+        all.any(|c| *c.name == *name && its.as_ref().is_some_and(|its| *c.entry == **its))
+    };
+    let waits = m.entries.iter().nth(i).is_some_and(|e| {
+        let mut waits = e.waits.iter();
+        waits.any(|w| matches!(w, Wait::Condition(name) if makes(&name)))
+    });
+    if waits {
+        Ok(())
+    } else {
+        Err(at(i, Reason::StorageBeforeUnlock))
+    }
 }
 
 /// Rule 40.
@@ -1697,7 +1727,13 @@ fn stops(m: &Manifest<'_>, rows: &Rows<'_>) -> Result<(), Refusal> {
         }
         if e.never_debug {
             // What its service job may hold, but for the job's piece.
-            cleared += service_limit(&e) - piece_pages(e.jobs.service_piece_bits);
+            let holds = service_limit(&e) - piece_pages(e.jobs.service_piece_bits);
+            // Rule 43.
+            if *e.executable != *UNLOCK_PROGRAM {
+                cleared += holds;
+            } else if holds > MAX_UNLOCK_PAGES {
+                return Err(at(i, Reason::TooMuchToClear));
+            }
         }
         if cleared > MAX_CLEARED_PAGES {
             return Err(at(i, Reason::TooMuchToClear));

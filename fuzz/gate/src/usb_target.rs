@@ -517,7 +517,7 @@ pub fn requests_seeds() -> Vec<(String, Vec<u8>)> {
             "enters",
             vec![
                 open(),
-                vec![op::PACKET, 0x80 | 64, b'x'].repeat(2),
+                [op::PACKET, 0x80 | 64, b'x'].repeat(2),
                 vec![op::PACKET, 0x80 | 2, b'\r', op::PACKET, 0x80 | 3, 0x1b],
             ],
         ),

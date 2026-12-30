@@ -114,6 +114,7 @@ members = [
     "programs/pl031",
     "programs/rng200",
     "programs/emmc2",
+    "programs/unlock",
     "programs/usb-console",
     "programs/memory-server",
     "programs/storage-server",

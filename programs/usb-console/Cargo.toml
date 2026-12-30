@@ -3,7 +3,7 @@
 
 [package]
 name = "aspis-usb-console"
-description = "The driver of the console on the Raspberry Pi 4's USB-C port, with the log and the boot monitor's commands, in test builds alone (ADR 0042, ADR 0073)"
+description = "The driver of the Raspberry Pi 4's USB-C port, with a console for programs, and in test builds the log and the boot monitor's commands (ADR 0106)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -32,7 +32,15 @@ aspis-driver.workspace = true
 aspis-boot.workspace = true
 # The entry point, and the log ring.
 aspis-rt.workspace = true
-idl-rt.workspace = true
+# What it serves.
+aspis-call.workspace = true
+aspis-interfaces.workspace = true
+aspis-session.workspace = true
+idl-rt = { workspace = true, features = ["rpc"] }
+# Its log, of fixed words alone (`cargo xtask lint`).
+aspis-log = { path = "../../crates/log" }
+# Clears what was typed.
+zeroize.workspace = true
 
 [lints]
 workspace = true

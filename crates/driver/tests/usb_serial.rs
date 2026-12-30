@@ -172,7 +172,7 @@ fn two_ports() {
     b.poll();
     b.says(1, b"second");
     b.hears(1, b"two");
-    assert_eq!(b.serial.typed(0).unwrap().octets(), b"one");
+    assert_eq!(b.typed(0).unwrap(), b"one");
     // Each has settings of its own.
     let get = |port: u8| [0xa1, 0x21, 0, 0, 2 * port, 0, 7, 0];
     b.request([0x21, 0x20, 0, 0, 2, 0, 7, 0]);
@@ -187,7 +187,7 @@ fn two_ports() {
     assert!(b.serial.is_open(0));
     // There is no third.
     assert_eq!(b.serial.send(PORTS, b"x"), 0);
-    assert_eq!(b.serial.typed(PORTS), None);
+    assert_eq!(b.typed(PORTS), None);
 }
 
 /// A production build's cable has one port, and no trace of another.
@@ -251,15 +251,15 @@ fn it_sends_only_to_an_open_port() {
 #[test]
 fn what_is_typed_arrives() {
     let mut b = open();
-    assert_eq!(b.serial.typed(0), None);
+    assert_eq!(b.typed(0), None);
     for len in [1, 3, 4, 63, 64, 0, 7] {
         let packet: Vec<u8> = (0..len).collect();
         assert!(b.send(data_ep(0), &packet), "{len}");
         b.poll();
         // The next one waits until this one is taken.
         assert!(!b.send(data_ep(0), b"more"));
-        assert_eq!(b.serial.typed(0).unwrap().octets(), packet);
-        assert_eq!(b.serial.typed(0), None);
+        assert_eq!(b.typed(0).unwrap(), packet);
+        assert_eq!(b.typed(0), None);
     }
     // It isn't taken for the line's settings.
     let get = [0xa1, 0x21, 0, 0, 0, 0, 7, 0];
@@ -306,10 +306,10 @@ fn a_bus_reset_forgets_what_was_typed() {
         assert!(b.send(data_ep(0), b"poweroff"));
         b.poll();
         again(&mut b);
-        assert_eq!(b.serial.typed(0), None);
+        assert_eq!(b.typed(0), None);
         assert!(b.send(data_ep(0), b"help"));
         b.poll();
-        assert_eq!(b.serial.typed(0).unwrap().octets(), b"help");
+        assert_eq!(b.typed(0).unwrap(), b"help");
     }
 }
 
@@ -410,7 +410,7 @@ fn a_computer_that_does_anything() {
                 b.serial.poll().unwrap();
             }
             if chance(3) > 0 {
-                b.serial.typed(0);
+                b.typed(0);
             }
         }
         b.reset();
