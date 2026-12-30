@@ -184,9 +184,23 @@ const A_ROUND: u64 = (ROOT_BUDGET + PAD_BUDGET + CLIENTS_BUDGET + CHECKS_BUDGET)
 
 #[test]
 fn a_letter_is_seen_among_the_dearest() {
+    letters_among_the_dearest(false);
+}
+
+/// The window with the focus goes first, but it has no more of a round than any
+/// other. So one that asks for all it can keeps nobody from being seen.
+#[test]
+fn the_dearest_has_the_focus() {
+    letters_among_the_dearest(true);
+}
+
+fn letters_among_the_dearest(slow_has_focus: bool) {
     let mut s = desk();
     let mut f = Flood::new(&mut s);
     let quiet = window(&mut s, 1, 400, 40);
+    if slow_has_focus {
+        s.desk.focus(DM, Some(f.slow)).unwrap();
+    }
     let root = s.make(MANAGER, Kind::Root, SCREEN).unwrap();
     let mut ops = shows(1, f.slow, all_of(SCREEN));
     for (i, surface) in [f.kept, f.refused, quiet].into_iter().enumerate() {
