@@ -45,6 +45,7 @@ pub const PACKAGES: &[&str] = &[
     "crates/unlock",
     "programs/display-svg",
     "programs/ceremony",
+    "programs/dm",
     "programs/entropy-service",
     "programs/key-service",
     "programs/network-server",
@@ -63,6 +64,7 @@ pub const FILES: &[&str] = &["crates/driver/src/input.rs"];
 pub const PROGRAMS: &[&str] = &[
     "display-svg",
     "ceremony",
+    "dm",
     "entropy-service",
     "key-service",
     "network-server",

@@ -939,6 +939,9 @@ const TEST_INPUT_MARKER: &[u8] = b"ASPIS-TEST-INPUT";
 /// the keyboard's driver (C45a; `programs/display-svg/src/input.rs`), and of a
 /// shell that has lines of the tests' own (C87; `programs/shell/src/seam.rs`).
 const TEST_SEAM_MARKER: &[u8] = b"ASPIS-TEST-SEAM!";
+/// The marker of a dm that lets whoever sits at the screen be an administrator
+/// (C46a; `programs/dm/src/test_person.rs`), at its start.
+const TEST_PERSON_MARKER: &[u8] = b"ASPIS-TEST-DM-PERSON!";
 
 /// The marker of the realm's provider (C38; `programs/provider`). It isn't test
 /// code. But no production image may have it as long as ASPIS has no enterprise
@@ -956,7 +959,7 @@ pub const STD_MARKER: &[u8] = b"ASPIS-STD-1";
 
 /// The markers of the programs, which are in an `initfs.img` and in no
 /// kernel image.
-const PROGRAM_MARKERS: [&[u8]; 23] = [
+const PROGRAM_MARKERS: [&[u8]; 24] = [
     RT_TEST_MARKER,
     MONITOR_MARKER,
     PANIC_MARKER,
@@ -980,6 +983,7 @@ const PROGRAM_MARKERS: [&[u8]; 23] = [
     TEST_INPUT_MARKER,
     TEST_SEAM_MARKER,
     PROVIDER_DIES_MARKER,
+    TEST_PERSON_MARKER,
 ];
 
 /// The markers of the boot stub, which are in `aspis.efi` alone.
@@ -1002,10 +1006,11 @@ const STUB_MARKERS: [&[u8]; 1] = [WEAK_COST_MARKER];
 /// test realm's ([`TEST_REALM_MARKER`]), that of the program that serves it
 /// ([`TEST_TREE_MARKER`]), that of the server that logs what is typed
 /// ([`TEST_INPUT_MARKER`]), that of a display server that takes keys from a
-/// test, and of a shell with a test's lines ([`TEST_SEAM_MARKER`]), and that of
-/// a provider that ends where a test asks for it ([`PROVIDER_DIES_MARKER`]):
+/// test, and of a shell with a test's lines ([`TEST_SEAM_MARKER`]), that of a
+/// provider that ends where a test asks for it ([`PROVIDER_DIES_MARKER`]), and
+/// that of a dm whose windows anybody may open ([`TEST_PERSON_MARKER`]):
 /// production images hold none of them.
-const TEST_MARKERS: [&[u8]; 30] = [
+const TEST_MARKERS: [&[u8]; 31] = [
     b"ASPIS-TEST-BUILD",
     b"ASPIS-TEST-TRAP!",
     b"ASPIS-USER-TESTS",
@@ -1036,6 +1041,7 @@ const TEST_MARKERS: [&[u8]; 30] = [
     TEST_INPUT_MARKER,
     TEST_SEAM_MARKER,
     PROVIDER_DIES_MARKER,
+    TEST_PERSON_MARKER,
 ];
 
 /// The octets of 1.3.6.1.4.1.32473 in an object identifier: the enterprise
@@ -1465,6 +1471,10 @@ fn check_test_markers() {
     check_marked(&boot_test::screen_image(), name, TEST_SEAM_MARKER).unwrap_or_else(|e| fail(e));
     let name = programs::SHELL.entry;
     check_marked(&boot_test::shell_image(), name, TEST_SEAM_MARKER).unwrap_or_else(|e| fail(e));
+    let dm = boot_test::dm_image();
+    for marker in [TEST_PERSON_MARKER, TEST_TREE_MARKER, &EXAMPLE_NUMBER] {
+        check_marked(&dm, programs::DM.entry, marker).unwrap_or_else(|e| fail(e));
+    }
     let store = boot_test::store_image();
     check_storage(&store).unwrap_or_else(|e| fail(e));
     check_names(&boot_test::names_image()).unwrap_or_else(|e| fail(e));
@@ -1529,10 +1539,10 @@ fn check_test_markers() {
 /// 0073, rule 10) or no real time server ([`asks_the_real_servers`]).
 ///
 /// **The production builds of the key service (C25), of the authorization
-/// service (C30a), of Display SVG (C45a), of the shell (C87) and of the ceremony
-/// (C35) are checked too,** though no production image has them yet. Wherever the
-/// key service is, it must seal its record ([`seals_its_slot`]), and the ceremony
-/// must refuse to found a realm.
+/// service (C30a), of Display SVG (C45a), of the shell (C87), of the ceremony
+/// (C35) and of dm (C46a) are checked too,** though no production image has them
+/// yet. Wherever the key service is, it must seal its record
+/// ([`seals_its_slot`]), and the ceremony must refuse to found a realm.
 ///
 /// **The realm's provider (C38) must not be in a production image,** by its
 /// name or by [`PROVIDER_MARKER`]. Its production build is checked by itself: it
@@ -1552,6 +1562,7 @@ fn check_production() {
         programs::DISPLAY_SVG,
         programs::SHELL,
         programs::CEREMONY,
+        programs::DM,
     ];
     for p in programs::build(Flavor::Production, &to_come) {
         let bytes = fs::read(&p.file).unwrap();
@@ -4837,6 +4848,7 @@ fn lint() {
             groups.push(vec![programs::AUTHZ_SERVER]);
             groups.push(vec![programs::CEREMONY]);
             groups.push(vec![programs::PROVIDER]);
+            groups.push(vec![programs::DM]);
             if flavor == Flavor::Test {
                 groups.push(vec![programs::NETWORK_TIME]);
                 groups.push(vec![programs::TEST_TREE]);

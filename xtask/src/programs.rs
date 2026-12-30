@@ -187,6 +187,16 @@ pub const DISPLAY_SVG: Program = program("aspis-display-svg-program", "display-s
 /// starts so far. The crate with its logic has the shorter name.
 pub const SHELL: Program = program("aspis-shell-program", "shell");
 
+/// dm, the display manager (C46a), which only the boot test's table `dm` starts
+/// so far. The crate with its logic has the shorter name.
+///
+/// **It is built by a cargo of its own** ([`apart`]): a test build has the keys
+/// of [`TEST_TREE`], with the number for examples, which no program built beside
+/// it is to have.
+pub const DM: Program = program("aspis-dm-program", "dm");
+/// Whoever sits at the screen, whom a test build alone has.
+const TEST_PERSON: &str = "aspis-dm-program/test-person";
+
 /// The name service (C23).
 pub const NAME_SERVICE: Program = program("aspis-name-service", "name-service");
 
@@ -244,6 +254,7 @@ const HEAP_PROGRAMS: &[Program] = &[
     TEST_SCREEN,
     TEST_ENTRY_CHAIN,
     SHELL,
+    DM,
     TEST_DM,
     TEST_DM_KEYS,
     PROVIDER,
@@ -898,6 +909,31 @@ pub const SHELL_NODE_TEST: &[Program] = &[
     TEST_DM_KEYS,
 ];
 
+/// dm on the real screen (C46a), with a shell and all that a person's commands
+/// ask.
+pub const DM_TEST: &[Program] = &[
+    ROOT_SERVER,
+    MEMORY_SERVER,
+    ENTROPY_SERVICE,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_BLK,
+    VIRTIO_NET,
+    VIRTIO_RNG,
+    BOOTFB,
+    DISPLAY_SVG,
+    VIRTIO_INPUT,
+    STORAGE_SERVER,
+    TIME_SERVICE,
+    IP_SERVER,
+    TEST_TREE,
+    PDP,
+    NAME_SERVICE_PEOPLE,
+    NODE_MANAGER,
+    DM,
+    SHELL,
+];
+
 /// That with the drivers of a keyboard and of a tablet, for the runs that type
 /// and point, and for a person (`cargo xtask run --window --show-screen`).
 pub const SCREEN_INPUT_TEST: &[Program] = &[
@@ -1062,6 +1098,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(SCREEN_TEST_MEMORY)
         .chain(SHELL_TEST)
         .chain(SHELL_NODE_TEST)
+        .chain(DM_TEST)
         .chain(SCREEN_INPUT_TEST)
         .chain(GPU_SCREEN_TEST)
         .chain(NAMES_TEST)
@@ -1143,6 +1180,7 @@ pub fn features(flavor: Flavor, list: &[Program]) -> Vec<&'static str> {
         (TEST_DM_KEYS, SHOWS_TOKENS),
         (PROVIDER, PROVIDER_NUMBER),
         (TEST_ENTRY_LOGIN, LOGS_IN),
+        (DM, TEST_PERSON),
     ];
     let tests = tests.into_iter().filter(|_| flavor == Flavor::Test);
     let has = |p: Program| list.iter().any(|q| q.name == p.name);
@@ -1189,6 +1227,7 @@ const ALONE: &[Program] = &[
     TEST_DM_KEYS,
     PROVIDER,
     TEST_ENTRY_LOGIN,
+    DM,
 ];
 
 /// The programs without `std`, in the groups that a cargo builds at once:
@@ -1723,6 +1762,19 @@ mod tests {
                     CHECKS_PEOPLE,
                 ],
             ),
+            (
+                DM_TEST,
+                &[
+                    SEED_HOOK,
+                    TIME_HOOK,
+                    TEST_FLOWS,
+                    FIXED_KEY,
+                    TEST_REALM,
+                    TEST_TREE_PROGRAM,
+                    CHECKS_PEOPLE,
+                    TEST_PERSON,
+                ],
+            ),
             (TEST, &[]),
             (KERNEL_FUZZ, &[]),
             (BOOT_TEST, &[]),
@@ -1770,8 +1822,8 @@ mod tests {
 
     /// `network-time` is alone in its command, whatever is built beside it, and
     /// so are the network server, the authorization service with its client, the
-    /// stand-in for it, the ceremony, and the realm's provider with its client.
-    /// So aspis-crypto's `outside` and `quic`, and aspis-x509's
+    /// stand-in for it, the ceremony, the realm's provider with its client, and
+    /// dm. So aspis-crypto's `outside` and `quic`, and aspis-x509's
     /// `example-number`, reach no other program, and aspis-rt's `heap` none
     /// without a heap.
     #[test]
@@ -1783,7 +1835,7 @@ mod tests {
             all
         };
         let every: Vec<Program> = all().filter(|p| !p.has_std()).copied().collect();
-        for (list, of) in [(PRODUCTION, 3), (&every, 16)] {
+        for (list, of) in [(PRODUCTION, 3), (&every, 17)] {
             let groups = apart(list);
             assert_eq!(groups.len(), of);
             for alone in ALONE.iter().map(|p| p.name) {

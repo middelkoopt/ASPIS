@@ -262,6 +262,9 @@ enum Images {
     ShellNode,
     /// Display SVG on a virtio GPU, without an input device (C48).
     GpuScreen,
+    /// dm on the real screen, with a shell and all that a person's commands ask
+    /// (C46a).
+    Dm,
     /// Every server that a node has so far, with all of that.
     FullScreen,
     /// The ceremony that founds a realm, with a second disk (C35). `cargo xtask
@@ -348,6 +351,7 @@ impl Images {
             | Images::Rpc
             | Images::Full
             | Images::FullScreen
+            | Images::Dm
             | Images::Authz
                 if when == When::Nightly =>
             {
@@ -494,6 +498,7 @@ impl Images {
             Images::Chain => "chain",
             Images::Shell => "shell",
             Images::ShellNode => "shell-node",
+            Images::Dm => "dm",
             Images::ScreenInput => "screen-input",
             Images::GpuScreen => "gpu-screen",
             Images::FullScreen => "full-screen",
@@ -558,6 +563,7 @@ impl Images {
             Images::Chain => programs::CHAIN_TEST,
             Images::Shell => programs::SHELL_TEST,
             Images::ShellNode => programs::SHELL_NODE_TEST,
+            Images::Dm => programs::DM_TEST,
             Images::ScreenInput => programs::SCREEN_INPUT_TEST,
             Images::GpuScreen => programs::GPU_SCREEN_TEST,
             Images::FullScreen => programs::FULL_SCREEN_TEST,
@@ -11443,6 +11449,11 @@ pub fn shell_image() -> Vec<u8> {
     image(Images::Shell)
 }
 
+/// That of dm's runs.
+pub fn dm_image() -> Vec<u8> {
+    image(Images::Dm)
+}
+
 /// That of the image that shows which keys arrive.
 pub fn show_keys_image() -> Vec<u8> {
     image(Images::InputShow)
@@ -11641,6 +11652,7 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::Chain
         | Images::Shell
         | Images::ShellNode
+        | Images::Dm
         | Images::ScreenInput
         | Images::GpuScreen
         | Images::FullScreen
