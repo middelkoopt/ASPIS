@@ -981,10 +981,12 @@ const TEST_MARKERS: [&[u8]; 28] = [
 /// tests use because ASPIS has none of its own yet (ADR 0083, rule 9). No
 /// production image holds them.
 ///
-/// It isn't one of the [`TEST_MARKERS`], which are texts. Two programs of test
-/// images have it, the network server with a test identity (C29), in its CA's
-/// certificate, and the stand-in for the authorization service (C32), and
-/// [`check_test_markers`] looks for that itself.
+/// It isn't one of the [`TEST_MARKERS`], which are texts, so
+/// [`check_test_markers`] looks for it itself, in three programs of test
+/// images: the network server with a test identity (C29), in its CA's
+/// certificate, the authorization service's test build (C30a) and the stand-in
+/// for that service (C32). The tests' clients of the authorization service and
+/// the policy decision point's test build are built with the number too.
 const EXAMPLE_NUMBER: [u8; 8] = [0x2b, 0x06, 0x01, 0x04, 0x01, 0x81, 0xfd, 0x59];
 
 /// The keys of `crates/x509`'s tests, private halves included. The nodes of the
