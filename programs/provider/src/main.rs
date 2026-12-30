@@ -20,9 +20,11 @@
 //! was written. The log gets fixed words and integers alone, which `cargo xtask
 //! lint` checks. The entry is `never_debug`, so nobody reads its memory.
 //!
-//! **The hash of a passphrase takes 64 MiB,** which the process has only while
-//! it hashes ([`aspis_rt::heap::large`]). The entry's reservation has room for
-//! them, so that they are there for whoever comes to log in.
+//! **The hash of a passphrase takes 64 MiB,** in a memory object of its own
+//! ([`aspis_rt::heap::large`]). After the start the thread takes its pages a few
+//! at a time between two calls, and keeps them. The entry's reservation has
+//! room for them, so that they are there for whoever comes to log in. What a
+//! hash leaves in them is cleared when it ends.
 //!
 //! **When it can't go on,** the process ends and starts again. A wrong try is
 //! stored before it is checked, so no restart gives one back. The logins that
