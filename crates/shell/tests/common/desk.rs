@@ -718,7 +718,7 @@ impl Desk {
                             other => panic!("{other:?}"),
                         }
                         p.after(runtime.split().0);
-                        if p.takes_log_out() {
+                        if p.takes_log_out().is_some() {
                             p.log_out();
                         }
                     }

@@ -215,7 +215,7 @@ impl<'s> Desk<'s> {
             Turn::Stop(why) => panic!("the server stopped: {why:?}"),
         }
         self.pads.after(self.server.split().0);
-        if self.pads.takes_log_out() {
+        if self.pads.takes_log_out().is_some() {
             self.pads.log_out();
         }
         self.follows();

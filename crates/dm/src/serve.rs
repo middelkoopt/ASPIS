@@ -159,8 +159,8 @@ pub struct PadServer<'d, C, Q, A> {
     around: A,
     /// The accounts of the programs, by place.
     payers: [Option<Payer>; PROGRAMS],
-    /// A shell has ended the login.
-    log_out: bool,
+    /// A shell has ended the login, in this pad.
+    log_out: Option<u32>,
 }
 
 impl<'d, C: Clone + PartialEq + 'static, Q, A: Around<C>> PadServer<'d, C, Q, A> {
@@ -170,7 +170,7 @@ impl<'d, C: Clone + PartialEq + 'static, Q, A: Around<C>> PadServer<'d, C, Q, A>
             errands,
             around,
             payers: [None; PROGRAMS],
-            log_out: false,
+            log_out: None,
         }
     }
 
@@ -178,15 +178,15 @@ impl<'d, C: Clone + PartialEq + 'static, Q, A: Around<C>> PadServer<'d, C, Q, A>
         &self.around
     }
 
-    /// Whether a shell asked for the end of the login since this was asked last.
-    /// dm ends it now, since the shell has its answer.
-    pub fn takes_log_out(&mut self) -> bool {
-        core::mem::take(&mut self.log_out)
+    /// The pad whose shell asked for the end of the login since this was asked
+    /// last. dm ends it now, since the shell has its answer.
+    pub fn takes_log_out(&mut self) -> Option<u32> {
+        self.log_out.take()
     }
 
     /// Ends the login: its questions, its sessions and all pads.
     pub fn log_out(&mut self) {
-        self.log_out = false;
+        self.log_out = None;
         self.errands.log_out();
         self.pads.close_all();
         self.ring();
@@ -760,7 +760,8 @@ impl<C: Clone + PartialEq + 'static, Q, A: Around<C>> pad::Server for On<'_, '_,
         if !self.server.errands.is_logged_in() {
             return Err(not_yet(NotYet::NobodyIsLoggedIn));
         }
-        self.server.log_out = true;
+        let state = self.server.pads.state(self.by()).map_err(refused)?;
+        self.server.log_out = state.map(|state| state.number);
         Ok(methods::log_out::Reply { unknown_: u() })
     }
 }

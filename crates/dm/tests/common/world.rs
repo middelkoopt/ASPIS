@@ -57,11 +57,16 @@ pub struct World {
 
 impl World {
     pub fn new(stage: Stage) -> Self {
+        Self::of(stage, Dm::new)
+    }
+
+    /// The same with a dm that is made in this way.
+    pub fn of(stage: Stage, make: fn(&mut Stage, (i32, i32), Option<u64>) -> Dm) -> Self {
         let mut stage = stage;
         let screen = stage.desk.screen();
         let screen = (screen.width as i32, screen.height as i32);
         let console = stage.desk.console();
-        let mut dm = Dm::new(&mut stage, screen, console);
+        let mut dm = make(&mut stage, screen, console);
         dm.set_place("realm lab.example   node first");
         let mut world = Self {
             stage,

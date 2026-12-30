@@ -9,6 +9,8 @@
 //! | [`Up::Windows`] | A login, or an entry that opened the screen | [`Up::Choices`] |
 //! | [`Up::Choices`] | F12 in a login | It begins again |
 //! | [`Up::Locked`] | The second choice, or `lock` | The pad takes the passphrase |
+//! | [`Up::Trial`] | At the start of a test image ([`Person::trial`]) | Enter opens the windows |
+//! | [`Up::Closed`] | For good, in a build that has no login ([`Person::closed`]) | Nothing |
 //!
 //! **No pad takes a letter before F12 was pressed,** and one press is good for
 //! one passphrase. F12 while one is typed clears it, and the pad begins again.
@@ -20,6 +22,11 @@
 //! **Everything that is marked `L9` here is a stand-in,** small enough to try
 //! the attention key with. L9 puts the real login and lock pads in its place:
 //! what they show, what they ask, and of whom.
+//!
+//! **A trial is no login, and says so.** A test image has a realm whose keys
+//! everybody knows, so there is nothing that a passphrase could guard. Its pad
+//! takes none, and shows no letter. Nothing leads from a login to a trial or back:
+//! which one it is, dm was made with.
 
 use alloc::{format, string::String};
 
@@ -57,6 +64,10 @@ const DOWN: u32 = number(usages::DOWN);
 /// What has the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Up {
+    /// The pad of a test image, on which nobody logs in.
+    Trial,
+    /// Nobody can log in.
+    Closed,
     LogIn,
     Locked,
     Choices,
@@ -66,6 +77,8 @@ pub enum Up {
 /// What a person chooses after F12 in a login.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
+    /// Opens the windows of a trial.
+    Begin,
     Back,
     Lock,
     LogOut,
@@ -77,6 +90,28 @@ const CHOICES: [(Choice, &str); 3] = [
     (Choice::Lock, "Lock the screen"),
     (Choice::LogOut, "Log out"),
 ];
+
+/// Those of a trial, which has nothing to lock and nobody to log out.
+const OF_TRIAL: [(Choice, &str); 1] = [(Choice::Back, "Back to the windows")];
+
+/// What dm was made for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    LogIn,
+    Trial,
+    Closed,
+}
+
+impl Way {
+    /// What is up before anybody is there.
+    const fn first(self) -> Up {
+        match self {
+            Way::LogIn => Up::LogIn,
+            Way::Trial => Up::Trial,
+            Way::Closed => Up::Closed,
+        }
+    }
+}
 
 /// L9: a passphrase to be looked at by whoever knows it. It is wiped when it is
 /// dropped.
@@ -119,6 +154,7 @@ impl Form {
 
 /// See the [module](self).
 pub struct Person {
+    way: Way,
     up: Up,
     form: Form,
     chosen: usize,
@@ -131,6 +167,10 @@ pub struct Person {
 const NOT_SO: &str = "That isn't right. Press F12 and try again.";
 const NOT_TYPED: &str = "A passphrase has no such character.";
 const LOOKING: &str = "One moment.";
+/// Instead of a name, in the bar.
+const NOBODY: &str = "Nobody is logged in";
+/// In a trial, whoever asks for one of the two.
+pub const NO_LOCK: &str = "This is a test image: there is no lock and no logout here.";
 
 impl Default for Person {
     fn default() -> Self {
@@ -139,9 +179,26 @@ impl Default for Person {
 }
 
 impl Person {
+    /// Somebody has to log in.
     pub fn new() -> Self {
+        Self::of(Way::LogIn)
+    }
+
+    /// Whoever is at the machine may open the windows. For a test image alone,
+    /// whose sessions are those of a realm that everybody has the keys of.
+    pub fn trial() -> Self {
+        Self::of(Way::Trial)
+    }
+
+    /// Nobody can log in, and nothing is opened.
+    pub fn closed() -> Self {
+        Self::of(Way::Closed)
+    }
+
+    fn of(way: Way) -> Self {
         Self {
-            up: Up::LogIn,
+            way,
+            up: way.first(),
             form: Form::new(),
             chosen: 0,
             name: String::new(),
@@ -154,19 +211,33 @@ impl Person {
         self.up
     }
 
-    /// Whether somebody is logged in, also while the screen is locked.
+    /// Whether somebody is logged in, also while the screen is locked. In a
+    /// trial, whether the windows were opened.
     pub fn is_logged_in(&self) -> bool {
-        self.up != Up::LogIn
+        self.up != self.way.first()
+    }
+
+    /// Whether this is a trial, whatever is up.
+    pub fn is_trial(&self) -> bool {
+        self.way == Way::Trial
     }
 
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// What the bar says of who is there. Where nobody can log in, it says that.
+    pub fn who(&self) -> &str {
+        match self.way {
+            Way::LogIn => &self.name,
+            Way::Trial | Way::Closed => NOBODY,
+        }
+    }
+
     /// The attention key was pressed.
     pub fn press(&mut self) {
         self.shut();
-        self.form.is_open = true;
+        self.form.is_open = self.up != Up::Closed;
         self.form.in_name = self.up == Up::LogIn;
     }
 
@@ -183,9 +254,22 @@ impl Person {
         }
     }
 
-    /// The screen is locked, whatever was there. Only in a login.
+    /// The windows of a trial are opened. False if this is none, or they were.
+    pub fn begin(&mut self) -> bool {
+        let begins = self.up == Up::Trial;
+        if begins {
+            self.up = Up::Windows;
+            self.form = Form::new();
+        }
+        begins
+    }
+
+    /// The screen is locked, whatever was there. Only in a login: a trial has no
+    /// passphrase to open it with, so there it is as if F12 were to be pressed.
     pub fn lock(&mut self) {
-        if self.is_logged_in() {
+        if self.is_trial() {
+            self.shut();
+        } else if self.is_logged_in() {
             self.up = Up::Locked;
             self.form = Form::new();
             self.ask = None;
@@ -202,7 +286,7 @@ impl Person {
 
     pub fn log_out(&mut self) {
         let asks = self.asks;
-        *self = Self::new();
+        *self = Self::of(self.way);
         self.asks = asks;
     }
 
@@ -249,21 +333,37 @@ impl Person {
         match self.up {
             Up::Choices => return self.choose(key),
             Up::LogIn | Up::Locked => self.fill(key),
-            Up::Windows => {}
+            // Whatever else is typed there is shown nowhere and goes nowhere.
+            Up::Trial if key.action == Action::Down => {
+                return match key.usage {
+                    ENTER | KEYPAD_ENTER => Some(Choice::Begin),
+                    ESCAPE => Some(Choice::Back),
+                    _ => None,
+                };
+            }
+            Up::Trial | Up::Closed | Up::Windows => {}
         }
         None
     }
 
+    fn choices(&self) -> &'static [(Choice, &'static str)] {
+        match self.is_trial() {
+            true => &OF_TRIAL,
+            false => &CHOICES,
+        }
+    }
+
     fn choose(&mut self, key: &Key) -> Option<Choice> {
+        let choices = self.choices();
         if key.action == Action::Up {
             return None;
         }
         match key.usage {
             UP => self.chosen = self.chosen.saturating_sub(1),
-            DOWN => self.chosen = (self.chosen + 1).min(CHOICES.len() - 1),
+            DOWN => self.chosen = (self.chosen + 1).min(choices.len() - 1),
             // One that is still held is from before.
             ENTER | KEYPAD_ENTER if key.action == Action::Down => {
-                return CHOICES.get(self.chosen).map(|(choice, _)| *choice);
+                return choices.get(self.chosen).map(|(choice, _)| *choice);
             }
             ESCAPE => return Some(Choice::Back),
             _ => {}
@@ -332,11 +432,40 @@ impl Person {
         let mut cursor = None;
         match self.up {
             Up::Windows => {}
+            Up::Trial => {
+                pad.title("A test image");
+                pad.line(
+                    2,
+                    "This is a test image. Nobody is logged in, and nothing here is",
+                );
+                let rest = match self.form.is_open {
+                    true => "checked by a passphrase. Do not type one. Press Enter.",
+                    false => "checked by a passphrase. Do not type one. Press F12.",
+                };
+                pad.line(3, rest);
+            }
+            Up::Closed => {
+                pad.title("Nobody can log in");
+                pad.line(
+                    2,
+                    "This version of ASPIS has no login yet, so nobody can use this",
+                );
+                pad.line(
+                    3,
+                    "screen. The node works without it. Do not type a passphrase.",
+                );
+            }
             Up::Choices => {
-                pad.title("You are logged in");
-                pad.line(2, &format!("{} is logged in.", self.name));
-                pad.line(3, "Nothing here needs a passphrase, and nothing is locked.");
-                for (nth, (_, what)) in CHOICES.iter().enumerate() {
+                if self.is_trial() {
+                    pad.title("A test image");
+                    pad.line(2, "This is a test image, and nobody is logged in.");
+                    pad.line(3, "There is no lock and no logout here.");
+                } else {
+                    pad.title("You are logged in");
+                    pad.line(2, &format!("{} is logged in.", self.name));
+                    pad.line(3, "Nothing here needs a passphrase, and nothing is locked.");
+                }
+                for (nth, (_, what)) in self.choices().iter().enumerate() {
                     let row = 5 + nth as i32;
                     if nth == self.chosen {
                         pad.mark(row);
@@ -348,6 +477,7 @@ impl Person {
                 pad.line(
                     9,
                     match self.form.is_open {
+                        true if self.is_trial() => "Enter or Escape goes back.",
                         true => "The arrows choose, and Enter takes. Escape goes back.",
                         false => "Press F12 to choose.",
                     },

@@ -55,7 +55,7 @@ use crate::{
     look::{LETTERS, columns, lines},
     pads::{For, NotMade, Pads},
     paint,
-    person::{Ask, Choice, Person, Up},
+    person::{Ask, Choice, NO_LOCK, Person, Up},
     root,
     scene::Scene,
     screen::{Canvas, Display, Kind, No},
@@ -216,6 +216,12 @@ pub fn name(pad: u32) -> String {
 
 const CONSOLE: &str = "Console";
 
+/// What the first pad of a trial says.
+const OF_TRIAL: &str =
+    "Test image: nobody is logged in. The shell runs as the test realm's administrator.";
+/// dm's words when a pad has no shell yet. A node has a fixed number of them.
+const NO_SHELL: &str = "The new pad waits for a shell that is free.";
+
 /// The size of the surface of a window that is hidden, or for which there are no
 /// pixels left. A surface has one at least.
 const ASLEEP: (i32, i32) = (1, 1);
@@ -230,12 +236,33 @@ const ESCAPE: u32 = number(usages::ESCAPE);
 impl Dm {
     /// dm has the screen, of this size, with this surface of the console's.
     pub fn new(display: &mut impl Display, screen: (i32, i32), console: Option<u64>) -> Self {
+        Self::of(display, screen, console, Person::new())
+    }
+
+    /// The same on a test image, whose windows anybody may open. **Only a test
+    /// build calls this:** whoever sits there has the sessions of the test realm's
+    /// administrator, and no passphrase is asked.
+    pub fn trial(display: &mut impl Display, screen: (i32, i32), console: Option<u64>) -> Self {
+        Self::of(display, screen, console, Person::trial())
+    }
+
+    /// The same in a build that has no login. It says so, and opens nothing.
+    pub fn closed(display: &mut impl Display, screen: (i32, i32), console: Option<u64>) -> Self {
+        Self::of(display, screen, console, Person::closed())
+    }
+
+    fn of(
+        display: &mut impl Display,
+        screen: (i32, i32),
+        console: Option<u64>,
+        person: Person,
+    ) -> Self {
         display.reserve(&mut chords());
         Self {
             screen,
             console,
             console_size: (0, 0),
-            person: Person::new(),
+            person,
             windows: Windows::new(screen.0, screen.1),
             views: Vec::new(),
             keys: Keys::new(),
@@ -385,13 +412,49 @@ impl Dm {
         }
         self.root.hurry(cx.now);
         if begins {
-            cx.sessions.log_in();
-            self.new_pad(cx);
-            if logs && self.console.is_some() {
-                self.windows.open_behind(Holds::Console);
-            }
+            self.opens(cx, logs, "");
         }
         true
+    }
+
+    /// The first windows of a login or of a trial. dm says this in the pad.
+    fn opens<D: Display, S: Sessions>(&mut self, cx: &mut Cx<'_, D, S>, logs: bool, says: &str) {
+        cx.sessions.log_in();
+        self.make_line();
+        self.new_pad(cx, says);
+        if logs && self.console.is_some() {
+            self.windows.open_behind(Holds::Console);
+        }
+    }
+
+    /// dm's line, once somebody is there to type on it.
+    fn make_line(&mut self) {
+        if self.person.is_logged_in() && self.line.is_none() {
+            // Without memory for it there is none until the next turn.
+            self.line = Line::new(root::bottom_columns(self.screen).0).ok();
+        }
+    }
+
+    /// Enter was pressed on the pad of a trial.
+    fn begin<D: Display, S: Sessions>(&mut self, cx: &mut Cx<'_, D, S>) {
+        if self.person.begin() {
+            self.root.hurry(cx.now);
+            // A test image has nothing in its log that somebody may not see.
+            self.opens(cx, true, OF_TRIAL);
+        }
+    }
+
+    /// The shell in this pad has asked for the end of the login. In a trial
+    /// there is none to end, so the pad is closed, and its shell ends with it.
+    pub fn shell_logs_out<D: Display, S: Sessions>(&mut self, cx: &mut Cx<'_, D, S>, pad: u32) {
+        if !self.person.is_trial() {
+            self.log_out(cx);
+            return;
+        }
+        if let Some(window) = self.windows.of(Holds::Pad(pad)).map(|w| w.number) {
+            self.close(cx, window, false);
+        }
+        self.say_so(NO_LOCK);
     }
 
     /// L9: it wasn't right. The next one needs another press of F12.
@@ -607,6 +670,8 @@ impl Dm {
         if self.entry.is(surface) {
             match self.person.key(key) {
                 None => {}
+                Some(Choice::Begin) => self.begin(cx),
+                Some(Choice::Back) if self.person.up() == Up::Trial => self.lock(cx),
                 Some(Choice::Back) => {
                     self.person.go_back();
                     self.root.hurry(cx.now);
@@ -923,7 +988,7 @@ impl Dm {
         match does {
             Does::Nothing => {}
             Does::ToLine => self.go_to_line(),
-            Does::NewPad => self.new_pad(cx),
+            Does::NewPad => self.new_pad(cx, ""),
             Does::Next { back } => {
                 if self.window().is_some() {
                     self.windows.go_on(back);
@@ -1001,6 +1066,7 @@ impl Dm {
             },
             Does::ShowKey(key) => self.show_key(&key),
             Does::ChangeKey(key, command) => self.change_key(&key, &command),
+            Does::LogOut if self.person.is_trial() => self.say_so(NO_LOCK),
             Does::LogOut => self.log_out(cx),
             Does::Read(title, lines) => self.show_page(cx, &title, &lines),
         }
@@ -1069,8 +1135,18 @@ impl Dm {
 
     // Windows.
 
-    fn new_pad<D, S>(&mut self, cx: &mut Cx<'_, D, S>) {
-        self.open(cx, For::Shell);
+    /// A pad with a shell. dm says there what is in `says`. If no shell waits for
+    /// a pad, dm's output window says so.
+    fn new_pad<D, S>(&mut self, cx: &mut Cx<'_, D, S>, says: &str) {
+        let Some(pad) = self.open(cx, For::Shell) else {
+            return;
+        };
+        if !says.is_empty() {
+            cx.pads.tell(pad, says);
+        }
+        if cx.pads.get(pad).is_some_and(|p| !p.has_program()) {
+            self.say_so(NO_SHELL);
+        }
     }
 
     /// A new pad in a new window.
@@ -1266,10 +1342,7 @@ impl Dm {
     /// Brings Display SVG to what is so now, as far as that can be done at once.
     /// Returns when to call it again, if nothing happens before.
     pub fn turn<D: Display, S>(&mut self, cx: &mut Cx<'_, D, S>) -> Option<u64> {
-        if self.person.is_logged_in() && self.line.is_none() {
-            // Without memory for it there is none until the next turn.
-            self.line = Line::new(root::bottom_columns(self.screen).0).ok();
-        }
+        self.make_line();
         self.search_on(cx);
         self.fit(cx);
         self.look_for_calls(cx);
@@ -1444,7 +1517,7 @@ impl Dm {
     pub fn picture(&self, pads: &Pads) -> (Scene, Option<Area>) {
         let mut scene = Scene::new();
         let is_open = self.is_open();
-        let mut right = String::from(self.person.name());
+        let mut right = String::from(self.person.who());
         if !right.is_empty() {
             right += "   ";
         }

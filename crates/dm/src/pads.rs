@@ -412,6 +412,13 @@ impl Pads {
         Ok(self.number)
     }
 
+    /// dm says something in a pad.
+    pub fn tell(&mut self, number: u32, text: &str) {
+        if let Some(pad) = self.get_mut(number) {
+            pad.dm(text);
+        }
+    }
+
     /// Puts other text into a page of dm's own, and shows its beginning. If
     /// there is no memory, it is as it was.
     pub fn turn_page(

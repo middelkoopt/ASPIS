@@ -13,13 +13,17 @@ mod world;
 
 use aspis_display_svg::Mode;
 use aspis_dm::{
+    dm::Dm,
     look::PAIRS,
     pads::{self, By},
     person::Up,
     windows::Holds,
 };
+use aspis_pad::transcript::Who;
 use stage::Stage;
 use world::{DOWN, ENTER, ESCAPE, NAME, PHRASE, RIGHT, TAB, UP, World, f};
+
+const SHIFT: u8 = 1;
 
 fn new() -> World {
     let mut world = World::new(Stage::real(640, 400));
@@ -463,4 +467,170 @@ fn a_new_pad_needs_another_press() {
     w.f12();
     w.tap(ENTER, 0);
     assert_eq!(up(&w), Up::Windows);
+}
+
+/// The world of a test image.
+fn trial() -> World {
+    let world = World::of(Stage::real(1024, 768), Dm::trial);
+    world.check();
+    world
+}
+
+const NOT_TO_TYPE: &str = "checked by a passphrase. Do not type one.";
+
+#[test]
+fn a_trial_says_what_it_is_and_opens_with_enter() {
+    let mut w = trial();
+    assert_eq!(up(&w), Up::Trial);
+    let before = w.seen();
+    assert!(before.contains("This is a test image. Nobody is logged in, and nothing here is"));
+    assert!(before.contains(&format!("{NOT_TO_TYPE} Press F12.")));
+    // Before F12 neither Enter nor a letter goes anywhere.
+    w.types("x");
+    w.tap(ENTER, 0);
+    assert_eq!((up(&w), w.seen()), (Up::Trial, before));
+    w.f12();
+    let open = w.seen();
+    assert!(open.contains(&format!("{NOT_TO_TYPE} Press Enter.")));
+    // A passphrase from habit is shown nowhere, and nobody is asked for one.
+    w.types(PHRASE);
+    w.tap(TAB, 0);
+    w.tap(f(1), SHIFT);
+    assert_eq!((up(&w), w.seen()), (Up::Trial, open));
+    assert!(w.dm.next_ask().is_none());
+    // Escape is as before F12.
+    w.tap(ESCAPE, 0);
+    assert_eq!(up(&w), Up::Trial);
+    assert!(w.seen().contains("Press F12."));
+    w.f12();
+    w.tap(ENTER, 0);
+    assert_eq!(up(&w), Up::Windows);
+    assert!(w.dm.next_ask().is_none());
+    // One pad, with the console behind it, and its first lines are dm's.
+    let windows: Vec<_> = w.dm.windows().iter().map(|w| w.holds).collect();
+    assert_eq!(windows, [Holds::Console, Holds::Pad(1)]);
+    let said = [
+        aspis_version::NAME,
+        "Test image: nobody is logged in. The shell runs as the test realm's administrator.",
+    ];
+    let text = w.pads.get(1).unwrap().text().transcript();
+    let lines: Vec<_> = (0..text.end()).filter_map(|n| text.line(n)).collect();
+    let lines: Vec<_> = lines.iter().map(|l| (l.who(), l.text())).collect();
+    assert_eq!(lines, said.map(|text| (Who::Dm, text)));
+    assert!(w.seen().contains("Nobody is logged in   no date"));
+    assert_eq!(w.said(), "The new pad waits for a shell that is free.");
+    // The Enter that opened it is nothing's.
+    assert_eq!(w.input(), "");
+    w.shell(1);
+    // A second pad says nothing of the trial again.
+    w.shell(2);
+    w.tap(f(1), SHIFT);
+    let text = w.pads.get(2).unwrap().text().transcript();
+    assert_eq!(text.end(), 1);
+}
+
+#[test]
+fn a_trial_has_no_lock_and_no_logout() {
+    const NONE: &str = "There is no lock and no logout here.";
+    let mut w = trial();
+    w.f12();
+    w.tap(ENTER, 0);
+    let by = w.shell(1);
+    w.f12();
+    assert_eq!(up(&w), Up::Choices);
+    assert!(w.seen().contains(NONE));
+    for word in ["Lock the screen", "Log out"] {
+        assert!(!w.seen().contains(word), "{word}");
+    }
+    // However far down, there is one choice.
+    w.tap(DOWN, 0);
+    w.tap(DOWN, 0);
+    w.tap(ENTER, 0);
+    assert_eq!(up(&w), Up::Windows);
+    // The commands say the same, and nothing is closed.
+    w.command("lo");
+    assert!(w.said().contains("there is no lock and no logout here"));
+    assert_eq!((up(&w), w.dm.windows().iter().len()), (Up::Windows, 2));
+    // Whatever locks the screen, F12 and Escape open it.
+    w.lock();
+    assert_eq!(up(&w), Up::Choices);
+    w.f12();
+    w.tap(ESCAPE, 0);
+    assert_eq!(up(&w), Up::Windows);
+    // A shell that logs out ends with its pad, and a new pad has the next one.
+    w.tap(f(1), SHIFT);
+    w.with(|dm, cx| dm.shell_logs_out(cx, 1));
+    w.rest();
+    assert!(w.pads.state(by).unwrap().unwrap().closed);
+    assert_eq!((up(&w), w.pads.iter().len()), (Up::Windows, 1));
+    assert!(w.said().contains("no logout here"));
+    assert!(w.errands.is_logged_in());
+    w.check();
+    // The program ends all of it, as after an error of its own.
+    w.log_out();
+    assert_eq!(up(&w), Up::Trial);
+    assert_eq!(w.pads.iter().len(), 0);
+}
+
+/// Nothing leads from a login to a trial: not what is typed there, whether it
+/// is right or wrong, and not a logout.
+#[test]
+fn a_login_is_never_a_trial() {
+    let never = |w: &World| {
+        assert!(!w.dm.person().is_trial());
+        assert_ne!(up(w), Up::Trial);
+        assert!(!w.seen().contains("test image"), "{}", w.seen());
+    };
+    let mut w = new();
+    never(&w);
+    w.f12();
+    w.tap(ENTER, 0);
+    w.tap(ENTER, 0);
+    never(&w);
+    assert_eq!(up(&w), Up::LogIn);
+    w.types(NAME);
+    w.tap(ENTER, 0);
+    w.tap(ENTER, 0);
+    never(&w);
+    assert!(w.answer(false));
+    never(&w);
+    assert!(w.errands.sessions() == 0 && !w.errands.is_logged_in());
+    w.log_in();
+    never(&w);
+    w.shell(1);
+    w.f12();
+    never(&w);
+    w.tap(ESCAPE, 0);
+    w.lock();
+    assert_eq!(up(&w), Up::Locked);
+    never(&w);
+    w.f12();
+    w.tap(ENTER, 0);
+    assert_eq!(up(&w), Up::Locked);
+    assert!(w.answer(true));
+    // A shell's logout ends this one.
+    w.with(|dm, cx| dm.shell_logs_out(cx, 1));
+    w.rest();
+    assert_eq!(up(&w), Up::LogIn);
+    never(&w);
+}
+
+/// A build without a login says so, and no key does anything.
+#[test]
+fn a_build_without_a_login_opens_nothing() {
+    let mut w = World::of(Stage::real(1024, 768), Dm::closed);
+    let seen = w.seen();
+    assert!(seen.contains("This version of ASPIS has no login yet, so nobody can use this"));
+    assert!(seen.contains("Nobody is logged in   no date"));
+    for _ in 0..2 {
+        w.f12();
+        w.types(NAME);
+        w.tap(ENTER, 0);
+        w.tap(f(1), SHIFT);
+        w.tap(ESCAPE, 0);
+        assert_eq!((w.dm.person().up(), w.seen()), (Up::Closed, seen.clone()));
+        assert!(w.dm.next_ask().is_none());
+        assert!(!w.errands.is_logged_in());
+        assert_eq!(w.dm.windows().iter().len(), 0);
+    }
 }
