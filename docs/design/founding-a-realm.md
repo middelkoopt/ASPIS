@@ -3,7 +3,7 @@
 
 # Founding a realm
 
-*2026-12-26. For the person who founds a realm: how to do it, what to write down, where to keep it, and what is lost without it. It follows [0094](../decisions/0094-the-realm-ceremony-on-one-node.md), which is proposed.*
+*2026-12-26, updated 2026-12-30. For the person who founds a realm: how to do it, what to write down, where to keep it, and what is lost without it. It follows [0094](../decisions/0094-the-realm-ceremony-on-one-node.md), which is proposed.*
 
 **What you get is a trial realm.** It can never become a real one, because its certificates have a number that is kept for examples. The disk of such a test build isn't well protected against guessing either. Don't keep anything in it that you can't lose. Nobody outside ASPIS has reviewed how its secrets are protected.
 
@@ -32,6 +32,8 @@ In the Mac's Terminal, in the repository's folder:
 cargo xtask found --test-build
 ```
 
+Use a plain Terminal window, not a session of `screen` or `tmux`. Such a session goes on when its window is closed, and can keep what was shown for whoever opens it again. The command first tries out whether the terminal can take back what it showed, and refuses if it can't.
+
 To give the disk another name or place, add `--disk path/to/name.img`. A file that is there already is never touched: the command refuses.
 
 1. **It asks for the names, whether the Mac's clock is right, and the passphrase.** You type the realm's name and the passphrase twice. The passphrase isn't shown.
@@ -40,12 +42,14 @@ To give the disk another name or place, add `--disk path/to/name.img`. A file th
 4. **It shows two secrets, once.** Write both down on the paper:
    - **the recovery key:** 64 digits from 0 to 9 and a to f, in 8 groups;
    - **the first code:** 32 of the same, in 8 groups of 4, with hyphens.
-5. **It asks for the recovery key.** Type it from your paper, not from the window. It isn't shown while you type. Spaces, hyphens and capitals don't matter. After five wrong tries there is no realm.
+5. **It asks for both, one after the other.** Type them from your paper, not from the window. They aren't shown while you type. Spaces, hyphens and capitals don't matter. After five wrong tries for one of them there is no realm. This is the only check of what you wrote: nobody can tell you either of them again.
 6. **It says that the realm exists,** where its files are, and how to start the node.
 
 Close the Terminal window afterwards, because a terminal may keep what it showed.
 
-**You can stop at any time** with Control-C. Then there is no realm, and both files are deleted. If the Mac itself stops in the middle, there is no realm either. Start again. The next founding with the same file name deletes what was left.
+**You can stop at any time before you have typed both secrets back,** with Control-C or by closing the window. Then there is no realm, and both files are deleted. After that the command finishes by itself in a moment, also if the window is closed.
+
+If the Mac itself stops in the middle, there is no realm either, and files that end in `.founding` are left. Start again: the next founding with the same file name deletes them. If the Mac stops at the very last step, the realm is there and only the name of its disk is missing. The command then says so, and how to give it the name.
 
 ## What you have now, and where it belongs
 
@@ -95,5 +99,6 @@ A node has one realm for good. If a node with a realm is asked to found one, it 
 ## If something goes wrong
 
 - **The command says what went wrong,** and that there is no realm. It has then deleted both disks. Nothing has to be cleaned up.
+- **If it says that another founding runs,** wait until that one is over. Only one runs at a time.
 - **The node's own log** of the last founding is `build/found/founding.log`. Neither secret is in it, and neither is the passphrase. It has the realm's fingerprint, with which a second node will one day check that it joins the right realm.
 - **If it says that a realm is there already,** there is a file with the name that you chose, or with that name and `-root-key` behind it. The command never writes over one. **Don't delete the second one lightly:** it may be the only copy of the root key of a realm whose disk is elsewhere. Move it, or choose another name.

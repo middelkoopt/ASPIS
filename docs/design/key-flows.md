@@ -252,7 +252,7 @@ sequenceDiagram
     C->>D: certificates, CRL<br/>and requests
     F->>D: reads what was<br/>handed over
     F-->>P: recovery key and<br/>first code, once
-    P->>F: recovery key,<br/>typed back
+    P->>F: both,<br/>typed back
     F->>D: erases what was<br/>handed over
     Note over KS,CA: Planned: once the founding node's PDP runs,<br/>and before any other node enrolls
     NI->>CA: renew: initial certificate,<br/>new operational key

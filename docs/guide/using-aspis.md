@@ -74,7 +74,7 @@ cargo xtask found --test-build
 3. It shows two secrets in the Mac's terminal, once:
    - **the recovery key,** a long random key that belongs to the root key's file;
    - **a one-time code,** with which the first administrator logs in the first time.
-4. It asks you to type the recovery key back. If you don't, no realm is kept.
+4. It asks you to type both back, from your paper. If you can't, no realm is kept.
 5. It says how to start the node.
 
 You get two files. One is the node's disk. The other has the **root key's file**. Keep that one and the recovery key in two different places, neither of them the Mac. Whoever has both has the realm's most important key. Your terminal may keep what it showed, so close it afterwards.

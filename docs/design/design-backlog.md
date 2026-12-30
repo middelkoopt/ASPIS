@@ -3,7 +3,7 @@
 
 # Design backlog
 
-*2026-11-24, updated 2026-12-26. Every open design decision, in the order the build needs them. The companion to the [build plan](build-plan.md).*
+*2026-11-24, updated 2026-12-30. Every open design decision, in the order the build needs them. The companion to the [build plan](build-plan.md).*
 
 This note lists the design decisions that ASPIS still has to make. Each sits under the milestone it must be settled before, and the entries are numbered D01, D02, … in that order. An entry keeps its number when its milestone's place changes, or when the entry moves to another milestone. The milestones are in the order in which they are done: M1 to M4, M6, M7, M5, M8, M9. Within a milestone they follow the order in which the build reaches them. The [build plan](build-plan.md) splits the build into chunks (C01, C02, …) and milestones, and says which chunk each decision unblocks. A chunk that is split has letters there, and the plan says what an older name without a letter means.
 
@@ -943,7 +943,7 @@ D167 was added on 2026-12-19 and is numbered out of order.
   - **The root key goes to no other disk than the one that the questions showed.** The run looks before each write of it, and stops if the disk holds anything else. So another realm's root key isn't lost when somebody changes the disk.
   - **A later session** opens the saved root key and makes a new CRL. Its number is above the last one and above the epoch, and is at least the minutes since 1970, so that it also rises where the newest numbers were lost with a disk.
   - **The online keys** are in the key service. There is no federation key (D58).
-  - **The recovery key and the first code** go to the person encrypted, to a key that `cargo xtask found` makes for that one founding. They are shown once, and the recovery key is typed back.
+  - **The recovery key and the first code** go to the person encrypted, to a key that `cargo xtask found` makes for that one founding. They are shown once, and both are typed back.
   - **Still open:**
     - how the recovery key gets back to a node, to renew the revocation list within 12 months (D80);
     - how a person is shown the old tree after a restore, before a new tree key is made, and how the realm's keys are unlocked. Until then a copy of a founded node's disk is no backup;

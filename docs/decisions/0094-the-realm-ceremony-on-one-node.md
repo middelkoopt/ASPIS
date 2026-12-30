@@ -4,7 +4,7 @@
 # 0094. The realm ceremony on one node
 
 - **Status:** Proposed
-- **Date:** 2026-12-26
+- **Date:** 2026-12-26, updated 2026-12-30
 
 ## Context
 
@@ -101,10 +101,12 @@ The choices, for the defaults that shape the others:
 7. **A second founding is refused.** A node with a realm says which one it is, that nothing of it was changed, and asks what is to be done. The answer "found" isn't taken there. The person's file and the hand-over on a disk stay as they are.
 
 8. **`cargo xtask found` is the person's side.**
-   - It founds a realm in a test build, on a new disk for QEMU. It takes no realm's name or secret from the command line, and it refuses to start where there is no terminal, or one that can't hide what was shown.
+   - It founds a realm in a test build, on a new disk for QEMU. It takes no realm's name or secret from the command line, and it refuses to start where there is no terminal, or one that can't hide what was shown. It tries that out: it goes to the terminal's second screen and back, and asks where the cursor is. GNU screen fails that unless `altscreen on` is set, and the secrets would stay above the prompt there.
    - It asks for the realm's name, the first administrator's, whether the Mac's clock is right, and a passphrase for the node's disk ([0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md)). It starts when the word `found` is typed. It then boots the node once and answers its questions.
-   - **It shows the recovery key and the first code once,** on the terminal's second screen, which goes away again. The recovery key is 64 hexadecimal digits in 8 groups. The person types it back, without seeing it, in at most five tries. What a terminal program keeps by itself can't be cleared from there, and the command says so.
-   - **The names of the two files come last.** Until then they end in `.founding`. Once the key was typed back, the hand-over is overwritten with zeros, the image gets the system without the ceremony, and both files get their names. Whatever fails before that, and a person who stops, leaves no file and so no realm.
+   - **It shows the recovery key and the first code once,** on the terminal's second screen, which goes away again. The recovery key is 64 hexadecimal digits in 8 groups, and the code 32. The person types both back, without seeing what they type, in at most five tries for each. The node keeps the code's hash alone, so a digit that was copied wrong would otherwise be a realm that nobody can ever log in to. What a terminal program keeps by itself can't be cleared from there, and the command says so.
+   - **The names of the two files come last.** Until then they end in `.founding`. Once both secrets were typed back, the hand-over is overwritten with zeros, the image gets the system without the ceremony, and both files get their names, the node's disk last. Whatever fails before that leaves no file and so no realm, and so does a person who stops, with Control-C or by closing the window. Nobody has to be there for these last steps: a window that is closed then changes nothing.
+   - If the Mac itself stops, or somebody kills the program, files that end in `.founding` are left. They are no realm, and the next founding with that name deletes them. **There is one exception:** if the root key's disk has its name already, only the node's disk lacks its own. That realm is whole. The next `found` says so, changes nothing, and gives the command that names the disk.
+   - One founding runs at a time in a copy of the repository. It has its own copies of both images from its start on, so that no other command changes what goes onto the disk at the end.
    - It makes real keys, never the committed test keys, whose private halves everybody has.
    - It never touches a file that is there already under one of the two names.
 
