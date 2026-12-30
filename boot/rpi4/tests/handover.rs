@@ -6,7 +6,7 @@
 
 use aspis_rpi4::{
     DISK_KEY_AT, FIRMWARE, HEAP_AT, HEAP_LEN, INFO_AT, INFO_LEN, IO_AT, IO_END, KERNEL_AT,
-    LOADER_AT, ROOT_AT, ROOT_MAX, SLOT_KEY_AT, TREE_AT, TREE_LEN, initrd,
+    LOADER_AT, PANIC_AT, PANIC_LEN, ROOT_AT, ROOT_MAX, SLOT_KEY_AT, TREE_AT, TREE_LEN, initrd,
     mailbox::{self, Message},
     memmap::{self, Error},
     paging::Tables,
@@ -37,7 +37,7 @@ const IMAGE: (u64, u64) = (0x800_0000, 0x46f_c000);
 /// The loader's code, data and stack, in whole pages.
 const LOADER_LEN: u64 = 0x1f_4000;
 /// With a key for the storage server, and none for a key service.
-const PLACED: [(u64, u64, MemoryType); 9] = [
+const PLACED: [(u64, u64, MemoryType); 10] = [
     (LOADER_AT, LOADER_LEN, MemoryType::Usable),
     (KERNEL_AT, KERNEL_LEN, MemoryType::KernelImage),
     (INFO_AT, INFO_LEN, MemoryType::BootInformation),
@@ -47,6 +47,7 @@ const PLACED: [(u64, u64, MemoryType); 9] = [
     (ROOT_AT, ROOT_LEN, MemoryType::RootServerImage),
     (IMAGE.0, IMAGE.1, MemoryType::InitialImage),
     (HEAP_AT, HEAP_LEN, MemoryType::Usable),
+    (PANIC_AT, PANIC_LEN, MemoryType::PanicRegion),
 ];
 const NONE: MemoryRange = MemoryRange {
     base: 0,
@@ -85,7 +86,9 @@ fn map_of_a_raspberry_pi_400() {
             (ROOT_AT, ROOT_AT + ROOT_LEN, RootServerImage),
             (ROOT_AT + ROOT_LEN, IMAGE.0, Usable),
             (IMAGE.0, IMAGE.0 + IMAGE.1, InitialImage),
-            (IMAGE.0 + IMAGE.1, 0x3b30_0000, Usable),
+            (IMAGE.0 + IMAGE.1, PANIC_AT, Usable),
+            (PANIC_AT, PANIC_AT + PANIC_LEN, MemoryType::PanicRegion),
+            (PANIC_AT + PANIC_LEN, 0x3b30_0000, Usable),
             (0x3b30_0000, 0x4000_0000, FirmwareReserved),
             (0x4000_0000, IO_AT, Usable),
         ]
@@ -109,6 +112,7 @@ fn the_kernel_gives_no_reserved_memory_away() {
                 MemoryType::InitialImage => RegionKind::InitialImage,
                 MemoryType::RootServerImage => RegionKind::RootServerImage,
                 MemoryType::BootKeys => RegionKind::BootKeys,
+                MemoryType::PanicRegion => RegionKind::PanicRegion,
                 _ => RegionKind::Excluded,
             },
         })
@@ -128,6 +132,9 @@ fn the_kernel_gives_no_reserved_memory_away() {
     assert!(!c.usable.overlaps(DISK_KEY_AT, SLOT_KEY_AT));
     assert!(!c.kept.overlaps(DISK_KEY_AT, SLOT_KEY_AT));
     assert!(c.usable.contains(HEAP_AT, HEAP_AT + HEAP_LEN));
+    // Nothing clears the panic region.
+    let panic = (PANIC_AT, PANIC_AT + PANIC_LEN);
+    assert!(c.panic_region.contains(panic.0, panic.1) && !c.usable.overlaps(panic.0, panic.1));
     assert!(!c.device.overlaps(0, IO_AT));
     assert!(!c.device.contains(0xfe20_1000, 0xfe20_2000));
     assert!(c.device.contains(0xfe20_0000, 0xfe20_1000));
@@ -329,7 +336,7 @@ fn the_kernels_devices() {
     });
 }
 
-/// The device manager finds the random number generator, and the SD card and the USB-C port if the loader
+/// The device manager finds the watchdog and the random number generator, and the SD card and the USB-C port if the loader
 /// did. Each driver gets its registers, which the kernel gives to user space, and the last two their
 /// interrupts.
 #[test]
@@ -357,11 +364,11 @@ fn the_device_managers_devices() {
                 )
             })
             .collect();
-        let mut all = vec![(
-            aspis_devices::entries::RNG200,
-            vec![(0xfe10_4000, 12)],
-            vec![],
-        )];
+        let page = |entry, at| (entry, vec![(at, 12)], vec![]);
+        let mut all = vec![
+            page(aspis_devices::entries::WATCHDOG, 0xfe10_0000),
+            page(aspis_devices::entries::RNG200, 0xfe10_4000),
+        ];
         if card {
             all.push((
                 aspis_devices::entries::EMMC2,

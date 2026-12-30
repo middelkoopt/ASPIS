@@ -37,6 +37,15 @@ pub const ROOT_MAX: u64 = 16 << 20;
 /// gets it as free RAM.
 pub const HEAP_AT: u64 = 0x1000_0000;
 pub const HEAP_LEN: u64 = 288 << 20;
+/// The panic region (ADR 0082, rule 8), which keeps what the last boot wrote there. **Nothing of the loader's
+/// may write to it.** It isn't where the UEFI stub has it, 128 MiB above the start of RAM: the firmware puts
+/// the initial image there. This place kept all it had over a reset and another load by USB, as tried on a
+/// Raspberry Pi 400 on 2026-12-29, like all RAM from 480 MiB to 2 GiB. The firmware's own work there would
+/// show as a record that isn't whole, which counts as none.
+pub const PANIC_AT: u64 = 0x3000_0000;
+/// The records' pages, and the 8 MiB behind them that a test build's kernel wants too. The loader is one
+/// build for both.
+pub const PANIC_LEN: u64 = 0x4000 + (8 << 20);
 /// Trusted Firmware-A's memory: where it runs, for as long as the machine does.
 pub const FIRMWARE: (u64, u64) = (0, LOADER_AT);
 /// The start of the BCM2711's device registers, which reach to 4 GiB.

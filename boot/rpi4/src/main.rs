@@ -33,8 +33,8 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use aspis_sdcard::Host;
 
 use aspis_rpi4::{
-    FIRMWARE, HEAP_AT, HEAP_LEN, INFO_AT, INFO_LEN, KERNEL_AT, LOADER_AT, ROOT_AT, ROOT_MAX,
-    TREE_AT, TREE_LEN,
+    FIRMWARE, HEAP_AT, HEAP_LEN, INFO_AT, INFO_LEN, KERNEL_AT, LOADER_AT, PANIC_AT, PANIC_LEN,
+    ROOT_AT, ROOT_MAX, TREE_AT, TREE_LEN,
     mailbox::{self, Message},
     memmap::{self, MAX_RANGES},
     paging::{self, Tables},
@@ -42,7 +42,7 @@ use aspis_rpi4::{
 };
 use bootinfo::{
     BootInfo, BootKeys, InitialImage, KernelPlacement, MemoryRange, MemoryType, PAGE_SIZE,
-    RootServerImage, Stub, Writer, initfs_check, kind, start,
+    PanicRegion, RootServerImage, Stub, Writer, initfs_check, kind, start,
 };
 use fdt::Fdt;
 use sha2::{Digest, Sha512};
@@ -591,6 +591,7 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
             (ROOT_AT, root_len, MemoryType::RootServerImage),
             (image_at, image_span, MemoryType::InitialImage),
             (HEAP_AT, HEAP_LEN, MemoryType::Usable),
+            (PANIC_AT, PANIC_LEN, MemoryType::PanicRegion),
         ]
     };
     let mut map = [MemoryRange {
@@ -711,6 +712,7 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
         || info.initial_image() != Some(image)
         || info.root_server_image() != Some(Ok(root.record))
         || info.boot_keys() != keys
+        || info.panic_region() != Some(PANIC)
         || Fdt::new(&tree_mem[..tree_len]).is_err()
     {
         return Err("the boot information doesn't read back as written");
@@ -728,18 +730,24 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
         kernel.span >> 10
     );
 
-    // The heap was written out right after the prompt.
+    // The heap was written out right after the prompt, and nothing here touches the panic region.
     for (at, len, _) in placed(root.span.len() as u64, &keys)
         .iter()
-        .filter(|p| p.0 != HEAP_AT)
+        .filter(|p| p.0 != HEAP_AT && p.0 != PANIC_AT)
     {
         handoff::clean_invalidate(*at as usize, *len as usize);
     }
     Uart::wait(Uart::BUSY);
+    disk::watch();
     // SAFETY: the kernel is loaded and relocated, and the boot information complete; they, the root
     // server, the initial image and the pages with keys are in memory and not in a cache.
     unsafe { handoff::enter_kernel(entry, INFO_AT) }
 }
+
+const PANIC: PanicRegion = PanicRegion {
+    address: PANIC_AT,
+    size: PANIC_LEN,
+};
 
 fn write_info(
     mem: &mut [u8],
@@ -761,6 +769,7 @@ fn write_info(
     let mut payload = [0; RootServerImage::MAX_LEN];
     let n = root.write(&mut payload);
     w.record(kind::ROOT_SERVER_IMAGE, &[&payload[..n]])?;
+    w.record(kind::PANIC_REGION, &[&PANIC.to_bytes()])?;
     if *keys != BootKeys::default() {
         w.record(kind::BOOT_KEYS, &[&keys.to_bytes()])?;
     }

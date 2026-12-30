@@ -14,6 +14,7 @@
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use aspis_crypto::stack::wiped;
+use aspis_driver::pm_wdt::PmWdt;
 use aspis_driver::{Registers, rng200};
 use aspis_gpt::ReadError;
 use aspis_rpi4::{DISK_KEY_AT, HEAP_AT, HEAP_LEN, SLOT_KEY_AT};
@@ -25,7 +26,7 @@ use core::fmt::Write as _;
 use sha2::{Digest, Sha512};
 use zeroize::Zeroize;
 
-use crate::{Slot, Uart, handoff, heap, pause_ms, take};
+use crate::{Slot, Uart, counter, handoff, heap, pause_ms, take};
 
 /// How much of the stack is overwritten after the prompt, and after a crash. A new passphrase took 32,976 octets on a
 /// Raspberry Pi 400 (2026-12-28), of the 256 KiB that `link.ld` gives.
@@ -116,9 +117,10 @@ impl aspis_unlock::Console for Console {
         true
     }
 
-    /// The prompt begins with this, so it is where the watchdog is turned off, for good (ADR 0097, rule 1).
+    /// The prompt begins with this, so it is where the watchdog is turned off, until the kernel runs (ADR
+    /// 0097, rule 1).
     fn drop_keys(&mut self) -> Result<(), ConsoleError> {
-        Power::watchdog_off();
+        Power::watchdog().disarm();
         for _ in 0..MOST_DROPPED {
             if Uart::typed().is_none() {
                 break;
@@ -145,24 +147,35 @@ impl aspis_unlock::Console for Console {
     }
 }
 
-/// The BCM2711's part for resets and the watchdog.
+/// The watchdog, whose other registers nothing here touches.
 struct Power;
 
 impl Power {
-    /// Its register RSTC, as Trusted Firmware-A has it (`plat/rpi/common/rpi3_pm.c`): what a run-out
-    /// watchdog does is in bits 4 and 5, and a write needs a password.
-    const RSTC: *mut u32 = 0xfe10_001c as *mut u32;
-    const RESETS: u32 = 3 << 4;
-    const PASSWORD: u32 = 0x5a << 24;
+    const AT: u64 = 0xfe10_0000;
 
-    fn watchdog_off() {
+    fn watchdog() -> PmWdt<Self> {
+        PmWdt::adopt(Power, counter().1)
+    }
+}
+
+impl Registers for Power {
+    fn read(&self, at: u64) -> u32 {
         // SAFETY: a register of the board's, which nothing else uses before the kernel runs; the tables
         // map its block.
-        unsafe {
-            let now = Self::RSTC.read_volatile() & 0xff_ffff & !Self::RESETS;
-            Self::RSTC.write_volatile(Self::PASSWORD | now);
-        }
+        unsafe { ((Self::AT + at) as *const u32).read_volatile() }
     }
+
+    fn write(&self, at: u64, value: u32) {
+        // SAFETY: as above.
+        unsafe { ((Self::AT + at) as *mut u32).write_volatile(value) };
+    }
+}
+
+/// Has the board reset if ASPIS doesn't get as far as its watchdog's driver within 15 s (`HARDWARE_S`).
+/// That takes it 4 s, and the root server then has the driver go on, or turn it off (ADR 0082, rules 7 and 8).
+pub fn watch() {
+    // It counts no longer than that, whatever is asked for.
+    let _ = Power::watchdog().arm(u32::MAX, 0);
 }
 
 /// The random number generator, which ASPIS's driver starts anew.

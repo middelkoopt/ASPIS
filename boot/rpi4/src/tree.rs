@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The device tree the loader gives the kernel: the cores, PSCI, the timer, the interrupt controller,
-//! the serial port, the random number generator, the SD card and the USB-C port, and nothing else.
+//! the serial port, the watchdog, the random number generator, the SD card and the USB-C port, and nothing
+//! else.
 //!
 //! The firmware's own tree won't do yet. It has the devices under `/soc`, whose addresses a kernel must
 //! translate through `ranges`, and ASPIS's stops the boot instead (`kernel/src/mm/devices.rs`). Its
@@ -98,6 +99,13 @@ pub fn write(buf: &mut [u8], found: Found) -> Result<usize, Full> {
     t.strings("compatible", &["arm,pl011", "arm,primecell"]);
     t.cells("reg", &[0, 0xfe20_1000, 0, 0x200]);
     t.cells("interrupts", &[SPI, 121, LEVEL_HIGH]);
+    t.strings("status", &["okay"]);
+    t.end();
+
+    // The power management, whose other two blocks nothing here uses.
+    t.begin("watchdog@fe100000");
+    t.strings("compatible", &["brcm,bcm2711-pm", "brcm,bcm2835-pm-wdt"]);
+    t.cells("reg", &[0, 0xfe10_0000, 0, 0x114]);
     t.strings("status", &["okay"]);
     t.end();
 
