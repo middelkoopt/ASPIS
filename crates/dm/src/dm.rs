@@ -17,9 +17,11 @@
 //! puts both into the order in which they were typed. **What is typed right
 //! behind one of dm's keys goes to where that key leads,** such as to dm's line
 //! behind F1, though it still comes from the pad's surface: dm gives the focus
-//! only after it has seen the key. So it is behind Enter on dm's line. If one of
-//! dm's keys leads to a question, it is dropped,
-//! since nobody has read the question yet.
+//! only after it has seen the key. So it is behind Enter on dm's line.
+//!
+//! **A question of dm's takes no key before Display SVG has its words,** wherever
+//! the key was typed, dm's line too. Nobody has read the question by then, so
+//! such a key is dropped.
 //!
 //! **After F12, and while the screen is locked, the root document has the bar
 //! and dm's own pad, and nothing else.** The attention key works at Display SVG
@@ -124,6 +126,10 @@ struct Question {
     /// Its words. They are on the screen for as long as it stands, whatever
     /// else dm has to say meanwhile.
     says: String,
+    /// They are in what the root document was last asked to show.
+    is_drawn: bool,
+    /// Display SVG has them. Until then every key was typed ahead of them.
+    is_shown: bool,
 }
 
 /// A button is held in a pad.
@@ -643,8 +649,11 @@ impl Dm {
 
     fn root_key<D: Display, S: Sessions>(&mut self, cx: &mut Cx<'_, D, S>, key: &Key) {
         let is_enter = [ENTER, KEYPAD_ENTER].contains(&key.usage);
-        if let Some(Question { window, stops, .. }) = self.question {
+        if let Some(question) = &self.question {
+            let (window, stops) = (question.window, question.stops);
             match (key.action, key.usage) {
+                // Nobody has read it yet, wherever this was typed.
+                _ if !question.is_shown => {}
                 (typed::Action::Down, _) if is_enter => {
                     self.question = None;
                     self.close(cx, window, stops);
@@ -1197,6 +1206,8 @@ impl Dm {
             window,
             stops,
             says,
+            is_drawn: false,
+            is_shown: false,
         });
     }
 
@@ -1254,7 +1265,10 @@ impl Dm {
         self.place(cx);
         self.draw_pads(cx);
         self.draw_entry(cx);
+        // What was under way is done, or what was drawn just now.
+        self.look_for_question();
         self.draw_root(cx);
+        self.look_for_question();
         let up = self.person.up();
         self.sync_focus(cx);
         if up != self.person.up() {
@@ -1481,8 +1495,19 @@ impl Dm {
         }
         let (scene, cursor) = self.picture(cx.pads);
         self.root.draw(cx.now, cx.display, &scene);
+        if let Some(question) = &mut self.question {
+            question.is_drawn = true;
+        }
         self.root_cursor = cursor;
         self.root.point(cx.now, cx.display, cursor);
+    }
+
+    /// Whether Display SVG has the question by now, in all of the root document.
+    fn look_for_question(&mut self) {
+        let is_settled = self.root.is_settled();
+        if let Some(question) = &mut self.question {
+            question.is_shown |= question.is_drawn && is_settled;
+        }
     }
 
     /// The surface that is to have the keys.

@@ -292,6 +292,51 @@ fn closing_asks_if_a_program_runs() {
     assert!(w.said().contains("may or may not have happened"));
 }
 
+/// Who types on dm's line already has the same surface before and after the
+/// question. An Enter too many isn't the answer all the same.
+#[test]
+fn a_question_takes_no_key_before_it_is_on_the_screen() {
+    type Asks = fn(&mut World);
+    let ways: [(&str, Asks); 4] = [
+        ("wc and Enter", |w| {
+            for letter in ["w", "c"] {
+                w.down(A, 0, letter);
+                w.up(A);
+            }
+            w.down(ENTER, 0, "");
+            w.up(ENTER);
+        }),
+        ("F10", |w| w.down(f(10), 0, "")),
+        ("Shift and F10", |w| w.down(f(10), SHIFT, "")),
+        // dm has asked, and Display SVG hasn't got the words yet.
+        ("F10 and a turn", |w| {
+            w.down(f(10), 0, "");
+            w.turn();
+            assert!(w.dm.asks());
+        }),
+    ];
+    for (what, asks) in ways {
+        let mut w = new();
+        let by = w.shell(1);
+        w.tap(f(1), 0);
+        assert!(w.dm.is_in_line());
+        asks(&mut w);
+        for key in [ENTER, ESCAPE, ENTER] {
+            w.down(key, 0, "");
+            w.up(key);
+        }
+        w.rest();
+        w.check();
+        assert!(w.dm.asks(), "{what}");
+        assert_eq!(w.dm.windows().iter().len(), 1, "{what}");
+        let state = w.pads.state(by).unwrap().unwrap();
+        assert!(!state.closed && state.stops == 0, "{what}");
+        // Now it can be read.
+        w.tap(ENTER, 0);
+        assert_eq!(w.dm.windows().iter().len(), 0, "{what}");
+    }
+}
+
 /// Whatever is held beside them.
 #[test]
 fn no_program_ever_gets_f12_or_a_function_key() {

@@ -4,7 +4,7 @@
 # 0106. dm's windows, keys, commands and pads
 
 - **Status:** Proposed
-- **Date:** 2026-12-26
+- **Date:** 2026-12-26, updated 2026-12-30
 
 ## Context
 
@@ -62,7 +62,7 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 4. **dm places new windows,** in a large place at the left and a small one at the right, and further ones lower down, each with its title in sight. A person moves (`wme`) and sizes (`wge`) a window with the arrows, and a hollow frame shows where it goes. Enter keeps it and Escape doesn't.
    - The smallest window is 200 by 119 pixels, and the largest 2560 by 1440. There are at most 16.
    - A hidden window (`wi`) stands in the bar with its name or number, and its program runs on.
-5. **dm asks before it closes a window whose program runs,** and while dm asks or a window moves, the root document has the focus. So nothing that was typed earlier answers the question. Enter is yes. Escape, a click anywhere, F12 and any of dm's keys are no. Letters do nothing. The question's words stay on the screen until then.
+5. **dm asks before it closes a window whose program runs,** and while dm asks or a window moves, the root document has the focus. **No key answers a question before Display SVG has all of its words,** wherever it was typed, dm's own line too. So nothing that was typed earlier does, such as a second Enter behind `wc`. Enter is yes. Escape, a click anywhere, F12 and any of dm's keys are no. Letters do nothing. The question's words stay on the screen until then.
    - If the program had begun a change and not said how it ended, dm says that nobody knows. dm's own words come first, and the program's words behind them are cut to one row, since that place is dm's.
 6. **The alarm lights** when a program writes into a window that is hidden or partly covered. `aa` accepts it, and `ap` shows the window too. **Each window calls by itself:** one that writes on and on doesn't hide another. The one that has waited longest is accepted first, and the alarm is lit until none is left. There is no sound.
 
@@ -86,7 +86,7 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 
    - F13 to F24 are free. Only Shift is looked at, and a key that is held acts once.
    - **Which keys are the system's stands in one table,** `aspis_input::system::KEYS` ([0100](0100-input-from-keyboards-and-pointers.md), rule 7). dm asks Display SVG for the keys that are dm's there. What each does is `TABLE` in `crates/dm/src/keys.rs`.
-   - **Keys are done in the order in which they were typed,** although dm's keys come in one stream and a pad's in another ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 11). `crates/dm/src/order.rs` joins them. What is typed behind a key that leads elsewhere, one of dm's or Enter on its line, goes to where that led, so a letter right behind F1 lands on dm's line. What is typed ahead of a question that dm asks is dropped. A key's up goes where its down went. A click has no order against keys: letters that come before dm has moved the focus go to the window that had it.
+   - **Keys are done in the order in which they were typed,** although dm's keys come in one stream and a pad's in another ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 11). `crates/dm/src/order.rs` joins them. What is typed behind a key that leads elsewhere, one of dm's or Enter on its line, goes to where that led, so a letter right behind F1 lands on dm's line. What is typed ahead of a question that dm asks is dropped (rule 5). A key's up goes where its down went. A click has no order against keys: letters that come before dm has moved the focus go to the window that had it.
    - `kd` changes a key until the logout. F12 can't be changed, and F1 alone stays `tdm`, or nobody could come back to dm's line.
 8. **dm's commands are Apollo's, with three of ours.** *Owner: short, as on Apollo.* They are `tdm`, `cp`, `tn`, `tlw`, `wp`, `wi`, `wge`, `wme`, `wfull`, `wh`, `wc`, `dq`, `dr`, `xc`, `xd`, `xp`, `undo`, `ag`, `pp`, `pv`, `ph`, `pt`, `pb`, `aa`, `ap`, `kd`, `lo` and `help`. `wfull`, `ag` and `help` are ours.
    - A line has the form of [0105](0105-the-command-language.md), rules 2 to 5, without pipes. It is checked whole before anything happens.
