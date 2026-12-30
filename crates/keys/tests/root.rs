@@ -862,6 +862,42 @@ fn two_copies_of_one_state() {
 
 // ---- Around it ---------------------------------------------------------------
 
+/// The machine was resumed a while ago, so the entropy service has its new
+/// seed, and nobody has asked the key service for anything since. A
+/// certificate is refused once if its random octets were drawn before the
+/// service noticed, and not if it had to look before that, to store something.
+#[test]
+fn a_certificate_long_after_a_resume() {
+    let (world, mut keys) = ready(61);
+    let public = make(&mut keys, US, 1).unwrap();
+    let kept = save(&mut keys);
+    fill(&mut keys, US, &kept.file).unwrap();
+    check(&mut keys, US, &kept).unwrap();
+    keys.end_root(US).unwrap();
+    let long_after_a_resume = || {
+        world.sim().resume();
+        world.sim().now += HOUR;
+    };
+    let mut certify = || {
+        let digest = Some(&public.emergency);
+        let got = keys.certify_node(REALM, NOW, digest, Which::Operational);
+        (got.map(|_| ()), keys.status())
+    };
+
+    // The emergency key is new, and is stored.
+    long_after_a_resume();
+    let (got, status) = certify();
+    assert_eq!(got, Ok(()));
+    assert!(!status.spare, "it noticed the resume");
+    assert_eq!(status.emergency, Some(public.emergency));
+
+    // Now there is nothing to store.
+    long_after_a_resume();
+    let refused = Err(ManageError::NotNow(WaitsFor::Reseed));
+    assert_eq!(certify().0, refused);
+    assert_eq!(certify().0, Ok(()));
+}
+
 /// The genesis key isn't opened beside a root key, so a renewal waits, and
 /// whoever waits hears when it can go on. `status` says the realm.
 #[test]
@@ -1388,11 +1424,18 @@ impl Judge {
             not_now(WaitsFor::RootKey)
         } else if !right {
             Err(ManageError::NoEmergency)
-        } else if self.resumed || self.paused() {
-            self.looks();
-            not_now(WaitsFor::Reseed)
         } else {
-            Ok(())
+            // With something to store, the service looks before it draws
+            // anything, and once the entropy service has its new seed, all
+            // that it draws is its own. Else it notices the resume only after
+            // it drew, and gives those octets up.
+            let late = self.resumed && digest == self.stored;
+            self.looks();
+            if late || self.paused() {
+                not_now(WaitsFor::Reseed)
+            } else {
+                Ok(())
+            }
         };
         let got = self
             .keys
