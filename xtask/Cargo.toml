@@ -75,5 +75,7 @@ nix = { version = "=0.32.0", default-features = false, features = ["socket"] }
 # The stack that the link peer is for reads what the peer writes, and plays its
 # scenes. The feature has a second reader of DHCPv6. It is for these tests only.
 aspis-net = { workspace = true, features = ["testing"] }
+# How long a shutdown's own work may take, which the boot test's rows have as text.
+aspis-boot.workspace = true
 # The user-program check's tests build ELF files with its writer.
 aspis-elf = { workspace = true, features = ["writer"] }

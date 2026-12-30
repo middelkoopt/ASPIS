@@ -1773,7 +1773,7 @@ const POWER_OFF: Run = Run {
     name: "power-off",
     images: Images::Power,
     require: &[
-        "shutdown: off, reason 6 (a test), asked for by off; it takes 23500 ms at the most",
+        "shutdown: off, reason 6 (a test), asked for by off; it takes 33500 ms at the most",
         "shutdown: half: unfinished 7, after ",
         "names: is asked to finish, and finishes",
         "off: asked again, and is told: under way, off, reason 6",
@@ -1870,7 +1870,7 @@ const POWER_NOW: Run = Run {
     name: "power-now",
     images: Images::Power,
     require: &[
-        "asked for by now; it takes 14000 ms at the most",
+        "asked for by now; it takes 24000 ms at the most",
         "shutdown: card: finished, after ",
         "shutdown: vault: finished, after ",
         "2 finished, 0 unfinished, 0 no answer, 0 bad answer, 0 not running; 10 stopped",
@@ -11750,6 +11750,22 @@ mod tests {
         for r in rows {
             assert!(r.script_step >= WHOLE_BOOT, "{}", r.name);
             assert!(r.limit_s > r.script_step, "{}", r.name);
+        }
+    }
+
+    /// The two rows that look for a shutdown's longest time have the phases' of
+    /// their table, or what a hurried one leaves of them, and the root server's
+    /// own work.
+    #[test]
+    fn a_shutdowns_longest_time_is_the_root_servers() {
+        for (name, phases) in [("power-off", 13_500), ("power-now", 4_000)] {
+            let r = RUNS.iter().find(|r| r.name == name).unwrap();
+            let longest = phases + aspis_boot::shutdown::WORK_MS;
+            let says = format!("; it takes {longest} ms at the most");
+            assert!(
+                r.require.iter().any(|t| t.ends_with(&says)),
+                "{name}: {says}"
+            );
         }
     }
 

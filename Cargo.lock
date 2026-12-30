@@ -3283,6 +3283,7 @@ version = "1.0.0-beta.1"
 dependencies = [
  "abnf",
  "addr2line",
+ "aspis-boot",
  "aspis-crypto",
  "aspis-elf",
  "aspis-gpt",
