@@ -4,7 +4,7 @@
 # 0036. QEMU configuration, the test framework and test builds
 
 - **Status:** Accepted
-- **Date:** 2026-11-25, updated 2026-12-26
+- **Date:** 2026-11-25, updated 2026-12-30
 
 ## Context
 
@@ -103,7 +103,7 @@ The project owner decided on 2026-11-25: two configurations on every change and 
      - `ceremony-again`, nightly, asks for a second founding on that node, with the first one's answers and then with new ones. Both are refused, and nothing changes.
      - `ceremony-stops`, nightly, ends QEMU at five places of a founding. The next start must find no realm or a whole one, and a whole one behind the commit.
      - `ceremony-power`, nightly, cuts the power at each write of the node's disk, in QEMU's log of the writes, and wants the same. Where there is a realm, the first code must be good.
-     - `ceremony-memory`, nightly, writes the machine's whole memory down once the ceremony has ended, while the node is up. Neither secret may be in it.
+     - `ceremony-memory`, nightly, writes the machine's whole memory down three times. The first time the ceremony has encrypted the recovery key and still needs the code: the code must be there, or the search is no good, and the recovery key may not. The second time the code's hash is stored, and the program still runs. The third time it has ended, and the node is up. Neither secret may be there then. A test build of the program also leaves a mark all over its stack after each step, before it clears it. While the program runs, the mark may be in the memory once, where it is kept.
    - **The boot test covers stored names** (C23b; [0078](0078-the-realm-namespace-and-path-resolution.md), rule 11). A client makes the changes of a fixed script one after the other, so what it finds after a start is a number. That is the last change that was answered, or one more. `names-kept` runs on each change: it restarts the name service and storage, and boots the disk again. `cargo xtask matrix` adds it on 1 and 8 cores, `names-power` on 4, 1 and 8, `names-full` and `names-late`. `names-power` boots a disk made from QEMU's log of the writes, with all up to the last flush, since ending QEMU alone would lose nothing.
    - **The boot test covers the policy decision point as well** (C26a, C32; [0090](0090-a-small-std-for-the-policy-engine.md) and [0092](0092-the-node-pdp-and-the-policy-service.md), proposed). It is the program that will ship, with a small `std` and Cedar in it, beside the entropy service and the time service. A program of the tests, `programs/test-tree`, stands in for the authorization service, and signs small and large realms with keys that everybody knows. Four boots have all of these:
      - `pdp-serves`, on each change on the second configuration. The program starts after the entropy service's gate, and answers `tree_too_stale` before it has a tree. Then a client asks each kind of question: a permit and a deny, a batch of 64, searches, half a request, and with a role that may not search. The tree changes, the stand-in is started again, and the answers follow. When a grant is gone, the program has to hear of it by itself, from each run of the stand-in, within 10 seconds: the client doesn't say that there is a newer tree. The nightly has 1 and 8 cores too.
