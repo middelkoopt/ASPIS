@@ -728,7 +728,10 @@ fn faults(octets: &[u8], asker: &Asker) -> Vec<Bad> {
         let crl_is_good = crl.is_some_and(|crl| {
             let first = known.map_or(0, |known| known.crl_number);
             let days = (asker.now - TODAY) / DAY;
-            crl.crl_number > first && (0..365).contains(&days) || crl.crl_number == first
+            // Nor is the list, but once a person gave a higher key number,
+            // only its number is known.
+            let is_known = crl.crl_number == first && !asker.raised;
+            crl.crl_number >= first && (is_known || (0..365).contains(&days))
         });
         let proofs = needed(asker).iter().all(|which| {
             let own = &state.answer.proofs[*which];
