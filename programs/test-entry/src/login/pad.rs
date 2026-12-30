@@ -28,9 +28,10 @@ use idl_rt::{
 
 use crate::{Process, authz::bound, pdp::By, sleep_ms, until_ms};
 
-/// How long a call may take. A check of a passphrase took 4 to 6 s here, and
-/// other machines are up to 4 times slower.
-const CALL_MS: u64 = 60_000;
+/// How long a call may take. A check of a passphrase took 4 to 8 s here. The
+/// first one after a start took up to 28 s, since the memory for it is made
+/// then. Other machines are up to 4 times slower.
+const CALL_MS: u64 = 120_000;
 /// How long the provider may take to have all that a login needs, a new run of
 /// it too.
 const READY_MS: u64 = 200_000;
