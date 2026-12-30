@@ -123,7 +123,7 @@ The choices, for the defaults that shape the others:
 
 12. **How it is tested.**
     - On the host the whole run is tested on a modeled node, with the real logic of the key service and the authorization service, and a crash at each call.
-    - In QEMU, `ceremony-found` runs on each change. It founds a realm with `found`'s own code, starts the everyday image on the disk, finds the same realm, and looks for both secrets in each file of the run and in every log. The nightly has six more rows ([0036](0036-qemu-configuration-and-test-builds.md), rule 5).
+    - In QEMU, `ceremony-found` runs every night. It founds a realm with `found`'s own code, starts the everyday image on the disk, finds the same realm, and looks for both secrets in each file of the run and in every log. The night has six more rows ([0036](0036-qemu-configuration-and-test-builds.md), rule 5).
     - `tools/first-login` tries the first code on the host, with the provider's own library, on what the founding left on the disk. The code is good once.
 
 ## Consequences

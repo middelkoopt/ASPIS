@@ -13,7 +13,7 @@
 //! `crate::test_chain`, and 4 for all that a login needs
 //! (`docs/design/node-components.md`, section 5). **Such an entry can't be
 //! critical as well** (check 39 of `aspis-boot`), and ADR 0082, rule 2 wants it
-//! critical once binds need it. That is still to be settled.
+//! critical once logins depend on it. That is still to be settled.
 //!
 //! It draws the secret key of its hash maps from the entropy service, so it
 //! waits for that service's gate. It is ready before it has a tree, and answers
