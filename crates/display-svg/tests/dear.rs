@@ -235,6 +235,90 @@ fn a_letter_is_seen_among_the_dearest() {
     assert_eq!(s.desk.describe(quiet).unwrap().overruns, 0);
 }
 
+/// The bound of [`a_letter_goes_before_the_other_clients`].
+const TURNS: u64 = 6;
+
+/// The window that a person types into goes before the other clients'. However
+/// many of them scroll or draw what is dear, a letter is on the screen after at
+/// most [`TURNS`] turns: a frame of the root document may be under way, then
+/// comes the letter's check, its drawing, and the frame with it. In each of the
+/// turns another client may have a check, and a piece of its drawing.
+#[test]
+fn a_letter_goes_before_the_other_clients() {
+    let mut s = desk();
+    let mut f = Flood::new(&mut s);
+    let more = [21, 22, 23].map(|client| {
+        let surface = window(&mut s, client, SCREEN.width, SCREEN.height);
+        slowest(&mut s, surface);
+        surface
+    });
+    let typed = window(&mut s, 1, 400, 40);
+    let root = s.make(MANAGER, Kind::Root, SCREEN).unwrap();
+    let mut ops = vec![];
+    let all = [f.slow, f.kept, f.refused].into_iter().chain(more);
+    for (i, surface) in all.chain([typed]).enumerate() {
+        let y = 50 * i as i32;
+        ops.extend(shows(
+            1 + i as u32,
+            surface,
+            PixelRect::sized(0, y, 400, 40),
+        ));
+    }
+    s.change(root, &ops).unwrap();
+    s.change(typed, &line(1, 4, 30, "", Color::rgb(0, 200, 0)))
+        .unwrap();
+    s.desk.focus(DM, Some(typed)).unwrap();
+    let mut i = 0u8;
+    let mut dear = |s: &mut Desk| {
+        i = i.wrapping_add(1);
+        for surface in more {
+            if !waits(s.answer(surface)) {
+                let color = Attribute::Fill(Ink::Color(Color::rgb(9, i, 7)));
+                assert!(waits(s.send(surface, &octets(&[set(1, color)]))));
+            }
+        }
+    };
+    let rounds = s.studio.rounds();
+    until(&mut s, &mut f, |s| {
+        dear(s);
+        s.studio.rounds() > rounds + 20
+    });
+    let frames = more.map(|surface| s.desk.describe(surface).unwrap().shown);
+    let (mut most, mut most_turns) = (0, 0);
+    let words = "abcdefghijklmnopqrstuvwxyz".repeat(2);
+    for i in 1..=words.len() {
+        let text = &words[..i];
+        let letter = octets(&[Op::Text { element: 1, text }]);
+        assert!(waits(s.send(typed, &letter)));
+        let number = s.desk.describe(typed).unwrap().last_change;
+        let mut turns = 0;
+        let took = until(&mut s, &mut f, |s| {
+            dear(s);
+            turns += 1;
+            s.desk.describe(typed).unwrap().shown == number
+        });
+        most = most.max(took.1);
+        // The last time it had been seen.
+        most_turns = most_turns.max(turns - 1);
+        // Somewhere else in the others' turns each time.
+        for _ in 0..i % 7 {
+            f.ask(&mut s);
+            s.turn();
+        }
+    }
+    let check = limits::STYLED as u64 * 2 / STEPS_OF_A_UNIT;
+    // Nothing here has a piece as large as the largest.
+    let bound = TURNS * (u64::from(PIECE) + check);
+    println!("a letter waits for {most_turns} turns and {most} units at the most of {bound}");
+    assert!(most_turns <= TURNS, "{most_turns} turns");
+    assert!(most <= bound, "{most} of {bound}");
+    // And the others go on.
+    for (surface, before) in more.into_iter().zip(frames) {
+        let shown = s.desk.describe(surface).unwrap().shown;
+        assert!(shown > before, "surface {surface} has stopped");
+    }
+}
+
 /// Every client pays for what it has checked, kept or refused, as for what it
 /// has drawn.
 #[test]

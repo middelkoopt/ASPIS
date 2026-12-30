@@ -1075,8 +1075,13 @@ fn a_click_asks_for_the_focus() {
             wheel: 0,
             modifiers: NONE,
         });
-        let Some(ToStudio::Hit { ticket, .. }) = s.w.desk.next_message() else {
-            panic!();
+        // Who has the focus now may be told first.
+        let mut next = s.w.desk.next_message();
+        if matches!(next, Some(ToStudio::Focus(_))) {
+            next = s.w.desk.next_message();
+        }
+        let Some(ToStudio::Hit { ticket, .. }) = next else {
+            panic!("{next:?}");
         };
         let under = Some(Under {
             surface,

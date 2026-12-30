@@ -909,7 +909,10 @@ impl Truth {
                     d.waits = true;
                 }
             }
-            ToStudio::Measure { .. } | ToStudio::Cursor(_) | ToStudio::Stirred { .. } => {}
+            ToStudio::Measure { .. }
+            | ToStudio::Focus(_)
+            | ToStudio::Cursor(_)
+            | ToStudio::Stirred { .. } => {}
             // The pictures are new, so nothing is there until the next frame
             // is, and one from before brings nothing.
             ToStudio::Screen { .. } => {

@@ -220,7 +220,8 @@ pub struct Desk<G> {
     clicked: u64,
     /// Where the pointer is, once it was moved on a screen that has a size.
     pointer: Option<(Fixed, Fixed)>,
-    /// The text cursor that the studio was told of last.
+    /// Who gets the keys, and the text cursor, as the studio was told last.
+    told_focus: Option<u64>,
     cursor: Option<(u64, Cursor)>,
     keys: Keys,
     chords: Vec<Chord>,
@@ -263,6 +264,7 @@ impl<G: Copy + Eq> Desk<G> {
             moves: 0,
             clicked: 0,
             pointer: None,
+            told_focus: None,
             cursor: None,
             keys: Keys::new(),
             chords: Vec::with_capacity(CHORDS),
@@ -843,6 +845,10 @@ impl<G: Copy + Eq> Desk<G> {
         // The text cursor is at whoever gets the keys, and there are many ways
         // for those to go. So it is looked up here.
         let target = self.target();
+        if target != self.told_focus {
+            self.told_focus = target;
+            self.out.push(ToStudio::Focus(target));
+        }
         let cursor = target.and_then(|s| Some((s, self.get(s)?.cursor?)));
         if cursor != self.cursor {
             self.cursor = cursor;

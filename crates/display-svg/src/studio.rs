@@ -31,6 +31,13 @@
 //!    pictures together: where it shows a surface, it copies the last whole
 //!    picture of that.
 //!
+//! **The window that a person types into goes before the other clients',** with
+//! its check and its drawing, between two pieces of theirs and right before the
+//! root document's drawing. It has the budget of its client and no more. Once it
+//! is drawn, the others together have [`CLIENT_BUDGET`] left in that round, not
+//! [`CLIENTS_BUDGET`]. So a letter is seen soon however many others draw, and
+//! each round still brings those on.
+//!
 //! Whoever isn't done goes on in the next round, and its picture before stays.
 //! A change to a document waits until its drawing is done, so a client that
 //! changes faster than it is drawn still gets drawn.
@@ -256,6 +263,8 @@ pub struct Studio<D> {
     /// A frame is to be made, though the root document has nothing to draw.
     owed: bool,
     hit: Option<(u64, Fixed, Fixed)>,
+    /// The surface that a person types into.
+    focus: Option<u64>,
     /// Where text goes in, and the block there that the root document's drawing
     /// has now.
     cursor: Option<(u64, Cursor)>,
@@ -297,6 +306,7 @@ impl<D: Document> Studio<D> {
             pad_told: false,
             owed: false,
             hit: None,
+            focus: None,
             cursor: None,
             block: None,
             front_has_block: false,
@@ -551,6 +561,7 @@ impl<D: Document> Studio<D> {
                 self.owed = true;
                 self.outdated = true;
             }
+            ToStudio::Focus(focus) => self.focus = focus,
             ToStudio::Cursor(cursor) => {
                 self.cursor = cursor;
                 self.person.placed();
@@ -736,18 +747,34 @@ impl<D: Document> Studio<D> {
         self.spent(client) < CLIENT_BUDGET
     }
 
+    /// The window of a client that a person types into, if it `wants` something
+    /// and its client has some of its budget left. The window manager's and the
+    /// console wait for nobody's anyway.
+    fn focused(&self, wants: impl Fn(&Slot<D>) -> bool) -> Option<(usize, &Slot<D>)> {
+        let focus = self.focus?;
+        let mut all = self.slots.iter().enumerate();
+        all.find(|(_, s)| s.surface == focus)
+            .filter(|(_, s)| !is_own(s.client) && wants(s) && self.has_budget(s.client))
+    }
+
     /// Checks one batch or measures one text.
     fn serve(&mut self, easel: &mut D::Easel) {
         let checks = self.round.is_some_and(|r| r.checks > 0);
         let may = |client| is_own(client) || checks && self.has_budget(client);
-        let next = self.next_client(|s| s.wants_service() && may(s.client), |s| s.served);
-        let Some((client, _)) = next else {
+        // A person waits for that one, and it has its own budget for it.
+        let typed = self.focused(|s| s.wants_service()).map(|(_, s)| s.client);
+        let next = || {
+            let want = |s: &Slot<D>| s.wants_service() && may(s.client);
+            Some(self.next_client(want, |s| s.served)?.0)
+        };
+        let Some(client) = typed.or_else(next) else {
             return;
         };
         let now = self.tick();
         let mine = self.slots.iter().enumerate();
         let mine = mine.filter(|(_, s)| s.client == client && s.wants_service());
-        let Some((at, _)) = mine.min_by_key(|(_, s)| s.served) else {
+        let first = |s: &Slot<D>| (typed.is_some() && Some(s.surface) != self.focus, s.served);
+        let Some((at, _)) = mine.min_by_key(|(_, s)| first(s)) else {
             return;
         };
         let room = self.room(at, client);
@@ -864,6 +891,10 @@ impl<D: Document> Studio<D> {
         // Each step either draws, or goes on to a later stage, or to a client
         // that has something to draw and may.
         while let Some(mut round) = self.round.take() {
+            if let Some(turn) = self.draw_focused(&mut round, easel) {
+                self.round = Some(round);
+                return turn;
+            }
             match round.stage {
                 Stage::Pad { left } => {
                     if let Some(left) = self.paint_kind(Kind::Pad, left, easel) {
@@ -954,6 +985,29 @@ impl<D: Document> Studio<D> {
             self.round = Some(round);
         }
         Turn::Worked
+    }
+
+    /// One piece of the window that a person types into, if it is the clients'
+    /// part of the round, or if the root document's drawing hasn't begun. Once it
+    /// is done, the person is to see it soon: the others together have one
+    /// client's budget left in this round.
+    fn draw_focused(&mut self, round: &mut Round, easel: &mut D::Easel) -> Option<Turn> {
+        let root_is_drawn = self.root().is_some_and(|r| r.document.drawing());
+        match round.stage {
+            Stage::Next | Stage::Client(_) => {}
+            Stage::Root { .. } if !root_is_drawn && !self.presenting => {}
+            _ => return None,
+        }
+        let (at, s) = self.focused(|s| self.wants_drawing(s))?;
+        let left = CLIENT_BUDGET.saturating_sub(self.spent(s.client));
+        let (work, drawn) = self.paint(at, left.min(PIECE), easel);
+        if let Some(s) = self.slots.get_mut(at) {
+            s.spent = s.spent.saturating_add(work);
+        }
+        if drawn.is_some() {
+            round.clients = round.clients.min(CLIENT_BUDGET);
+        }
+        Some(Turn::Worked)
     }
 
     /// The block that is to be in the next frame. Another place of the text

@@ -100,6 +100,8 @@ pub enum ToStudio {
         /// The pixel of the screen that the pointer is at, once it was moved.
         pointer: Option<(i32, i32)>,
     },
+    /// This surface gets the keys, or none does.
+    Focus(Option<u64>),
     /// The text cursor is at this place of this surface, which gets the keys, or
     /// there is none.
     Cursor(Option<(u64, Cursor)>),
@@ -191,8 +193,9 @@ pub trait Message {
 
 impl Message for ToStudio {
     // A place's create, close, two sizes, change and measure, one hit test, the
-    // newest epoch, the text cursor, what a person did and the screen's size.
-    const MOST: usize = 6 * SURFACES + 5;
+    // newest epoch, the focus, the text cursor, what a person did and the
+    // screen's size.
+    const MOST: usize = 6 * SURFACES + 6;
 
     fn surface(&self) -> Option<u64> {
         match *self {
@@ -205,6 +208,7 @@ impl Message for ToStudio {
             | ToStudio::Hit { .. }
             | ToStudio::Show { .. }
             | ToStudio::Stirred { .. }
+            | ToStudio::Focus(_)
             | ToStudio::Cursor(_) => None,
         }
     }
@@ -213,6 +217,7 @@ impl Message for ToStudio {
         matches!(
             (self, older),
             (ToStudio::Show { .. }, ToStudio::Show { .. })
+                | (ToStudio::Focus(_), ToStudio::Focus(_))
                 | (ToStudio::Cursor(_), ToStudio::Cursor(_))
                 | (ToStudio::Stirred { .. }, ToStudio::Stirred { .. })
                 | (ToStudio::Screen { .. }, ToStudio::Screen { .. })
