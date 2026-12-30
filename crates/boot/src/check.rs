@@ -199,9 +199,10 @@ pub const MIN_KEPT_PHASE_MS: u32 = 500;
 /// development machine. [`WORK_MS`](crate::shutdown::WORK_MS) has room for that
 /// beside the other servers'. **Whoever raises this looks at that one again.**
 ///
-/// Production's servers with the key service and the display server together may
-/// hold 128 MiB and 100 pages. The rest, 31 MiB, is for the window manager and
-/// those that come with a login.
+/// Production's servers with the key service, the display server and the two
+/// drivers of its keyboard and its tablet together may hold 136 MiB and 196
+/// pages. The rest, 23.2 MiB, is for the window manager and those that come with
+/// a login. A test of `tools/boot-manifest` has the sum.
 pub const MAX_CLEARED_PAGES: u64 = (160 << 20) / kmem::PAGE_SIZE;
 
 /// The objects that a storage server may have open, each of which needs

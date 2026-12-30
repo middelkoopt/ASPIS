@@ -7,7 +7,10 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use aspis_boot::check::{Cores, Flavor, Inputs, MAX_CORES, MAX_PAGES, Reason, check};
+use aspis_boot::check::{
+    Cores, Flavor, Inputs, MAX_CLEARED_PAGES, MAX_CORES, MAX_PAGES, Reason, check,
+    service_limit,
+};
 use aspis_boot::manifest::types::{self, Manifest, OnLate};
 use aspis_boot::shutdown::{WORK_MS, times};
 use aspis_boot::{decode, env};
@@ -357,6 +360,27 @@ fn a_shutdowns_limits_fit_the_times_that_were_measured() {
         assert!(u64::from(all) + WORK_MS < 2 * u64::from(watch.timeout_ms));
     }
     const { assert!(LONGEST_WORK_MS * 32 / 10 <= WORK_MS) };
+}
+
+/// What a shutdown may have to clear with every server that a node has so far,
+/// and so what is left for the window manager's entry and those of a login. ADR
+/// 0081 and the comment on [`MAX_CLEARED_PAGES`] have the same numbers. Whoever
+/// adds an entry with secrets to this table corrects all three.
+#[test]
+fn a_full_nodes_secrets_leave_room() {
+    let m = Table::FullScreen.manifest();
+    // As the check counts: what a service job may hold, the memory that a driver
+    // keeps for its next run too, but not the job's piece.
+    let pages = |e: types::Entry<'_>| {
+        let piece = (1u64 << e.jobs.service_piece_bits) / 4_096;
+        service_limit(&e) - piece
+    };
+    let secret = m.entries.iter().filter(|e| e.never_debug);
+    let all: u64 = secret.map(pages).sum();
+    // 136 MiB and 196 pages.
+    assert_eq!(all, 136 * 256 + 196);
+    // 23.2 MiB.
+    assert_eq!(MAX_CLEARED_PAGES - all, 5_948);
 }
 
 /// Who is asked whether it still takes calls, how often, and what the node
