@@ -115,6 +115,7 @@ impl<K: Kernel> Pdp for Shared<'_, '_, K> {
     }
 
     fn connect(&mut self) -> Result<(), Away> {
+        crate::clean_stack();
         self.client.borrow_mut().connect()
     }
 
@@ -178,6 +179,7 @@ pub(crate) fn may(
         if !has_time(limits::CONNECT + limits::CALL) {
             return Err(NoAnswer);
         }
+        crate::clean_stack();
         client.connect().map_err(|_| NoAnswer)?;
     }
     if !has_time(limits::CALL) {

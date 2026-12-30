@@ -319,6 +319,8 @@ impl<O: Node> Service<CSlot> for Serve<'_, O> {
         resp: &mut dyn Responder<Cap = CSlot>,
     ) {
         self.hear_ends();
+        // The call runtime has hashed the request, and left some of it.
+        crate::clean_stack();
         let session = host.session();
         match served {
             LOGIN => {
