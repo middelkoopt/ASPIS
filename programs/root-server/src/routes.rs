@@ -125,6 +125,11 @@ pub fn find(on: &Starts<'_>, route: &Route<'_>, run: Run) -> Answer {
             rights: Rights::READ,
             badge: 0,
         },
+        #[cfg(aspis_test_build)]
+        Resource::MonitorInput => crate::monitor::typed(),
+        // There is no monitor, and the checks let nobody ask.
+        #[cfg(not(aspis_test_build))]
+        Resource::MonitorInput => Answer::Absent,
         // One core's. The number is taken modulo the cores online, as every
         // core number of the manifest is.
         Resource::SchedControl => {

@@ -87,6 +87,10 @@ name = "command"
 path = "tests/command.rs"
 
 [[test]]
+name = "typed"
+path = "tests/typed.rs"
+
+[[test]]
 name = "plan"
 path = "tests/plan.rs"
 

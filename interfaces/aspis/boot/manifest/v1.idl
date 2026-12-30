@@ -166,6 +166,9 @@ interface manifest {
         slot_key = 16,
         /// The log ring, to read what everybody wrote, in test builds alone.
         log_read = 17,
+        /// The page through which a second console hands its lines to the boot
+        /// monitor, which one entry gets, in test builds alone.
+        monitor_input = 18,
     }
 
     /// An entry's share of one core (ADR 0058, rule 8), in microseconds.

@@ -51,6 +51,7 @@
 //! | 39 | `fewest_cores` is 1 to 8, and 1 for a critical entry. An entry has no less than one it can't start without: a manager of its, one that offers it a session, or the maker of a condition it waits for. Rule 5 leaves an entry out where there are fewer cores than it needs |
 //! | 40 | The page with the genesis slot's key goes to one entry, whose program is the key service ([`SLOT_KEY_PROGRAM`]), and each entry of that program gets it. The entry has `never_debug`, so its memory is cleared in a shutdown, before the page is. It has a grant on the entry that gets the page with the disk's key, so a node without a store goes on without it, for want of its manager |
 //! | 41 | Only a test build has an entry that reads the log ring |
+//! | 42 | Only a test build has an entry that types at the boot monitor, and it has one at the most |
 //!
 //! `lifecycle` counts as the entry's offer number 0, of `aspis.lifecycle`,
 //! for rules 4 and 10. So do the pool as number 1, of `aspis.memory.manage`,
@@ -607,6 +608,11 @@ pub enum Reason {
     // Rule 41.
     /// The entry reads the log ring, and the build is no test build.
     ReadsLog,
+    // Rule 42.
+    /// The entry types at the boot monitor, and the build is no test build.
+    TypesCommands,
+    /// So does another one.
+    SecondTypist,
     // The marks of C25, C29 and C49.
     /// The capability table's size isn't in [`TABLE_BITS`].
     BadTable,
@@ -751,6 +757,8 @@ impl fmt::Display for Reason {
                 "is the key service, and doesn't get the page with the slot's key"
             }
             ReadsLog => "reads the log ring, which only a test build allows",
+            TypesCommands => "types at the boot monitor, which only a test build has",
+            SecondTypist => "types at the boot monitor, and so does another entry",
             BadTrustedCore => "has a trusted core that isn't one of 1 to 7",
         })
     }
@@ -869,9 +877,14 @@ pub fn check(m: &Manifest<'_>, inputs: &Inputs<'_>) -> Result<Sums, Refusal> {
         if e.critical && e.fewest_cores > 1 {
             return Err(at(i, Reason::CriticalLeftOut));
         }
-        let reads_log = e.routes.iter().any(|r| r.resource == Resource::LogRead);
-        if reads_log && !matches!(inputs.flavor, Flavor::Test) {
-            return Err(at(i, Reason::ReadsLog));
+        if !matches!(inputs.flavor, Flavor::Test) {
+            let has = |r| e.routes.iter().any(|x| x.resource == r);
+            if has(Resource::LogRead) {
+                return Err(at(i, Reason::ReadsLog));
+            }
+            if has(Resource::MonitorInput) {
+                return Err(at(i, Reason::TypesCommands));
+            }
         }
     }
     once(m)?;
@@ -1309,6 +1322,7 @@ fn critical(m: &Manifest<'_>, rows: &Rows<'_>) -> Result<(), Refusal> {
 /// Rule 12.
 fn once(m: &Manifest<'_>) -> Result<(), Refusal> {
     let (mut seeds, mut pools, mut others, mut services) = (0, 0, 0, 0);
+    let mut typists = 0;
     let service = Some(well_known::ENTROPY_SERVICE);
     let is_there = m.entries.iter().any(|e| e.role == service);
     for (i, e) in m.entries.iter().enumerate() {
@@ -1316,6 +1330,7 @@ fn once(m: &Manifest<'_>) -> Result<(), Refusal> {
             let (count, reason) = match r.resource {
                 Resource::Seed => (&mut seeds, Reason::SecondSeed),
                 Resource::Pool => (&mut pools, Reason::SecondPool),
+                Resource::MonitorInput => (&mut typists, Reason::SecondTypist),
                 Resource::RestoreSignal if !is_there => {
                     return Err(at(i, Reason::RestoreWithoutService));
                 }

@@ -1457,6 +1457,7 @@ dependencies = [
 name = "aspis-usb-console"
 version = "1.0.0-beta.1"
 dependencies = [
+ "aspis-boot",
  "aspis-driver",
  "aspis-rt",
  "idl-rt",

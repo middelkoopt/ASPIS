@@ -19,7 +19,7 @@
 //! - What is refused for a number of cores is refused for all numbers, and
 //!   what passes for all passes for each, and takes the same.
 //! - A production root server takes what a test build's does, but for an entry
-//!   that reads the log ring.
+//!   that reads the log ring or types at the boot monitor.
 //! - What passes keeps the promises that the root server relies on, which
 //!   [`promises`] counts again in its own way. It has a plan, and each
 //!   entry has an environment.
@@ -163,6 +163,8 @@ kinds! {
         Reason::SlotKeyWithoutStore => "slot-key-without-store",
         Reason::KeysWithoutSlotKey => "keys-without-slot-key",
         Reason::ReadsLog => "reads-log",
+        Reason::TypesCommands => "types-commands",
+        Reason::SecondTypist => "second-typist",
     }
 }
 
@@ -253,11 +255,15 @@ pub fn run(data: &[u8], checker: Checker) -> Vec<&'static str> {
                 n => Cores::Online(n),
             };
             let production = on(same, Flavor::Production);
-            match m.entries.iter().position(|e| reads_log(&e)) {
+            let of_tests = m.entries.iter().enumerate();
+            match of_tests
+                .filter_map(|(i, e)| Some((i, for_tests(&e)?)))
+                .next()
+            {
                 None => assert_eq!(production, Ok(sums), "in production"),
-                Some(i) => {
-                    let why = production.expect_err("a reader of the log in production");
-                    assert_eq!((why.entry, why.reason), (Some(i), Reason::ReadsLog));
+                Some((i, reason)) => {
+                    let why = production.expect_err("a test's entry in production");
+                    assert_eq!((why.entry, why.reason), (Some(i), reason));
                 }
             }
             promises(&m, &sums, cores, flavor);
@@ -271,9 +277,15 @@ pub fn run(data: &[u8], checker: Checker) -> Vec<&'static str> {
     }
 }
 
-/// Whether the entry reads what everybody wrote to the log ring.
-fn reads_log(e: &Entry<'_>) -> bool {
-    e.routes.iter().any(|r| r.resource == Resource::LogRead)
+/// Why the entry is for a test build alone, if it is: it reads what everybody
+/// wrote to the log ring, or types at the boot monitor.
+fn for_tests(e: &Entry<'_>) -> Option<Reason> {
+    let has = |r| e.routes.iter().any(|x| x.resource == r);
+    if has(Resource::LogRead) {
+        Some(Reason::ReadsLog)
+    } else {
+        has(Resource::MonitorInput).then_some(Reason::TypesCommands)
+    }
 }
 
 /// What the root server relies on in a manifest that passed, for each of
@@ -284,6 +296,9 @@ fn promises(m: &Manifest<'_>, sums: &Sums, cores: impl Iterator<Item = usize>, f
     assert_eq!(place.len(), entries.len(), "two of one name");
     assert!(place.keys().all(|n| is_segment(n)), "a name");
     let find = |name: &str| *place.get(name).unwrap_or_else(|| panic!("no entry {name}"));
+    let typed = entries.iter().flat_map(|e| e.routes.iter());
+    let typed = typed.filter(|r| r.resource == Resource::MonitorInput);
+    assert!(typed.count() <= 1, "two type at the boot monitor");
 
     // Each entry can start: what it needs comes first, or starts on
     // request and so does all that needs.
@@ -1204,6 +1219,20 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
     for (name, flavor) in [("reads-log", 0), ("reads-log-in-a-test", TEST)] {
         let mut e = entries();
         e[CLIENT].routes = seq(vec![route("records", Resource::LogRead)]);
+        add(name, flavor, &manifest_of(e));
+    }
+
+    // One that types at the boot monitor, and two.
+    for (name, flavor, second) in [
+        ("types-commands", 0, false),
+        ("types-commands-in-a-test", TEST, false),
+        ("second-typist", TEST, true),
+    ] {
+        let mut e = entries();
+        e[CLIENT].routes = seq(vec![route("typed", Resource::MonitorInput)]);
+        if second {
+            e[DRIVER].routes = seq(vec![route("typed", Resource::MonitorInput)]);
+        }
         add(name, flavor, &manifest_of(e));
     }
 

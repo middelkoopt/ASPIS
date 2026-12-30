@@ -2237,6 +2237,8 @@ fn reasons_read_as_sentences() {
         Reason::SlotKeyWithoutStore,
         Reason::KeysWithoutSlotKey,
         Reason::ReadsLog,
+        Reason::TypesCommands,
+        Reason::SecondTypist,
     ] {
         let t = r.to_string();
         assert!(
@@ -2336,6 +2338,26 @@ fn rule_41_who_reads_the_log() {
         on(&m, ALL, Flavor::Production),
         Err(at(DRIVER, Reason::ReadsLog))
     );
+}
+
+// Rule 42.
+
+#[test]
+fn rule_42_who_types_at_the_monitor() {
+    let types = |e: &mut Entry<'static>| {
+        e.routes = seq(vec![route("typed", Resource::MonitorInput)]);
+    };
+    let mut m = with(DRIVER, types);
+    assert!(on(&m, ALL, Flavor::Test).is_ok());
+    assert_eq!(
+        on(&m, ALL, Flavor::Production),
+        Err(at(DRIVER, Reason::TypesCommands))
+    );
+    let mut all: Vec<_> = m.entries.iter().collect();
+    types(&mut all[CLIENT]);
+    m.entries = seq(all);
+    let second = at(DRIVER.max(CLIENT), Reason::SecondTypist);
+    assert_eq!(on(&m, ALL, Flavor::Test), Err(second));
 }
 
 // Rule 40.
