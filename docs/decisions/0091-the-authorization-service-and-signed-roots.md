@@ -4,7 +4,7 @@
 # 0091. The authorization service and signed roots
 
 - **Status:** Proposed
-- **Date:** 2026-12-26
+- **Date:** 2026-12-26, updated 2026-12-30
 
 ## Context
 
@@ -180,7 +180,7 @@ Options weighed:
     - **At each start it first has the storage server drop** what an earlier run changed and never committed. A write-back that the storage server doesn't finish is tried again, at most 8 times and as long as the turn has time.
     - Its random octets come from a generator of its own, which the entropy service seeds.
     - **It holds no secret key.** The key service signs, with a grant for the tree's key alone.
-    - **No production image has it,** for two reasons. The key service has no entry there until its slot on the disk is sealed. And ASPIS has no enterprise number (rule 5).
+    - **No production image has it,** for two reasons. The key service has no entry there yet: its slot on the disk is sealed, but its entry doesn't fit a real node, which may have no store or a single core, and has more clients ([0073](0073-the-root-server-and-the-boot-manifest.md), Consequences). And ASPIS has no enterprise number (rule 5).
     - **Its tests** are the host tests of its crates, with a loss of power at every write, the fuzz target `authz-state`, and the boot test's rows `authz`, `authz-again`, `authz-locked`, `authz-power` and `authz-full` ([0036](0036-qemu-configuration-and-test-builds.md), rule 5).
 
 ## Consequences

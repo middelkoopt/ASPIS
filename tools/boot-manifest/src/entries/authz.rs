@@ -5,10 +5,12 @@
 //! Proposed).
 //!
 //! **A production image has none yet,** for two reasons. The service can't
-//! start its work without the key service, which has no entry there until its
-//! slot on the disk is sealed (`super::keys`). And ASPIS has no enterprise
-//! number (ADR 0083, rule 9), without which no realm can be founded. So only
-//! the boot test's tables call [`server`] (`crate::test_authz`).
+//! start its work without the key service, whose slot on the disk is sealed,
+//! but whose entry doesn't fit a real node yet: one without a store, one with
+//! a single core, and one with all its clients (`super::keys`; ADR 0073,
+//! Consequences). And ASPIS has no enterprise number (ADR 0083, rule 9),
+//! without which no realm can be founded. So only the boot test's tables call
+//! [`server`] (`crate::test_authz`).
 //!
 //! **Nothing waits for a realm.** The entry is ready once it takes calls, and
 //! its `status` says what the service is doing.
