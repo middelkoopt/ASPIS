@@ -1038,6 +1038,15 @@ fn terminal() -> Option<String> {
     out.status.success().then(|| is.trim().to_string())
 }
 
+/// QEMU's `-boot`, by which the firmware waits for nobody (ADR 0036, rule 2).
+///
+/// EDK2 waits 5 s for the key that opens its setup, in every boot and after
+/// every reset, unless QEMU's `fw_cfg` gives it another time, which it takes
+/// only with `menu=on`. The order of the devices is `bootindex`'s, and GRUB's
+/// menu has a time of its own (the `esp` module). QEMU takes the last of two
+/// values, so `ASPIS_QEMU_EXTRA="-boot splash-time=5000"` brings the wait back.
+const FIRMWARE_WAITS: &str = "menu=on,splash-time=0";
+
 /// Prepares the run directory and starts QEMU, copying the UART to our
 /// output. With `o.gdb`, QEMU starts stopped, before the firmware's first
 /// instruction, with its gdbstub on that port of 127.0.0.1 alone, never
@@ -1112,6 +1121,7 @@ pub fn start(o: &Options) -> Qemu {
     ])
     .args(["-cpu", cpu])
     .args(["-smp", &o.smp.to_string(), "-m", &o.memory])
+    .args(["-boot", FIRMWARE_WAITS])
     .arg("-drive")
     .arg(format!(
         "if=pflash,format=raw,unit=0,readonly=on,file={}",
