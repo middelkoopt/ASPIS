@@ -186,6 +186,7 @@ mod login_memory;
 mod names_kept;
 mod notice;
 mod phrase;
+mod pictures;
 mod power;
 mod ppm;
 mod programs;

@@ -390,6 +390,11 @@ pub extern "C" fn kernel_main(boot_info_phys: u64) -> ! {
     if let Some(test) = s.test_power {
         power::testing::run(test);
     }
+    // Whether the machine shows what is written into the framebuffer.
+    #[cfg(aspis_test_build)]
+    if testing::pictures::noted() {
+        testing::pictures::run();
+    }
 
     #[cfg(aspis_test_build)]
     if !testing::boot::noted() {

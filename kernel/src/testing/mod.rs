@@ -29,6 +29,7 @@ pub mod dtb;
 mod exit;
 pub mod fuzz;
 pub mod keeps;
+pub mod pictures;
 pub mod plant;
 pub mod post;
 pub mod report;

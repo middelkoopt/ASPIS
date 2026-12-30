@@ -69,6 +69,7 @@ use crate::link_peer::outside::Servers;
 use crate::link_peer::{self, FAR, NEIGHBOR, Tally};
 use crate::login_memory;
 use crate::phrase::{self, FIXED, Secrets};
+use crate::pictures::{self, Pictures};
 use crate::ppm::Ppm;
 use crate::root_key;
 use crate::side_by_side::{self, Boot};
@@ -863,6 +864,9 @@ struct Run {
     /// A disk that the storage server writes to. Without one, a run boots the
     /// ESP alone.
     store: Option<Store>,
+    /// The kernel only draws, and each of so many pictures must show it
+    /// ([`crate::pictures`]).
+    pictures: Option<Pictures>,
     /// The disk's serial number, in place of the one made from its file's path.
     /// To the key service a disk with another one is in another machine.
     disk_serial: Option<&'static str>,
@@ -988,6 +992,7 @@ const EMPTY: Run = Run {
     qemu: &[],
     scratch: false,
     store: None,
+    pictures: None,
     disk_serial: None,
     framebuffer: true,
     resolution: None,
@@ -6170,6 +6175,21 @@ const RUNS: &[Run] = &[
     },
     NET_RESTART_LOAD,
     NET_LOAD,
+    PICTURES,
+    Run {
+        name: "pictures-8-cores",
+        smp: 8,
+        ..PICTURES
+    },
+    // Six threads of xtask's use the host's caches meanwhile.
+    Run {
+        name: "pictures-busy",
+        pictures: Some(Pictures {
+            count: 1_500,
+            load: 6,
+        }),
+        ..PICTURES
+    },
     // The same panic as in a production image, which halts.
     Run {
         name: "kernel-panic-halts",
@@ -9520,6 +9540,24 @@ const NET_LOAD: Run = Run {
     ..NET_SCENES
 };
 
+/// Whether QEMU's picture of the screen is what the kernel wrote into the
+/// framebuffer, 1,500 times: on the hypervisor the host reads that memory
+/// through its caches. By hand, since it says something of a machine, and
+/// nothing of a change.
+const PICTURES: Run = Run {
+    name: "pictures",
+    when: When::ByHand,
+    args: "test.pictures",
+    resolution: Some("1024x768"),
+    // It gives the run an input. The test's own code answers.
+    script: &[("pictures: ready, ", "")],
+    pictures: Some(Pictures {
+        count: 1_500,
+        load: 0,
+    }),
+    ..EMPTY
+};
+
 /// Three times what a run with the network takes on a developer's machine,
 /// for CI's runners.
 const NET_USER_LIMIT: u64 = 240;
@@ -11165,6 +11203,9 @@ fn boot(r: &Run) -> Result<String, String> {
         return boot_store(&r, store);
     }
     let mut options = options(&r);
+    if let Some(p) = r.pictures {
+        return pictures::boot(&options, p);
+    }
     let echo = r.echo.then(Echo::start).transpose();
     let echo = echo.map_err(|e| format!("no UDP echo on [::1]: {e}"))?;
     if let Some(e) = &echo {

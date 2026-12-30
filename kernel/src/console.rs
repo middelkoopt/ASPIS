@@ -167,6 +167,12 @@ impl Console {
         }
     }
 
+    /// The screen's width and height in pixels.
+    #[cfg(aspis_test_build)]
+    pub fn size(&self) -> (u32, u32) {
+        (self.fb.width, self.fb.height)
+    }
+
     /// A filled rectangle.
     pub fn fill_rect(&self, x: u32, y: u32, w: u32, h: u32, color: Rgb) {
         let v = self.pack(color);

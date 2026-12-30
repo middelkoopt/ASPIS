@@ -129,6 +129,10 @@ pub fn read<'a>(line: &'a [u8], mut note: impl FnMut(Note<'a>)) -> Settings {
                         }
                     }
                     #[cfg(aspis_test_build)]
+                    if a.key == "test.pictures" {
+                        crate::testing::pictures::note();
+                    }
+                    #[cfg(aspis_test_build)]
                     if a.key == "test.power" {
                         let name = a.value.map(|v| v.raw());
                         s.test_power = name.and_then(crate::power::testing::Test::from_name);
