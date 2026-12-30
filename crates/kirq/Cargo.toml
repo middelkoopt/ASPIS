@@ -31,6 +31,10 @@ name = "sgi"
 path = "tests/sgi.rs"
 
 [[test]]
+name = "sysregs"
+path = "tests/sysregs.rs"
+
+[[test]]
 name = "dt"
 path = "tests/dt.rs"
 

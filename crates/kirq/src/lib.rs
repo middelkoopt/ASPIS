@@ -28,6 +28,7 @@
 //! - [`layout`]: which `reg` entry of the GIC node is which frame.
 //! - [`redist`]: finding a core's GICv3 redistributor.
 //! - [`sgi`]: the kernel's SGIs (K26) and how each GIC sends them.
+//! - [`sysregs`]: whether the GICv3's system registers are there.
 //! - [`dispatch`]: what the kernel does with an acknowledged interrupt.
 //! - [`timer`]: the virtual timer's interrupt and compare value.
 //! - [`handler`]: the interrupt table and each handler's state (C13b).
@@ -58,6 +59,7 @@ pub mod msi;
 pub mod redist;
 pub mod regs;
 pub mod sgi;
+pub mod sysregs;
 pub mod timer;
 
 /// The most cores the kernel's core table holds. It covers QEMU's test
