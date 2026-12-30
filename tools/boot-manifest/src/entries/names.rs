@@ -45,6 +45,14 @@ const LIVENESS_MS: u32 = 20_000;
 /// on a laptop, with its share of a core.
 const STOPS_MS: u32 = aspis_names::kept::STOP_WITHIN_MS as u32;
 
+/// The processor time of its start, in microseconds: the most that it said of
+/// itself on a hosted runner. There 49 starts took 1.0 to 8.5 s, and one more
+/// than the 10 s that it had, with 8 cores of a node on the runner's 4.
+pub const START_US: u64 = 55_000;
+/// How long it has to get ready: over three times what the start takes with its
+/// share. One that hangs is told late, and is ended after four times as long.
+pub const READY_WITHIN_MS: u32 = 20_000;
+
 /// The name service, once the entropy gate is open: no process presents an ID
 /// before that, and this one describes its own (ADR 0073, rule 4). On a
 /// machine whose gate never opens neither storage nor this one is started, nor
@@ -57,15 +65,15 @@ pub fn entries() -> Vec<Entry> {
 /// The name service, as the boot test's tables have it, which have no gate to
 /// wait for.
 ///
-/// - **1% of core 2,** 1 ms in every 100 ms. A start takes some 20 ms of
-///   processor time in QEMU, where each piece of code is slow the first time
-///   that it runs. With 1 ms in 500 ms it wasn't ready in 10 s.
-/// - **10 s to be ready, and no more.** The root server's calls for the
-///   grants of one client's start have that time together
-///   (`aspis_boot::plan`), and when it is over the service is ended for not
-///   answering. The boot goes on without it. The start and six such calls,
-///   which is what a client may need, each take less than a third of it on a
-///   fast machine.
+/// - **1% of core 2,** 1 ms in every 100 ms. A start takes 47 to 55 ms of
+///   processor time in QEMU on a hosted runner, where each piece of code is
+///   slow the first time that it runs ([`START_US`]). So it takes some 5 s with
+///   this share, even if the core has nothing else to do.
+/// - **20 s to be ready,** which is [`READY_WITHIN_MS`], and no more. The root
+///   server's calls for the grants of one client's start have that time
+///   together (`aspis_boot::plan`), and when it is over the service is ended
+///   for not answering. The boot goes on without it. Six such calls, which is
+///   what a client may need, took under 3.3 s on a fast machine.
 /// - **A larger share before a program of a production image names anything
 ///   through it.** One client can use all of this one, and then every other
 ///   waits.
@@ -86,7 +94,7 @@ pub fn server() -> Entry {
         )
         .serves(ENDPOINT, NAMES_AT)
         .route("log", Resource::LogWrite)
-        .ready_within_ms(10_000)
+        .ready_within_ms(READY_WITHIN_MS)
         .may_be_late()
         .lifecycle()
         .liveness_ms(LIVENESS_MS)

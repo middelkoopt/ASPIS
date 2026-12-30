@@ -371,7 +371,8 @@ fn the_boot_tests_tables_pass() {
 
 /// A driver has 20 seconds to get ready, wherever its entry is: with the 5 of
 /// an ordinary entry, a boot under load called `virtio-rng` late. The PCIe
-/// driver, which they all need, has 30, and took 8.4 of its first 10 once.
+/// driver, which they all need, has 30, and took 8.4 of its first 10 once. The
+/// device manager, which starts them, was late with 5 as well.
 #[test]
 fn a_driver_has_time_to_get_ready_under_load() {
     let tables = [
@@ -389,6 +390,7 @@ fn a_driver_has_time_to_get_ready_under_load() {
             assert_eq!(find(&m, name).ready_within_ms, 20_000, "{name}");
         }
         assert_eq!(find(&m, "pcie").ready_within_ms, 30_000);
+        assert_eq!(find(&m, "device-manager").ready_within_ms, 20_000);
     }
     for m in [entries::production(), Table::Clock.entries()].map(manifest) {
         assert_eq!(find(&m, "pl031").ready_within_ms, 20_000);
@@ -412,6 +414,23 @@ fn a_driver_has_time_to_get_ready_under_load() {
         assert_eq!(find(&m, "bootfb").ready_within_ms, 20_000);
     }
     assert!(seen >= 2 + 4 + 4, "{seen}");
+}
+
+/// The name service's start needs processor time alone, and its share gives it
+/// that at a known rate, on the fastest machine too. Its limit is at least
+/// three times as long, for a host that doesn't give it all of its share.
+#[test]
+fn the_name_services_share_fits_its_limit() {
+    use entries::names::{NAMES, START_US};
+    let mut tables = vec![entries::production()];
+    tables.extend([Table::Names, Table::NamesSlow, Table::Full].map(Table::entries));
+    for m in tables.into_iter().map(manifest) {
+        let e = find(&m, NAMES);
+        let share = e.jobs.shares.iter().next().unwrap();
+        let start = START_US * u64::from(share.period_us) / u64::from(share.budget_us);
+        let within = 1_000 * u64::from(e.ready_within_ms);
+        assert!(within >= 3 * start, "{start} us of {within}");
+    }
 }
 
 /// The program has a module of each behavior's name, and does what the

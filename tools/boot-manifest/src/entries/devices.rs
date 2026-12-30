@@ -94,8 +94,21 @@ pub fn device_manager() -> Entry {
         .route("device_tree", Resource::DeviceTree)
         .route("device_authority", Resource::DeviceAuthority)
         .stops(StopPhase::Device)
+        .ready_within_ms(MANAGER_WITHIN_MS)
         .may_be_late()
 }
+
+/// How long the device manager has to get ready. Its start waits for nobody.
+/// It needs processor time alone, with 2% of core 0, while the root server
+/// checks and starts others there. Of 169 starts on a hosted runner half took
+/// 2 s at most, one in twelve over 3 s, and three missed the 5 s that they
+/// had: one was ready 40 ms later. That was with 8 cores of a node on the
+/// runner's 4, which has no processor time to give then.
+///
+/// This is four times that, as long as a driver has. One that hangs is still
+/// told late, and is ended after four times as long (`GIVE_UP_TIMES` in
+/// `aspis_boot::plan`), which restarts the node.
+const MANAGER_WITHIN_MS: u32 = DRIVER_WITHIN_MS;
 
 /// The PCIe driver, which serves `aspis.pci` to the functions' drivers. It
 /// gets 2% of core 0.
