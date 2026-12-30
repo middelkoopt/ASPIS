@@ -112,6 +112,10 @@ pub struct Caller {
     pub client: u64,
     /// The role of its grant.
     pub role: Option<u32>,
+    /// Until when it waits for the answer of this call, if it said so. **A login
+    /// that it doesn't hear of isn't opened:** it couldn't end it, and the
+    /// person has room for a few alone.
+    pub until: Option<Time>,
 }
 
 /// Something that is tried again after a wait, which doubles.

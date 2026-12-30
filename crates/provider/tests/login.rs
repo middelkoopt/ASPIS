@@ -24,10 +24,7 @@ use world::{
     first_code,
 };
 
-const OTHER: Caller = Caller {
-    client: 2,
-    role: PAD.role,
-};
+const OTHER: Caller = Caller { client: 2, ..PAD };
 
 fn code() -> String {
     first_code().text().as_str().to_owned()
@@ -967,6 +964,83 @@ fn there_is_room_for_so_many_logins() {
     assert_eq!(stand.world.borrow().commits, commits);
     stand.call(|p| p.gone(PAD.client));
     assert!(stand.call(|p| p.log_in(&PAD, "ada", ADAS)).is_ok());
+}
+
+/// A try whose caller has given up while it was hashed. **It opens no login, and
+/// takes nothing away:** neither the person's places for logins, nor the count of
+/// wrong tries that they are to hear of, nor their code. A wrong one counts as
+/// ever.
+#[test]
+fn nobody_who_gave_up_gets_a_login() {
+    let mut stand = Stand::founded(1);
+    let first = stand.world.borrow().people().len();
+    wrong(&mut stand, "ada");
+    let gives_up = |stand: &Stand| Caller {
+        until: Some(stand.world.borrow().now.after(SECOND / 20)),
+        ..PAD
+    };
+    // More than there is room for, and still nobody is shut out.
+    for _ in 0..2 * OWN_LOGINS {
+        let caller = gives_up(&stand);
+        let done = stand.call(|p| p.log_in(&caller, "ada", ADAS));
+        assert_eq!(done, Err(Refused::Late));
+        assert_eq!(count(&stand), 1);
+    }
+    let caller = gives_up(&stand);
+    let done = stand.call(|p| p.log_in(&caller, "ada", BAD));
+    assert_eq!(done, Err(Refused::Wrong(0)));
+    assert_eq!(count(&stand), 2);
+    let opened = stand.call(|p| p.log_in(&PAD, "ada", ADAS)).unwrap();
+    assert_eq!(opened.wrong_tries, 2);
+
+    // Neither does a change of the passphrase that nobody waits for.
+    let caller = gives_up(&stand);
+    let done = stand.call(|p| p.change_passphrase(&caller, opened.login, ADAS, NEW));
+    assert_eq!(done, Err(Refused::Late));
+    assert!(stand.call(|p| p.log_in(&PAD, "ada", ADAS)).is_ok());
+
+    // And the code is still good.
+    let made = stand.call(|p| p.create_person(&ada(), "ben")).unwrap();
+    let code = made.code.text().as_str().to_owned();
+    let caller = gives_up(&stand);
+    let done = stand.call(|p| p.first_passphrase(&caller, "ben", &code, BENS));
+    assert_eq!(done, Err(Refused::Late));
+    let done = stand.call(|p| p.log_in(&PAD, "ben", BENS));
+    assert_eq!(done, Err(Refused::Wrong(0)));
+    let opened = stand.call(|p| p.first_passphrase(&PAD, "ben", &code, BENS));
+    assert_eq!(opened.unwrap().wrong_tries, 1);
+    assert_eq!(stand.world.borrow().people().len(), first + 1);
+}
+
+/// The time is over once it is stored that the try was right. Nobody gets a
+/// login, and the answer says that something was done.
+#[test]
+fn a_caller_who_gives_up_at_the_end_gets_no_login_either() {
+    let mut met = 0;
+    for ms in 60..100 {
+        let mut stand = Stand::founded(1);
+        let until = stand.world.borrow().now.after(ms * SECOND / 1_000);
+        let caller = Caller {
+            until: Some(until),
+            ..PAD
+        };
+        let done = stand.call(|p| p.log_in(&caller, "ada", ADAS));
+        let is_over = stand.world.borrow().now >= until;
+        match done {
+            Ok(_) => assert!(!is_over, "{ms}"),
+            Err(Refused::Late) => {}
+            Err(Refused::Unfinished) => met += 1,
+            Err(why) => panic!("{ms}: {why:?}"),
+        }
+        // One place is taken by the first login, and one by this if it is open.
+        let taken = 1 + usize::from(done.is_ok());
+        for _ in taken..OWN_LOGINS {
+            assert!(stand.call(|p| p.log_in(&PAD, "ada", ADAS)).is_ok());
+        }
+        let done = stand.call(|p| p.log_in(&PAD, "ada", ADAS));
+        assert_eq!(done, Err(Refused::NotNow(WaitsFor::LOGINS)), "{ms}");
+    }
+    assert!(met > 0, "never at the very end");
 }
 
 /// A person whose name isn't theirs alone can't log in: nobody can say who it

@@ -33,12 +33,17 @@ fn name_of(why: &Refused) -> &'static str {
         Refused::BadScopes => "bad_scopes",
         Refused::BadKey => "bad_key",
         Refused::NotAProgram => "not_a_program",
+        Refused::Late => "deadline_passed",
     }
 }
 
 /// **Each method gives only the errors that `aspis.login/1` declares for
 /// it.** This reads them in the interface's own text.
 pub fn is_declared(method: &str, why: &Refused) {
+    if *why == Refused::Late {
+        // The call protocol's, which every method may give.
+        return;
+    }
     let text = include_str!("../../../../interfaces/aspis/login/v1.idl");
     let (_, rest) = text.split_once(&format!(" {method}(")).unwrap();
     let (method_text, _) = rest.split_once(';').unwrap();

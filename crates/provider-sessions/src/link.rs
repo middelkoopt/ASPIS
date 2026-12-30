@@ -22,7 +22,12 @@ pub(crate) const LABEL: &str = "provider";
 /// The time now, on the provider's clock: the node's virtual count, in
 /// nanoseconds.
 pub fn now<K: Kernel>(caller: &Caller<'_, K>) -> Time {
-    let count = u128::from(caller.kernel.now());
+    at(caller, caller.kernel.now())
+}
+
+/// A count of the node's virtual counter as a time.
+pub(crate) fn at<K: Kernel>(caller: &Caller<'_, K>, count: u64) -> Time {
+    let count = u128::from(count);
     let nanos = count * SECOND / u128::from(caller.timing.hz.max(1));
     Time(u64::try_from(nanos).unwrap_or(u64::MAX))
 }

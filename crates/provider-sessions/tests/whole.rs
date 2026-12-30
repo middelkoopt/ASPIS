@@ -19,13 +19,14 @@ use aspis_interfaces::aspis::{
     people::v1::{self as people, methods as asks},
 };
 use aspis_object_id::well_known;
+use aspis_session::Until;
 use common::{
     outside::{ADAS, BAD, DISCOVER, PROGRAM_KEY, ada, administrators, first_code, public},
     serving::{NOBODY, On, PAD, SHELL, STRANGER, Serving, Tokens, opts, u},
     town::authority,
-    wrong::{each, sent},
+    wrong::{before, each, sent},
 };
-use idl_rt::view::Bytes;
+use idl_rt::{channel::CallOptions, view::Bytes};
 
 type Pad = login::Client<On>;
 
@@ -358,6 +359,49 @@ fn the_root_server_asks_whether_it_is_alive() {
     root.alive(&opts(), req).unwrap();
     let req = lifecycle::methods::stop::Request { unknown_: u() };
     root.stop(&opts(), req).unwrap();
+}
+
+/// The caller's time passes at each message that the provider sends while it
+/// checks a passphrase. **The login that nobody hears of isn't there:** with one
+/// for each, she would soon have no room for another until the next day. The
+/// session with the program goes on all the while, so its end closes none.
+#[test]
+fn a_program_that_gave_up_has_no_login() {
+    let serving = Serving::new();
+    let mut pad = serving.program(PAD).login();
+    first_passphrase(&mut pad);
+    let k = serving.town.us.k.clone();
+    let node = serving.town.node.clone();
+    let mut given_up = 0;
+    for n in 0..usize::MAX {
+        assert!(n < 100, "it never ends");
+        let clock = node.clone();
+        before(n, k.clone(), move || {
+            clock.pass(5_000);
+            None
+        });
+        let by = Until::At(node.now() + 4_000).deadline();
+        let req = asked::log_in::Request {
+            name: "ada".into(),
+            method: Method::Passphrase(TypedPassphrase { text: ADAS.into() }),
+            unknown_: u(),
+        };
+        let done = pad.log_in(&CallOptions::new(by), req);
+        let login = done.map(|got| got.opened.login).ok();
+        sent(&k);
+        if login.is_some() {
+            // The time passed after the answer, and this one is heard.
+            break;
+        }
+        given_up += 1;
+        serving.idle(1);
+    }
+    assert!(given_up >= 6, "{given_up}");
+    let own = aspis_provider::numbers::OWN_LOGINS;
+    for n in 2..own {
+        assert!(log_in(&mut pad, ADAS).is_ok(), "{n} of {own}");
+    }
+    assert_eq!(log_in(&mut pad, ADAS), Err("NotNow".into()));
 }
 
 /// The provider's next run knows the passphrase, and no login of the last.

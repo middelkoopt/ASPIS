@@ -27,6 +27,7 @@ use aspis_interfaces::aspis::{
 };
 use aspis_object_id::ObjectId;
 use aspis_provider::{
+    Caller,
     login::{Opened, Refused},
     manage::NotDone,
     numbers::{FALLS_S, LOGIN_S, NAME, PAD as PAD_WAITS, SECOND},
@@ -170,6 +171,7 @@ struct Seen {
     renewed: Cell<u32>,
     suspended: Cell<u32>,
     failed: Cell<u32>,
+    late: Cell<u32>,
     over: Cell<u32>,
     replaced: Cell<u32>,
     needs_code: Cell<u32>,
@@ -201,6 +203,8 @@ struct Run<'s> {
     /// When the pad's count was last stored, and how many commits there were.
     pad_written: Time,
     commits: u64,
+    /// Whether the last call was of a program that doesn't wait long.
+    gave_up: bool,
     seen: &'s Seen,
 }
 
@@ -372,7 +376,9 @@ impl Run<'_> {
             }
             Ok(Err(Refused::Wrong(wait_s))) => {
                 add(&self.seen.wrong);
-                assert!(!is_right, "a right one is never wrong");
+                // A set that was late may have removed them meanwhile.
+                let is_gone = row.is_some_and(|id| !after.people.contains_key(&id));
+                assert!(!is_right || is_gone, "a right one is never wrong");
                 if row.is_some() {
                     assert_eq!(now_counts, Some(count + 1), "each is counted");
                     assert!(wait_is_one_more, "and makes them wait");
@@ -406,8 +412,13 @@ impl Run<'_> {
                 assert!(is_right);
                 assert_eq!(now_counts, Some(count));
             }
+            Ok(Err(Refused::Late)) => {
+                add(&self.seen.late);
+                assert!(is_right && self.gave_up);
+                assert_eq!(now_counts, Some(count));
+            }
             Ok(Err(Refused::Unfinished)) => {
-                assert!(self.is_rough);
+                assert!(self.is_rough || self.gave_up);
                 add(&self.seen.failed);
                 if let Some(now) = now_counts {
                     let is_done = is_right && now == 0;
@@ -442,6 +453,17 @@ impl Run<'_> {
         }
     }
 
+    /// The program. Now and then it waits for less time than a try takes.
+    fn caller(&mut self, one_in: usize) -> Caller {
+        self.gave_up = self.rng.below(one_in) == 0;
+        let ms = 60 + self.rng.next() % 40;
+        let until = self.now().after(ms * SECOND / 1_000);
+        Caller {
+            until: self.gave_up.then_some(until),
+            ..PAD
+        }
+    }
+
     fn log_in(&mut self) {
         let name = pick(&mut self.rng, &NAMES);
         // Mostly somebody who has a passphrase, and often the right one.
@@ -455,11 +477,28 @@ impl Run<'_> {
         } else if self.rng.below(4) == 0 {
             typed = BAD;
         }
+        // Now and then somebody tries one name again and again.
+        let tries = match self.rng.below(60) {
+            0 => 1 + NAME.free,
+            _ => 0,
+        };
+        for _ in 0..tries {
+            self.log_in_with(name, BAD);
+        }
+        self.log_in_with(name, typed);
+    }
+
+    fn log_in_with(&mut self, name: &str, typed: &str) {
+        // What is counted and looked at is this try's.
+        self.stand.world.borrow_mut().calls.clear();
+        self.commits = self.stand.world.borrow().commits;
+        let before = durable(&self.stand);
         let is_right = before
             .row(name)
             .is_some_and(|(_, r)| is_passphrase(r, typed));
         let begin = self.now();
-        let done = self.stand.run(|p| p.log_in(&PAD, name, typed));
+        let caller = self.caller(8);
+        let done = self.stand.run(|p| p.log_in(&caller, name, typed));
         if let Ok(Ok(opened)) = &done {
             self.opened(opened);
         }
@@ -496,13 +535,13 @@ impl Run<'_> {
             let code = before.row(name).and_then(|(_, row)| row.code.as_ref());
             code.is_some_and(|(_, _, used)| !used)
         };
-        if self.rng.below(3) > 0
+        if self.rng.below(4) > 0
             && let Some(waiting) = NAMES.iter().find(waits)
         {
             name = waiting;
         }
         let mut code = self.codes[self.rng.below(self.codes.len())].clone();
-        if self.rng.below(3) > 0
+        if self.rng.below(4) > 0
             && let Some((id, row)) = before.row(name)
             && let Some(right) = self.codes.iter().find(|c| is_code(&id, row, c))
         {
@@ -513,7 +552,8 @@ impl Run<'_> {
             .row(name)
             .is_some_and(|(id, r)| is_code(&id, r, &code));
         let begin = self.now();
-        let done = (self.stand).run(|p| p.first_passphrase(&PAD, name, &code, typed));
+        let caller = self.caller(20);
+        let done = (self.stand).run(|p| p.first_passphrase(&caller, name, &code, typed));
         let after = durable(&self.stand);
         let stored = |d: &Durable| d.row(name).and_then(|(_, row)| row.code);
         if let (Some((hash, _, false)), Some((same, _, true))) = (stored(&before), stored(&after)) {
@@ -555,7 +595,8 @@ impl Run<'_> {
         let before = durable(&self.stand);
         let row = before.rows.get(&open.person);
         let is_right = row.is_some_and(|row| is_passphrase(row, old));
-        let done = (self.stand).run(|p| p.change_passphrase(&PAD, open.number, old, new));
+        let caller = self.caller(20);
+        let done = (self.stand).run(|p| p.change_passphrase(&caller, open.number, old, new));
         let after = durable(&self.stand);
         let now = after.rows.get(&open.person);
         self.waits_are_written(&before, &after);
@@ -586,6 +627,10 @@ impl Run<'_> {
                 is_declared("change_passphrase", &why);
                 if let Refused::NotNow(_) = why {
                     assert_eq!(after.rows, before.rows);
+                }
+                if let Refused::Late = why {
+                    assert!(is_right && self.gave_up);
+                    assert_eq!(now.unwrap().wrong, row.unwrap().wrong);
                 }
                 if let Refused::Unfinished = why {
                     // The others may be over.
@@ -908,6 +953,7 @@ fn run(seed: u64, seen: &Seen) {
         waits_written: BTreeMap::new(),
         pad_written: Time(0),
         commits: 0,
+        gave_up: false,
         seen,
     };
     for _ in 0..CALLS {
@@ -949,6 +995,7 @@ fn seeded_runs_hold_to_the_reference() {
         ("codes that were over", &seen.over, 5),
         ("replaced keys", &seen.replaced, 50),
         ("tries that failed half way", &seen.failed, 5),
+        ("tries that nobody waited for", &seen.late, 5),
     ];
     for (what, count, _) in all {
         println!("{what}: {}", count.get());

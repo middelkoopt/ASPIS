@@ -199,6 +199,10 @@ impl<W: Node> Node for Measured<W> {
         self.world.step()
     }
 
+    fn time_of(&self, count: u64) -> Time {
+        self.world.time_of(count)
+    }
+
     fn node(&mut self) -> Result<Uuid, NoAnswer> {
         self.world.node()
     }

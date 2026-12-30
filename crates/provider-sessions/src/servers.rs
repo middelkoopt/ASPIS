@@ -24,7 +24,7 @@ use aspis_tree_replica::{Time, source::SECOND};
 use crate::{
     gate::Open,
     keys::{Keys, Status},
-    link::{count, now},
+    link::{at, count, now},
     policy,
     stored::{Page, Stored},
     time::Control,
@@ -238,6 +238,10 @@ where
 {
     fn step(&mut self) -> Time {
         self.tree.step()
+    }
+
+    fn time_of(&self, count: u64) -> Time {
+        at(&self.caller, count)
     }
 
     fn node(&mut self) -> Result<Uuid, NoAnswer> {

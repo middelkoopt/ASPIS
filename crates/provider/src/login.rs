@@ -120,6 +120,10 @@ pub enum Refused {
     BadKey,
     /// The caller may not act for a person.
     NotAProgram,
+    /// The caller's own time for this was over, and it had given up. Nothing
+    /// was changed, and the try was taken back. The call protocol says it, and
+    /// not `aspis.login/1`.
+    Late,
 }
 
 impl From<NotReady> for Refused {
@@ -320,6 +324,7 @@ impl<O: Outside> Provider<O> {
         let cost = self.cost;
         let hash = self.derive(&a_try, new, &salt, cost, &mut memory)?;
         drop(memory);
+        self.is_awaited(caller, &a_try)?;
         person.passphrase = Some(Hashed { salt, hash, cost });
         // The next login still tells of the wrong tries before this one.
         person.wrong_tries = a_try.wrong;
@@ -627,6 +632,23 @@ impl<O: Outside> Provider<O> {
         }
     }
 
+    /// Whether the caller's time is over.
+    fn is_late(&mut self, caller: &Caller) -> bool {
+        let now = self.outside.now();
+        caller.until.is_some_and(|until| now >= until)
+    }
+
+    /// The proof was right. If nobody waits for the answer any more, the try is
+    /// taken back, and nothing comes of it. **A wrong one counts all the same,**
+    /// or somebody who never waits could try for nothing.
+    fn is_awaited(&mut self, caller: &Caller, a_try: &Try) -> Result<(), Refused> {
+        if self.is_late(caller) {
+            self.take_back(a_try)?;
+            return Err(Refused::Late);
+        }
+        Ok(())
+    }
+
     /// Takes a try back that was right, and that opens no login. If that can't
     /// be stored, it still counts.
     fn take_back(&mut self, a_try: &Try) -> Result<(), Refused> {
@@ -661,7 +683,9 @@ impl<O: Outside> Provider<O> {
         Ok(())
     }
 
-    /// Opens the login of somebody who proved who they are.
+    /// Opens the login of somebody who proved who they are. **None is opened
+    /// that the caller doesn't wait for any more:** nobody would have its number,
+    /// so it would take one of the person's places for a day.
     fn open(
         &mut self,
         caller: &Caller,
@@ -673,6 +697,7 @@ impl<O: Outside> Provider<O> {
         person.wrong_tries = 0;
         person.told = a_try.wrong;
         let id = person.id;
+        self.is_awaited(caller, a_try)?;
         if !self.logins.has_room_for(&id) {
             self.take_back(a_try)?;
             return Err(Refused::NotNow(WaitsFor::LOGINS));
@@ -680,6 +705,10 @@ impl<O: Outside> Provider<O> {
         let date = self.date();
         let done = self.leave_behind(a_try, Slot::Person(Box::new(person)), date);
         done.map_err(|_| Refused::Unfinished)?;
+        // It is stored that the try was right, and maybe a new passphrase too.
+        if self.is_late(caller) {
+            return Err(Refused::Unfinished);
+        }
         let now = self.outside.now();
         self.logins.open(number, caller.client, id, now, date);
         let ask = match date {

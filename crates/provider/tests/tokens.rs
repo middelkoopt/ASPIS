@@ -98,7 +98,11 @@ fn a_program_gets_a_token_for_its_grants_principal_alone() {
 fn who_has_no_such_grant_gets_none() {
     let mut stand = Stand::founded(1);
     for role in [None, Some(0), Some(4), Some(u32::MAX)] {
-        let caller = Caller { client: 9, role };
+        let caller = Caller {
+            client: 9,
+            role,
+            ..PAD
+        };
         let login = stand
             .call(|p| p.log_in(&caller, "ada", ADAS))
             .unwrap()

@@ -190,6 +190,10 @@ pub trait Node: Outside {
     /// and says when it wants to be called again.
     fn step(&mut self) -> Time;
 
+    /// A count of the node's virtual counter, such as a request's deadline, as a
+    /// time of [`Outside::now`]'s.
+    fn time_of(&self, count: u64) -> Time;
+
     /// The node's authority.
     fn node(&mut self) -> Result<Uuid, NoAnswer>;
 }
@@ -204,6 +208,10 @@ fn u() -> Unknown<'static> {
 
 fn malformed() -> RpcError<'static> {
     RpcError::Malformed(rpc::Malformed { unknown_: u() })
+}
+
+fn late() -> RpcError<'static> {
+    RpcError::DeadlinePassed(rpc::DeadlinePassed { unknown_: u() })
 }
 
 fn overloaded() -> RpcError<'static> {
@@ -327,6 +335,7 @@ impl<O: Node> Service<CSlot> for Serve<'_, O> {
                 let caller = Caller {
                     client: session.number,
                     role: session.role,
+                    until: req.deadline.map(|at| self.provider.outside().time_of(at)),
                 };
                 let mut at = AtPad {
                     provider: &mut self.provider,
@@ -383,10 +392,10 @@ fn clock(clock: Clock) -> shows::Clock {
     }
 }
 
-/// Each goes by its own name on the wire.
-fn says(why: Refused) -> login::errors::Error<'static> {
+/// Each goes by its own name on the wire. The last is the call protocol's.
+fn says(why: Refused) -> Result<login::errors::Error<'static>, RpcError<'static>> {
     use login::errors::{Error, detail as own};
-    match why {
+    Ok(match why {
         Refused::NotNow(waits_for) => Error::NotNow(own::NotNow {
             waits_for,
             unknown_: u(),
@@ -427,11 +436,15 @@ fn says(why: Refused) -> login::errors::Error<'static> {
         Refused::BadScopes => Error::BadScopes(own::BadScopes { unknown_: u() }),
         Refused::BadKey => Error::BadKey(own::BadKey { unknown_: u() }),
         Refused::NotAProgram => Error::NotAProgram(own::NotAProgram { unknown_: u() }),
-    }
+        Refused::Late => return Err(late()),
+    })
 }
 
 fn refuse<'a>(why: Refused) -> Fail<'a, login::errors::Error<'a>> {
-    Fail::app(says(why))
+    match says(why) {
+        Ok(own) => Fail::app(own),
+        Err(protocols) => Fail::rpc(protocols),
+    }
 }
 
 fn show_code(code: &NewCode) -> shows::NewCode<'_> {
@@ -768,8 +781,10 @@ mod tests {
         ];
         for why in all {
             let own = format!("{why:?}");
-            let shown = format!("{:?}", says(why));
+            let shown = format!("{:?}", says(why).unwrap());
             assert_eq!(name(&own), name(&shown));
         }
+        let late = says(Refused::Late).unwrap_err();
+        assert_eq!(late.name(), Some("deadline_passed"));
     }
 }
