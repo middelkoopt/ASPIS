@@ -4605,7 +4605,8 @@ const CHAIN_ON_ONE: Run = Run {
 };
 /// **A person logs in** (C38; ADR 0099, proposed), from a new disk on: the
 /// realm's provider with every real server that a login needs, each with
-/// production's share. `founder` founds the realm and stores the provider's
+/// production's share, but for the key service: it has 12% here, and 4% in its
+/// row for production. `founder` founds the realm and stores the provider's
 /// first contents with a fixed code. `user` is a program that logs the first
 /// administrator in, and binds things for them with the tokens
 /// (`programs/test-entry/src/login/user.rs`).

@@ -4,7 +4,8 @@
 //! The boot test's table `login` (C38; ADR 0099, proposed): the realm's
 //! provider with **every real server that a login needs**, each with the share
 //! that production is to give it. The key service alone has the 12% of the boot
-//! tests, as a login needs it. The servers are those of
+//! tests, and 4% in its row for production, so what it signs comes sooner here.
+//! The servers are those of
 //! [`crate::test_authz`], then the policy decision point and the provider as
 //! their own rows have them, and three clients, which are
 //! `programs/test-entry`:
