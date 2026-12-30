@@ -511,10 +511,10 @@ impl<D: Device<2>, O: Outside> Screen<D, O> {
                 rect: whole(mode),
                 offset: 0,
             },
-            Command::Detach(resource),
         ]))?;
         self.flip(0, resource, whole(mode), mode)?;
-        let mut batch = Batch::default();
+        // Not before: a device shows no picture that has no memory.
+        let mut batch = Batch::from([Command::Detach(resource)]);
         for picture in core::mem::take(&mut self.pictures).iter().flatten() {
             if picture.buffer.is_some() {
                 batch.push(Command::Detach(picture.resource));
@@ -522,10 +522,7 @@ impl<D: Device<2>, O: Outside> Screen<D, O> {
             batch.push(Command::Unref(picture.resource));
         }
         self.keep(0, resource, mode);
-        match batch.is_empty() {
-            true => Ok(()),
-            false => self.send(&batch),
-        }
+        self.send(&batch)
     }
 
     /// Shows nothing at all.

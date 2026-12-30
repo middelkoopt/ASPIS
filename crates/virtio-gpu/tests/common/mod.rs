@@ -9,7 +9,9 @@
 //! Attaching memory turns I/O addresses into pointers once, so a later copy
 //! still reads those pages, whoever has them by then. A screen without a
 //! flush shows nothing new. A pointer's picture has 64 by 64 pixels, or it is
-//! ignored. A reset forgets all pictures, and leaves the pointer on.
+//! ignored. A reset forgets all pictures, and leaves the pointer on. A picture
+//! needs its memory to be shown, though the device has a copy of its own, and
+//! nothing that has none can be detached.
 //!
 //! **What is judged in every run,** with `assert!`:
 //!
@@ -467,7 +469,15 @@ impl Display {
                     octets: all,
                 });
             }
-            Did::Detach(n) => self.given.borrow_mut().retain(|g| g.resource != n),
+            Did::Detach(n) => {
+                let mut given = self.given.borrow_mut();
+                let before = given.len();
+                given.retain(|g| g.resource != n);
+                if given.len() == before {
+                    assert!(self.lied, "detached without memory");
+                    return 0x1200;
+                }
+            }
             Did::Transfer(n, (x, y, w, h)) => {
                 let given = self
                     .given
@@ -496,6 +506,11 @@ impl Display {
                 }
             }
             Did::SetScanout(n) => {
+                // As QEMU's, which wants a picture's memory here too.
+                if n != 0 && !self.given.borrow().iter().any(|g| g.resource == n) {
+                    assert!(self.lied, "a screen without memory");
+                    return 0x1200;
+                }
                 self.scanout = n;
                 let new = self.resources.get(&n).map(|r| &r.picture);
                 let same = match (&self.window, new) {
