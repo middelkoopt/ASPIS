@@ -67,6 +67,13 @@ use crate::{ENTRIES, PerEntry};
 /// 2,881 on 8 cores. A machine for tests is 1.6 times slower, and this is over 2
 /// times the longest there.
 ///
+/// **The realm's provider takes more** (C38, the boot test's table `login`,
+/// which alone has it so far): with it, and without the display server, all of
+/// it took 1,393 to 7,931 ms on 4 cores, up to 5,971 of them for the provider's
+/// memory. That is up to 12.7 s on a machine that is 1.6 times slower. With the
+/// display server beside it, whose memory takes up to 6.4 s there, it is
+/// reckoned at 19.1 s, which leaves less than a second.
+///
 /// The watchdog waits for half of the longest shutdown and of 30 s more, twice
 /// (`programs/root-server/src/supervise.rs`). Hardware that can't count so far
 /// has its usual 60 s, twice. So the phases and this have to stay below 120 s,
