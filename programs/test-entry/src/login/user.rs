@@ -31,7 +31,7 @@ use super::{
     NAME,
     pad::{No, Opened, Pad},
     people::People,
-    secret::{CODE, PASSPHRASE, WRONG},
+    secret::{CODE, PASSPHRASE, TOO_SHORT, WRONG},
     tokens::{Key, Thief, Tokens},
 };
 use crate::{
@@ -529,11 +529,15 @@ fn restored(p: &mut Process<'_, '_>) -> ! {
 
 /// A login that stays open, after a wrong try, with both tokens.
 fn held<'p>(p: &Process<'p, '_>, user: &mut User<'p>) {
-    user.first(p);
-    assert_eq!(user.pad.log_in(NAME, &WRONG).err(), Some(No::Wrong(0)));
-    let opened = user.logs_in(p, 1);
+    let opened = user.first(p);
     let mut tokens = user.tokens(p, opened.login);
     tokens.at(0);
+    assert_eq!(user.pad.log_in(NAME, &WRONG).err(), Some(No::Wrong(0)));
+    user.logs_in(p, 1);
+    // The last message that the provider gets has the code. It refuses it at
+    // once, so none of its own calls was written over it.
+    let weak = user.pad.first_passphrase(NAME, &CODE, &TOO_SHORT);
+    assert!(matches!(weak, Err(No::Other(_))), "a short passphrase");
     say!(p, "a login is open, and the memory may be searched");
     // It stays: the runner ends the node.
     stay()

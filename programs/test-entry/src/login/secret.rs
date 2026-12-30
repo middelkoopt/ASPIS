@@ -64,3 +64,7 @@ typed!(
     /// What somebody else tries.
     WRONG: "seven quiet otters read by moonlight"
 );
+typed!(
+    /// What is too short for anybody's passphrase.
+    TOO_SHORT: "otter"
+);
