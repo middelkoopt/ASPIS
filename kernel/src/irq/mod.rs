@@ -29,6 +29,12 @@
 //! its redistributor those tables as it starts, and the root server sets
 //! the ITS up with memory it supplies ([`its`]).
 //!
+//! **A GICv3 needs the CPU's system registers.** Where the CPU's ID register
+//! doesn't name them, the kernel asks `ICC_SRE_EL1` itself, by an access whose
+//! exception it catches ([`probe`]), and only if the stub was entered at EL1:
+//! some hypervisors show a GICv3 and leave the ID register's field at 0. Without
+//! them the boot stops ([`system_registers`]).
+//!
 //! The pure parts, register layouts, the device tree's GIC node, the
 //! redistributor walk, the SGI encodings, the dispatch and the handlers'
 //! state machine, are in the `kirq` crate, which is tested on the host.
@@ -49,6 +55,7 @@ mod gicv3;
 pub mod handler;
 #[cfg(aspis_test_build)]
 mod handler_tests;
+mod probe;
 // C17a's system calls reach `setup` and `alloc` (`crate::syscall`); some
 // of it only the in-QEMU tests use.
 #[cfg_attr(not(aspis_test_build), allow(dead_code))]
@@ -87,6 +94,7 @@ use kirq::layout::{Frame, GicKind};
 use kirq::redist::{self, RedistRegs};
 use kirq::regs::{self, gicr};
 use kirq::sgi::{SgiError, V2Target, V3Target};
+use kirq::sysregs::{self, Found, Missing};
 use ksched::smp::psci::CPU_OFF;
 use ksched::smp::stop::{Leave, leave};
 
@@ -428,19 +436,36 @@ fn map(f: Frame, what: &str) -> Mmio {
     unsafe { Mmio::new(va, f.size as usize) }
 }
 
+/// The exception level that the stub was entered at, from the boot
+/// information; 0 if that doesn't say ([`init`]).
+static ENTERED_EL: AtomicU32 = AtomicU32::new(0);
+
+/// Whether this core has the GICv3's system registers, for a GIC of the kind
+/// `kind` (`kirq::sysregs`; module docs). It may ask `ICC_SRE_EL1` ([`probe`]).
+fn system_registers(kind: GicKind) -> Result<Found, Missing> {
+    let entered = ENTERED_EL.load(Ordering::Relaxed);
+    let entered = (entered != 0).then_some(entered);
+    sysregs::find(kind, arch::id_aa64pfr0(), entered, || {
+        // SAFETY: `find` asks only if the stub was entered at EL1, so an
+        // access that isn't allowed is an exception to EL1.
+        unsafe { probe::ask() }
+    })
+}
+
 /// Finds and sets up the interrupt controller (kernel specification, "The
 /// kernel's interrupt controller"): checks its version, sets up the
 /// distributor, then the boot core's redistributor and CPU interface. Any
 /// failure stops the boot. Runs once, after `mm::init` and before anything
-/// unmasks interrupts.
-pub fn init(fdt: Option<&fdt::Fdt<'_>>) {
+/// unmasks interrupts. `entered_el` is the exception level that the stub was
+/// entered at, if the boot information says.
+pub fn init(fdt: Option<&fdt::Fdt<'_>>, entered_el: Option<u32>) {
     assert!(!INIT.swap(true, Ordering::Relaxed), "irq::init runs twice");
     let (Some(fdt), Some(layout)) = (fdt, crate::mm::gic_layout()) else {
         // `mm::init` stops the boot first, without a device tree or a GIC.
         panic!("no interrupt controller");
     };
+    ENTERED_EL.store(entered_el.unwrap_or(0), Ordering::Relaxed);
     let cores = Cores::from_device_tree(fdt);
-    let sysregs = regs::cpu_has_gic_sysregs(arch::id_aa64pfr0());
     let gic = match (layout.kind, layout.cpu) {
         (GicKind::V2, Some(cpu)) => {
             let g = GicV2::new(map(layout.dist, "distributor"), map(cpu, "CPU interface"));
@@ -459,8 +484,17 @@ pub fn init(fdt: Option<&fdt::Fdt<'_>>) {
         }
         (GicKind::V2, None) => panic!("the GICv2 has no CPU interface"),
         (GicKind::V3, _) => {
-            if !sysregs {
-                panic!("the device tree names a GICv3, but the CPU has no GIC system registers");
+            match system_registers(GicKind::V3) {
+                Ok(Found::ById) => {}
+                Ok(Found::ByAnswer) => crate::klog!(
+                    Notice,
+                    "interrupts",
+                    "ID_AA64PFR0_EL1 names no GIC system registers, but ICC_SRE_EL1 answers: a hypervisor's GICv3"
+                ),
+                Err(missing) => panic!(
+                    "the device tree names a GICv3, but the CPU has no GIC system registers: {}",
+                    missing.why()
+                ),
             }
             let dist = map(layout.dist, "distributor");
             let rev = regs::arch_rev(dist.read32(regs::gicd::PIDR2_V3));

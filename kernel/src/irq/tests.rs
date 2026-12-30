@@ -106,18 +106,65 @@ impl Irq {
 }
 
 crate::kernel_test!(gic_version_matches_the_cpu, {
-    let sysregs = regs::cpu_has_gic_sysregs(arch::id_aa64pfr0());
-    match &irq().gic {
-        Gic::V2(g) => assert!(matches!(g.arch_rev(), 1 | 2), "GICv2 PIDR2"),
+    let kind = match &irq().gic {
+        Gic::V2(g) => {
+            assert!(matches!(g.arch_rev(), 1 | 2), "GICv2 PIDR2");
+            GicKind::V2
+        }
         Gic::V3(g) => {
             assert!(matches!(g.arch_rev(), 3 | 4), "GICv3 PIDR2");
-            assert!(sysregs, "a GICv3 with no GIC system registers");
+            GicKind::V3
         }
+    };
+    // As `init` finds it. A QEMU fact, not an architectural one: QEMU gives
+    // the CPU the GIC system registers only with a GICv3. A CPU wired to a
+    // GIC-400 may have them.
+    let found = system_registers(kind);
+    assert_eq!(
+        found.is_ok(),
+        irq().is_v3(),
+        "QEMU's CPU and GIC: {found:?}"
+    );
+    // On Apple's Hypervisor framework QEMU 11.1.3 leaves the ID register's
+    // field at 0 (`xtask`'s module `accel`). No other machine of the tests does.
+    if found == Ok(Found::ByAnswer) {
+        assert_eq!(arch::id_aa64pfr0() >> 24 & 0xf, 0);
     }
-    // A QEMU fact, not an architectural one: QEMU gives the CPU the GIC
-    // system registers only with a GICv3. A CPU wired to a GIC-400 may
-    // have them.
-    assert_eq!(sysregs, irq().is_v3(), "QEMU's CPU and GIC disagree");
+});
+
+// The probe answers for the machine's GIC, whatever the CPU's ID register
+// says, and leaves the kernel as it was: an undefined register's exception is
+// caught, and every later one goes to the kernel's own vectors. Entered at EL2
+// with the ID register's field at 0, the access could be taken to EL2, so there
+// it isn't made.
+crate::kernel_test!(the_gic_probe_answers_and_leaves_no_trace, {
+    use kirq::sysregs::Answer;
+    let named = regs::cpu_has_gic_sysregs(arch::id_aa64pfr0());
+    let safe = match irq().is_v3() {
+        true => named || ENTERED_EL.load(Ordering::Relaxed) == 1,
+        false => !named && ENTERED_EL.load(Ordering::Relaxed) == 1,
+    };
+    if !safe {
+        return;
+    }
+    let state = || {
+        let (vbar, sre): (u64, u64);
+        // SAFETY: reading VBAR_EL1 has no side effects.
+        unsafe { asm!("mrs {}, vbar_el1", out(reg) vbar, options(nomem, nostack)) };
+        sre = if irq().is_v3() { arch::icc_sre() } else { 0 };
+        (vbar, arch::daif(), sre)
+    };
+    let before = state();
+    let expected = if irq().is_v3() {
+        Answer::On
+    } else {
+        Answer::Undefined
+    };
+    for _ in 0..3 {
+        // SAFETY: as checked above.
+        assert_eq!(unsafe { probe::ask() }, expected);
+        assert_eq!(state(), before, "VBAR_EL1, DAIF or ICC_SRE_EL1");
+    }
 });
 
 crate::kernel_test!(gic_is_enabled, {

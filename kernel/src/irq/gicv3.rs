@@ -207,7 +207,8 @@ impl GicV3 {
         // does it when it is entered at EL2, else the firmware or the
         // hypervisor must have.
         // SAFETY: `ICC_SRE_EL1` exists, since the CPU has the GIC system
-        // registers (checked at init); setting SRE leaves the
+        // registers (checked at init, on the boot core; a core without them
+        // ends in a panic here); setting SRE leaves the
         // memory-mapped interface, which the kernel doesn't use.
         unsafe { arch::set_icc_sre(arch::icc_sre() | icc::SRE_SRE) };
         arch::isb();

@@ -342,7 +342,7 @@ pub extern "C" fn kernel_main(boot_info_phys: u64) -> ! {
     // The interrupt controller and the timer (C13a). Interrupts stay
     // masked, except in the kernel's windows, and the timer is armed only
     // for a deadline.
-    irq::init(fdt.as_ref());
+    irq::init(fdt.as_ref(), info.stub().map(|stub| stub.entered_el));
     smmu::init(fdt.as_ref());
     timer::init(fdt.as_ref());
     // The scheduler on the boot core, and the first thread (C12). From here
