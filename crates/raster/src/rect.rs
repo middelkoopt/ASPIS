@@ -81,6 +81,38 @@ impl PixelRect {
         }
     }
 
+    /// What of it isn't in `hole`: the rows above that and below, and what lies
+    /// to its left and to its right.
+    pub fn without(&self, hole: &Self) -> [Self; 4] {
+        let hole = self.intersect(hole);
+        if hole.is_empty() {
+            return [*self, Self::EMPTY, Self::EMPTY, Self::EMPTY];
+        }
+        let beside = Self {
+            y0: hole.y0,
+            y1: hole.y1,
+            ..*self
+        };
+        [
+            Self {
+                y1: hole.y0,
+                ..*self
+            },
+            Self {
+                y0: hole.y1,
+                ..*self
+            },
+            Self {
+                x1: hole.x0,
+                ..beside
+            },
+            Self {
+                x0: hole.x1,
+                ..beside
+            },
+        ]
+    }
+
     /// Whether all of `other` lies in it. An empty one always does.
     pub fn contains(&self, other: &Self) -> bool {
         other.is_empty() || self.intersect(other) == *other

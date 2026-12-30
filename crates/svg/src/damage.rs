@@ -14,6 +14,12 @@ pub struct Damage {
     len: usize,
 }
 
+impl Default for Damage {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
 impl Damage {
     /// No pixels.
     pub const NONE: Self = Self {

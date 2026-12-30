@@ -16,7 +16,7 @@
 use aspis_raster::{Canvas, Color, Error, Num, Paint, Path, PixelRect, Point, Raster, Renderer};
 
 use crate::{
-    Document, Glyphs, Kind, Placed,
+    Document, Glyphs, Kind, Placed, Scroll,
     damage::Damage,
     layer::{Form, Layer},
     table::{NONE, Node, Own, Slot},
@@ -96,6 +96,12 @@ pub trait Surfaces {
     /// the canvas's clip are wanted. For a number that is no surface's, or for
     /// a picture that isn't there yet, it can leave them as they are.
     fn draw(&mut self, shown: &Placed, canvas: &mut Canvas<'_>);
+
+    /// Whether [`Surfaces::draw`] writes each of these pixels, all of which the
+    /// surface covers. Then what lies below isn't drawn.
+    fn hides(&self, _shown: &Placed, _pixels: &PixelRect) -> bool {
+        false
+    }
 }
 
 /// For documents without surfaces.
@@ -121,11 +127,32 @@ pub struct Painted {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Repaint {
     rects: Damage,
+    /// The pixels that were moved before that.
+    moved: PixelRect,
     /// Which of them is drawn.
     now: usize,
     at: At,
     /// In parts of a unit.
     spent: u64,
+}
+
+impl Repaint {
+    /// One that hasn't begun, of nothing.
+    const fn new(root: Slot) -> Self {
+        Self {
+            rects: Damage::NONE,
+            moved: PixelRect::EMPTY,
+            now: 0,
+            at: At::Search(root, false),
+            spent: 0,
+        }
+    }
+
+    fn touches(&self) -> Damage {
+        let mut all = self.rects;
+        all.add(self.moved);
+        all
+    }
 }
 
 /// How far the drawing of one rectangle has come.
@@ -159,7 +186,7 @@ const TOP: i32 = i32::MIN;
 impl Document {
     /// Whether anything is to be drawn. It is so until a drawing is done.
     pub const fn damaged(&self) -> bool {
-        !self.damage().is_empty()
+        !self.damage().is_empty() || self.scroll.is_some()
     }
 
     /// Whether a drawing has begun and isn't done.
@@ -197,9 +224,7 @@ impl Document {
         let begin = At::Search(self.root, false);
         let mut repaint = self.repaint.take().unwrap_or(Repaint {
             rects: *self.damage(),
-            now: 0,
-            at: begin,
-            spent: 0,
+            ..Repaint::new(self.root)
         });
         let mut spent = 0;
         let mut painter = Painter {
@@ -231,7 +256,7 @@ impl Document {
         canvas.set_clip(canvas.area());
         let mut drawn = Damage::NONE;
         if done {
-            drawn = repaint.rects;
+            drawn = repaint.touches();
             self.all_drawn();
         } else {
             self.repaint = Some(repaint);
@@ -241,6 +266,37 @@ impl Document {
             done,
             drawn,
         }
+    }
+
+    /// Begins a drawing with a move, if that is less work than to draw all
+    /// ([`Scroll`]). **Then the caller has to move these pixels** before it calls
+    /// [`Document::paint`], in a canvas that had the whole picture that was
+    /// drawn last. When it drops the drawing, the canvas has to have that again.
+    ///
+    /// None if nothing is to be moved, or if a drawing is in progress.
+    pub fn begin(&mut self) -> Option<Scroll> {
+        if self.repaint.is_some() {
+            return None;
+        }
+        let moved = self.scroll.as_ref()?;
+        self.repaint = Some(Repaint {
+            rects: moved.rest,
+            moved: moved.scroll.to,
+            ..Repaint::new(self.root)
+        });
+        Some(moved.scroll)
+    }
+
+    /// The pixels that the drawing in progress may have changed on the canvas so
+    /// far, and those that it will. None without one.
+    pub fn in_progress(&self) -> Damage {
+        self.repaint.as_ref().map_or(Damage::NONE, Repaint::touches)
+    }
+
+    /// The pixels that the drawing in progress draws, without those that were
+    /// only moved.
+    pub fn to_draw(&self) -> Damage {
+        self.repaint.as_ref().map_or(Damage::NONE, |r| r.rects)
     }
 
     /// Drops a drawing in progress. What was to be drawn still is, and the
@@ -368,6 +424,12 @@ impl<L: Glyphs> Painter<'_, '_, L> {
                 if fill.is_some_and(|fill| fill.hides(rect)) {
                     return (At::Element(slot), took);
                 }
+            }
+            if node.kind == Kind::Surface
+                && node.covers.contains(rect)
+                && self.surfaces.hides(&Placed::of(node), rect)
+            {
+                return (At::Element(slot), took);
             }
         }
         let next = match table.previous(self.document.root, slot) {

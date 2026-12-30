@@ -16,6 +16,7 @@ use crate::{
     paint::Repaint,
     props::{Props, Value, classes},
     refused::Fault,
+    scroll::{Moved, TALLIES, Tally},
     shape::{count_kept, count_path, count_points},
     style::{Sheet, classes_octets},
     table::{NONE, Node, SAME, Slot, Table, dirty},
@@ -76,7 +77,7 @@ enum Part {
 }
 
 /// One step of the way back from a batch.
-enum Back {
+pub(crate) enum Back {
     Created(Slot),
     /// Where an element was: in whom, and before whom.
     Moved(Slot, Slot, Slot),
@@ -127,6 +128,20 @@ pub struct Document {
     pub(crate) repaint: Option<Repaint>,
     /// What the batch in progress changes there.
     pub(crate) fresh: Damage,
+    /// Another way to the same picture, if there is one that is less work
+    /// ([`scroll`](crate::scroll)).
+    pub(crate) scroll: Option<Moved>,
+    /// Counts what was worked out, so that an element's fate is known to be from
+    /// now. It begins with 1.
+    pub(crate) batch: u64,
+    /// What the batch in progress did: how far elements went, how many got only
+    /// another text, and the pixels of those that went from their place in the
+    /// tree.
+    pub(crate) tallies: [Tally; TALLIES],
+    pub(crate) rewritten: u32,
+    pub(crate) gone: Damage,
+    /// It takes more work than a document may, as after a new size.
+    pub(crate) dear: bool,
 }
 
 impl Document {
@@ -152,6 +167,12 @@ impl Document {
             damage: Damage::NONE,
             repaint: None,
             fresh: Damage::NONE,
+            scroll: None,
+            batch: 0,
+            tallies: [Tally::default(); TALLIES],
+            rewritten: 0,
+            gone: Damage::NONE,
+            dear: false,
         };
         document.settle(&Nobody);
         document.all_again();
@@ -177,16 +198,21 @@ impl Document {
 
     fn all_again(&mut self) {
         self.fresh = Damage::NONE;
+        self.gone = Damage::NONE;
         self.repaint = None;
+        self.scroll = None;
+        self.dear = self.work() > WORK;
         self.damage = Damage::of(self.size.pixels());
     }
 
     /// Nothing is to be drawn any more.
     pub(crate) const fn all_drawn(&mut self) {
         self.damage = Damage::NONE;
+        self.scroll = None;
     }
 
     /// The pixels that are to be drawn again. Those of a new document are all.
+    /// Where some of them only moved, [`Document::begin`] says so.
     pub const fn damage(&self) -> &Damage {
         &self.damage
     }
@@ -201,7 +227,11 @@ impl Document {
     /// change it drops a drawing in progress.
     pub fn redraw(&mut self, pixels: PixelRect) {
         self.repaint = None;
-        self.damage.add(pixels.intersect(&self.size.pixels()));
+        let pixels = pixels.intersect(&self.size.pixels());
+        self.damage.add(pixels);
+        if let Some(moved) = &mut self.scroll {
+            moved.lacks(&pixels);
+        }
     }
 
     /// All that it holds, in octets: at least what it has of the heap.
@@ -433,7 +463,9 @@ impl Document {
     /// with those of all that lies in it. (One that lay nowhere has none, or
     /// those that it had when it was seen last.)
     fn detach(&mut self, slot: Slot) -> (Slot, Slot) {
-        self.changes(self.table.get(slot).covers_all);
+        let covers = self.table.get(slot).covers_all;
+        self.changes(covers);
+        self.gone.add(covers.intersect(&self.size.pixels()));
         self.table.detach(slot)
     }
 
@@ -636,6 +668,8 @@ impl Document {
             }
         }
         let fresh = core::mem::replace(&mut self.fresh, Damage::NONE);
+        self.scrolls(&back, &fresh);
+        self.gone = Damage::NONE;
         self.damage.add_all(&fresh);
         self.repaint = None;
         self.meter.give(back_octets(back.capacity()));
@@ -736,6 +770,7 @@ impl Document {
         // Everything here was fine before, and looks as it did.
         self.settle(letters);
         self.fresh = Damage::NONE;
+        self.gone = Damage::NONE;
     }
 
     fn back_into(&mut self, slot: Slot, parent: Slot, after: Slot) {

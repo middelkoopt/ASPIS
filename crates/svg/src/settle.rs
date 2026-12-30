@@ -17,6 +17,7 @@ use crate::{
     damage::Damage,
     layer::Layer,
     limits::LEVELS,
+    scroll::Fate,
     style::Whom,
     table::{NONE, Node, Own, SAME, Slot, dirty},
     text::{Run, Shown},
@@ -31,6 +32,8 @@ struct Open {
     carry: u8,
     /// It has come here, and all of it is drawn anew.
     moved: bool,
+    /// The same for it or for one that it lies in.
+    anew: bool,
     covers: PixelRect,
     work: u64,
 }
@@ -78,10 +81,12 @@ impl Document {
     /// Brings all that is worked out up to date, and answers the first element
     /// that can't be drawn. The others are done all the same.
     pub(crate) fn settle(&mut self, letters: &dyn Letters) -> Wrong {
+        self.no_fates();
         let nothing = Open {
             slot: NONE,
             carry: 0,
             moved: false,
+            anew: false,
             covers: PixelRect::EMPTY,
             work: 0,
         };
@@ -95,13 +100,16 @@ impl Document {
             self.table.steps += 1;
             let dirty = self.table.get(at).dirty;
             if dirty | carry != 0 {
-                let carry_on = self.work_out(at, carry, &mut wrong);
+                let anew = way.last().is_some_and(|open| open.anew);
+                let anew = anew || dirty & dirty::MOVED != 0;
+                let carry_on = self.work_out(at, carry, anew, &mut wrong);
                 let node = self.table.at(at);
                 way.push(Open {
                     slot: at,
                     carry: carry_on,
                     // A `tspan` is looked at with its text.
                     moved: dirty & dirty::MOVED != 0 && node.kind != Kind::Tspan,
+                    anew,
                     covers: node.covers,
                     work: node.work,
                 });
@@ -142,7 +150,9 @@ impl Document {
     /// One whose shape can't be made stays marked for it. The batch is taken
     /// back, but the element may have been like that before, where it wasn't
     /// drawn, and a later batch may bring it here again.
-    fn work_out(&mut self, slot: Slot, carry: u8, wrong: &mut Wrong) -> u8 {
+    ///
+    /// `anew` says that it has come here, or something that it lies in.
+    fn work_out(&mut self, slot: Slot, carry: u8, anew: bool, wrong: &mut Wrong) -> u8 {
         let node = self.table.get(slot);
         let mut dirty = node.dirty | carry;
         if matches!(node.kind, Kind::Title | Kind::Desc) {
@@ -245,21 +255,35 @@ impl Document {
             wrong.get_or_insert((problem, node.handle));
         }
         let looks = style != node.style || place != node.place;
+        // Whether only its place is another one, and how.
+        let as_before = style == node.style && !anew && dirty & dirty::SHAPE == 0;
+        let went = match Fate::of(node.place.as_ref(), place.as_ref()) {
+            fate if as_before && node.kind != Kind::Surface => fate,
+            _ => Fate::Changed,
+        };
         self.table.steps += steps;
+        let batch = self.batch;
         let node = self.table.at(slot);
         (node.style, node.place, node.recount) = (style, place, recount);
         node.dirty = stays;
         let mut carry = dirty & (dirty::STYLE | dirty::STYLES | dirty::PLACES);
         if node.kind.is_text() {
             // Its letters are looked at when the walk leaves the text.
-            node.whole |= looks || dirty & dirty::MOVED != 0;
+            let shifted = went == Fate::Shifted;
+            node.whole |= looks && !shifted || dirty & dirty::MOVED != 0;
             carry |= dirty & dirty::MOVED;
+            if looks || anew {
+                (node.fate, node.fated) = (went, batch);
+            }
         } else {
             let was = core::mem::replace(&mut node.covers, covers);
             (node.own, node.work) = (own, cost);
             if looks || dirty & dirty::SHAPE != 0 {
                 self.fresh.add(was.intersect(&screen));
                 self.fresh.add(covers.intersect(&screen));
+            }
+            if looks || anew || dirty & dirty::SHAPE != 0 {
+                self.has_fate(slot, went, was);
             }
         }
         carry
@@ -387,7 +411,7 @@ impl Document {
 
     /// What each element of a text covers, by itself and with those in it.
     fn cover_text(&mut self, text: Slot, letters: &dyn Letters) {
-        let screen = self.size.pixels();
+        let (screen, batch) = (self.size.pixels(), self.batch);
         let mut at = text;
         let mut last = text;
         while at != NONE {
@@ -401,12 +425,19 @@ impl Document {
                 covers = run.covers(place);
                 cost += run.work(place, covers.intersect(&screen), node.content.len());
             }
+            let was = node.covers;
+            let fate = fate_of_letters(node, batch);
+            // All of them are somewhere else.
+            node.whole |= fate == Some(Fate::Shifted);
             let steps = changed_letters(node, covers, letters, &screen, &mut self.fresh);
             self.table.steps += steps;
             let node = self.table.at(at);
             (node.whole, node.same) = (false, SAME);
             (node.covers, node.covers_all) = (covers, covers);
             (node.work, node.work_all) = (cost, cost);
+            if let Some(fate) = fate {
+                self.has_fate(at, fate, was);
+            }
             last = at;
             (at, _) = self.table.next(text, at, true);
         }
@@ -429,6 +460,22 @@ impl Document {
             }
             at = before;
         }
+    }
+}
+
+/// What became of the letters of one element, once they are laid out. None if
+/// they are as they were.
+fn fate_of_letters(node: &Node, batch: u64) -> Option<Fate> {
+    let stay = match &node.own {
+        Own::Run(run) => !node.whole && run.stands() == Some(node.stood),
+        _ => false,
+    };
+    match (node.fated == batch).then_some(node.fate) {
+        // Its place went, and nothing else is different.
+        Some(Fate::Shifted) if stay && node.same == SAME => Some(Fate::Shifted),
+        Some(_) => Some(Fate::Changed),
+        None if !stay => Some(Fate::Changed),
+        None => (node.same != SAME).then_some(Fate::Rewritten),
     }
 }
 

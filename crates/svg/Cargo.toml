@@ -74,6 +74,10 @@ name = "repair"
 path = "tests/repair.rs"
 
 [[test]]
+name = "scroll"
+path = "tests/scroll.rs"
+
+[[test]]
 name = "paint"
 path = "tests/paint.rs"
 

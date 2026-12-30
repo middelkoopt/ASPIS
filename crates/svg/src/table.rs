@@ -24,6 +24,7 @@ use crate::{
     memory::{Meter, block},
     props::Props,
     refused::Fault,
+    scroll::Fate,
     shape::{Geometry, Shape},
     style::Style,
     text::Run,
@@ -89,6 +90,14 @@ pub(crate) struct Node {
     /// All of its letters look different.
     pub(crate) whole: bool,
     pub(crate) dirty: u8,
+    /// What became of its pixels in the batch with this number, and which it had
+    /// before that.
+    pub(crate) fate: Fate,
+    pub(crate) fated: u64,
+    pub(crate) was: PixelRect,
+    /// If only its text is another one: the step of the way back that has the
+    /// one before.
+    pub(crate) text_was: u32,
 
     pub(crate) parent: Slot,
     pub(crate) first: Slot,
@@ -135,6 +144,10 @@ impl Node {
             recount: true,
             whole: false,
             dirty: 0,
+            fate: Fate::Changed,
+            fated: 0,
+            was: PixelRect::EMPTY,
+            text_was: 0,
             parent: NONE,
             first: NONE,
             last: NONE,

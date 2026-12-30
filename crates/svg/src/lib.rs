@@ -36,6 +36,7 @@ mod op;
 mod paint;
 mod props;
 mod refused;
+mod scroll;
 mod settle;
 mod shape;
 mod style;
@@ -55,5 +56,6 @@ pub use op::{
 };
 pub use paint::{GROUND, Painted, Surfaces, Tools};
 pub use refused::{Bound, Problem, Refused};
+pub use scroll::{SEARCH, Scroll};
 pub use style::Style;
 pub use text::{Console, Face, Glyph, Glyphs, Letters, Width, measure};
