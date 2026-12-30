@@ -165,6 +165,7 @@ kinds! {
         Reason::LogReadTwice => "log-read-twice",
         Reason::LogReaderDebugged => "log-reader-debugged",
         Reason::SecondStatus => "second-status",
+        Reason::StartWithoutRestart => "start-without-restart",
     }
 }
 
@@ -326,7 +327,9 @@ fn promises(m: &Manifest<'_>, sums: &Sums, cores: impl Iterator<Item = usize>, f
             let at = serves.filter(|s| s.name == g.endpoint).map(|s| s.serves_at);
             let at = at.max().expect("no such endpoint");
             assert!(at >= e.thread.calls_at && at >= BOOT_PRIORITY, "served low");
-            mine.insert(manager);
+            if !g.start_without {
+                mine.insert(manager);
+            }
             granted[manager] += 1;
             given += 1;
             let number = grant_number(i, n).expect("a grant has a number");
@@ -579,12 +582,17 @@ fn roots(e: &Entry<'_>, entries: &[Entry<'_>]) {
 fn supervision(m: &Manifest<'_>, entries: &[Entry<'_>], find: impl Fn(&str) -> usize) {
     let mut slowest = 0;
     for e in entries {
-        let managers = e.grants.iter().map(|g| g.manager);
-        let managers = managers.chain(e.routes.iter().filter_map(|r| Some(r.offer?.by)));
-        let mut needs: Vec<usize> = managers.map(|n| find(&n)).collect();
-        for &n in &needs {
+        let managers = e.grants.iter().map(|g| (g.manager, !g.start_without));
+        let offers = e.routes.iter().filter_map(|r| Some((r.offer?.by, true)));
+        let mut needs = Vec::new();
+        for (name, is_needed) in managers.chain(offers) {
+            let n = find(&name);
             slowest = slowest.max(entries[n].ready_within_ms);
-            assert!(entries[n].class != Class::Once, "it ends, and is needed");
+            assert!(entries[n].class != Class::Once, "it ends, and is used");
+            // Its start doesn't wait for the others.
+            if is_needed {
+                needs.push(n);
+            }
         }
         for w in e.waits.iter() {
             let Wait::Condition(name) = w else { continue };
@@ -613,6 +621,12 @@ fn supervision(m: &Manifest<'_>, entries: &[Entry<'_>], find: impl Fn(&str) -> u
         assert!(
             tied.next().is_none() || e.class == Class::Restart,
             "it won't come back"
+        );
+        assert!(
+            e.grants
+                .iter()
+                .all(|g| !(g.restart_with && g.start_without)),
+            "it ends with one that it never needed"
         );
         if let Some(b) = &e.restart_bound {
             assert!(b.restarts > 0 && b.restarts < 9, "more than is remembered");
@@ -650,7 +664,8 @@ fn shutdown(m: &Manifest<'_>, entries: &[Entry<'_>], find: impl Fn(&str) -> usiz
     // same one from a later place.
     let turn = |i: usize| (phase(&entries[i]), entries.len() - i);
     for (i, e) in entries.iter().enumerate() {
-        let grants = e.grants.iter().map(|g| find(&g.manager));
+        let needed = e.grants.iter().filter(|g| !g.start_without);
+        let grants = needed.map(|g| find(&g.manager));
         let offers = e.routes.iter().filter_map(|r| Some(find(&r.offer?.by)));
         for used in grants.chain(offers) {
             assert!(phase(e) == 9 || turn(i) < turn(used), "stops after it");
@@ -1006,6 +1021,21 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
         ("remote-not-network", CLIENT, |e| remote(e, "server", 1)),
         ("remote-not-taken", CLIENT, |e| {
             remote(e, NETWORK_PROGRAM, 1);
+        }),
+        // Its manager comes later.
+        ("start-without", STORE, |e| {
+            e.grants = seq(vec![Grant {
+                start_without: true,
+                ..grant("later", "gate", "life")
+            }]);
+        }),
+        ("start-without-restart", CLIENT, |e| {
+            e.class = Class::Restart;
+            e.grants = seq(vec![Grant {
+                restart_with: true,
+                start_without: true,
+                ..grant("files", "store", "main")
+            }]);
         }),
         ("restart-with-class", CLIENT, |e| {
             e.class = Class::Once;

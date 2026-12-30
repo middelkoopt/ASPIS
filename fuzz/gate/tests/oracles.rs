@@ -1579,6 +1579,7 @@ fn a_manifest_let_by_is_caught() {
         "log-read-twice": Reason::LogReadTwice,
         "too-many-log-readers": Reason::TooManyLogReaders,
         "second-status": Reason::SecondStatus,
+        "start-without-restart": Reason::StartWithoutRestart,
     };
     for (name, broken) in cases {
         let seed = call_seed(boot_manifest_seeds(), name);
@@ -1595,6 +1596,7 @@ fn a_manifest_let_by_is_caught() {
         "log-reader",
         "servers",
         "restart-with",
+        "start-without",
         "restart-bound",
         "two-log-readers",
         "status",
