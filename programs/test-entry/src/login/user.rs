@@ -423,31 +423,30 @@ fn killed<'p>(p: &mut Process<'p, '_>, user: &mut User<'p>, epoch: u64) {
     let (mut old, _) = user.binds(p, &mut by_ann, "first");
 
     say!(p, "the decision point may be killed");
-    // The manager's own patience is shorter than a start of it.
+    // Until another run of it answers, whoever is refused hears that they may
+    // come again. **How many are refused is chance:** a manager waits a second
+    // for the next run, and on a fast machine that may be enough.
     let by = By::ms(WAIT_MS);
     let mut refused = 0;
-    loop {
+    while !user.names.is_a_new_run() {
         match user.once(&mut by_ann) {
-            Ok(_) if refused > 0 => break,
             Ok(_) => {}
-            // It isn't there, or has no tree yet.
+            // It isn't there, or has no tree yet, or its new run doesn't know
+            // yet which box is in which.
             Err(NotShown::Call {
-                error: "overloaded" | "tree_too_stale",
+                error: "overloaded" | "tree_too_stale" | "no_such_object",
                 ..
             }) => refused += 1,
-            // Its new run doesn't know yet which box is in which.
-            Err(NotShown::Call {
-                error: "no_such_object",
-                ..
-            }) => {
-                user.names.has(p, epoch);
-            }
             Err(e) => panic!("without a decision point: {e:?}"),
         }
         assert!(!by.is_over(), "no decision point ends and comes again");
         sleep_ms(100);
     }
-    say!(p, "without the decision point {refused} binds were refused");
+    say!(
+        p,
+        "another decision point answers, and {refused} binds were refused"
+    );
+    user.names.has(p, epoch);
     user.binds(p, &mut by_ann, "next");
     match old.looks() {
         Ok(_) => say!(p, "the session from before goes on"),

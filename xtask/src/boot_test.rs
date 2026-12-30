@@ -4751,8 +4751,9 @@ const LOGIN_AGAIN_SECOND: Run = Run {
 /// starts again each time: once the code is used up and before anybody hears
 /// it, before a try is counted, after that and before what was typed is
 /// checked, and with a login open. No wrong try is lost, the code works once,
-/// and no login outlives it. Then the policy decision point ends: nobody gets
-/// a session, and once it is there again everybody does.
+/// and no login outlives it. Then the policy decision point ends: whoever is
+/// refused meanwhile hears that they may come again, and once it is there again
+/// everybody gets a session.
 const LOGIN_KILLED: Run = Run {
     name: "login-killed",
     args: "root.keys.test-key=0 root.user.part=killed root.provider.dies=1",
@@ -4764,7 +4765,7 @@ const LOGIN_KILLED: Run = Run {
         "user: the wrong try counts whose answer nobody heard",
         "provider: a test ends this run at its point 4",
         "user: no login outlives the provider",
-        "user: without the decision point ",
+        "user: another decision point answers, and ",
         "user: the login outlived the decision point",
         "ready provider run 5",
         "ready pdp run 2",

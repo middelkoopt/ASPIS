@@ -64,21 +64,27 @@ impl<'p> Names<'p> {
     /// this client has a session with. **No answer in time says nothing:** the
     /// run may be slow, or there may be none now.
     pub fn sees_a_new_run(&mut self) {
+        let by = By::ms(WAIT_MS);
+        while !self.is_a_new_run() {
+            assert!(!by.is_over(), "no other run of the decision point answers");
+            sleep_ms(200);
+        }
+    }
+
+    /// Asks once whether another run answers, for somebody who does something
+    /// else in between. After a yes this client has no session any more.
+    pub fn is_a_new_run(&mut self) -> bool {
         let Some(session) = &mut self.asker.session else {
             panic!("no session with the decision point");
         };
-        let by = By::ms(WAIT_MS);
-        loop {
-            assert!(!by.is_over(), "no other run of the decision point answers");
-            let options = CallOptions::new(until_ms(ENDED_MS).deadline());
-            let newest = m::newest::Request { unknown_: u() };
-            let answer = session.newest(&options, newest);
-            if answer.is_err_and(|e| e.rpc().is_some_and(is_another_run)) {
-                break;
-            }
-            sleep_ms(200);
+        let options = CallOptions::new(until_ms(ENDED_MS).deadline());
+        let newest = m::newest::Request { unknown_: u() };
+        let answer = session.newest(&options, newest);
+        let is_new = answer.is_err_and(|e| e.rpc().is_some_and(is_another_run));
+        if is_new {
+            self.asker.forget();
         }
-        self.asker.forget();
+        is_new
     }
 }
 
