@@ -5467,6 +5467,12 @@ fn usb_requests_catches_a_wrong_driver() {
         let caught = panics(|| drop(run(&seed, |s| Wrong(s, bug, 0))));
         assert!(caught, "{bug:?}");
     }
+
+    // What is typed after a reset, before a configuration is chosen, is for nobody.
+    let early = include_bytes!("../../regressions/usb-requests/typed-while-unconfigured");
+    requests(early);
+    let caught = panics(|| drop(run(early, |s| Wrong(s, Bug::HearsTwice, 0))));
+    assert!(caught, "hears while unconfigured");
 }
 
 /// `usb-requests`' seeds are within its limit, and reach what they are named for.

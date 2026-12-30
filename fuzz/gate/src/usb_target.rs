@@ -32,8 +32,8 @@
 //!   are what a second reader, [`Known`], says, written from the standards (USB 2.0,
 //!   chapter 9; PSTN 1.2, 6.3);
 //! - what is typed arrives as it was sent, a packet at a time, or not at all if the
-//!   bus was reset or the configuration chosen again, and the lines made of it are
-//!   of printable ASCII and no longer than the boot monitor takes;
+//!   bus was reset, the configuration chosen again or none chosen, and the lines made
+//!   of it are of printable ASCII and no longer than the boot monitor takes;
 //! - each packet of the log arrives as it was given, once, or not at all if the bus
 //!   was reset or the configuration chosen again;
 //! - after all of it a computer finds the port, opens it, gets what is said, and
@@ -174,7 +174,9 @@ impl Known {
         let setup = match sent {
             Sent::Request(setup) => setup,
             Sent::Typed(port, octets) => {
-                self.ports[port].typed = Some(octets);
+                // Without a configuration nobody may use the endpoint (USB 2.0, 5.3.1).
+                // The model lets the packet through all the same.
+                self.ports[port].typed = self.configured.then_some(octets);
                 return;
             }
             Sent::Data(octets) => {
