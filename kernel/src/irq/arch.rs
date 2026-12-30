@@ -1,14 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The system registers and barriers the interrupt code needs, and volatile
-//! access to the GIC's frames. This and the windows in the parent module
-//! are the only `asm!` in `irq`.
+//! The system registers and barriers the interrupt code needs, and access to
+//! the GIC's frames (`crate::mmio`). This, the probe ([`super::probe`]) and the
+//! windows in the parent module are the only assembly in `irq`.
 //!
 //! The GICv3 CPU interface's registers are named by their generic
 //! encodings, `S3_<op1>_C<n>_C<m>_<op2>`, so no `.arch` directive is
 //! needed for a CPU, such as the Cortex-A72, whose GIC is a GICv2.
 
+use crate::mmio;
 use core::arch::asm;
 
 macro_rules! read_sysreg {
@@ -242,22 +243,22 @@ impl Mmio {
     pub fn read32(self, offset: usize) -> u32 {
         // SAFETY: an aligned register inside the frame, mapped as device
         // memory (`new`'s contract).
-        unsafe { core::ptr::read_volatile(self.addr(offset, 4) as *const u32) }
+        unsafe { mmio::read32(self.addr(offset, 4)) }
     }
 
     pub fn write32(self, offset: usize, v: u32) {
         // SAFETY: as for `read32`.
-        unsafe { core::ptr::write_volatile(self.addr(offset, 4) as *mut u32, v) }
+        unsafe { mmio::write32(self.addr(offset, 4), v) }
     }
 
     pub fn read64(self, offset: usize) -> u64 {
         // SAFETY: as for `read32`; the GICv3's 64-bit registers take
         // 64-bit accesses.
-        unsafe { core::ptr::read_volatile(self.addr(offset, 8) as *const u64) }
+        unsafe { mmio::read64(self.addr(offset, 8)) }
     }
 
     pub fn write64(self, offset: usize, v: u64) {
         // SAFETY: as for `read64`.
-        unsafe { core::ptr::write_volatile(self.addr(offset, 8) as *mut u64, v) }
+        unsafe { mmio::write64(self.addr(offset, 8), v) }
     }
 }

@@ -1363,7 +1363,7 @@ pub fn write(entry: u64) -> Result<(), Status> {
     // SAFETY: `GITS_TRANSLATER`, in the ITS's translation frame, which
     // `mm::init` mapped as device memory and never unmaps; a 32-bit write
     // of an event ID is a device's MSI.
-    unsafe { core::ptr::write_volatile(va as *mut u32, l.event) };
+    unsafe { crate::mmio::write32(va, l.event) };
     Ok(())
 }
 
@@ -1389,7 +1389,7 @@ pub fn write_event_for_tests(event: u32) -> Result<(), Status> {
         return Err(Status::Unavailable);
     };
     // SAFETY: as for `write`.
-    unsafe { core::ptr::write_volatile(va as *mut u32, event) };
+    unsafe { crate::mmio::write32(va, event) };
     Ok(())
 }
 

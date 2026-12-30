@@ -12,6 +12,7 @@
 //! The kernel reads it only in test builds, for the root server's boot
 //! monitor ([`read`]; K92; `crate::testing::uart_read`).
 
+use crate::mmio;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 /// The UART's base address, in the boot window until [`rebase`], then in
@@ -105,13 +106,13 @@ fn put(base: usize, byte: u8, until: u64) -> bool {
     // SAFETY: `base` is a PL011 found in the device tree, mapped as device
     // memory: in the boot window until `rebase`, then in the device window.
     unsafe {
-        while core::ptr::read_volatile((base + FR) as *const u32) & FR_TXFF != 0 {
+        while mmio::read32((base + FR) as u64) & FR_TXFF != 0 {
             if until != FOREVER && crate::timer::now() >= until {
                 return false;
             }
             core::hint::spin_loop();
         }
-        core::ptr::write_volatile((base + DR) as *mut u32, byte as u32);
+        mmio::write32((base + DR) as u64, byte as u32);
     }
     true
 }
@@ -142,14 +143,14 @@ pub fn write_until(s: &str, until: u64) {
 pub fn busy() -> bool {
     let base = BASE.load(Ordering::Acquire);
     // SAFETY: as for `put`; reading the flags changes nothing.
-    base != 0 && unsafe { core::ptr::read_volatile((base + FR) as *const u32) } & FR_BUSY != 0
+    base != 0 && unsafe { mmio::read32((base + FR) as u64) } & FR_BUSY != 0
 }
 
 /// Reads the register at `offset` of the PL011 at `base`.
 #[cfg(aspis_test_build)]
 fn get(base: usize, offset: usize) -> u32 {
     // SAFETY: as for `put`; `offset` is one of the PL011's registers.
-    unsafe { core::ptr::read_volatile((base + offset) as *const u32) }
+    unsafe { mmio::read32((base + offset) as u64) }
 }
 
 /// Writes the register at `offset` of the PL011 at `base`.
@@ -157,7 +158,7 @@ fn get(base: usize, offset: usize) -> u32 {
 fn set(base: usize, offset: usize, v: u32) {
     // SAFETY: as for `get`; the callers write the control registers, whose
     // effects stay in the UART.
-    unsafe { core::ptr::write_volatile((base + offset) as *mut u32, v) }
+    unsafe { mmio::write32((base + offset) as u64, v) }
 }
 
 /// Makes sure the UART receives, through its FIFO. The firmware leaves it

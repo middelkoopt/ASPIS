@@ -302,7 +302,7 @@ pub fn write(entry: u64) -> Result<(), Status> {
             // mapped as device memory, read-write, and never unmaps; a
             // 32-bit write of an SPI's INTID sets it pending, as a device's
             // write would.
-            unsafe { core::ptr::write_volatile(va as *mut u32, i.0) };
+            unsafe { crate::mmio::write32(va, i.0) };
             Ok(())
         }
         EntryKind::Spi => Err(Status::InvalidArgument),

@@ -54,6 +54,7 @@ mod log;
 // The log ring object, read through a capability (C17a).
 mod log_ring;
 mod mm;
+mod mmio;
 mod panic_region;
 // C72's power control: turning the machine off, and resetting it.
 mod power;

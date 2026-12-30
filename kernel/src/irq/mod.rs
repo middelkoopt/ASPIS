@@ -1221,11 +1221,11 @@ pub fn send_stop_to_others() -> bool {
     let value = STOP_VALUE.load(Ordering::Relaxed);
     match kind {
         STOP_V2 => {
-            let at = STOP_AT.load(Ordering::Relaxed) as *mut u32;
+            let at = STOP_AT.load(Ordering::Relaxed);
             arch::dsb_ishst();
             // SAFETY: `GICD_SGIR`, in the distributor's frame, which
             // `mm::init` mapped as device memory and never unmaps.
-            unsafe { core::ptr::write_volatile(at, value as u32) };
+            unsafe { crate::mmio::write32(at, value as u32) };
         }
         // ICC_SRE_EL1 can be read at EL1 once EL2 has set
         // ICC_SRE_EL2.Enable, which the stub does, and the secondary entry
