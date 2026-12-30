@@ -151,7 +151,10 @@ jobs:
   # the builds. Estimated at 4 times that here: 43, 50, 43 and 31 min with
   # the job's setup. In three jobs, the last one would have come to 60. Pull
   # request 68's run of 2026-12-24 took 10 to 12 min for each of three, with a
-  # part of M4, so 8 to 14 is likelier. No run has had these four yet.
+  # part of M4, so 8 to 14 is likelier. No run has had these four yet. Since
+  # then shard 2 has the provider's sessions too (C38a), whose tests take 18 s
+  # on the Mac and whose build a part of 37, so 1 to 2 min more here. The boots
+  # in which people log in are all in the nightly.
   host-tests:
     name: Host tests (shard ${{ matrix.shard }}/4)
     needs: changes

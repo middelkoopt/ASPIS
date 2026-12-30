@@ -103,8 +103,13 @@
 # person founds (C35), on 1, 4 and 8 cores, a second time on one disk, ended behind
 # five of its steps, with a loss of power at each of its writes, and with a
 # search of the machine's memory for its secrets, seven rows of 100 s to 12
-# minutes and about 28 minutes together. Five jobs share all of it. The boots of
-# people, of their rights and of a realm's keys run here alone: the project owner
+# minutes and about 28 minutes together, and with people who log in at the
+# realm's provider (C38a), every real server beside it: on 4 and 8 cores, over
+# two more starts, with the provider and its servers ended in the middle of a
+# login, without a date and with one that goes back, with the realm's disk in
+# another machine, with a search of the machine's memory for what was typed,
+# and on 3 cores, where nobody can log in, eight rows of 70 to 303 s and 18 to
+# 23 minutes together. Five jobs share all of it. The boots of people, of their rights and of a realm's keys run here alone: the project owner
 # decided so on 2026-12-26 (ADR 0036, rule 5).
 #
 # Beside it, the nightly fuzzing (C71; ADR 0068, rule 8): every fuzz target
@@ -143,7 +148,8 @@
 # crates/words's lines and filters (C46), and crates/enforce's sessions of a
 # manager (C39a), and at 5 times crates/dm's pads, programs and windows
 # (C46a) and those of crates/commands and crates/shell, the commands and the
-# shell that runs them (C87).
+# shell that runs them (C87), and crates/provider-sessions' logins with every
+# fault at every place (C38a).
 
 name: Nightly
 
@@ -178,22 +184,23 @@ jobs:
     # server's, the calls between two nodes, the authorization service's but
     # one, and the rows of production's own table. Shard 4 is those of the
     # time from servers, the policy decision point's, with the manager that
-    # checks tokens, the four of a realm's root key, and the full tree of the
-    # authorization service's. Shard 5 is the founding of a realm by a person,
+    # checks tokens, the four of a realm's root key, the full tree of the
+    # authorization service's, and those in which people log in. Shard 5 is the founding of a realm by a person,
     # the authorization service and the policy decision point together, and
     # people at the node manager and at the name service
     # (`Images::shard` in `xtask/src/boot_test.rs`).
     #
-    # Estimated at 108, 100, 102, 78 and 95 min: 34 of shard 1's for the 26
-    # runs of the kernel's tests, two of which took 76 and 81 s here on
+    # Estimated at 108, 100, 102, 110 to 119 and 95 min: 34 of shard 1's
+    # for the 26 runs of the kernel's tests, two of which took 76 and 81 s here on
     # 2026-12-24, 6 to 7 of each for the builds, and the rest for the rows.
-    # Those take 46, 57, 53, 40 and 49 on the development Mac, the boots of
+    # Those take 46, 57, 53, 58 to 63 and 49 on the development Mac, the boots of
     # production images in shard 1's among them, and 1.4, 1.65, 1.8, 1.8 and 1.8
     # times that here, by the rows that a run has shown. By the older
-    # estimates, 1.6 for all of them, it is 114, 98, 94, 70 and 85. A runner of
-    # the slower kind would take about 122, which leaves a fifteenth of the
-    # limit free.
-    timeout-minutes: 130
+    # estimates, 1.6 for all of them, it is 114, 98, 94, 99 to 107 and 85. A
+    # runner of the slower kind would take about 122, and up to 127 for shard 4.
+    # Shard 4 grew by the logins, 18 to 23 minutes on the Mac, and none of them
+    # has run here yet.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -534,14 +541,14 @@ jobs:
   # with many more runs than a change has, in a matrix of four shards. Each
   # step says what it has and where its number comes from. They ran before
   # TLC, in its job, until M4's made that job too long. The steps' limits
-  # come to 51, 51, 49 and 47 of the job's 55 minutes. Shard 4 has the
-  # screen's, the managers' check, the display manager's logic and the
-  # shell's, for which the others have no room.
+  # come to 51, 51, 49 and 55 of the job's 60 minutes. Shard 4 has the
+  # screen's, the managers' check, the display manager's logic, the shell's
+  # and the provider's sessions, for which the others have no room.
   seeded:
     name: Seeded host tests (shard ${{ matrix.shard }}/4)
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'seeded' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 55
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -920,6 +927,19 @@ jobs:
         run: cargo test --locked --release -p aspis-commands -p aspis-shell --test names --test servers --test orders --test tab
         env:
           KSCHED_RUNS_SCALE: "5"
+      # People who log in at the provider while its servers lose answers, start
+      # again and refuse (C38a), with the real authorization service. With any
+      # scale of more than 1 every fault is at every place, and with each
+      # change each place has one of them in turn. More than 2 adds nothing. It
+      # took 52 seconds on a developer's machine, so 2 to 3.5 minutes on a core
+      # that is 2.5 to 4 times slower, and 1 to 2 for the build. Unmeasured on
+      # CI.
+      - name: Logins with every fault at every place
+        if: matrix.shard == 4
+        timeout-minutes: 8
+        run: cargo test --locked --release -p aspis-provider-sessions --test life
+        env:
+          KSCHED_RUNS_SCALE: "2"
 
   # TLC with the nightly constants, in a matrix of three shards, each on
   # its own runner: `cargo xtask tlc --nightly --shard i/3` runs
