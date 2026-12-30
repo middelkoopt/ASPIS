@@ -1335,6 +1335,9 @@ struct Screen {
     claimed: bool,
     buffers: Vec<(CapIn<Cap>, u32)>,
     damage: Vec<display::types::Rect>,
+    /// The octets of the pointer's image.
+    image: Option<Vec<u8>>,
+    pointer: (u32, u32, bool),
 }
 
 impl Serve for Screen {
@@ -1455,6 +1458,45 @@ impl display::Server for Screen {
     ) -> Result<display::methods::flip::Reply<'a>, DisplayFail<'a>> {
         Err(not_supported())
     }
+
+    fn modes<'a>(
+        &'a mut self,
+        _: &Ctx<'a, Cap>,
+        _: display::methods::modes::Request<'a>,
+    ) -> Result<display::methods::modes::Reply<'a>, DisplayFail<'a>> {
+        const MODES: [display::types::Mode; 2] = [
+            display::types::Mode {
+                width: 800,
+                height: 600,
+            },
+            display::types::Mode {
+                width: 1024,
+                height: 768,
+            },
+        ];
+        Ok(display::methods::modes::Reply {
+            modes: Seq::Slice(&MODES),
+            unknown_: u(),
+        })
+    }
+
+    fn set_pointer<'a>(
+        &'a mut self,
+        _: &Ctx<'a, Cap>,
+        req: display::methods::set_pointer::Request<'a>,
+    ) -> Result<display::methods::set_pointer::Reply<'a>, DisplayFail<'a>> {
+        self.image = req.pixels.map(|p| p.to_vec());
+        Ok(display::methods::set_pointer::Reply { unknown_: u() })
+    }
+
+    fn move_pointer<'a>(
+        &'a mut self,
+        _: &Ctx<'a, Cap>,
+        req: display::methods::move_pointer::Request<'a>,
+    ) -> Result<display::methods::move_pointer::Reply<'a>, DisplayFail<'a>> {
+        self.pointer = (req.x, req.y, req.shown);
+        Ok(display::methods::move_pointer::Reply { unknown_: u() })
+    }
 }
 
 #[test]
@@ -1534,6 +1576,31 @@ fn a_displays_client_claims_imports_and_presents() {
         e.kind,
         ErrorKind::App(display::errors::Error::NotSupported(_))
     ));
+
+    // The largest image of a pointer, and one octet more.
+    let image = [0x5a; display::consts::MAX_IMAGE as usize + 1];
+    for (octets, goes) in [(4096, true), (4097, false)] {
+        let set = display::methods::set_pointer::Request {
+            output: 0,
+            pixels: Some(Bytes::from(&image[..octets])),
+            width: 32,
+            height: 32,
+            hot_x: 0,
+            hot_y: 0,
+            unknown_: u(),
+        };
+        assert_eq!(c.set_pointer(&OPTS, set).is_ok(), goes, "{octets} octets");
+    }
+    assert_eq!(c.channel.server.image.as_deref(), Some(&image[..4096]));
+    let to = display::methods::move_pointer::Request {
+        output: 0,
+        x: 7,
+        y: 9,
+        shown: true,
+        unknown_: u(),
+    };
+    c.move_pointer(&OPTS, to).unwrap();
+    assert_eq!(c.channel.server.pointer, (7, 9, true));
 }
 
 /// A client that may only read has a group for it, on a disk and on a PCIe
@@ -1562,8 +1629,11 @@ fn device_interfaces_have_a_reading_group() {
         assert!(m.local, "{}", m.name);
         for x in m.methods {
             assert!(!x.groups.is_empty(), "{} {}", m.name, x.name);
-            // A server that takes no spilled body serves them.
-            let spills = x.request.may_spill || x.reply.is_some_and(|r| r.may_spill);
+            // A server that takes no spilled body serves them, but for a
+            // display's pointer: its driver has room for that one request.
+            let pointer = (m.name, x.name) == ("aspis.display", "set_pointer");
+            assert_eq!(x.request.may_spill, pointer, "{} {}", m.name, x.name);
+            let spills = x.reply.is_some_and(|r| r.may_spill);
             assert!(!spills, "{} {}", m.name, x.name);
         }
     }

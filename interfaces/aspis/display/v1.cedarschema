@@ -16,4 +16,7 @@ namespace aspis {
   action "aspis.display/1/points" in ["aspis.display/1/@draw"];
   action "aspis.display/1/set_mode" in ["aspis.display/1/@mode"];
   action "aspis.display/1/flip" in ["aspis.display/1/@draw"];
+  action "aspis.display/1/modes" in ["aspis.display/1/@read"];
+  action "aspis.display/1/set_pointer" in ["aspis.display/1/@draw"];
+  action "aspis.display/1/move_pointer" in ["aspis.display/1/@draw"];
 }

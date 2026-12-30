@@ -27,7 +27,14 @@ edition 2026;
 //!
 //! **Written pages.** Every page of a buffer that lies under the damage must
 //! have been written once. A page that was never touched can't be read, and
-//! `present` answers `buffer_lost`.
+//! `present` may answer `buffer_lost`. A driver whose device reads the buffer
+//! by itself makes every page of it there when it is imported, and shows
+//! zeros where nothing was written.
+//!
+//! **The pointer.** An output may have a layer of its own for a pointer, over
+//! every frame (`output.pointer_side`). The session that has the output says
+//! what it looks like and where it points, and no frame is drawn for that. It
+//! is gone when the claim ends, and after `set_mode`.
 //!
 //! C20b wrote this draft from the record, and C24 completed it with the
 //! first driver. It isn't published: that waits for the first real client,
@@ -43,6 +50,12 @@ interface display {
     /// Most rectangles of damage in one frame. A client with more joins
     /// some.
     const max_damage: u32 = 16;
+    /// Most modes of one output.
+    const max_modes: u32 = 16;
+    /// The longest side of a pointer's image, in pixels.
+    const max_pointer: u32 = 32;
+    /// Most octets of a pointer's image.
+    const max_image: u32 = 4096;
 
     /// How a pixel's four octets lie in memory, lowest address first.
     enum pixel_format: u8 {
@@ -61,6 +74,17 @@ interface display {
         height: u32,
         /// The format it scans out. A buffer in it costs the least to show.
         format: pixel_format,
+        /// The side of the layer that it has for a pointer, in pixels: no
+        /// image is larger, and none than `max_pointer` either. It is 0
+        /// without such a layer. Then the client draws the pointer itself.
+        pointer_side: u32,
+    }
+
+    /// A size that an output can have, in pixels.
+    [closed]
+    struct mode {
+        width: u32,
+        height: u32,
     }
 
     /// A rectangle of pixels, from the top left corner.
@@ -118,7 +142,9 @@ interface display {
     /// row or not a whole number of pixels, a format the driver doesn't read,
     /// or rows, `stride` times `height` octets, that are more than the driver
     /// takes or than the memory object has. Or the memory isn't an anonymous
-    /// memory object: one with a pager is refused.
+    /// memory object: one with a pager is refused. A driver whose device
+    /// reads the buffer by itself also refuses a clone, and a stride that is
+    /// longer than a row.
     [refused]
     error bad_buffer = 4;
 
@@ -137,7 +163,8 @@ interface display {
     error bad_damage = 7;
 
     /// The driver can't do this. One that uses the firmware's framebuffer
-    /// can neither set a mode nor flip (rule 4).
+    /// can neither set a mode nor flip (rule 4), and has no pointer. Or the
+    /// output has no such mode.
     [refused]
     error not_supported = 8;
 
@@ -146,11 +173,16 @@ interface display {
     /// may do so while a frame is copied. Then part of the damage may have
     /// been written, and no frame was counted. A claim that is answered so
     /// leaves the session with no claim and no buffers.
+    ///
+    /// Or the display's device failed, and the driver has started it anew.
+    /// Then the session has no claim and no buffers either. It may claim
+    /// again.
     error output_gone = 9;
 
     /// The buffer's memory couldn't be read under the damage: the client
     /// revoked, destroyed or decommitted it, or never wrote a page of it.
-    /// Part of the damage may be on the screen, and no frame was counted. The
+    /// Part of the damage may be on the screen, but not with a driver that
+    /// flips, and no frame was counted. The
     /// client drops the buffer, imports another, and presents the same damage
     /// again.
     error buffer_lost = 10;
@@ -158,6 +190,12 @@ interface display {
     /// The driver has no memory left for the buffer's mapping.
     [refused, retry(later)]
     error no_memory = 11;
+
+    /// The pointer's image has a side of 0, or one longer than the output's
+    /// `pointer_side` or `max_pointer`, or another number of octets than its
+    /// sides say, or its hot spot isn't one of its pixels.
+    [refused]
+    error bad_pointer = 12;
 
     /// The driver's outputs.
     [group(read), readonly]
@@ -183,7 +221,7 @@ interface display {
         width: u32,
         height: u32,
         stride: u32,
-    ) -> (buffer: u32) error(not_claimed, bad_buffer, too_many_buffers, no_memory);
+    ) -> (buffer: u32) error(not_claimed, bad_buffer, too_many_buffers, output_gone, no_memory);
 
     /// Ends a buffer. If it is busy, the driver keeps its memory until it is
     /// released, and takes no new frame of it.
@@ -193,6 +231,10 @@ interface display {
     /// Shows a buffer on a claimed output. `damage` is what changed since
     /// the last frame, and the rest of the buffer must be as it was then.
     /// With no rectangle, nothing changed. `frame` is the frame's number.
+    ///
+    /// Where the driver flips, a frame is on the screen whole or not at all.
+    /// Its first one after a claim or a new mode shows all of the buffer,
+    /// whatever `damage` says.
     [group(draw)]
     @5 present(output: u32, buffer: u32, damage: seq<rect, max_damage>) -> (frame: u64)
         error(no_such_output, not_claimed, no_such_buffer, bad_damage, output_gone, buffer_lost);
@@ -206,15 +248,49 @@ interface display {
         presented: cap<aspis.kernel.eventcount/1, read>,
     ) error(no_such_output);
 
-    /// Sets a claimed output's size, and its refresh rate in thousandths of
-    /// a hertz where the client has a wish.
+    /// Sets a claimed output's size, to one that `modes` has, and its
+    /// refresh rate in thousandths of a hertz where the client has a wish,
+    /// which the driver may leave out. It answers once the screen has the new
+    /// size, and is black. All of the session's buffers have ended then, and
+    /// the pointer is gone. The size that the output has already changes
+    /// nothing.
     [group(mode)]
     @7 set_mode(output: u32, width: u32, height: u32, refresh_millihertz: u32?)
-        error(no_such_output, not_claimed, not_supported);
+        error(no_such_output, not_claimed, not_supported, output_gone, no_memory);
 
     /// Shows a whole buffer on a claimed output by scanning it out, with no
     /// copy. It stays busy until another frame has taken its place.
     [group(draw)]
     @8 flip(output: u32, buffer: u32) -> (frame: u64)
         error(no_such_output, not_claimed, no_such_buffer, bad_buffer, not_supported);
+
+    /// The sizes that `set_mode` takes, the current one first.
+    [group(read), readonly]
+    @9 modes(output: u32) -> (modes: seq<mode, max_modes>) error(no_such_output);
+
+    /// Says what the pointer looks like on a claimed output. `pixels` has
+    /// `height` rows of `width` pixels with nothing between them, each of
+    /// four octets: blue, green, red and alpha, or red first where the
+    /// output's format has it first. The colors aren't multiplied by the
+    /// alpha. `hot_x` and `hot_y` are the pixel that points. The pointer
+    /// keeps its place, and whether it is shown.
+    ///
+    /// With no `pixels` it is gone, and the other fields don't matter.
+    [group(draw)]
+    @10 set_pointer(
+        output: u32,
+        pixels: bytes<max_image>?,
+        width: u32,
+        height: u32,
+        hot_x: u32,
+        hot_y: u32,
+    ) error(no_such_output, not_claimed, not_supported, bad_pointer, output_gone, no_memory);
+
+    /// Says where the pointer points on a claimed output, and whether it is
+    /// shown. A place outside the output becomes the nearest one inside. The
+    /// answer doesn't wait for the screen, and of several places only the
+    /// last one is sure to be shown. Without an image nothing is.
+    [group(draw)]
+    @11 move_pointer(output: u32, x: u32, y: u32, shown: bool)
+        error(no_such_output, not_claimed, not_supported, output_gone);
 }

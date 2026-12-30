@@ -182,6 +182,79 @@ m-flip--results---a1 = *1( "," m-flip--results---unknowns )
     ; constraint: ascending m-flip--results---unknown-tag
 m-flip--reply = %s"ok" [ SP m-flip--results ] / outcome-word SP error-ref
 
+; method 9 "modes": the request, strict
+m-modes--args = "{" m-modes--args--output "}"
+m-modes--args--output = %x22 %s"output" %x22 ":" m-modes--args--output---value
+m-modes--args--output---value = json-uint
+    ; constraint: at most 4294967295
+m-modes--call = %s"aspis.display/1/modes" SP object-id-text [ SP m-modes--args ]
+
+; method 9 "modes": the reply
+m-modes--results = "{" m-modes--results--modes m-modes--results---a1 "}"
+m-modes--results--modes = %x22 %s"modes" %x22 ":" m-modes--results--modes---value
+m-modes--results--modes---value = "[" [ t-mode *15( "," t-mode ) ] "]"
+m-modes--results---unknown = %x22 "@" m-modes--results---unknown-tag %x22 ":" json-bytes
+m-modes--results---unknown-tag = json-uint
+    ; constraint: in 2..65535
+m-modes--results---unknowns = m-modes--results---unknown *( "," m-modes--results---unknown )
+m-modes--results---a1 = *1( "," m-modes--results---unknowns )
+    ; constraint: ascending m-modes--results---unknown-tag
+m-modes--reply = %s"ok" [ SP m-modes--results ] / outcome-word SP error-ref
+
+; method 10 "set_pointer": the request, strict
+m-set-pointer--args = "{" m-set-pointer--args--output m-set-pointer--args---a1 "}"
+m-set-pointer--args--output = %x22 %s"output" %x22 ":" m-set-pointer--args--output---value
+m-set-pointer--args--output---value = json-uint
+    ; constraint: at most 4294967295
+m-set-pointer--args--pixels = %x22 %s"pixels" %x22 ":" m-set-pointer--args--pixels---value
+m-set-pointer--args--pixels---value = %x22 ( *1364json-b64-4 [ json-b64-2 / json-b64-3 ] / 1365json-b64-4 [ json-b64-2 ] ) %x22
+m-set-pointer--args--width = %x22 %s"width" %x22 ":" m-set-pointer--args--width---value
+m-set-pointer--args--width---value = json-uint
+    ; constraint: at most 4294967295
+m-set-pointer--args--height = %x22 %s"height" %x22 ":" m-set-pointer--args--height---value
+m-set-pointer--args--height---value = json-uint
+    ; constraint: at most 4294967295
+m-set-pointer--args--hot-x = %x22 %s"hot_x" %x22 ":" m-set-pointer--args--hot-x---value
+m-set-pointer--args--hot-x---value = json-uint
+    ; constraint: at most 4294967295
+m-set-pointer--args--hot-y = %x22 %s"hot_y" %x22 ":" m-set-pointer--args--hot-y---value
+m-set-pointer--args--hot-y---value = json-uint
+    ; constraint: at most 4294967295
+m-set-pointer--args---a1 = [ "," m-set-pointer--args--pixels ] "," m-set-pointer--args--width "," m-set-pointer--args--height "," m-set-pointer--args--hot-x "," m-set-pointer--args--hot-y
+m-set-pointer--call = %s"aspis.display/1/set_pointer" SP object-id-text [ SP m-set-pointer--args ]
+
+; method 10 "set_pointer": the reply
+m-set-pointer--results = "{" *1( m-set-pointer--results---unknowns ) "}"
+    ; constraint: ascending m-set-pointer--results---unknown-tag
+m-set-pointer--results---unknown = %x22 "@" m-set-pointer--results---unknown-tag %x22 ":" json-bytes
+m-set-pointer--results---unknown-tag = json-uint
+    ; constraint: in 1..65535
+m-set-pointer--results---unknowns = m-set-pointer--results---unknown *( "," m-set-pointer--results---unknown )
+m-set-pointer--reply = %s"ok" [ SP m-set-pointer--results ] / outcome-word SP error-ref
+
+; method 11 "move_pointer": the request, strict
+m-move-pointer--args = "{" m-move-pointer--args--output "," m-move-pointer--args--x "," m-move-pointer--args--y "," m-move-pointer--args--shown "}"
+m-move-pointer--args--output = %x22 %s"output" %x22 ":" m-move-pointer--args--output---value
+m-move-pointer--args--output---value = json-uint
+    ; constraint: at most 4294967295
+m-move-pointer--args--x = %x22 %s"x" %x22 ":" m-move-pointer--args--x---value
+m-move-pointer--args--x---value = json-uint
+    ; constraint: at most 4294967295
+m-move-pointer--args--y = %x22 %s"y" %x22 ":" m-move-pointer--args--y---value
+m-move-pointer--args--y---value = json-uint
+    ; constraint: at most 4294967295
+m-move-pointer--args--shown = %x22 %s"shown" %x22 ":" json-bool
+m-move-pointer--call = %s"aspis.display/1/move_pointer" SP object-id-text [ SP m-move-pointer--args ]
+
+; method 11 "move_pointer": the reply
+m-move-pointer--results = "{" *1( m-move-pointer--results---unknowns ) "}"
+    ; constraint: ascending m-move-pointer--results---unknown-tag
+m-move-pointer--results---unknown = %x22 "@" m-move-pointer--results---unknown-tag %x22 ":" json-bytes
+m-move-pointer--results---unknown-tag = json-uint
+    ; constraint: in 1..65535
+m-move-pointer--results---unknowns = m-move-pointer--results---unknown *( "," m-move-pointer--results---unknown )
+m-move-pointer--reply = %s"ok" [ SP m-move-pointer--results ] / outcome-word SP error-ref
+
 ; error "no_such_output": its detail
 e-no-such-output = "{" *1( e-no-such-output---unknowns ) "}"
     ; constraint: ascending e-no-such-output---unknown-tag
@@ -274,6 +347,14 @@ e-no-memory---unknown-tag = json-uint
     ; constraint: in 1..65535
 e-no-memory---unknowns = e-no-memory---unknown *( "," e-no-memory---unknown )
 
+; error "bad_pointer": its detail
+e-bad-pointer = "{" *1( e-bad-pointer---unknowns ) "}"
+    ; constraint: ascending e-bad-pointer---unknown-tag
+e-bad-pointer---unknown = %x22 "@" e-bad-pointer---unknown-tag %x22 ":" json-bytes
+e-bad-pointer---unknown-tag = json-uint
+    ; constraint: in 1..65535
+e-bad-pointer---unknowns = e-bad-pointer---unknown *( "," e-bad-pointer---unknown )
+
 ; pixel_format
 t-pixel-format---number = json-uint
     ; constraint: not one of 1, 2
@@ -292,18 +373,22 @@ t-output--height = %x22 %s"height" %x22 ":" t-output--height---value
 t-output--height---value = json-uint
     ; constraint: at most 4294967295
 t-output--format = %x22 %s"format" %x22 ":" t-pixel-format
+t-output--pointer-side = %x22 %s"pointer_side" %x22 ":" t-output--pointer-side---value
+t-output--pointer-side---value = json-uint
+    ; constraint: at most 4294967295
 t-output---unknown = %x22 "@" t-output---unknown-tag %x22 ":" json-bytes
 t-output---unknown-tag = json-uint
-    ; constraint: in 5..65535
+    ; constraint: in 6..65535
 t-output---unknowns = t-output---unknown *( "," t-output---unknown )
 t-output---a1 = "," t-output--width t-output---a2
 t-output---a2 = "," t-output--height t-output---a3
 t-output---a3 = "," t-output--format t-output---a4
-t-output---a4 = *1( "," t-output---unknowns )
+t-output---a4 = "," t-output--pointer-side t-output---a5
+t-output---a5 = *1( "," t-output---unknowns )
     ; constraint: ascending t-output---unknown-tag
 
 ; output, strict
-r-output = "{" r-output--number "," r-output--width "," r-output--height "," r-output--format "}"
+r-output = "{" r-output--number "," r-output--width "," r-output--height "," r-output--format "," r-output--pointer-side "}"
 r-output--number = %x22 %s"number" %x22 ":" r-output--number---value
 r-output--number---value = json-uint
     ; constraint: at most 4294967295
@@ -314,6 +399,18 @@ r-output--height = %x22 %s"height" %x22 ":" r-output--height---value
 r-output--height---value = json-uint
     ; constraint: at most 4294967295
 r-output--format = %x22 %s"format" %x22 ":" t-pixel-format
+r-output--pointer-side = %x22 %s"pointer_side" %x22 ":" r-output--pointer-side---value
+r-output--pointer-side---value = json-uint
+    ; constraint: at most 4294967295
+
+; mode
+t-mode = "{" t-mode--width "," t-mode--height "}"
+t-mode--width = %x22 %s"width" %x22 ":" t-mode--width---value
+t-mode--width---value = json-uint
+    ; constraint: at most 4294967295
+t-mode--height = %x22 %s"height" %x22 ":" t-mode--height---value
+t-mode--height---value = json-uint
+    ; constraint: at most 4294967295
 
 ; rect
 t-rect = "{" t-rect--x "," t-rect--y "," t-rect--width "," t-rect--height "}"

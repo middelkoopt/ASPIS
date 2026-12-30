@@ -442,6 +442,12 @@ impl<G: Copy + Eq> Output<G> {
         allowed.err().unwrap_or(Refusal::NotSupported)
     }
 
+    /// `set_pointer` and `move_pointer`, for which the framebuffer has no
+    /// layer: why they are refused.
+    pub fn pointer(&self, badge: u64, output: u32) -> Refusal {
+        self.set_mode(badge, output)
+    }
+
     /// `flip`, which it can't do either.
     pub fn flip(&self, badge: u64, output: u32, buffer: u32) -> Refusal {
         let allowed = self.named(output).and_then(|_| self.claimed_by(badge));

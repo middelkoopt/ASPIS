@@ -125,6 +125,62 @@ m-flip--rep---tail = tail-count *m-flip--rep---opt
     ; constraint: exactly tail-count m-flip--rep---opt elements
 m-flip--rep---opt = m-flip--rep---unknown
 
+; method 9 "modes": the request, strict
+m-modes--req = u32 %x00.00.00.00
+
+; method 9 "modes": the reply
+m-modes--rep = m-modes--rep--modes m-modes--rep---tail
+m-modes--rep--modes = m-modes--rep--modes---count *16t-mode
+    ; constraint: exactly m-modes--rep--modes---count t-mode elements
+m-modes--rep--modes---count = count32
+    ; constraint: at most 16
+m-modes--rep---unknown = m-modes--rep---unknown-tag octets
+m-modes--rep---unknown-tag = %x00 %x02-FF / %x01-FF OCTET
+    ; constraint: at least 2
+m-modes--rep---tail = tail-count *m-modes--rep---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count m-modes--rep---opt elements
+m-modes--rep---opt = m-modes--rep---unknown
+
+; method 10 "set_pointer": the request, strict
+m-set-pointer--req = u32 u32 u32 u32 u32 m-set-pointer--req---tail
+m-set-pointer--req--pixels = %x00.02 m-set-pointer--req--pixels---len m-set-pointer--req--pixels---body
+m-set-pointer--req--pixels---value = m-set-pointer--req--pixels---value---len *4096OCTET
+    ; constraint: exactly m-set-pointer--req--pixels---value---len octets
+m-set-pointer--req--pixels---value---len = len32
+    ; constraint: at most 4096
+m-set-pointer--req--pixels---len = len32
+    ; constraint: in 4..4100
+m-set-pointer--req--pixels---body = m-set-pointer--req--pixels---value
+    ; constraint: exactly m-set-pointer--req--pixels---len octets
+m-set-pointer--req---tail = tail-count *1m-set-pointer--req---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count m-set-pointer--req---opt elements
+m-set-pointer--req---opt = m-set-pointer--req--pixels
+
+; method 10 "set_pointer": the reply
+m-set-pointer--rep = m-set-pointer--rep---tail
+m-set-pointer--rep---unknown = m-set-pointer--rep---unknown-tag octets
+m-set-pointer--rep---unknown-tag = %x00 %x01-FF / %x01-FF OCTET
+    ; constraint: at least 1
+m-set-pointer--rep---tail = tail-count *m-set-pointer--rep---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count m-set-pointer--rep---opt elements
+m-set-pointer--rep---opt = m-set-pointer--rep---unknown
+
+; method 11 "move_pointer": the request, strict
+m-move-pointer--req = u32 u32 u32 bool %x00.00.00.00
+
+; method 11 "move_pointer": the reply
+m-move-pointer--rep = m-move-pointer--rep---tail
+m-move-pointer--rep---unknown = m-move-pointer--rep---unknown-tag octets
+m-move-pointer--rep---unknown-tag = %x00 %x01-FF / %x01-FF OCTET
+    ; constraint: at least 1
+m-move-pointer--rep---tail = tail-count *m-move-pointer--rep---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count m-move-pointer--rep---opt elements
+m-move-pointer--rep---opt = m-move-pointer--rep---unknown
+
 ; error "no_such_output": its detail
 e-no-such-output = e-no-such-output---tail
 e-no-such-output---unknown = e-no-such-output---unknown-tag octets
@@ -235,21 +291,34 @@ e-no-memory---tail = tail-count *e-no-memory---opt
     ; constraint: exactly tail-count e-no-memory---opt elements
 e-no-memory---opt = e-no-memory---unknown
 
+; error "bad_pointer": its detail
+e-bad-pointer = e-bad-pointer---tail
+e-bad-pointer---unknown = e-bad-pointer---unknown-tag octets
+e-bad-pointer---unknown-tag = %x00 %x01-FF / %x01-FF OCTET
+    ; constraint: at least 1
+e-bad-pointer---tail = tail-count *e-bad-pointer---opt
+    ; constraint: ascending tags
+    ; constraint: exactly tail-count e-bad-pointer---opt elements
+e-bad-pointer---opt = e-bad-pointer---unknown
+
 ; pixel_format
 t-pixel-format = u8
 
 ; output
-t-output = u32 u32 u32 t-pixel-format t-output---tail
+t-output = u32 u32 u32 t-pixel-format u32 t-output---tail
 t-output---unknown = t-output---unknown-tag octets
-t-output---unknown-tag = %x00 %x05-FF / %x01-FF OCTET
-    ; constraint: at least 5
+t-output---unknown-tag = %x00 %x06-FF / %x01-FF OCTET
+    ; constraint: at least 6
 t-output---tail = tail-count *t-output---opt
     ; constraint: ascending tags
     ; constraint: exactly tail-count t-output---opt elements
 t-output---opt = t-output---unknown
 
 ; output, strict
-r-output = u32 u32 u32 t-pixel-format %x00.00.00.00
+r-output = u32 u32 u32 t-pixel-format u32 %x00.00.00.00
+
+; mode
+t-mode = u32 u32
 
 ; rect
 t-rect = u32 u32 u32 u32

@@ -14,12 +14,16 @@ use aspis_call::session::Object;
 use aspis_interfaces::aspis::lifecycle::v1 as lifecycle;
 use aspis_rt::slots::CSlot;
 use aspis_rt::untyped::Object as Kind;
+use aspis_rt::window::Copier;
 use aspis_session::lifecycle::Idle;
-use aspis_session::{Parts, Rt, Server, Turn};
+use aspis_session::{LongParts, Parts, Rt, Server, Turn};
 use idl_rt::cap::CapArg;
 use idl_rt::channel::{Request, Responder};
 
 use crate::{Process, limit};
+
+/// The octets of a page.
+const PAGE: usize = 4096;
 
 /// Clients, each with a grant of its own.
 pub const GRANTS: usize = 4;
@@ -174,7 +178,19 @@ pub mod giving {
         endpoint: &str,
         served: &'static [Served],
     ) -> Tables<'s> {
-        let mut server: Tables<'s> = announced(p, endpoint, served, LIMITS);
+        start_with(p, endpoint, served, &mut [])
+    }
+
+    /// The same for a server that takes requests longer than a message. Each is
+    /// copied to `room` before anything of it is read, so that is as long as the
+    /// longest. No answer may be longer.
+    pub fn start_with<'r, 's: 'r>(
+        p: &mut Process<'s, '_>,
+        endpoint: &str,
+        served: &'static [Served],
+        room: &'r mut [u8],
+    ) -> Tables<'r> {
+        let mut server: Tables<'r> = announced_with(p, endpoint, served, LIMITS, room);
         if served.iter().any(|s| s.meta.id == LIFECYCLE.meta.id) {
             offer_lifecycle(p, &mut server, served);
         }
@@ -309,12 +325,44 @@ pub fn announced<
     served: &'static [Served],
     limits: Limits,
 ) -> Server<'s, Rt, Bootstrap, G, A, N, 0, CELLS, MARKS> {
+    announced_with(p, endpoint, served, limits, &mut [])
+}
+
+/// The same with room for long requests ([`giving::start_with`]), or with none.
+fn announced_with<
+    'r,
+    's: 'r,
+    const G: usize,
+    const A: usize,
+    const N: usize,
+    const CELLS: usize,
+    const MARKS: usize,
+>(
+    p: &mut Process<'s, '_>,
+    endpoint: &str,
+    served: &'static [Served],
+    limits: Limits,
+    room: &'r mut [u8],
+) -> Server<'r, Rt, Bootstrap, G, A, N, 0, CELLS, MARKS> {
+    // Who sends a body may have it begin anywhere in a page.
+    let pages = room.len().div_ceil(PAGE) as u64 + 1;
+    let long = (!room.is_empty()).then(|| LongParts {
+        copier: Copier::new(p.addresses(pages)),
+        room,
+        buffers: &mut [],
+        loans: &mut [],
+        shares: Table {
+            total: 0,
+            floor: 0,
+            max: 0,
+        },
+    });
     let parts = Parts {
         endpoint: p.named(endpoint),
         reply: p.make(Kind::Reply),
         limits,
         epoch: p.run,
-        long: None,
+        long,
         served,
     };
     let mut server = match Server::start(parts, p.caller, Bootstrap) {

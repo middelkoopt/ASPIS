@@ -26,8 +26,10 @@ fn a_grant_holds_what_its_groups_say() {
         "present",
         "points",
         "flip",
+        "set_pointer",
+        "move_pointer",
     ];
-    assert_eq!(may_call(&["read"]), ["outputs"]);
+    assert_eq!(may_call(&["read"]), ["outputs", "modes"]);
     assert_eq!(may_call(&["draw"]), draw);
     assert_eq!(may_call(&["mode"]), ["set_mode"]);
     assert_eq!(may_call(&[]), [""; 0]);

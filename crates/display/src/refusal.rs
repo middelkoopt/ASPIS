@@ -25,6 +25,7 @@ pub enum Refusal {
     /// Part of the damage may be on the screen.
     BufferLost,
     NoMemory,
+    BadPointer,
 }
 
 impl From<Refusal> for Error<'_> {
@@ -44,6 +45,7 @@ impl From<Refusal> for Error<'_> {
             Refusal::OutputGone => Error::OutputGone(detail::OutputGone { unknown_ }),
             Refusal::BufferLost => Error::BufferLost(detail::BufferLost { unknown_ }),
             Refusal::NoMemory => Error::NoMemory(detail::NoMemory { unknown_ }),
+            Refusal::BadPointer => Error::BadPointer(detail::BadPointer { unknown_ }),
         }
     }
 }

@@ -77,7 +77,12 @@ struct Call<'d, 'c> {
     payer: Payer,
     /// The answer to `outputs`.
     list: Option<types::Output<'static>>,
+    /// The answer to `modes`.
+    mode: [types::Mode; 1],
 }
+
+/// The longest request, with a pointer's image, which this driver refuses.
+const REQUEST: usize = display::consts::MAX_IMAGE as usize + 512;
 
 no_streams!(Driver<'_>);
 
@@ -102,6 +107,10 @@ impl Service<CSlot> for Driver<'_> {
             payer: session.payer,
             driver: self,
             list: None,
+            mode: [types::Mode {
+                width: 0,
+                height: 0,
+            }],
         };
         display::dispatch(&mut call, req, resp);
     }
@@ -129,6 +138,8 @@ impl display::Server for Call<'_, '_> {
             width: s.width(),
             height: s.height(),
             format: s.format(),
+            // The framebuffer is one layer.
+            pointer_side: 0,
             unknown_: Unknown::default(),
         });
         Ok(methods::outputs::Reply {
@@ -249,6 +260,42 @@ impl display::Server for Call<'_, '_> {
         let output = &self.driver.output;
         Err(no(output.flip(cx.badge, req.output, req.buffer)))
     }
+
+    /// The one that the firmware set.
+    fn modes<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        req: methods::modes::Request<'a>,
+    ) -> Answer<'a, methods::modes::Reply<'a>> {
+        let output = &self.driver.output;
+        output.points(req.output).map_err(no)?;
+        if let Some(s) = output.shape() {
+            self.mode = [types::Mode {
+                width: s.width(),
+                height: s.height(),
+            }];
+        }
+        Ok(methods::modes::Reply {
+            modes: Seq::Slice(&self.mode),
+            unknown_: Unknown::default(),
+        })
+    }
+
+    fn set_pointer<'a>(
+        &'a mut self,
+        cx: &Ctx<'a, CSlot>,
+        req: methods::set_pointer::Request<'a>,
+    ) -> Answer<'a, methods::set_pointer::Reply<'a>> {
+        Err(no(self.driver.output.pointer(cx.badge, req.output)))
+    }
+
+    fn move_pointer<'a>(
+        &'a mut self,
+        cx: &Ctx<'a, CSlot>,
+        req: methods::move_pointer::Request<'a>,
+    ) -> Answer<'a, methods::move_pointer::Reply<'a>> {
+        Err(no(self.driver.output.pointer(cx.badge, req.output)))
+    }
 }
 
 fn run(p: &mut Process<'_, '_>) -> u64 {
@@ -259,7 +306,8 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
         output: Output::new(shape),
         screen: Screen::new(p, view.ok()),
     };
-    let mut server = giving::start(p, "main", &SERVED);
+    let mut room = [0; REQUEST];
+    let mut server = giving::start_with(p, "main", &SERVED, &mut room);
     p.ready();
     if let Some(s) = shape {
         let (width, height) = (s.width(), s.height());
