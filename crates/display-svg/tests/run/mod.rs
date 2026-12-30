@@ -72,6 +72,7 @@ pub const SEEN: &[&str] = &[
     "a-window-manager-that-ends",
     "an-entry",
     "lost",
+    "no-place",
     "the-focus-ends",
 ];
 
@@ -212,9 +213,20 @@ struct Surf {
     cursor: Option<Cursor>,
 }
 
+/// A surface that has ended, and what is over of it.
+#[derive(Default)]
+struct Ended {
+    /// The program was told to end its sessions.
+    told: bool,
+    /// The studio has let its document go.
+    gone: bool,
+}
+
 struct Model {
     manager: Option<u64>,
     surfaces: BTreeMap<u64, Surf>,
+    /// Those that have ended.
+    ending: BTreeMap<u64, Ended>,
     mode: Keys,
     focus: Option<u64>,
     /// The keys that are down, the first one first.
@@ -236,6 +248,7 @@ impl Model {
         Model {
             manager: None,
             surfaces: BTreeMap::new(),
+            ending: BTreeMap::new(),
             mode: Keys::Locked,
             focus: None,
             held: vec![],
@@ -476,6 +489,7 @@ impl Model {
         }
         self.forget(To::Surface(surface));
         self.surfaces.remove(&surface);
+        self.ending.insert(surface, Ended::default());
         let overrun = Item::State(State::Overrun(surface));
         self.list.items.retain(|(_, i)| *i != overrun);
         if self.clicked == surface {
@@ -485,13 +499,27 @@ impl Model {
 
     fn end_manager(&mut self) {
         self.dark(Keys::Locked);
-        self.surfaces.clear();
+        for surface in std::mem::take(&mut self.surfaces).into_keys() {
+            self.ending.insert(surface, Ended::default());
+        }
         for (_, to) in &mut self.held {
             *to = To::Nobody;
         }
         self.manager = None;
         self.chords.clear();
         self.list = List::default();
+    }
+
+    /// How many places for surfaces are taken. One that has ended keeps its own
+    /// until its sessions and its document are gone, and the window manager has
+    /// read of the end if it didn't ask for that.
+    fn places(&self) -> usize {
+        let unread = |s: u64| {
+            let is = Item::State(State::Ended(s));
+            self.list.items.iter().any(|(_, i)| *i == is)
+        };
+        let kept = |(s, e): &(&u64, &Ended)| !e.told || !e.gone || unread(**s);
+        self.surfaces.len() + self.ending.iter().filter(kept).count()
     }
 
     fn pointed(&mut self, p: Point) {
@@ -523,7 +551,7 @@ impl Model {
     /// What the studio said, as it reaches the desk.
     fn heard(&mut self, m: ToDesk) {
         match m {
-            ToDesk::Gone { .. } => {}
+            ToDesk::Gone { surface } => self.ending.get_mut(&surface).unwrap().gone = true,
             ToDesk::Changed { surface, .. } => {
                 if let Some(s) = self.surfaces.get_mut(&surface) {
                     s.change.1 = s.change.0;
@@ -1088,8 +1116,6 @@ pub struct Run {
     keys: u32,
     badges: u64,
     now: u64,
-    /// Places whose surfaces haven't gone quite.
-    ending: BTreeSet<u64>,
 }
 
 const SIZES: [u32; 4] = [40, 100, 130, 200];
@@ -1116,7 +1142,6 @@ impl Run {
             keys: 1_000,
             badges: 0,
             now: 0,
-            ending: BTreeSet::new(),
         }
     }
 
@@ -1345,9 +1370,7 @@ impl Run {
     }
 
     fn create(&mut self) {
-        // There is always a place, so `later` is never the answer.
-        if self.model.manager.is_none() || self.model.surfaces.len() >= 9 || self.ending.len() > 12
-        {
+        if self.model.manager.is_none() || self.model.surfaces.len() >= 9 {
             return;
         }
         let kind = match (self.of_kind(Kind::Root), self.of_kind(Kind::Pad)) {
@@ -1361,6 +1384,19 @@ impl Run {
         };
         let size = self.size();
         let made = self.desk.create(self.badge(), client, Some(kind), size);
+        // One of the 32 places is the console's.
+        if self.model.places() >= 31 {
+            assert_eq!(made, Err(NotDone::Later));
+            // Somebody needs the places, so whoever hasn't read its last word
+            // by now gets none.
+            for r in &mut self.readers {
+                if matches!(r.what, Has::End(_)) {
+                    r.what = Has::Nothing;
+                }
+            }
+            self.model.saw("no-place");
+            return;
+        }
         let s = Surf {
             client,
             kind,
@@ -1868,7 +1904,8 @@ impl Run {
     fn clear(&mut self) {
         while let Some(s) = self.desk.next_ended() {
             assert!(!self.model.surfaces.contains_key(&s));
-            assert!(self.ending.insert(s), "it is told once");
+            let ended = self.model.ending.get_mut(&s).unwrap();
+            assert!(!std::mem::replace(&mut ended.told, true), "it is told once");
             let desk = &mut self.desk;
             // The runtime ends its streams with the sessions.
             self.readers.retain(|r| {
@@ -1952,7 +1989,7 @@ impl Run {
             self.truth.docs.keys().copied().collect::<BTreeSet<_>>(),
             there
         );
-        self.ending.retain(|s| there.contains(s));
+        assert!(self.model.ending.values().all(|e| e.gone));
     }
 
     fn check(&mut self) {

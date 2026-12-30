@@ -110,6 +110,9 @@ const CLICKS: &[u8] = &[36, 36, 36, 44, 44, 54, 60, 76, 79, 96];
 /// Everybody ends, over and over.
 const ENDS: &[u8] = &[0, 36, 36, 36, 54, 60, 76, 79, 79, 88, 89];
 
+/// Surfaces that end faster than their places are free.
+const CROWD: &[u8] = &[36, 54, 54, 54, 54, 60, 89, 89, 89, 76, 79];
+
 /// `surface-batch`'s generated seeds: scripts of so many steps of some kinds,
 /// and the shortest and longest inputs.
 pub fn surface_seeds() -> Vec<(String, Vec<u8>)> {
@@ -125,6 +128,7 @@ pub fn surface_seeds() -> Vec<(String, Vec<u8>)> {
         ("floods", FLOODS, 30, 2),
         ("clicks", CLICKS, 200, 4),
         ("ends", ENDS, 100, 3),
+        ("crowd", CROWD, 150, 1),
     ] {
         for seed in 0..count {
             let record = Rng::Record {

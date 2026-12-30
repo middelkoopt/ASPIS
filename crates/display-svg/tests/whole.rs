@@ -14,6 +14,9 @@ use run::{Run, SEEN};
 
 /// Steps of a run.
 const STEPS: u64 = 500;
+/// Surfaces that are made and whose clients end, and a window manager that
+/// reads of it seldom. So the places run out.
+const CROWD: &[u8] = &[36, 54, 54, 54, 54, 60, 89, 89, 89, 76, 79];
 
 fn runs() -> u64 {
     let scale = std::env::var("KSCHED_RUNS_SCALE").ok();
@@ -24,10 +27,20 @@ fn runs() -> u64 {
 #[test]
 fn everybody_sees_what_a_plain_model_says() {
     let mut seen: BTreeMap<&str, u64> = BTreeMap::new();
-    for seed in 0..runs() {
+    // Beside them are a tenth as many that make crowds.
+    let crowds = runs() / 10;
+    for seed in 0..runs() + crowds {
         // It says which seed failed.
         let told = std::panic::catch_unwind(|| {
-            let mut run = Run::new(Rng::new(seed), None);
+            let rng = match seed.checked_sub(runs()) {
+                None => Rng::new(seed),
+                Some(seed) => Rng::Record {
+                    seed,
+                    steps: CROWD,
+                    script: vec![],
+                },
+            };
+            let mut run = Run::new(rng, None);
             for step in 0..STEPS {
                 run.step();
                 if step % 50 == 49 {
