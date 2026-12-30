@@ -14,7 +14,8 @@
 //!    The variable `REALM` names one of the library's worlds, if it is to have
 //!    another realm.
 //! 3. It serves. **It has no tree until a client orders an epoch**
-//!    (`org.example.orders`), a new run of it too.
+//!    (`org.example.orders`), a new run of it too. With the variable `EPOCH` it
+//!    has that one from the start: a table without such a client says it.
 
 #![no_std]
 #![no_main]
@@ -518,10 +519,13 @@ fn run(p: &mut Process<'_, '_>) -> ! {
         "full-many" => Site::of(World::Full(Fill::Many), now, run),
         other => panic!("no realm {other}"),
     };
-    let site = match site {
+    let mut site = match site {
         Ok(site) => site,
         Err(failed) => panic!("it can't make {}", failed.0),
     };
+    if let Ok(epoch) = p.text("EPOCH").parse() {
+        assert!(site.serve(epoch), "no epoch {epoch}");
+    }
     let kernel = p.caller.kernel;
     let (changed, to_read) = (p.make(Kind::Eventcount), p.slot());
     if let Err(e) = kernel.copy(changed, to_read, Rights::READ) {

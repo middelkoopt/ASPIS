@@ -1975,6 +1975,7 @@ dependencies = [
  "aspis-boot",
  "aspis-devices",
  "aspis-display-svg",
+ "aspis-dm",
  "aspis-driver",
  "aspis-elf",
  "aspis-interfaces",

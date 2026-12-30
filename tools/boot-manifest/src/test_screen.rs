@@ -138,12 +138,14 @@ fn inputs() -> [Entry; 2] {
 /// one core beside all the others. Nobody would draw there, and the kernel's
 /// console stays on the screen, as without a driver.
 pub fn display() -> [Entry; 3] {
+    let [driver, display] = display_without_gpu();
+    [gpu(), driver, with_gpu(display)]
+}
+
+/// The same with the driver of the firmware's framebuffer alone, which `dm` has.
+pub fn display_without_gpu() -> [Entry; 2] {
     let driver = bootfb::waits(bootfb_with(QUICK));
-    [
-        gpu(),
-        driver.fewest_cores(FEWEST_CORES as u8),
-        with_gpu(display_svg()),
-    ]
+    [driver.fewest_cores(FEWEST_CORES as u8), display_svg()]
 }
 
 /// Every server that a node has so far ([`test_keys::full`]), and the display

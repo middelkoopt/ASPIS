@@ -147,12 +147,12 @@ fn who_holds_secrets_is_never_debugged() {
             // The boot test's alone, until production serves what it calls.
             assert_eq!(
                 tables,
-                ["input", "input-show", "screen-input", "full-screen"]
+                ["input", "input-show", "screen-input", "full-screen", "dm"]
             );
             continue;
         }
         if *program == entries::display_svg::DISPLAY_SVG {
-            // The boot test's alone, until there is a window manager.
+            // The boot test's alone, until there is a login.
             assert_eq!(
                 tables,
                 [
@@ -160,14 +160,20 @@ fn who_holds_secrets_is_never_debugged() {
                     "screen-memory",
                     "screen-input",
                     "gpu-screen",
-                    "full-screen"
+                    "full-screen",
+                    "dm"
                 ]
             );
             continue;
         }
         if *program == entries::shell::SHELL {
-            // The boot test's alone, until dm serves it and there is a login.
-            assert_eq!(tables, ["shell", "shell-node"]);
+            // The boot test's alone, until there is a login.
+            assert_eq!(tables, ["shell", "shell-node", "dm"]);
+            continue;
+        }
+        if *program == entries::dm::DM {
+            // Until there is a login, nobody has a session to give it.
+            assert_eq!(tables, ["dm"]);
             continue;
         }
         if *program == entries::ceremony::PROGRAM {
@@ -615,6 +621,7 @@ fn the_boot_tests_tables_pass() {
         entries::shell::SHELL,
         test_shell::PROGRAM,
         test_shell::WITH_KEYS,
+        entries::dm::DM,
         PDP,
         "test-tree",
         "node-manager",
@@ -1094,10 +1101,10 @@ fn the_storage_server_draws_from_the_entropy_service() {
     }
     // Production's, `store-start`, the four with stored names, `servers`,
     // `key`, `full`, `full-screen`, `nts-kept`, the key service's four, the
-    // authorization service's two, `chain`, `login`, the two in which the name
-    // service checks people and the ceremony's three; and those that measure,
-    // with the time service's `time-kept`.
-    assert_eq!((with, without), (24, 5));
+    // authorization service's two, `chain`, `login`, `dm`, the two in which the
+    // name service checks people and the ceremony's three; and those that
+    // measure, with the time service's `time-kept`.
+    assert_eq!((with, without), (25, 5));
 }
 
 /// The key service's row (C25; ADR 0086): what a node with its keys can't do
@@ -1887,7 +1894,7 @@ fn a_display_client_needs_a_driver_with_a_share_for_it() {
 /// so each comes from a device.
 #[test]
 fn the_keyboards_drivers_are_display_svgs_clients() {
-    for table in [Table::ScreenInput, Table::FullScreen] {
+    for table in [Table::ScreenInput, Table::FullScreen, Table::Dm] {
         drivers_are_display_svgs_clients(&table.manifest());
     }
 }
@@ -2036,6 +2043,70 @@ fn the_shells_row() {
     let production = manifest(entries::production());
     let mut all = production.entries.iter();
     assert!(all.all(|e| &*e.name != entries::shell::SHELL));
+}
+
+/// dm's row: every right that it has, and nothing of the log but its own lines.
+/// The console's text comes to it as a surface of Display SVG's.
+#[test]
+fn dms_row() {
+    use aspis_dm::shares as of_dm;
+
+    let m = Table::Dm.manifest();
+    let e = find(&m, entries::dm::DM);
+    let grants = e
+        .grants
+        .iter()
+        .map(|g| format!("{} of {}", &*g.name, &*g.manager));
+    let grants: Vec<_> = grants.collect();
+    assert_eq!(
+        grants,
+        [
+            "screen of display-svg",
+            "time of time",
+            "names of names",
+            "node of node",
+        ]
+    );
+    let routes: Vec<_> = e.routes.iter().map(|r| r.resource).collect();
+    assert_eq!(routes, [Resource::LogWrite]);
+    assert!(e.never_debug && !e.critical);
+    let shares: Vec<_> = e.jobs.shares.iter().collect();
+    let [share] = &shares[..] else {
+        panic!("{shares:?}");
+    };
+    assert_eq!(
+        (share.core, share.budget_us, share.period_us),
+        (of_dm::CORE, of_dm::WHOLE_US, of_dm::PERIOD_US)
+    );
+    // Both arenas fit into what it may have.
+    let heap: usize = of_dm::HEAP.iter().sum();
+    assert!(heap as u64 / 4_096 < u64::from(e.jobs.limit_pages));
+    assert_eq!(e.stops, StopPhase::Workload);
+    let production = manifest(entries::production());
+    let mut all = production.entries.iter();
+    assert!(all.all(|e| &*e.name != entries::dm::DM));
+}
+
+/// One authority is the founder's in all three servers of the table `dm`, each
+/// of which reads it in its own form. And what needs dm or a screen isn't started
+/// without them.
+#[test]
+fn dms_table_is_one_node() {
+    let m = Table::Dm.manifest();
+    let said = |entry: &str, name: &str| {
+        let e = find(&m, entry);
+        let value = env::get(&e.environment, name);
+        let value = value.unwrap_or_else(|| panic!("{entry} has no {name}"));
+        String::from_utf8(value.to_vec()).expect("text")
+    };
+    let founder = said("storage", "AUTHORITY");
+    assert_eq!(said("node", "test-node").replace('-', ""), founder);
+    assert_eq!(said("names", "test-node").replace('-', ""), founder);
+    assert_eq!(said("tree", "REALM"), "founded");
+    for name in ["tree", "pdp", "names", "node", "dm", "shell"] {
+        assert_eq!(find(&m, name).fewest_cores, 4, "{name}");
+    }
+    assert!(m.entries.len() <= 32);
 }
 
 /// The threads that a display client makes itself get what its row leaves
@@ -2732,10 +2803,10 @@ fn the_chain_runs_on_three_cores_and_more() {
         };
         assert_eq!(left_out, want, "{cores} cores");
     }
-    // That is this table's own choice, `login` needs one more, and `node`,
+    // That is this table's own choice, `login` needs one more, `node`,
     // `shell-node` and the two in which the name service checks people ask for
-    // two. The row says nothing of cores, and with the stand-in one is enough
-    // elsewhere.
+    // two, and `dm` for the four of its screen. The row says nothing of cores,
+    // and with the stand-in one is enough elsewhere.
     let choose = [
         Table::Chain,
         Table::Login,
@@ -2743,6 +2814,7 @@ fn the_chain_runs_on_three_cores_and_more() {
         Table::ShellNode,
         Table::NamesPeople,
         Table::NamesPeopleSlow,
+        Table::Dm,
     ];
     for t in Table::ALL.into_iter().filter(|t| !choose.contains(t)) {
         let m = t.manifest();
