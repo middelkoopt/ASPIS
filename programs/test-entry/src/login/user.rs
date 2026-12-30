@@ -179,6 +179,19 @@ impl<'p> User<'p> {
         }
     }
 
+    /// Waits until these tokens are over for the manager. It asks for the date
+    /// every few seconds, and takes a proof of another date for a bad one.
+    fn is_over(&mut self, by: &mut impl Dated) {
+        let end = By::ms(WAIT_MS);
+        loop {
+            match self.is_rejected(by) {
+                TokenProblem::EXPIRED => return,
+                TokenProblem::BAD_PROOF if !end.is_over() => sleep_ms(1_000),
+                other => panic!("another problem: {}", other.0),
+            }
+        }
+    }
+
     /// Ann gets her right on the thing.
     fn gives(&mut self, p: &Process<'p, '_>) {
         let epoch = self.founder.change(GIVE);
@@ -470,8 +483,7 @@ fn undated<'p>(p: &mut Process<'p, '_>, user: &mut User<'p>, epoch: u64) {
 
     let later = i64::try_from(user.buyer.date()).unwrap_or(day) + LONGER_THAN_A_TOKEN;
     confirm(user, later, false);
-    let problem = user.is_rejected(&mut old);
-    assert_eq!(problem, TokenProblem::EXPIRED);
+    user.is_over(&mut old);
     say!(p, "a token is over after its ten minutes");
     let mut wrong_date = user.tokens(p, opened.login);
     user.binds(p, &mut wrong_date, "second");
@@ -492,12 +504,15 @@ fn undated<'p>(p: &mut Process<'p, '_>, user: &mut User<'p>, epoch: u64) {
         "after the step back a token by the new key is good: its bind took {ms} ms"
     );
     let problem = user.is_rejected(&mut wrong_date);
-    say!(p, "and one of the wrong date isn't: problem {}", problem.0);
-    // By its own date it still holds.
-    user.pad.confirm(opened.login, later, now(), false).ok();
+    assert_eq!(problem, TokenProblem::UNKNOWN_ISSUER);
+    say!(p, "and one of the wrong date isn't");
+    // By its own date it would still hold. The manager knows that date once
+    // the newest one is over.
+    confirm(user, later, false);
+    user.is_over(&mut newest);
     let problem = user.is_rejected(&mut wrong_date);
-    assert_ne!(problem, TokenProblem::EXPIRED);
-    say!(p, "not even at its own date: problem {}", problem.0);
+    assert_eq!(problem, TokenProblem::UNKNOWN_ISSUER);
+    say!(p, "not even at its own date");
 }
 
 /// The disk is in another machine.
