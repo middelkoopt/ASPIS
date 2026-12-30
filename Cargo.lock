@@ -418,6 +418,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-dm-program"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-call",
+ "aspis-crypto",
+ "aspis-display-svg",
+ "aspis-dm",
+ "aspis-driver",
+ "aspis-interfaces",
+ "aspis-log",
+ "aspis-object-id",
+ "aspis-rt",
+ "aspis-session",
+ "aspis-svg",
+ "aspis-test-tree",
+ "aspis-time",
+ "idl-rt",
+ "zeroize",
+]
+
+[[package]]
 name = "aspis-driver"
 version = "1.0.0-beta.1"
 dependencies = [

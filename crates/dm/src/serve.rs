@@ -106,6 +106,21 @@ pub const LIMITS: Limits = {
     }
 };
 
+/// The same for a server that also gives the root server a session of
+/// `aspis.lifecycle/1`, for which it has one account more.
+pub const LIMITS_WITH_OFFER: Limits = {
+    let floors = 1 + (LIMITS.badges.floor + LIMITS.held.floor) as u16;
+    Limits {
+        slots: LIMITS.slots + floors,
+        issued: 1,
+        cells: Table {
+            total: LIMITS.cells.total + 4,
+            ..LIMITS.cells
+        },
+        ..LIMITS
+    }
+};
+
 /// Octets of the longest request, `replace`'s, and of the longest answer,
 /// `read`'s, as bodies. The program gives the runtime room for one request, and
 /// for an answer for each program and two more ([`ANSWERS`]). A turn's own memory

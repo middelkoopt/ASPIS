@@ -1,0 +1,125 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+
+//! What a test build says of itself in the log, once a minute: how full its heaps
+//! were, how deep its stacks went, and how long each thread ran since it said so
+//! last. At rest that is next to nothing.
+
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+use aspis_driver::worker::made;
+use aspis_driver::{Log, Process};
+use aspis_log::fixed;
+use aspis_rt::interfaces::sched_context::v1 as sched_context;
+use aspis_rt::kernel::{Memory, SchedContext};
+use aspis_rt::time;
+use aspis_rt::window::{Area, Shared};
+use idl_rt::kernel::Slot;
+
+use crate::shared::{BINDS, HEAP, PAGE, WORKS, now};
+use crate::{binder, work};
+
+/// Of the binder: the slots of its context and its stack.
+static BINDER: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
+pub fn binder(context: u64, stack: u64) {
+    let [c, s] = &BINDER;
+    c.store(context, Relaxed);
+    s.store(stack, Relaxed);
+}
+
+const EVERY: u64 = 60_000_000_000;
+
+pub struct Measures {
+    log: Log,
+    main: u64,
+    /// The addresses at which it looks at a stack.
+    area: Option<Area>,
+    next: u64,
+}
+
+impl Measures {
+    pub fn new(p: &mut Process<'_, '_>) -> Measures {
+        let pages = work::STACK.max(binder::STACK) / PAGE;
+        let main = p.start.block.self_.main_sc;
+        Measures {
+            log: p.log(),
+            main: p.start.slot(main).map_or(0, |s| s.address),
+            area: Some(p.addresses(pages)),
+            next: now().saturating_add(EVERY),
+        }
+    }
+
+    /// It wakes nobody for this: it comes with whatever else is due.
+    pub fn turn(&mut self) {
+        let now = now();
+        if now < self.next {
+            return;
+        }
+        self.next = now.saturating_add(EVERY);
+        let [context, stack] = BINDER.each_ref().map(|n| n.load(Relaxed));
+        let [worker, workers] = made();
+        let deep = [
+            self.deepest(workers, work::STACK),
+            self.deepest(stack, binder::STACK),
+        ];
+        let heap = HEAP.inner();
+        fixed!(
+            self.log,
+            INFO,
+            "measured: heaps at their fullest: {} and {} octets; stacks: {} and {}",
+            heap.most(WORKS),
+            heap.most(BINDS),
+            deep[0],
+            deep[1]
+        );
+        fixed!(
+            self.log,
+            INFO,
+            "measured: in the last minute: worker {} us, binder {} us, waker {} us",
+            ran(worker),
+            ran(context),
+            ran(self.main)
+        );
+    }
+
+    /// How deep a stack went, in octets.
+    fn deepest(&mut self, stack: u64, octets: u64) -> u64 {
+        let Some(area) = self.area.take() else {
+            return 0;
+        };
+        let (part, rest) = match area.split(octets / PAGE) {
+            Ok(parts) => parts,
+            Err(area) => {
+                self.area = Some(area);
+                return 0;
+            }
+        };
+        let join = |part: Area, rest: Option<Area>| match rest {
+            Some(rest) => part.join(rest).ok(),
+            None => Some(part),
+        };
+        let window = match Shared::map_in(part, Memory::from(Slot(stack)), 0) {
+            Ok(w) => w,
+            Err((part, _)) => {
+                self.area = join(part, rest);
+                return 0;
+            }
+        };
+        let mut block = [0; 256];
+        let mut written = (0..octets / 256).filter(|n| {
+            let read = window.read(n * 256, &mut block);
+            !read || block.iter().any(|o| *o != 0)
+        });
+        let deepest = written.next().map_or(0, |n| octets - n * 256);
+        self.area = window.unmap().ok().and_then(|part| join(part, rest));
+        deepest
+    }
+}
+
+/// The processor time of a context since this was asked last, in microseconds.
+fn ran(context: u64) -> u64 {
+    let context = SchedContext::from(Slot(context));
+    let counts = sched_context::Calls::consumed(&context).unwrap_or(0);
+    time::to_nanos(counts).unwrap_or(0) / 1_000
+}

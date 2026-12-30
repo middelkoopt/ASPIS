@@ -8,6 +8,7 @@
 //! - [`typed`]: the keys of a program that takes them itself.
 //! - [`errands`]: what dm asks of managers for whoever is logged in, on a
 //!   second thread, so that the first never waits.
+//! - [`heard`]: what Display SVG tells, read, and handed on.
 //! - [`ahead`]: the sessions that are bound before a shell asks.
 //! - [`serve`]: `aspis.pad/1`, which programs call.
 //! - [`windows`]: where windows are, and which one has the focus.
@@ -38,6 +39,7 @@ pub mod ahead;
 pub mod commands;
 pub mod dm;
 pub mod errands;
+pub mod heard;
 pub mod keys;
 pub mod limits;
 pub mod line;

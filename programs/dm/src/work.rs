@@ -1,0 +1,260 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+
+//! The worker: one pass of all that has come, and then one wait. What a key, a
+//! line or an answer means is decided by `aspis-dm`; here it is only handed on.
+
+use alloc::vec::Vec;
+
+use aspis_crypto::stack;
+use aspis_dm::ahead;
+use aspis_dm::dm::{Cx, Dm};
+use aspis_dm::limits::{BATCH, DATE, NO_DATE};
+use aspis_driver::{Process, sleep_ms};
+use aspis_log::fixed;
+use aspis_rt::buffer::Page;
+use aspis_rt::slots::CSlot;
+use aspis_rt::untyped::Object;
+use aspis_rt::window::Copier;
+use aspis_session::{Long, Rt, Space, Turn};
+use zeroize::Zeroize;
+
+use crate::binder::{self, Done, Ends, Task};
+use crate::glass::Glass;
+use crate::person;
+use crate::served::{self, Both, Runtime, TURN};
+use crate::shared::{HEAP, PAGE, WORKS, buffer, now, ring, room};
+use crate::waker::{SET_BITS, Streams};
+
+/// The thread's stack, of which a page has memory only once it is used. The pads
+/// and the server's tables are moved on it.
+pub const STACK: u64 = 1 << 20;
+/// How much of it is overwritten after each turn: a key or a line was on it.
+const WIPED: usize = 32 << 10;
+/// A change of a picture, with its header.
+const REQUEST: u64 = BATCH as u64 + PAGE;
+/// How long dm waits for its first screen before it gives up. The root server
+/// starts it after Display SVG.
+const FIRST_SCREEN: u64 = 60_000_000_000;
+
+const SECOND: u64 = 1_000_000_000;
+
+/// The bar's time.
+struct Clock {
+    /// A date, and when it was so.
+    known: Option<(i64, u64)>,
+    is_asked: bool,
+    /// When the date is asked for next, and when the bar changes next.
+    ask_at: u64,
+    shows_at: u64,
+}
+
+struct Worker<'s> {
+    dm: Dm,
+    glass: Glass<'s>,
+    server: alloc::boxed::Box<Runtime<'s>>,
+    both: Both<'s>,
+    ends: Ends,
+    clock: Clock,
+    /// Whether the usual sessions were asked for since the login.
+    ahead: bool,
+    kernel: Rt,
+    space: &'s Space,
+}
+
+/// The worker's work. It returns to nobody.
+pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
+    assert!(HEAP.inner().claim(WORKS), "no heap for windows");
+    let log = p.log();
+    person::begins(&log);
+    let caller = p.caller;
+    let set = p.make(Object::WaitSet(SET_BITS));
+    let long = Long {
+        copier: Copier::new(p.addresses(2)),
+        // Events come 16 at a time, in a message.
+        answer: &mut [],
+        out: Some({
+            let room = room(p, REQUEST);
+            buffer(caller, room)
+        }),
+    };
+    let streams = Streams::new(set, bell);
+    let mut glass = Glass::new(caller, p.named("screen"), streams, long);
+    let ends = binder::start(p, bell);
+    let (server, both) = served::start(p);
+    let over = now().saturating_add(FIRST_SCREEN);
+    let (size, console) = loop {
+        match glass.open() {
+            Some(screen) => break screen,
+            None if now() < over => sleep_ms(20),
+            None => panic!("no screen"),
+        }
+    };
+    let dm = person::dm(&mut glass, size, console);
+    let mut worker = Worker {
+        dm,
+        glass,
+        server,
+        both,
+        ends,
+        clock: Clock {
+            known: None,
+            is_asked: false,
+            ask_at: 0,
+            shows_at: 0,
+        },
+        ahead: false,
+        kernel: caller.kernel,
+        space: caller.space,
+    };
+    p.ready();
+    fixed!(log, INFO, "ready");
+    #[cfg(aspis_test_build)]
+    let mut measures = crate::measures::Measures::new(p);
+
+    let mut buf: Vec<u8> = alloc::vec![0; TURN];
+    loop {
+        let until = worker.pass();
+        #[cfg(aspis_test_build)]
+        measures.turn();
+        let until = until.map(|ns| caller.timing.counts(ns));
+        let turn = worker.server.turn_until(&mut worker.both, &mut buf, until);
+        if let Turn::Stop(why) = turn {
+            panic!("the server stopped: {why:?}");
+        }
+        wipe(&mut buf);
+        worker.glass.forgets();
+    }
+}
+
+/// Overwrites what a key or a line was in.
+fn wipe(buf: &mut [u8]) {
+    buf.zeroize();
+    if let Some(page) = Page::current() {
+        page.clear_message();
+    }
+    stack::wiped::<WIPED, _>(|| ());
+}
+
+impl Worker<'_> {
+    /// All that has come, and all that follows from it. When something is due
+    /// next, in nanoseconds.
+    fn pass(&mut self) -> Option<u64> {
+        self.reopen();
+        self.glass.listen(false);
+        while let Some(heard) = self.glass.hears() {
+            self.with(|dm, cx| dm.hear(cx, heard));
+        }
+        self.takes_answers();
+        self.both.0.after(self.server.split().0);
+        if let Some(pad) = self.both.0.takes_log_out() {
+            self.with(|dm, cx| dm.shell_logs_out(cx, pad));
+        }
+        self.tells_time();
+        let next = self.with(|dm, cx| dm.turn(cx));
+        self.binds_ahead();
+        self.gives_jobs();
+        self.both.0.ring();
+        let due = [
+            next,
+            self.both.0.errands.next_time(),
+            Some(self.clock.shows_at),
+            (!self.clock.is_asked).then_some(self.clock.ask_at),
+            self.glass.waits_until(),
+        ];
+        due.into_iter().flatten().min()
+    }
+
+    fn with<R>(
+        &mut self,
+        does: impl FnOnce(&mut Dm, &mut Cx<'_, Glass<'_>, crate::served::Sessions>) -> R,
+    ) -> R {
+        let mut cx = Cx {
+            now: now(),
+            display: &mut self.glass,
+            pads: &mut *self.both.0.pads,
+            sessions: &mut *self.both.0.errands,
+        };
+        does(&mut self.dm, &mut cx)
+    }
+
+    /// The screen of Display SVG's next run, if this one's has ended.
+    fn reopen(&mut self) {
+        if let Some((size, console)) = self.glass.open() {
+            self.with(|dm, cx| dm.reopened(cx, size, console));
+        }
+    }
+
+    // ---- The other thread ------------------------------------------------
+
+    fn takes_answers(&mut self) {
+        while let Some(done) = self.ends.done.receive() {
+            let Done {
+                number,
+                outcome,
+                empty,
+                closed,
+                date,
+            } = done;
+            if let Some(slot) = empty {
+                self.space.free(slot);
+            }
+            if let Some(slot) = closed {
+                self.space.discard(&self.kernel, slot);
+            }
+            if let Some(date) = date {
+                let now = now();
+                self.clock.is_asked = false;
+                self.clock.known = date.or(self.clock.known);
+                let after = if date.is_some() { DATE } else { NO_DATE };
+                self.clock.ask_at = now.saturating_add(after);
+                self.clock.shows_at = now;
+            }
+            self.both.0.errands.done(now(), number, outcome);
+        }
+    }
+
+    fn gives_jobs(&mut self) {
+        while let Some(job) = self.both.0.errands.next_job(now()) {
+            let Some(to) = self.space.alloc() else {
+                panic!("no slot for a session");
+            };
+            let task = Task { job, to };
+            assert!(self.ends.tasks.send(task).is_ok(), "one job at a time");
+            ring(&self.kernel, self.ends.bell);
+        }
+    }
+
+    /// Has the sessions bound that nearly every shell asks for first.
+    fn binds_ahead(&mut self) {
+        let errands = &mut *self.both.0.errands;
+        let is_new = errands.is_logged_in() && !self.ahead;
+        self.ahead = errands.is_logged_in();
+        if is_new {
+            for wanted in ahead::all() {
+                let _ = errands.expect(wanted);
+            }
+        }
+    }
+
+    // ---- The time --------------------------------------------------------
+
+    fn tells_time(&mut self) {
+        let now = now();
+        let clock = &mut self.clock;
+        if now >= clock.ask_at && !clock.is_asked {
+            clock.is_asked = self.both.0.errands.ask_own(()).is_ok();
+            // If there is no room for it, in a while.
+            clock.ask_at = now.saturating_add(NO_DATE);
+        }
+        if now >= clock.shows_at {
+            let date = clock.known.map(|(date, at)| {
+                let since = now.saturating_sub(at) / SECOND;
+                date.saturating_add_unsigned(since)
+            });
+            let next = self.dm.set_date(date);
+            clock.shows_at =
+                next.map_or(u64::MAX, |s| now.saturating_add(s.saturating_mul(SECOND)));
+        }
+    }
+}

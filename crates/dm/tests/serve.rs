@@ -20,7 +20,10 @@ use aspis_dm::{
     errands::{Cause, Errands, Outcome, What},
     limits::{ASK, PROGRAMS, QUESTIONS},
     pads::{For, Pads},
-    serve::{ANSWERS, Around, LIMITS, LONGEST_ANSWER, LONGEST_REQUEST, PadServer, SERVED, kind},
+    serve::{
+        ANSWERS, Around, LIMITS, LIMITS_WITH_OFFER, LONGEST_ANSWER, LONGEST_REQUEST, PadServer,
+        SERVED, kind,
+    },
     typed::{Action as Pressed, Key},
 };
 use aspis_interfaces::aspis::{
@@ -1184,4 +1187,12 @@ fn programs_that_die_at_any_call() {
             "no_pad",
         ],
     );
+}
+
+/// dm's program has these tables (`programs/dm/src/pads.rs`).
+#[test]
+fn the_programs_tables_have_room_for_the_root_servers_session() {
+    let need = Tables::for_limits(&LIMITS_WITH_OFFER).unwrap();
+    let is = [need.grants, need.accounts, need.badges, need.cells];
+    assert_eq!(is, [16, 18, 84, 136]);
 }

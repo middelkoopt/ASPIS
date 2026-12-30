@@ -140,6 +140,7 @@ members = [
     "programs/test-input",
     "programs/display-svg",
     "programs/test-screen",
+    "programs/dm",
     "programs/shell",
     "programs/test-dm",
     "programs/fuzz-root",

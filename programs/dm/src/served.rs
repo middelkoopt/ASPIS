@@ -1,0 +1,176 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+
+//! What dm serves: `aspis.pad/1`, which is `aspis-dm`'s own, to the shells, and
+//! `aspis.lifecycle/1` to the root server. Here is what the first needs of the
+//! kernel.
+
+use alloc::{boxed::Box, vec, vec::Vec};
+
+use aspis_call::authorize::{Bootstrap, Objects};
+use aspis_call::limits::Served;
+use aspis_call::loans::Loan;
+use aspis_call::server::{Host, Service};
+use aspis_call::stream::BatchWriter;
+use aspis_call::streams::{Pulled, Source};
+use aspis_dm::errands::Errands;
+use aspis_dm::limits::PROGRAMS;
+use aspis_dm::pads::Pads;
+use aspis_dm::serve::{
+    self, ANSWERS, Around, LIMITS_WITH_OFFER, LONGEST_ANSWER, LONGEST_REQUEST, PAD, PadServer,
+};
+use aspis_dm::shares::ENDPOINT;
+use aspis_driver::{Process, limit, server};
+use aspis_interfaces::aspis::pad::v1 as pad;
+use aspis_rt::slots::CSlot;
+use aspis_rt::untyped::Object;
+use aspis_rt::window::Copier;
+use aspis_session::{Kernel, LongParts, Parts, Rt, Server, Space};
+use idl_rt::cap::{CapArg, Rights};
+use idl_rt::channel::{Request, Responder};
+use idl_rt::error::LocalError;
+
+use crate::shared::{PAGE, buffer, now, room};
+
+static SERVED: [Served; 2] = [
+    Served {
+        meta: &pad::META,
+        highest_minor: pad::MINOR,
+    },
+    server::LIFECYCLE,
+];
+const _: () = assert!(PAD == 0 && serve::SERVED.len() == 1);
+
+/// The room for one request and its answer, a header included.
+pub const TURN: usize = (LONGEST_ANSWER + PAGE) as usize;
+
+/// The tables, as long as [`LIMITS_WITH_OFFER`] needs them (a test in
+/// `crates/dm/tests/serve.rs`).
+pub type Runtime<'s> = Server<'s, Rt, Bootstrap, 16, 18, 84, 0, 136, 0>;
+
+/// What the pads need of the kernel: an eventcount for each program.
+pub struct Points<'s> {
+    kernel: Rt,
+    space: &'s Space,
+    points: [CSlot; PROGRAMS],
+}
+
+impl Points<'_> {
+    fn at(&self, place: usize) -> CSlot {
+        match self.points.get(place) {
+            Some(point) => *point,
+            None => panic!("a program without a place"),
+        }
+    }
+}
+
+impl Around<CSlot> for Points<'_> {
+    fn now(&self) -> u64 {
+        now()
+    }
+
+    fn copy(&self, place: usize) -> Result<CSlot, LocalError> {
+        let from = self.at(place);
+        self.space
+            .fill(&self.kernel, |to| self.kernel.copy(from, to, Rights::READ))
+    }
+
+    fn ring(&self, place: usize) {
+        crate::shared::ring(&self.kernel, self.at(place));
+    }
+
+    fn renew(&self, place: usize) {
+        assert!(self.kernel.revoke(self.at(place)), "it isn't taken back");
+    }
+}
+
+/// Both interfaces. What dm asks itself is for the date, and has no words.
+pub struct Both<'s>(pub PadServer<'static, CSlot, (), Points<'s>>);
+
+impl Source for Both<'_> {
+    fn pull(&mut self, token: u64, after: u64, out: &mut BatchWriter<'_>) -> Pulled {
+        self.0.pull(token, after, out)
+    }
+
+    fn ended(&mut self, token: u64) {
+        self.0.ended(token);
+    }
+}
+
+impl Service<CSlot> for Both<'_> {
+    fn objects(&self) -> &dyn Objects {
+        self.0.objects()
+    }
+
+    fn dispatch(
+        &mut self,
+        host: &mut dyn Host<CSlot>,
+        which: u8,
+        req: Request<'_, CSlot>,
+        resp: &mut dyn Responder<Cap = CSlot>,
+    ) {
+        match which {
+            PAD => self.0.dispatch(host, which, req, resp),
+            // It answers for the thread that everything here depends on.
+            _ => server::idle(req, resp),
+        }
+    }
+}
+
+/// Starts serving, and gives the root server what it needs of that.
+pub fn start<'s>(p: &mut Process<'s, '_>) -> (Box<Runtime<'s>>, Both<'s>) {
+    let caller = p.caller;
+    let answers = (0..ANSWERS.total).map(|_| {
+        let room = room(p, LONGEST_ANSWER);
+        buffer(caller, room)
+    });
+    // None of these is ever given back.
+    let buffers = Vec::leak(answers.collect());
+    let loans = Vec::leak(vec![Loan::Free; buffers.len()]);
+    let parts = Parts {
+        endpoint: p.named(ENDPOINT),
+        reply: p.make(Object::Reply),
+        limits: LIMITS_WITH_OFFER,
+        epoch: p.run,
+        served: &SERVED,
+        long: Some(LongParts {
+            copier: Copier::new(p.addresses(LONGEST_REQUEST.div_ceil(PAGE) + 1)),
+            room: Vec::leak(vec![0; LONGEST_REQUEST as usize]),
+            buffers,
+            loans,
+            shares: ANSWERS,
+        }),
+    };
+    let mut runtime = match Runtime::start(parts, caller, Bootstrap) {
+        Ok(s) => Box::new(s),
+        Err(e) => panic!("the server doesn't start: {e:?}"),
+    };
+    let minter: CSlot = {
+        let (core, port) = runtime.split();
+        match core.issue_minter(port) {
+            Ok(m) => m.cap,
+            Err(e) => panic!("no grant minter: {e:?}"),
+        }
+    };
+    if let Err(e) = p.manager().announce(CapArg::Move(minter), limit()) {
+        panic!("announce: {e:?}");
+    }
+    server::offer_lifecycle(p, &mut runtime, &SERVED);
+    let Ok(errands) = Errands::new() else {
+        panic!("no memory for questions");
+    };
+    let points = Points {
+        kernel: caller.kernel,
+        space: caller.space,
+        points: [(); PROGRAMS].map(|()| p.make(Object::Eventcount)),
+    };
+    let pads = PadServer::new(
+        Box::leak(Box::new(Pads::new())),
+        Box::leak(Box::new(errands)),
+        points,
+    );
+    (runtime, Both(pads))
+}
+
+/// The questions of whoever is logged in.
+pub type Sessions = Errands<CSlot, ()>;

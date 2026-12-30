@@ -111,23 +111,7 @@ impl World {
 
     /// dm hears one thing.
     pub fn hear(&mut self, heard: Heard) {
-        self.with(|dm, cx| match heard {
-            Heard::Attention => dm.attention(cx),
-            Heard::Reserved {
-                key,
-                modifiers,
-                down,
-                from,
-            } => dm.reserved_key(cx, key, modifiers, down, from),
-            Heard::Lost => dm.lost(),
-            Heard::Screen(wide, high) => dm.resize((wide, high)),
-            Heard::Clicked(surface) => dm.clicked(surface),
-            Heard::Focus(surface, has) => dm.focus(surface, has),
-            Heard::Ended(surface) => dm.ended(surface),
-            Heard::Key(surface, key) => dm.key(cx, surface, &key),
-            Heard::Pointer(surface, press, at) => dm.pointer(cx, surface, press, at),
-            Heard::Other => {}
-        });
+        self.with(|dm, cx| dm.hear(cx, heard));
     }
 
     /// One turn of dm's, with what Display SVG says before.

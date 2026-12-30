@@ -25,19 +25,19 @@ use aspis_display_svg::{
     batch,
 };
 use aspis_dm::{
-    dm::Press,
-    order::{Before, Next, Order},
+    heard::{on_screen, on_surface},
+    order::{Next, Order},
     screen::{Answer, Display, Kind, No},
-    typed,
     windows::Area,
 };
 use aspis_interfaces::aspis::{
     screen::v1::types as screens,
-    surface::v1::types::{self as surfaces, KeyAction, Modifiers, PointerAction},
+    surface::v1::types::{Modifiers, PointerAction},
 };
 use aspis_raster::Format;
 use aspis_svg::{Console, Document, Op, Tools};
-use idl_rt::wire::{DecodeCx, Mode as Reading, decode_all};
+
+pub use aspis_dm::heard::Heard;
 
 #[path = "../../../svg/tests/common/letters.rs"]
 pub mod letters;
@@ -65,27 +65,6 @@ impl Drop for Outside {
     fn drop(&mut self) {
         INSIDE.set(self.0);
     }
-}
-
-/// What dm hears.
-#[derive(Clone, PartialEq, Eq)]
-pub enum Heard {
-    Attention,
-    Reserved {
-        key: u32,
-        modifiers: u8,
-        down: bool,
-        from: Option<u64>,
-    },
-    Lost,
-    Screen(i32, i32),
-    Clicked(u64),
-    Focus(u64, bool),
-    Ended(u64),
-    Key(u64, typed::Key),
-    Pointer(u64, Press, (i32, i32)),
-    /// Anything else that a surface's holder is told, such as an answer.
-    Other,
 }
 
 /// The model of the half that draws.
@@ -476,7 +455,7 @@ impl Stage {
                     }
                     (StreamEntry::Item { item, .. }, Some(s)) => {
                         let heard = on_surface(s, item);
-                        let lets_go = matches!(heard, Some(Heard::Focus(_, false)));
+                        let lets_go = heard.as_ref().is_some_and(Heard::lets_go);
                         self.order.surface(s, at, heard, lets_go);
                     }
                     (StreamEntry::Lost { .. }, None) => self.order.screen(Heard::Lost, None),
@@ -511,66 +490,6 @@ impl Stage {
             Err(Refusal::WrongNumber { .. } | Refusal::NoSuchSurface) => Answer::Lost,
         }
     }
-}
-
-fn on_screen(octets: &[u8]) -> (Heard, Option<Before>) {
-    use screens::Happening as H;
-    let mut cx = DecodeCx::new(0, Reading::Strict, 0);
-    let event = decode_all(octets, &mut cx, screens::Event::decode).unwrap();
-    let mut before = None;
-    let heard = match event.what {
-        H::Attention(_) => Heard::Attention,
-        H::ReservedKey(r) => {
-            before = Some(Before {
-                surface: r.surface,
-                after: r.after,
-            });
-            Heard::Reserved {
-                key: r.key.usage,
-                modifiers: r.key.modifiers.0,
-                down: r.down,
-                from: r.surface,
-            }
-        }
-        H::Ended(e) => Heard::Ended(e.surface),
-        H::Screen(s) => Heard::Screen(s.width as i32, s.height as i32),
-        H::Clicked(c) => Heard::Clicked(c.surface),
-        _ => Heard::Other,
-    };
-    (heard, before)
-}
-
-fn on_surface(surface: u64, octets: &[u8]) -> Option<Heard> {
-    use surfaces::Happening as H;
-    let mut cx = DecodeCx::new(0, Reading::Strict, 0);
-    let event = decode_all(octets, &mut cx, surfaces::Event::decode).unwrap();
-    Some(match event.what {
-        H::Focus(f) => Heard::Focus(surface, f.held),
-        H::Key(k) => {
-            let action = match k.action {
-                KeyAction::DOWN => typed::Action::Down,
-                KeyAction::REPEAT => typed::Action::Repeat,
-                _ => typed::Action::Up,
-            };
-            let key = typed::Key::new(k.usage, action, k.modifiers.0, &k.text);
-            Heard::Key(surface, key.unwrap())
-        }
-        H::Pointer(p) => {
-            let press = match p.action {
-                PointerAction::DOWN if p.button == 1 => Press::Down,
-                PointerAction::UP if p.button == 1 => Press::Up,
-                PointerAction::MOVED => Press::Moved,
-                _ if p.wheel != 0 => Press::Wheel(p.wheel),
-                _ => return None,
-            };
-            Heard::Pointer(
-                surface,
-                press,
-                (p.x.div_euclid(PIXEL), p.y.div_euclid(PIXEL)),
-            )
-        }
-        _ => Heard::Other,
-    })
 }
 
 fn not_done(no: NotDone) -> No {
