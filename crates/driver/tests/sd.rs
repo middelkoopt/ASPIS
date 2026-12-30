@@ -11,8 +11,9 @@ mod model;
 use std::fmt;
 
 use aspis_driver::Buffer;
-use aspis_driver::blk::{BUFFER, Disk, Ended, Error, LONGEST_MS, SECTOR};
+use aspis_driver::blk::{BOOT, BUFFER, Disk, Ended, Error, LONGEST_MS, SECTOR, STORE};
 use aspis_driver::sd::{Port, Sd};
+use aspis_gpt::{Guid, NewPartition};
 use aspis_sdcard::{Failed, Host};
 
 use model::{Fault, Model, SECTORS};
@@ -185,4 +186,69 @@ fn a_card_that_cant_be_written() {
     assert!(d.info(ME).read_only);
     assert_eq!(d.write(ME, 0, 1, 0), Err(Error::ReadOnly));
     d.flush(ME).expect("a flush of nothing");
+}
+
+/// A card as a Raspberry Pi 4 starts from (ADR 0107): the systems are in front of the
+/// store. A failure at one client's request leaves the other one's write in doubt.
+#[test]
+fn a_card_with_two_places() {
+    const CHOICE: u64 = 4_099;
+    const STORE_AT: (u64, u64) = (1_050_624, 34_605_055);
+    let part = |kind, unique, first, last| NewPartition {
+        kind,
+        unique: Guid::new(unique),
+        first,
+        last,
+        attributes: 0,
+        name: "p",
+    };
+    let parts = [
+        part(Guid::EFI_SYSTEM, 1, 2_048, 133_119),
+        part(Guid::ASPIS_STORE, 2, STORE_AT.0, STORE_AT.1),
+        part(Guid::EFI_SYSTEM, 3, 133_120, 591_871),
+        part(Guid::EFI_SYSTEM, 4, 591_872, STORE_AT.0 - 1),
+    ];
+    let mut front = [0; aspis_gpt::FRONT_SECTORS * SECTOR];
+    let mut back = [0; aspis_gpt::BACK_SECTORS * SECTOR];
+    aspis_gpt::write(SECTORS, Guid::new(5), &parts, &mut front, &mut back).expect("a table");
+    let mut model = Model::new();
+    for (first, octets) in [(0, &front[..]), (SECTORS - 33, &back[..])] {
+        let sectors = (first..).zip(octets.as_chunks::<SECTOR>().0);
+        model.kept.extend(sectors.map(|(n, s)| (n, *s)));
+    }
+    let slot = Slot {
+        model,
+        lines: Vec::new(),
+    };
+    let [store, boot] = [(); 2].map(|()| Shared(vec![0x55; BUFFER]));
+    let mut d = Disk::start_shared(Sd::new(slot), store, boot).expect("it starts");
+    assert!(d.device.port().lines.is_empty());
+
+    for (role, first, last) in [(STORE, STORE_AT.0, STORE_AT.1), (BOOT, 34, STORE_AT.0 - 1)] {
+        assert!(d.turn_to(Some(role)));
+        d.open(role.into()).expect("it opens");
+        for (sector, r) in [
+            (first - 1, Err(Error::OutOfRange)),
+            (first, Ok(())),
+            (last, Ok(())),
+            (last + 1, Err(Error::OutOfRange)),
+        ] {
+            assert_eq!(d.write(role.into(), sector, 1, 0), r, "{role} {sector}");
+        }
+        d.flush(role.into()).expect("a flush");
+    }
+    assert_eq!(
+        d.read(BOOT.into(), STORE_AT.0, 1, 0),
+        Err(Error::OutOfRange)
+    );
+
+    d.turn_to(Some(STORE));
+    d.write(STORE.into(), STORE_AT.0, 1, 0).expect("a write");
+    d.turn_to(Some(BOOT));
+    card(&mut d).fault = Some((24, None, Fault::Silent));
+    assert_eq!(d.write(BOOT.into(), CHOICE, 1, 0), Err(ALL));
+    d.write(BOOT.into(), CHOICE, 1, 0).expect("told once");
+    d.turn_to(Some(STORE));
+    assert_eq!(d.flush(STORE.into()), Err(ALL));
+    d.flush(STORE.into()).expect("told once");
 }

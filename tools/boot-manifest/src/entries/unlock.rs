@@ -15,7 +15,7 @@ use aspis_interfaces::aspis::block::v1 as block;
 use aspis_interfaces::aspis::console::v1 as talk;
 use aspis_interfaces::aspis::entropy::v1 as randomness;
 
-use super::devices::{BLOCK, CONSOLE};
+use super::devices::{BLOCK, CONSOLE, store_role};
 use super::entropy;
 use super::storage::{DISK, DISK_KEY, RANDOM};
 use crate::table::{Entry, Resource, StopPhase, Thread, allows, condition, ready};
@@ -63,7 +63,7 @@ pub fn unlock(disk: &str, console: &str) -> Entry {
             DISK,
             disk,
             BLOCK,
-            None,
+            store_role(disk),
             vec![allows(block::ID, block::META.major, Some(&["read"]))],
         )
         .grant(

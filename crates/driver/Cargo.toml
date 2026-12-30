@@ -25,6 +25,8 @@ aspis-devices.workspace = true
 # The lines of a program that holds secrets.
 aspis-log = { path = "../log" }
 aspis-virtio.workspace = true
+# Where the store is on a disk with two places.
+aspis-gpt.workspace = true
 # The Raspberry Pi 4's SD card.
 aspis-sdcard.workspace = true
 # The loop of a source of random octets.

@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! A disk behind `aspis.block` (ADR 0075, rule 6): one client, and one request
-//! at a time. [`Disk`] is the same for every disk, and [`Medium`] is what it
-//! wants of one. A virtio disk (VIRTIO 1.4, section 5.2) is one here, and an SD
-//! card in [`crate::sd`].
+//! A disk behind `aspis.block` (ADR 0075, rule 6): one client, or two that each
+//! have a place of their own, and one request at a time. [`Disk`] is the same
+//! for every disk, and [`Medium`] is what it wants of one. A virtio disk (VIRTIO
+//! 1.4, section 5.2) is one here, and an SD card in [`crate::sd`].
 //!
 //! **What a disk that fails may have lost** is the one thing here that a
 //! client can't see for itself. Two flags keep it:
@@ -13,6 +13,23 @@
 //!   completed;
 //! - *doubt*: the disk was reset while dirty, by a request that says nothing
 //!   of writes. The next write or flush says it, and doesn't reach the disk.
+//!
+//! **A disk may have two places** ([`Disk::start_shared`]; ADR 0107), one for each
+//! role that a client's grant can have: [`STORE`] and [`BOOT`]. A place has a client
+//! at a time, with a buffer, both flags and an area of the disk of its own. The
+//! areas come from the partition table, which nobody may write, so they hold for
+//! the whole run:
+//!
+//! | Role | Reads | Writes |
+//! |---|---|---|
+//! | [`STORE`] | All | The store's partition |
+//! | [`BOOT`] | The table, and what is between it and the store | What is between them |
+//!
+//! Without a store that is certain, nobody writes, and [`BOOT`] reads nothing
+//! either. **What one client does never costs the other a write without a word:**
+//! an `open` resets the disk only as long as the other place was never opened, and
+//! whatever else resets it, or fails to flush it, leaves the other client's writes
+//! in doubt too.
 //!
 //! **Each request has a limit** ([`REQUEST_MS`], [`FLUSH_MS`]). A disk that
 //! misses it, or breaks its queue, is reset, for which it has
@@ -23,7 +40,9 @@
 //! show when a write is durable.
 
 use core::fmt::{self, Display};
+use core::ops::Range;
 
+use aspis_gpt::{Guid, ReadError, Scratch, Sector, SectorReader};
 use aspis_interfaces::aspis::block::v1::consts::SECTOR_SIZE;
 use aspis_virtio::queue::RINGS;
 use aspis_virtio::{Broken, Fault, Features, Refused, Registers, Segment, Shared, Transport};
@@ -43,13 +62,20 @@ pub const LONGEST_MS: u64 = FLUSH_MS + RESET_MS;
 
 /// A sector, in octets.
 pub const SECTOR: usize = SECTOR_SIZE as usize;
-/// The client's buffer, and the driver's own of the same size.
+const _: () = assert!(SECTOR == aspis_gpt::SECTOR_SIZE);
+/// A client's buffer, and the driver's own of the same size.
 pub const BUFFER: usize = 256 << 10;
 /// Most sectors of one request, for a disk behind an IOMMU (input/output
 /// memory management unit), and for one that isn't: there the pages of the
 /// driver's buffer needn't follow each other, and one request has one page.
 const MOST: u32 = (BUFFER / SECTOR) as u32;
 const MOST_IN_A_PAGE: u32 = (aspis_virtio::memory::PAGE / SECTOR) as u32;
+
+/// The roles of the clients of a disk with two places, which the boot manifest gives
+/// with their grants: whoever has the store, and whoever has the systems that the
+/// machine starts from.
+pub const STORE: u32 = 1;
+pub const BOOT: u32 = 2;
 
 /// The shared memory: a page of rings, one with the request's header and
 /// status, and the data.
@@ -129,6 +155,8 @@ pub enum Ended<F = Fault> {
     /// After a reset it has another size, or other limits, or says that it is
     /// another one.
     Changed,
+    /// Its partition table can't be read, so nobody knows who may write where.
+    Table,
 }
 
 impl<F: Display> Display for Ended<F> {
@@ -136,6 +164,7 @@ impl<F: Display> Display for Ended<F> {
         match self {
             Ended::Fault(e) => write!(f, "the disk doesn't start: {e}"),
             Ended::Changed => f.write_str("the disk came back as another one"),
+            Ended::Table => f.write_str("the disk's partition table can't be read"),
         }
     }
 }
@@ -266,15 +295,35 @@ impl Serial {
     }
 }
 
-/// The disk, and the client that has it. A client is a number that no other
-/// has: its session's.
-pub struct Disk<D, B> {
-    pub device: D,
-    pub buffer: B,
-    facts: Facts,
+/// What the clients of one role have of the disk, but for their buffer.
+#[derive(Clone, Default)]
+struct Place {
+    /// The client that opened it last. **Nobody says when that is gone,** so a place
+    /// that was opened stays so.
     owner: Option<u64>,
     dirty: bool,
     doubt: bool,
+    /// The sectors that a request may be in: whole in one of these.
+    reads: [Range<u64>; 2],
+    writes: Range<u64>,
+}
+
+/// The places of [`STORE`], which is also the one of a disk that has no other, and
+/// of [`BOOT`].
+const FIRST: usize = 0;
+const SECOND: usize = 1;
+
+/// The disk, and the clients that have it. A client is a number that no other
+/// has: its session's.
+pub struct Disk<D, B> {
+    pub device: D,
+    /// The buffer of the first place, and of the second, if there is one.
+    pub buffer: B,
+    pub second: Option<B>,
+    facts: Facts,
+    places: [Place; 2],
+    /// Whose calls these are ([`Disk::turn_to`]).
+    now: usize,
     /// The disk's answer, once it gave one: a serial number, or that it has
     /// none.
     serial: Option<Option<Serial>>,
@@ -285,19 +334,22 @@ pub struct Disk<D, B> {
 
 impl<D: Medium, B: Buffer> Disk<D, B> {
     /// Resets the disk, looks at it, and asks for its serial number. A disk
-    /// that doesn't tell that is still used.
+    /// that doesn't tell that is still used. It has one place, with all of the disk.
     pub fn start(mut device: D, buffer: B) -> Result<Disk<D, B>, Ended<D::Fault>> {
         let facts = device.restart().map_err(|e| {
             device.failed(&e);
             Ended::Fault(e)
         })?;
+        let mut places: [Place; 2] = Default::default();
+        places[FIRST].reads[0] = 0..facts.sectors;
+        places[FIRST].writes = 0..facts.sectors;
         let mut disk = Disk {
             device,
             buffer,
+            second: None,
             facts,
-            owner: None,
-            dirty: false,
-            doubt: false,
+            places,
+            now: FIRST,
             serial: None,
             number: 0,
             lines: 0,
@@ -306,6 +358,59 @@ impl<D: Medium, B: Buffer> Disk<D, B> {
             Err(Error::Ended(e)) => Err(e),
             _ => Ok(disk),
         }
+    }
+
+    /// The same for a disk with two places, whose areas its partition table gives.
+    /// It looks at that once: at a disk that fails, a look takes longer than a call
+    /// may.
+    pub fn start_shared(device: D, store: B, boot: B) -> Result<Disk<D, B>, Ended<D::Fault>> {
+        let mut disk = Disk::start(device, store)?;
+        disk.second = Some(boot);
+        disk.places[FIRST].writes = 0..0;
+        let mut table = Table {
+            disk: &mut disk,
+            unread: false,
+            ended: None,
+        };
+        let found = aspis_gpt::find(&mut table, &mut Scratch::new(), Guid::ASPIS_STORE);
+        match (table.ended, found) {
+            (Some(why), _) => return Err(why),
+            (None, Ok(found)) => {
+                let (store, (first, last)) = (found.partition, found.usable);
+                // A backup may have it that a partition can be where the first table is.
+                let first = first.max(aspis_gpt::FRONT_SECTORS as u64);
+                disk.places[FIRST].writes = store.first..store.last + 1;
+                disk.places[SECOND].writes = first..store.first;
+                disk.places[SECOND].reads = [0..store.first, last + 1..disk.facts.sectors];
+            }
+            // Somebody who reads it later may find a store there after all.
+            (None, Err(_)) if table.unread => return Err(Ended::Table),
+            (None, Err(why)) => disk.device.say(format_args!(
+                "no certain store, so nobody writes to this disk: {why}"
+            )),
+        }
+        Ok(disk)
+    }
+
+    /// Says that the calls from here on are those of a client whose grant has this
+    /// role. False if it has no place here. Then none of its calls may be made.
+    pub fn turn_to(&mut self, role: Option<u32>) -> bool {
+        self.now = match role {
+            _ if self.second.is_none() => FIRST,
+            Some(STORE) => FIRST,
+            Some(BOOT) => SECOND,
+            _ => return false,
+        };
+        true
+    }
+
+    /// The buffer of the place whose turn it is.
+    pub fn its_buffer(&mut self) -> &mut B {
+        buffer_of(&mut self.buffer, &mut self.second, self.now)
+    }
+
+    fn place(&mut self) -> &mut Place {
+        &mut self.places[self.now]
     }
 
     pub fn info(&self, who: u64) -> Info {
@@ -319,19 +424,23 @@ impl<D: Medium, B: Buffer> Disk<D, B> {
             sectors,
             max_sectors,
             read_only,
-            open: self.owner == Some(who),
+            open: self.places[self.now].owner == Some(who),
         }
     }
 
-    /// Gives the disk to `who`, with a clean count and an empty buffer.
+    /// Gives the place to `who`, with a clean count and an empty buffer.
     /// Nobody has a copy of the buffer then: the caller makes one.
     pub fn open(&mut self, who: u64) -> Result<(), Ended<D::Fault>> {
-        self.owner = None;
-        self.buffer.take_back();
-        self.reset()?;
-        self.buffer.clear();
-        (self.dirty, self.doubt) = (false, false);
-        self.owner = Some(who);
+        self.place().owner = None;
+        self.its_buffer().take_back();
+        // A reset could lose what the other client wrote.
+        if self.places.iter().all(|p| p.owner.is_none()) {
+            self.reset()?;
+        }
+        self.its_buffer().clear();
+        let place = self.place();
+        (place.dirty, place.doubt) = (false, false);
+        place.owner = Some(who);
         Ok(())
     }
 
@@ -344,13 +453,17 @@ impl<D: Medium, B: Buffer> Disk<D, B> {
     ) -> Result<(), Error<D::Fault>> {
         self.owned_by(who)?;
         let (at, octets) = self.range(sector, sectors, offset)?;
+        let place = &self.places[self.now];
+        if !place.reads.iter().any(|r| holds(r, sector, sectors)) {
+            return Err(Error::OutOfRange);
+        }
         let number = self.next();
-        let to = &mut self.buffer;
+        let to = buffer_of(&mut self.buffer, &mut self.second, self.now);
         let give = |n, piece: &[u8]| to.write(at + n, piece);
         self.device
             .read(number, sector, octets, give)
             .or_else(|why| {
-                self.failed_apart(why)?;
+                self.failed(why)?;
                 Err(Error::DeviceFailed { all: false })
             })
     }
@@ -364,20 +477,25 @@ impl<D: Medium, B: Buffer> Disk<D, B> {
     ) -> Result<(), Error<D::Fault>> {
         self.owned_by(who)?;
         let (at, octets) = self.range(sector, sectors, offset)?;
+        if !holds(&self.places[self.now].writes, sector, sectors) {
+            return Err(Error::OutOfRange);
+        }
         if self.facts.read_only {
             return Err(Error::ReadOnly);
         }
         self.tell()?;
-        self.dirty = true;
+        self.place().dirty = true;
         let number = self.next();
-        let from = &mut self.buffer;
+        let from = buffer_of(&mut self.buffer, &mut self.second, self.now);
         let take = |n, piece: &mut [u8]| from.read(at + n, piece);
         self.device
             .write(number, sector, octets, take)
             .or_else(|why| {
                 let all = self.failed(why)?;
                 if all {
-                    self.dirty = false;
+                    // This answer tells it.
+                    let place = self.place();
+                    (place.dirty, place.doubt) = (false, false);
                 }
                 Err(Error::DeviceFailed { all })
             })
@@ -392,9 +510,11 @@ impl<D: Medium, B: Buffer> Disk<D, B> {
         let number = self.next();
         let done = self.device.flush(number);
         // Whatever it says: a failure is told now, and not again.
-        self.dirty = false;
+        self.place().dirty = false;
         done.or_else(|why| {
             self.failed(why)?;
+            // It was to be the other client's flush as well, reset or not.
+            self.doubts();
             Err(Error::DeviceFailed { all: true })
         })
     }
@@ -411,7 +531,7 @@ impl<D: Medium, B: Buffer> Disk<D, B> {
                 Ok(answer)
             }
             Err(why) => {
-                self.failed_apart(why)?;
+                self.failed(why)?;
                 Err(Error::DeviceFailed { all: false })
             }
         }
@@ -423,7 +543,7 @@ impl<D: Medium, B: Buffer> Disk<D, B> {
     }
 
     fn owned_by(&self, who: u64) -> Result<(), Error<D::Fault>> {
-        match self.owner {
+        match self.places[self.now].owner {
             Some(o) if o == who => Ok(()),
             _ => Err(Error::NotOpen),
         }
@@ -452,22 +572,23 @@ impl<D: Medium, B: Buffer> Disk<D, B> {
 
     /// Says once that writes may have been lost.
     fn tell(&mut self) -> Result<(), Error<D::Fault>> {
-        if !self.doubt {
+        let place = self.place();
+        if !place.doubt {
             return Ok(());
         }
-        (self.dirty, self.doubt) = (false, false);
+        (place.dirty, place.doubt) = (false, false);
         Err(Error::DeviceFailed { all: true })
     }
 
-    /// Handles the failure of a request that says nothing of writes: a reset
-    /// that may have lost some leaves the doubt.
-    fn failed_apart(&mut self, why: D::Failed) -> Result<(), Ended<D::Fault>> {
-        self.doubt |= self.failed(why)? && self.dirty;
-        Ok(())
+    /// Leaves in doubt whatever was written and not flushed, whoever wrote it.
+    fn doubts(&mut self) {
+        for place in &mut self.places {
+            place.doubt |= place.dirty;
+        }
     }
 
-    /// Logs a failure, and resets the disk where only that helps. Whether it
-    /// did.
+    /// Logs a failure, and resets the disk where only that helps, which leaves the
+    /// doubt. Whether it did.
     fn failed(&mut self, why: D::Failed) -> Result<bool, Ended<D::Fault>> {
         self.lines = self.lines.saturating_add(1);
         match self.lines {
@@ -479,6 +600,7 @@ impl<D: Medium, B: Buffer> Disk<D, B> {
             return Ok(false);
         }
         self.reset()?;
+        self.doubts();
         Ok(true)
     }
 
@@ -491,6 +613,54 @@ impl<D: Medium, B: Buffer> Disk<D, B> {
                 Err(Ended::Fault(e))
             }
         }
+    }
+}
+
+/// The buffer of the place `now`. The first has the only one of a disk with one place.
+fn buffer_of<'b, B>(first: &'b mut B, second: &'b mut Option<B>, now: usize) -> &'b mut B {
+    match second {
+        Some(second) if now == SECOND => second,
+        _ => first,
+    }
+}
+
+/// Whether the sectors are all in the area. [`Disk::range`] has checked that they
+/// are on the disk.
+fn holds(area: &Range<u64>, sector: u64, sectors: u32) -> bool {
+    area.start <= sector && sector.saturating_add(sectors.into()) <= area.end
+}
+
+/// The disk, for the reader of its partition table.
+struct Table<'d, D: Medium, B> {
+    disk: &'d mut Disk<D, B>,
+    /// Some sector couldn't be read.
+    unread: bool,
+    /// The disk didn't come back after that.
+    ended: Option<Ended<D::Fault>>,
+}
+
+impl<D: Medium, B: Buffer> SectorReader for Table<'_, D, B> {
+    fn sectors(&self) -> u64 {
+        self.disk.facts.sectors
+    }
+
+    fn read(&mut self, lba: u64, into: &mut Sector) -> Result<(), ReadError> {
+        if self.ended.is_some() {
+            return Err(ReadError);
+        }
+        let number = self.disk.next();
+        let give = |n: usize, piece: &[u8]| {
+            if let Some(to) = into.get_mut(n..n + piece.len()) {
+                to.copy_from_slice(piece);
+            }
+        };
+        let read = self.disk.device.read(number, lba, SECTOR_SIZE, give);
+        read.map_err(|why| {
+            self.unread = true;
+            // The backup may be right, and is read next.
+            self.ended = self.disk.failed(why).err();
+            ReadError
+        })
     }
 }
 

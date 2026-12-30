@@ -31,7 +31,7 @@ use aspis_interfaces::aspis::entropy::{
     v1::{self as randomness, types::SourceKind},
 };
 
-use super::devices::{BLOCK, VIRTIO_BLK};
+use super::devices::{BLOCK, VIRTIO_BLK, store_role};
 use super::entropy;
 use crate::table::{Entry, Resource, StopPhase, Thread, allows, condition, ready};
 
@@ -134,7 +134,7 @@ pub fn server_on(disk: &str) -> Entry {
             DISK,
             disk,
             BLOCK,
-            None,
+            store_role(disk),
             vec![allows(
                 block::ID,
                 block::META.major,

@@ -29,7 +29,7 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
     } else {
         "not behind"
     };
-    block::run(p, virtio, buffer, |p, i| {
+    block::run(p, virtio, buffer, None, |p, i| {
         let writes = if i.read_only { "read-only, " } else { "" };
         say!(
             p,

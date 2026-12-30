@@ -209,7 +209,7 @@ const _: () = assert!(2 * blk::LONGEST_MS < BLK_LIVENESS_MS as u64);
 ///
 /// A client's entry has a grant on it, with the group `read`, or `read` and
 /// `write`, and waits for it (`ready(VIRTIO_BLK)`): it comes on request. One
-/// client has the disk at a time, so one entry should have a grant. A node
+/// client has the disk at a time, so one entry should use it. A node
 /// without its disk can't go on, so an entry that waits holds the boot, and
 /// the root server says so.
 pub fn virtio_blk(name: &str, role: u32) -> Entry {
@@ -217,10 +217,21 @@ pub fn virtio_blk(name: &str, role: u32) -> Entry {
 }
 
 /// The driver of the Raspberry Pi 4's SD card, which serves `aspis.block` as
-/// [`virtio_blk`] does. It calls no other driver, and its device reaches no
-/// memory.
+/// [`virtio_blk`] does, but to two clients (ADR 0107). It calls no other driver, and
+/// its device reaches no memory. The second client's buffer is on top of what every
+/// server has.
 pub fn emmc2() -> Entry {
-    disk(driver(EMMC2)).stops(StopPhase::Device)
+    disk(driver(EMMC2))
+        .pages(256 + BUFFER_PAGES, 1_024)
+        .stops(StopPhase::Device)
+}
+
+const BUFFER_PAGES: u32 = (blk::BUFFER / 4_096) as u32;
+
+/// The role of a grant for the store on the disk that the entry `disk` drives. Only
+/// the SD card's driver has places, and gives nothing to a grant that names none.
+pub fn store_role(disk: &str) -> Option<u32> {
+    (disk == EMMC2).then_some(blk::STORE)
 }
 
 /// The endpoint of the console's driver (`programs/usb-console/src/main.rs`).

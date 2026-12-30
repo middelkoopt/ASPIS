@@ -2,8 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Timothy Middelkoop
 // SPDX-License-Identifier: MPL-2.0
 
-//! The program of a disk's driver, which serves `aspis.block` to one client at a
-//! time (ADR 0075, rule 6), whatever the disk is.
+//! The program of a disk's driver, which serves `aspis.block` (ADR 0075, rule 6),
+//! whatever the disk is: to one client at a time, or to one in each of the disk's
+//! two places (ADR 0107).
 //!
 //! It has one thread, and does one request at a time: while the disk works
 //! on one, other calls wait. The longest takes [`crate::blk::LONGEST_MS`]. What
@@ -14,6 +15,9 @@
 //! (`aspis.lifecycle`; ADR 0082, rule 7), so its row gives it more than twice
 //! that time. It answers `stop` at once: what a client wrote and didn't flush
 //! is the client's to finish.
+//!
+//! **Whose place it is** says the role of the client's grant, which the boot manifest
+//! gives, and not the client. A role without a place here gets nothing.
 //!
 //! **The client's buffer** is an object of this run, and the driver copies: no
 //! disk reaches it.
@@ -31,7 +35,8 @@ use aspis_call::streams::{Pulled, Source};
 use aspis_interfaces::aspis::block::v1 as block;
 use aspis_rt::slots::CSlot;
 use idl_rt::cap::CapArg;
-use idl_rt::channel::{Ctx, Fail, Request, Responder};
+use idl_rt::channel::{self, Ctx, Fail, Request, Responder};
+use idl_rt::rpc::v1::errors::{Error as RpcError, detail as rpc};
 use idl_rt::view::{Bytes, Unknown};
 
 use block::errors::{Error, detail};
@@ -53,7 +58,7 @@ static SERVED: [Served; 2] = [
 const DISK: u8 = 0;
 
 struct Driver<'c, D: Medium> {
-    /// The disk and its client.
+    /// The disk and its clients.
     disk: Disk<D, LentMemory<'c>>,
     /// The serial number that the last answer gave.
     serial: Option<Serial>,
@@ -74,13 +79,18 @@ impl<D: Medium> Service<CSlot> for Driver<'_, D> {
 
     fn dispatch(
         &mut self,
-        _: &mut dyn Host<CSlot>,
+        host: &mut dyn Host<CSlot>,
         served: u8,
         req: Request<'_, CSlot>,
         resp: &mut dyn Responder<Cap = CSlot>,
     ) {
         if served != DISK {
             return server::idle(req, resp);
+        }
+        if !self.disk.turn_to(host.session().role) {
+            let unknown_ = Unknown::default();
+            let refused = RpcError::MethodNotGranted(rpc::MethodNotGranted { unknown_ });
+            return channel::fail(resp, Fail::<Error<'_>>::rpc(refused));
         }
         block::dispatch(self, req, resp);
     }
@@ -136,7 +146,7 @@ impl<D: Medium> block::Server for Driver<'_, D> {
             end(why);
         }
         Ok(methods::open::Reply {
-            buffer: CapArg::Share(self.disk.buffer.lent.lend()),
+            buffer: CapArg::Share(self.disk.its_buffer().lent.lend()),
             size: BUFFER as u32,
             unknown_: Unknown::default(),
         })
@@ -196,15 +206,21 @@ pub fn buffer<'c>(p: &mut Process<'c, '_>) -> LentMemory<'c> {
 }
 
 /// Starts the disk, and serves it on the endpoint `block` for as long as the
-/// process runs. `says` logs what the disk is, once the root server knows that
+/// process runs. With a buffer `boot` it has two places, and `buffer` is that of
+/// [`blk::STORE`]. `says` logs what the disk is, once the root server knows that
 /// it is ready.
 pub fn run<'c, D: Medium>(
     p: &mut Process<'c, '_>,
     disk: D,
     buffer: LentMemory<'c>,
+    boot: Option<LentMemory<'c>>,
     says: impl FnOnce(&Process<'c, '_>, Info),
 ) -> ! {
-    let disk = match Disk::start(disk, buffer) {
+    let started = match boot {
+        None => Disk::start(disk, buffer),
+        Some(boot) => Disk::start_shared(disk, buffer, boot),
+    };
+    let disk = match started {
         Ok(d) => d,
         Err(why) => end(why),
     };

@@ -257,6 +257,7 @@ dependencies = [
  "aspis-call",
  "aspis-devices",
  "aspis-entropy",
+ "aspis-gpt",
  "aspis-input",
  "aspis-interfaces",
  "aspis-log",

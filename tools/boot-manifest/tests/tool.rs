@@ -1704,6 +1704,25 @@ fn the_raspberry_pi_4s_table() {
     let grants: Vec<_> = store.grants.iter().map(on).collect();
     assert!(grants.contains(&("disk".into(), "emmc2".into())));
     assert!(!grants.iter().any(|(_, manager)| manager == "virtio-blk"));
+    // Who has the card, in which place, and who of them may write (ADR 0107).
+    let role = Some(aspis_driver::blk::STORE);
+    let mut on_the_card = Vec::new();
+    for e in pis.entries.iter() {
+        for g in e.grants.iter().filter(|g| *g.manager == *"emmc2") {
+            let all = g.allows.iter().next().expect("an interface").groups;
+            let writes = all.is_none_or(|all| all.iter().any(|g| *g == *"write"));
+            on_the_card.push((e.name.to_string(), g.role, writes));
+        }
+    }
+    let expected = [("unlock", false), ("storage", true)];
+    assert_eq!(on_the_card, expected.map(|(n, w)| (n.to_string(), role, w)));
+    // The other disk's driver takes any role, and its clients have none.
+    let store = find(&usual, "storage");
+    let disk = store.grants.iter().find(|g| *g.name == *"disk");
+    assert_eq!(disk.expect("a grant").role, None);
+    // A buffer for each place, beside the stack.
+    let pages = 2 * (aspis_driver::blk::BUFFER as u32 / 4_096) + (512 << 10) / 4_096;
+    assert!(card.jobs.pages >= pages + 64, "{}", card.jobs.pages);
     let source = programs_dir().join("emmc2/src/main.rs");
     let text = std::fs::read_to_string(source).expect("read");
     assert!(text.contains("with(start, \"emmc2\", run)"));
@@ -1763,9 +1782,10 @@ fn the_raspberry_pi_4s_console_and_unlock_service() {
         (g.manager.to_string(), g.role, groups)
     };
     // It can't write to the disk.
+    let store = Some(aspis_driver::blk::STORE);
     assert_eq!(
         on("disk"),
-        ("emmc2".into(), None, Some(vec!["read".into()]))
+        ("emmc2".into(), store, Some(vec!["read".into()]))
     );
     let role = Some(aspis_driver::console::UNLOCK);
     assert_eq!(on("console"), ("usb-console".into(), role, None));
