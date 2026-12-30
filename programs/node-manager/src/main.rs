@@ -252,7 +252,7 @@ mod meter {
 }
 
 fn main(start: &mut Start<'_>) -> u64 {
-    with(start, "node", |p| match identity::node() {
+    with(start, "node", |p| match identity::node(p) {
         Some(node) => serve(p, node),
         None => say!(p, "nobody knows yet which node this is"),
     });
