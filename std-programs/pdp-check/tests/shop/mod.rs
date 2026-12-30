@@ -66,7 +66,7 @@ pub const S: u64 = 1_000;
 /// 2026-12-25T12:00:00Z, at the count 0.
 pub const NOON: u64 = 1_798_200_000;
 /// The domain that [`realm_record`] has.
-pub const DOMAIN: &str = "example.org";
+pub const DOMAIN: &str = "realm.test";
 /// How long a person's token holds, in seconds: as long as one may.
 pub const LIFE: u64 = 600;
 
