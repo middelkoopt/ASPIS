@@ -12042,7 +12042,12 @@ fn judge_end(r: &Run, status: i32, seen: &str) -> Result<(), String> {
             let first = seen.find(&last).ok_or(format!("no \"{last}\""))?;
             ended(&seen[..first + last.len()], &last)?;
         }
-        End::Halted => ended(seen, "power: the firmware returned -1, halted")?,
+        End::Halted => {
+            // Halted, a test build ends the run itself.
+            let before = seen.trim_end().strip_suffix("test exit: 103");
+            let before = before.ok_or("the last line isn't the test's end")?;
+            ended(before, "power: the firmware returned -1, halted")?;
+        }
     }
     // A machine that went off early may not have come to the end of a script.
     let plain = |t: &'static str| {
@@ -13243,7 +13248,8 @@ mod tests {
     const RETURNED: &str = "debug: 6 breakpoints and 4 watchpoints per thread\n\
          smp: 1 of 1 cores online\n\
          power: off, reason 3186\n\
-         power: the firmware returned -1, halted\n";
+         power: the firmware returned -1, halted\n\
+         test exit: 103\n";
 
     #[test]
     fn a_power_off_is_told_from_a_crash() {
@@ -13289,7 +13295,10 @@ mod tests {
         assert!(judge(r, 0, RETURNED).is_err());
         assert!(judge(r, 103, OFF).is_err());
         // Halted, without having said why.
-        assert!(judge(r, 103, "power: the firmware returned -1, halted\n").is_err());
+        let no_why = "power: the firmware returned -1, halted\ntest exit: 103\n";
+        assert!(judge(r, 103, no_why).is_err());
+        // Halted, and no word that the test ended.
+        assert!(judge(r, 103, &RETURNED.replace("test exit: 103\n", "")).is_err());
         assert!(judge(r, 103, &format!("KERNEL PANIC: a fault\n{RETURNED}")).is_err());
     }
 

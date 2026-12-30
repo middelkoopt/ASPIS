@@ -5,7 +5,7 @@
 //!
 //! Tests register themselves in the `.aspis_tests` linker section, which
 //! works on stable Rust. The runner reports each result on the UART, one
-//! line each, and ends QEMU through semihosting with an exit status. The
+//! line each, and ends QEMU with an exit status ([`exit()`]). The
 //! host-side runner (`cargo xtask test`) reads the lines and the status.
 //!
 //! From C12, tests run EL0 threads through [`driver::run_until`], which
@@ -26,6 +26,7 @@ pub mod boot;
 pub mod catch;
 pub mod driver;
 pub mod dtb;
+mod exit;
 pub mod fuzz;
 pub mod keeps;
 pub mod plant;
@@ -37,6 +38,8 @@ pub mod timing;
 pub mod trap;
 pub mod uart_read;
 pub mod user;
+
+pub use exit::{exit, halt_came_back};
 
 use crate::uart;
 
@@ -319,15 +322,4 @@ pub fn run(phase: Phase) {
         );
         uart::write(line.as_str());
     }
-}
-
-/// Ends QEMU with `code` as its exit status, through semihosting
-/// `SYS_EXIT` (TCG only). Test builds only.
-pub fn exit(code: u32) -> ! {
-    let block: [u64; 2] = [0x2_0026, code as u64]; // ADP_Stopped_ApplicationExit
-    // SAFETY: a semihosting call; QEMU ends the run.
-    unsafe {
-        core::arch::asm!("hlt #0xf000", in("w0") 0x18u32, in("x1") &block, options(nostack));
-    }
-    crate::halt()
 }

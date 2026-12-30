@@ -376,6 +376,12 @@ extern "C" fn aspis_stack_overflow(esr: u64, elr: u64, far: u64, sp: u64) -> ! {
 /// from which the panic's backtrace starts (`crate::debug::backtrace`).
 #[unsafe(no_mangle)]
 extern "C" fn aspis_exception(frame: &Frame, idx: u64, esr: u64, elr: u64, far: u64) -> ! {
+    // A test build that has said how it ended may be on a machine without
+    // semihosting.
+    #[cfg(aspis_test_build)]
+    if idx == 4 {
+        crate::testing::halt_came_back(esr, elr);
+    }
     if idx < 8 {
         crate::debug::backtrace::record_exception(elr, frame.x[29], frame.x[30]);
     }
