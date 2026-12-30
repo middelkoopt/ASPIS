@@ -52,8 +52,8 @@ aspis-crypto.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(aspis_test_build)'.dependencies]
-# The server's side of `aspis.input.source`, until the drivers' entries are
-# there (step D4).
+# The server's side of `aspis.input.source`: in test builds alone until dm and
+# the drivers are in production's table (ADR 0036, rule 6).
 aspis-input.workspace = true
 
 [lints]
