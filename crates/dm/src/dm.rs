@@ -43,7 +43,7 @@ use aspis_pad::{
     view::Size,
     wiped::Wiped,
 };
-use aspis_words::{help, screen as words};
+use aspis_words::{help, screen as words, when::Moment};
 use zeroize::Zeroizing;
 
 use crate::{
@@ -215,6 +215,8 @@ pub fn name(pad: u32) -> String {
 }
 
 const CONSOLE: &str = "Console";
+/// What the bar says instead of a time.
+const NO_DATE: &str = "no date";
 
 /// What the first pad of a trial says.
 const OF_TRIAL: &str =
@@ -251,6 +253,30 @@ impl Dm {
         Self::of(display, screen, console, Person::closed())
     }
 
+    /// Display SVG had to be opened again: it has no surface of before, and its
+    /// screen is locked. The pads and what is in them stay.
+    pub fn reopened<D: Display, S>(
+        &mut self,
+        cx: &mut Cx<'_, D, S>,
+        screen: (i32, i32),
+        console: Option<u64>,
+    ) {
+        cx.display.reserve(&mut chords());
+        let canvases = self.views.iter_mut().map(|v| &mut v.canvas);
+        for canvas in canvases.chain([&mut self.root, &mut self.entry]) {
+            canvas.forget();
+            canvas.hurry(cx.now);
+        }
+        self.console = console;
+        self.console_size = (0, 0);
+        self.root_cursor = None;
+        self.left = None;
+        self.held = None;
+        self.leave_windows(cx);
+        self.person.lock();
+        self.resize(screen);
+    }
+
     fn of(
         display: &mut impl Display,
         screen: (i32, i32),
@@ -276,7 +302,7 @@ impl Dm {
             drag: None,
             is_new: false,
             place: String::new(),
-            time: String::from("no date"),
+            time: String::from(NO_DATE),
             root: Canvas::new(0, Kind::Root, DRAW_EVERY),
             root_cursor: None,
             entry: Canvas::new(0, Kind::Pad, 0),
@@ -389,6 +415,19 @@ impl Dm {
     /// The time, or that there is none.
     pub fn set_time(&mut self, time: &str) {
         self.time = String::from(time);
+    }
+
+    /// The same, from the seconds since 1970. It gives back in how many seconds
+    /// the bar has to say something else.
+    pub fn set_date(&mut self, seconds: Option<i64>) -> Option<u64> {
+        const MINUTE: i64 = 60;
+        let date = seconds.and_then(|s| Some((Moment::from_seconds(s)?, s)));
+        let Some((Moment { date, time }, seconds)) = date else {
+            self.set_time(NO_DATE);
+            return None;
+        };
+        self.set_time(&format!("{date} {:02}:{:02} UTC", time.hour, time.minute));
+        u64::try_from(MINUTE - seconds.rem_euclid(MINUTE)).ok()
     }
 
     /// L9: the next passphrase that somebody has to look at.

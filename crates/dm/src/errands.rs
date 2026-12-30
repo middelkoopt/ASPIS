@@ -16,6 +16,8 @@
 //!   the same one gets a copy without a new decision. When a right is taken
 //!   away, the manager ends its session, and with it all copies. Then the next
 //!   question binds anew, and hears the refusal.
+//! - **What every shell asks for is bound ahead** ([`Errands::expect`]), while no
+//!   program waits. Nearly all of a bind is a signature, which takes long.
 //! - **A late answer** gives nobody anything. If the login is still the same,
 //!   its session is kept for the next question. Else it is closed.
 //! - **At logout** all questions go, and all sessions are closed.
@@ -31,7 +33,7 @@ use aspis_pad::NoMemory;
 
 use crate::{
     limits::{
-        ANSWER_KEPT, ASK, ASK_AGAIN, GROUP_NAME, GROUPS, OWN_QUESTIONS, PROGRAMS, QUESTIONS,
+        AHEAD, ANSWER_KEPT, ASK, ASK_AGAIN, GROUP_NAME, GROUPS, OWN_QUESTIONS, PROGRAMS, QUESTIONS,
         QUEUE_WAIT, SESSIONS, SHORT,
     },
     pads::Program,
@@ -217,6 +219,8 @@ pub struct Errands<C, Q> {
     /// In the order in which they came.
     questions: Vec<Question<C>>,
     own: VecDeque<Q>,
+    /// What programs will want soon.
+    ahead: VecDeque<Wanted>,
     kept: Vec<Kept<C>>,
     /// Sessions and copies to close.
     closing: Vec<C>,
@@ -237,6 +241,7 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
             login: 0,
             questions: Vec::new(),
             own: VecDeque::new(),
+            ahead: VecDeque::new(),
             kept: Vec::new(),
             closing: Vec::new(),
             running: None,
@@ -245,6 +250,7 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
         };
         errands.questions.try_reserve_exact(PROGRAMS)?;
         errands.own.try_reserve_exact(OWN_QUESTIONS)?;
+        errands.ahead.try_reserve_exact(AHEAD)?;
         errands.kept.try_reserve_exact(SESSIONS)?;
         errands.closing.try_reserve_exact(CLOSING)?;
         Ok(errands)
@@ -266,6 +272,7 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
         self.logged_in = false;
         self.login += 1;
         self.own.clear();
+        self.ahead.clear();
         while let Some(question) = self.questions.pop() {
             self.drop_answer(question.now);
         }
@@ -323,6 +330,26 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
         }
         self.own.push_back(question);
         Ok(())
+    }
+
+    /// Binds this once nobody waits for anything, so that the session is there when
+    /// a program asks. False if nobody is logged in, or there is no room.
+    pub fn expect(&mut self, wanted: Wanted) -> bool {
+        let fits = self.logged_in && self.ahead.len() < AHEAD;
+        if fits {
+            self.ahead.push_back(wanted);
+        }
+        fits
+    }
+
+    /// The next one of those that isn't there yet.
+    fn next_ahead(&mut self) -> Option<Wanted> {
+        while let Some(wanted) = self.ahead.pop_front() {
+            if !self.kept.iter().any(|k| k.wanted.is_like(&wanted)) {
+                return Some(wanted);
+            }
+        }
+        None
     }
 
     /// The program has ended, and asks for nothing any more.
@@ -409,7 +436,11 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
             (ASK, What::Own(question))
         } else {
             let waits = |q: &&mut Question<C>| matches!(q.now, Now::Waits);
-            let question = self.questions.iter_mut().find(waits)?;
+            let Some(question) = self.questions.iter_mut().find(waits) else {
+                // The copy that comes with it is nobody's, and is closed.
+                let wanted = self.next_ahead()?;
+                return Some(self.runs(now, ASK, Some(wanted.clone()), What::Bind(wanted)));
+            };
             question.now = Now::Runs(number);
             let kept = self.kept.iter_mut().find(|k| {
                 k.wanted.is_like(&question.wanted) && k.minor >= question.wanted.minimum_minor
@@ -424,20 +455,26 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
                 None => (ASK, What::Bind(question.wanted.clone())),
             }
         };
+        Some(self.runs(now, long, binds, what))
+    }
+
+    /// Begins the next job.
+    fn runs(&mut self, now: u64, long: u64, wanted: Option<Wanted>, what: What<C, Q>) -> Job<C, Q> {
         let deadline = now.saturating_add(long);
-        self.jobs = number;
+        self.jobs += 1;
+        let number = self.jobs;
         self.running = Some(Running {
             number,
             deadline,
             login: self.login,
-            wanted: binds,
+            wanted,
             given_up: false,
         });
-        Some(Job {
+        Job {
             number,
             deadline,
             what,
-        })
+        }
     }
 
     /// What came of the job of this number. False if nobody wants to know any

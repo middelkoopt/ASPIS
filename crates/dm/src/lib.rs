@@ -8,6 +8,7 @@
 //! - [`typed`]: the keys of a program that takes them itself.
 //! - [`errands`]: what dm asks of managers for whoever is logged in, on a
 //!   second thread, so that the first never waits.
+//! - [`ahead`]: the sessions that are bound before a shell asks.
 //! - [`serve`]: `aspis.pad/1`, which programs call.
 //! - [`windows`]: where windows are, and which one has the focus.
 //! - [`keys`]: the function keys, and what each does.
@@ -23,6 +24,7 @@
 //! - [`dm`]: all of it together: events in, calls out.
 //! - [`look`]: every color and every size.
 //! - [`limits`]: every bound, with its reason.
+//! - [`shares`]: the program's threads, with their shares of a core and their heaps.
 //!
 //! **People type passphrases into the wrong line.** So nothing here logs what
 //! somebody typed, no `Debug` shows it, and it is wiped when it ends.
@@ -32,6 +34,7 @@
 
 extern crate alloc;
 
+pub mod ahead;
 pub mod commands;
 pub mod dm;
 pub mod errands;
@@ -48,5 +51,6 @@ pub mod root;
 pub mod scene;
 pub mod screen;
 pub mod serve;
+pub mod shares;
 pub mod typed;
 pub mod windows;

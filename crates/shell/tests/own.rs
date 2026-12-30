@@ -454,3 +454,24 @@ fn an_lo_whose_answer_is_lost_has_happened() {
     assert_eq!(desk.ends[0].0, End::Closed);
     assert!(!desk.shared.pads.borrow().errands.is_logged_in());
 }
+
+/// What dm binds before a shell asks is what the first commands of nearly
+/// everybody ask, to the last group: else a person would wait for a signature.
+#[test]
+fn dm_binds_ahead_what_the_first_commands_need() {
+    let ahead: Vec<_> = aspis_dm::ahead::all()
+        .map(|w| {
+            assert_eq!((w.object, w.minimum_minor), (None, 0));
+            let groups: Vec<String> = w.groups.unwrap().iter().map(String::from).collect();
+            (w.interface, groups)
+        })
+        .collect();
+    let mut asked = Vec::new();
+    for line in ["ld", "pst", "netstat"] {
+        let mut desk = Desk::new();
+        let shown = desk.line(line);
+        assert!(!shown.is_empty() && !shown[0].starts_with('?'), "{shown:?}");
+        asked.extend(desk.shared.given.borrow().iter().cloned());
+    }
+    assert_eq!(asked, ahead);
+}

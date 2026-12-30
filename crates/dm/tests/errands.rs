@@ -16,7 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use aspis_dm::{
     errands::{Cause, Errands, Groups, Job, NotYet, Outcome, Wanted, What},
     limits::{
-        ANSWER_KEPT, ASK, GROUPS, OWN_QUESTIONS, PROGRAMS, QUESTIONS, QUEUE_WAIT, SESSIONS, SHORT,
+        AHEAD, ANSWER_KEPT, ASK, GROUPS, OWN_QUESTIONS, PROGRAMS, QUESTIONS, QUEUE_WAIT, SESSIONS,
+        SHORT,
     },
 };
 use common::{MILLISECOND, Reached, Rng, SECOND, runs};
@@ -109,6 +110,56 @@ fn a_question_is_answered_once_and_the_session_is_kept() {
         assert!(errands.done(1, job.number, Outcome::Refused(Cause::NotServed)));
         assert_eq!(errands.ask(1, 2, &other), refused(Cause::NotServed));
     }
+}
+
+/// What programs will want is bound while nobody waits, and then nobody waits for
+/// the bind.
+#[test]
+fn sessions_are_bound_ahead() {
+    let mut errands = Mine::new().unwrap();
+    assert!(!errands.expect(wanted(1)), "nobody is logged in");
+    errands.log_in();
+    assert!(errands.expect(wanted(1)));
+    assert!(errands.expect(wanted(1)));
+    assert!(errands.expect(wanted(2)));
+    // Whoever waits comes first.
+    assert!(is_later(&errands.ask(0, 1, &wanted(3))));
+    let job = errands.next_job(0).unwrap();
+    assert_eq!(job.what, What::Bind(wanted(3)));
+    errands.done(0, job.number, Outcome::Refused(Cause::Denied));
+    // Nobody has the copy that comes with it, so it is closed.
+    let job = errands.next_job(0).unwrap();
+    assert_eq!(job.what, What::Bind(wanted(1)));
+    let bound = Outcome::Bound {
+        session: 100,
+        minor: 3,
+        copy: Ok(7),
+    };
+    assert!(!errands.done(0, job.number, bound), "nobody asked for it");
+    assert_eq!(errands.sessions(), 1);
+    assert_eq!(closes(&mut errands, 0), [7]);
+    // It is there, so it isn't bound again.
+    let job = errands.next_job(0).unwrap();
+    assert_eq!(job.what, What::Bind(wanted(2)));
+    // One that is refused is told to nobody.
+    errands.done(0, job.number, Outcome::Refused(Cause::Denied));
+    assert_eq!(errands.next_answered(), Some(1));
+    assert_eq!(errands.next_answered(), None);
+    assert_eq!(errands.next_job(0), None);
+    // The next question needs a copy alone.
+    assert!(is_later(&errands.ask(1, 2, &wanted(1))));
+    let job = errands.next_job(1).unwrap();
+    assert_eq!(job.what, What::Copy(100));
+    errands.done(1, job.number, Outcome::Copied(8));
+    // There is a bound, and none of it is left after a logout.
+    for n in 0..AHEAD as u8 {
+        assert!(errands.expect(wanted(10 + n)));
+    }
+    assert!(!errands.expect(wanted(9)));
+    errands.log_out();
+    errands.log_in();
+    closes(&mut errands, 1);
+    assert_eq!(errands.next_job(1), None);
 }
 
 #[test]
@@ -456,6 +507,7 @@ fn run(seed: u64) -> Reached {
             }
             2 => {
                 let _ = errands.ask_own(rng.next() as u8);
+                errands.expect(some_wanted(rng));
             }
             3..=11 => {
                 let program = rng.below(PROGRAMS) as u16;

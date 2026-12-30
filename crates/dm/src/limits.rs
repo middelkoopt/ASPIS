@@ -64,6 +64,16 @@ pub const RETRY: u64 = SECOND / 5;
 /// When dm asks for an answer that nobody told it of.
 pub const WAITED: u64 = SECOND;
 
+/// How long a call of Display SVG's may take: far longer than one does, and so
+/// short that whoever types a letter doesn't wait for a second. After one that
+/// took longer nothing is asked for [`RETRY`].
+pub const CALL: u64 = 400 * MILLISECOND;
+
+/// How often dm asks for the date while there is none, and how often once there
+/// is one: the clock may be set meanwhile.
+pub const NO_DATE: u64 = 5 * SECOND;
+pub const DATE: u64 = 60 * SECOND;
+
 /// Octets of what one key types, as Display SVG has it.
 pub const KEY_TEXT: usize = surface::MAX_KEY_TEXT as usize;
 /// Keys that wait for a program. A quick typist makes some 20 a second, with
@@ -95,6 +105,8 @@ pub const CHANGE: usize = 3 * consts::MAX_CHANGE as usize;
 /// most, and nobody waits longer than [`QUEUE_WAIT`]: more than this many would
 /// only be refused later.
 pub const QUESTIONS: usize = 8;
+/// Sessions that are bound before a program asks for them.
+pub const AHEAD: usize = 8;
 /// What dm itself has to ask.
 pub const OWN_QUESTIONS: usize = 4;
 /// Sessions of the person who is logged in that dm keeps for the next question.

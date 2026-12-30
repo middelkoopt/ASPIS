@@ -1057,3 +1057,51 @@ fn each_window_that_calls_is_heard() {
     assert_eq!(called(&w), None);
     w.check();
 }
+
+/// Display SVG ended, and dm has the screen of its next run. What is in the pads
+/// is still there, and the screen is locked first.
+#[test]
+fn a_new_run_of_display_svg_gets_all_of_it_again() {
+    let mut w = with(2);
+    w.types("half a line");
+    w.stage = Stage::small(800, 600);
+    let console = w.stage.desk.console();
+    w.with(|dm, cx| dm.reopened(cx, (800, 600), console));
+    w.rest();
+    assert_eq!(w.dm.person().up(), Up::Locked);
+    assert!(!w.seen().contains("half a line"));
+    w.check();
+    w.f12();
+    w.types(world::PHRASE);
+    w.tap(ENTER, 0);
+    assert!(w.answer(true));
+    w.check();
+    assert_eq!((w.pad(), &*w.input()), (2, "half a line"));
+    // Its own keys are its own again.
+    w.tap(f(1), SHIFT);
+    assert_eq!(w.pad(), 3);
+    w.types("more");
+    assert_eq!(w.input(), "more");
+    w.check();
+}
+
+#[test]
+fn the_bar_has_the_date() {
+    let mut w = new();
+    let mut shows = |date| {
+        let next = w.with(|dm, _| dm.set_date(date));
+        w.rest();
+        let seen = w.seen();
+        let bar = seen.lines().find(|l| l.contains(NAME)).unwrap();
+        (next, bar.rsplit_once("   ").unwrap().1.to_owned())
+    };
+    assert_eq!(shows(None), (None, "no date".into()));
+    let day = 1_801_440_000;
+    let date = |time: &str| format!("2027-02-01 {time} UTC");
+    assert_eq!(shows(Some(day)), (Some(60), date("00:00")));
+    assert_eq!(shows(Some(day + 59)), (Some(1), date("00:00")));
+    assert_eq!(shows(Some(day + 60)), (Some(60), date("00:01")));
+    // Such a date nobody has.
+    assert_eq!(shows(Some(-1)), (None, "no date".into()));
+    assert_eq!(shows(Some(i64::MAX)), (None, "no date".into()));
+}
