@@ -8,7 +8,7 @@
 //! of the board's bootloader have one, this hands it on, and clears its own copy.
 
 use aspis_driver::Registers;
-use aspis_driver::pm_wdt::PmWdt;
+use aspis_driver::pm_wdt::{PASSWORD, PmWdt};
 use aspis_rpi4::DISK_KEY_AT;
 use aspis_sdcard::{Card, Failed, Unusable};
 use aspis_seal::kept;
@@ -136,6 +136,27 @@ impl Registers for Power {
 pub fn watch() {
     // It counts no longer than that, whatever is asked for.
     let _ = Power::watchdog().arm(u32::MAX, 0);
+}
+
+/// Whether somebody has typed `u` on the serial port since the board started.
+pub fn wants_usb() -> bool {
+    // A line that floods doesn't hold this up for good.
+    (0..1024)
+        .map_while(|_| Uart::typed())
+        .any(|c| c == Some(b'u'))
+}
+
+/// Has the board's bootloader wait on USB at the next start, whatever is in the SD card's slot, if its settings
+/// say so for partition 62, as those of a board for development do. There is no such partition. Otherwise it
+/// looks for one, and starts what it finds.
+pub fn next_over_usb() {
+    /// The reset status, whose bits 0, 2, 4, 6, 8 and 10 are the partition's number (Trusted Firmware-A's
+    /// `rpi3_pm.c`). A reset leaves them alone.
+    const RSTS: u64 = 0x20;
+    const PARTITION: u32 = 0x555;
+    const SIXTY_TWO: u32 = 0x554;
+    let others = Power.read(RSTS) & 0x00ff_ffff & !PARTITION;
+    Power.write(RSTS, PASSWORD | others | SIXTY_TWO);
 }
 
 /// Keeps what was said on the serial port until somebody presses Enter. The board can't reset by itself
