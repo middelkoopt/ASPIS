@@ -274,22 +274,28 @@ impl Images {
     /// else that its command runs, so it has fewer of the rows, in seconds. On
     /// CI's runners a row takes 1.0 to 3.3 times as long as on the development
     /// Mac, by how busy it keeps the guest's cores, and that is what the shards
-    /// go by. A change's second has the drivers' and the storage server's rows,
-    /// with those of keyboards, the display server's with them among these, and
-    /// the clock's for the balance. Its third has what needs the network or time
-    /// servers, the memory server's and, for the balance, those of the entropy
-    /// service and of the key service. Its fourth has those of the authorization
-    /// service, the policy engine, which no other builds, and the display
-    /// server's others. A realm's root key is in the first, for the balance. The
-    /// night's fourth has what is the longest there.
-    /// Its third has the IP server's rows, the calls between two nodes, the
-    /// authorization service's and the rows with every server, with the display
-    /// server or without, and the fourth those of the time from public servers,
-    /// the policy decision point's, with the real authorization service too, the
-    /// root key's and the full tree. The name service's rows with images of their
-    /// own for one core, a full store and a late authority and the key service's
-    /// client with every purpose are in shard 1, for the balance. The night's
-    /// fifth is the founding of a realm by a person.
+    /// go by.
+    ///
+    /// **A change's** second has the drivers' and the storage server's rows,
+    /// with those of keyboards, and the clock's for the balance. Its third has
+    /// what needs the network or time servers, the memory server's and, for the
+    /// balance, those of the entropy service. Its fourth has the policy decision
+    /// point's, which no other builds, the key service's and the display
+    /// server's.
+    ///
+    /// **The night's** third has the IP server's rows, the calls between two
+    /// nodes, the authorization service's and the rows with every server, with
+    /// the display server or without. Its fourth has those of the time from
+    /// public servers, the policy decision point's, the root key's and the full
+    /// tree. Its fifth has the founding of a realm by a person, and people at
+    /// the managers that check them: the authorization service and the policy
+    /// decision point together, the node manager and the name service. The name
+    /// service's rows with images of their own for one core, a full store and a
+    /// late authority and the key service's client with every purpose are in
+    /// shard 1, for the balance.
+    ///
+    /// Rows of people, of their rights and of a realm's keys are the night's
+    /// alone: the project owner decided so on 2026-12-26 (ADR 0036, rule 5).
     /// `ci.yml` and `nightly.yml` say what each job takes.
     fn shard(self, when: When) -> usize {
         match self {
@@ -299,33 +305,24 @@ impl Images {
             | Images::Nts
             | Images::NtsKept
             | Images::Entropy
-            | Images::Keys
-            | Images::KeysPurposes
-            | Images::KeysWait
                 if when == When::Change =>
             {
                 3
             }
-            Images::Authz
-            | Images::PdpServes
+            Images::PdpServes
             | Images::PdpEnds
             | Images::PdpRestore
-            | Images::Enforce
-            | Images::Chain
-            | Images::Node
-            | Images::NamesPeople
-            | Images::NamesPeopleSlow
+            | Images::Keys
+            | Images::KeysPurposes
+            | Images::KeysWait
             | Images::Screen
             | Images::ScreenMemory
+            | Images::ScreenInput
                 if when == When::Change =>
             {
                 4
             }
-            Images::Input | Images::InputShow | Images::ScreenInput | Images::Clock
-                if when == When::Change =>
-            {
-                2
-            }
+            Images::Input | Images::InputShow | Images::Clock if when == When::Change => 2,
             Images::Servers
             | Images::Key
             | Images::Net
@@ -337,9 +334,7 @@ impl Images {
             {
                 3
             }
-            Images::KeysRoot if when == When::Change => 1,
             Images::KeysPurposes if when == When::Nightly => 1,
-            Images::Founding | Images::Founded | Images::FoundedAsked if when == When::Nightly => 5,
             Images::Nts
             | Images::NtsKept
             | Images::PdpServes
@@ -351,13 +346,20 @@ impl Images {
             | Images::Enforce
             | Images::AuthzMemory
             | Images::KeysRoot
+                if when == When::Nightly =>
+            {
+                4
+            }
+            Images::Founding
+            | Images::Founded
+            | Images::FoundedAsked
             | Images::Chain
             | Images::Node
             | Images::NamesPeople
             | Images::NamesPeopleSlow
                 if when == When::Nightly =>
             {
-                4
+                5
             }
             Images::Devices
             | Images::Faults
@@ -3829,6 +3831,7 @@ const HAS_IDENTITY: &str = "waits: the node has an identity: ";
 const KEYS_ROOT: Run = Run {
     name: "keys-root",
     images: Images::KeysRoot,
+    when: When::Nightly,
     require: &[
         NODE_IS_NEW,
         "leaves: its root key is ",
@@ -3971,6 +3974,7 @@ const CUT_OFF: &str = "roots: the service's next run has no root key, and no fil
 const AUTHZ: Run = Run {
     name: "authz",
     images: Images::Authz,
+    when: When::Nightly,
     args: "root.keys.test-key=0",
     types: FIRST_START,
     require: &[
@@ -4333,6 +4337,7 @@ const TREE_IS_WELL: &str = "realm: the full tree took the largest sets";
 const CHAIN: Run = Run {
     name: "chain",
     images: Images::Chain,
+    when: When::Nightly,
     config: "max-v3",
     args: "root.keys.test-key=0",
     types: FIRST_START,
@@ -9388,6 +9393,7 @@ const PDP_PRODUCTION: Run = Run {
 const ENFORCE: Run = Run {
     name: "enforce",
     images: Images::Enforce,
+    when: When::Nightly,
     config: "max-v3",
     require: &[
         "p-buys: without tokens: bind_refused",
@@ -9445,6 +9451,7 @@ const ENFORCE: Run = Run {
 const NODE: Run = Run {
     name: "node",
     images: Images::Node,
+    when: When::Nightly,
     config: "max-v3",
     require: &[
         "p-people: strangers get nothing",
@@ -9516,6 +9523,7 @@ const NODE: Run = Run {
 const NAMES_PEOPLE: Run = Run {
     name: "names-people",
     images: Images::NamesPeople,
+    when: When::Nightly,
     config: "max-v3",
     types: FIRST_START,
     require: &[

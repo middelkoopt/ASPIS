@@ -57,6 +57,7 @@ pub(super) enum Then {
 pub(super) const FOUND: Run = Run {
     name: "ceremony-found",
     images: Images::FoundedAsked,
+    when: When::Nightly,
     args: "root.keys.test-key=0",
     limit_s: LONG,
     store: Some(Store::Founds(Then::Starts)),

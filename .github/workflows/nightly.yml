@@ -71,17 +71,19 @@
 # search of the machine's whole memory for the key of the genesis slot (C25),
 # two boots of one disk, 97 s, and with a genesis slot in the open and one that
 # was changed, three boots of one disk, 104 s, and with a realm's root key
-# (C35), on 1 and 8 cores and with a search of the memory, the disks and the log
-# for it, three boots of 76 to 90 s each, and with a keyboard and a tablet
+# (C35), on 1, 4 and 8 cores and with a search of the memory, the disks and the
+# log for it, four boots of 76 to 90 s each, and with a keyboard and a tablet
 # (C86), on the
 # second configuration and on 1 and 8 cores, without them, and with a search of
 # the machine's memory for what was typed, five boots of 13 to 30 s each, and
 # with the authorization service (C30a), a realm that is founded, and one that a
-# second boot finds again, on 1 and 8 cores, a disk that is copied, 19 sets with
-# a loss of power at every write of them, judged on the host, and the largest
-# sets of a full tree, seven rows of 63 to 160 s and about 12 minutes together,
-# and with that service and the policy decision point together on 8 cores, 89 to
-# 114 s. On a runner that is too slow for the largest sets, the full tree's row
+# second boot finds again, on 1, 4 and 8 cores, a disk that is copied, 19 sets
+# with a loss of power at every write of them, judged on the host, and the
+# largest sets of a full tree, nine rows of 63 to 160 s and about 16 minutes
+# together, and with that service and the policy decision point together, whose
+# servers start again one after the other, on 4 and 8 cores, in two boots of one
+# disk, and on a node with too few cores, four rows of 58 to 129 s and about 6
+# minutes together. On a runner that is too slow for the largest sets, the full tree's row
 # sends them in parts, for up to 4 minutes more, and with the display server
 # (C45a): on 8 cores of the second configuration what runs on 4 with each
 # change, over restarts too, all of its limits at once, a key for each surface,
@@ -91,16 +93,18 @@
 # that ends while a key is held, how long a letter takes to the screen, and
 # every server that a node has so far beside all of it, four boots of 28 to
 # 132 s and about 4.5 minutes together, and with people at the node manager and
-# at the name service (C39a), on 2 and 8 cores, and at a name service with
-# production's share of a core, five boots of 64 to 250 s and about 10 minutes
+# at the name service (C39a), on 2, 4 and 8 cores, and at a name service with
+# production's share of a core, seven boots of 42 to 250 s and about 13 minutes
 # together, which haven't run on CI yet,
 # and with the shell and its commands (C87), beside stand-ins for dm and the
 # node manager: on 1 core, and on 8 of the second configuration, what runs on 4
 # with each change, two boots of 90 to 145 s each, and with a realm that a
-# person founds (C35), on 1 and 8 cores, a second time on one disk, ended behind
+# person founds (C35), on 1, 4 and 8 cores, a second time on one disk, ended behind
 # five of its steps, with a loss of power at each of its writes, and with a
-# search of the machine's memory for its secrets, six rows of 100 s to 12
-# minutes and about 25 minutes together. Five jobs share all of it.
+# search of the machine's memory for its secrets, seven rows of 100 s to 12
+# minutes and about 28 minutes together. Five jobs share all of it. The boots of
+# people, of their rights and of a realm's keys run here alone: the project owner
+# decided so on 2026-12-26 (ADR 0036, rule 5).
 #
 # Beside it, the nightly fuzzing (C71; ADR 0068, rule 8): every fuzz target
 # for 10 minutes, or its share of its shard's budget, on the merged, cached
@@ -173,21 +177,21 @@ jobs:
     # server's, the calls between two nodes, the authorization service's but
     # one, and the rows of production's own table. Shard 4 is those of the
     # time from servers, the policy decision point's, with the manager that
-    # checks tokens and with the real authorization service, the three of a
-    # realm's root key, and the full tree of the authorization service's.
-    # Shard 5 is the founding of a realm by a person
+    # checks tokens, the four of a realm's root key, and the full tree of the
+    # authorization service's. Shard 5 is the founding of a realm by a person,
+    # the authorization service and the policy decision point together, and
+    # people at the node manager and at the name service
     # (`Images::shard` in `xtask/src/boot_test.rs`).
     #
-    # Estimated at 108, 100, 96 and 96 min: 34 of shard 1's for the 26 runs
-    # of the kernel's tests, two of which took 76 and 81 s here on
+    # Estimated at 108, 100, 102, 78 and 95 min: 34 of shard 1's for the 26
+    # runs of the kernel's tests, two of which took 76 and 81 s here on
     # 2026-12-24, 6 to 7 of each for the builds, and the rest for the rows.
-    # Those take 46, 57, 49 and 50 on the development Mac, the boots of
-    # production images in shard 1's among them, and 1.4, 1.65, 1.8 and 1.8
+    # Those take 46, 57, 53, 40 and 49 on the development Mac, the boots of
+    # production images in shard 1's among them, and 1.4, 1.65, 1.8, 1.8 and 1.8
     # times that here, by the rows that a run has shown. By the older
-    # estimates, 1.6 for all of them, it is 114, 98, 88 and 86. The shell's two
-    # rows (C87) are 5 and 7 of shard 1's. A runner of the slower kind would
-    # take about 122, which leaves a fifteenth of the limit free.
-    # Shard 5 has 25 on the Mac, so about 50 here with its builds.
+    # estimates, 1.6 for all of them, it is 114, 98, 94, 70 and 85. A runner of
+    # the slower kind would take about 122, which leaves a fifteenth of the
+    # limit free.
     timeout-minutes: 130
     strategy:
       fail-fast: false
