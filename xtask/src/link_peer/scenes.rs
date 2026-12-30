@@ -34,6 +34,13 @@ const ASK_AGAIN: Duration = Duration::from_secs(2);
 const FLOOD: Duration = Duration::from_secs(10);
 const FLOOD_ECHOES: usize = 10;
 pub const FLOOD_MAX: u16 = 5_000;
+/// How long a flood of made-up routers lasts at most when the node's link began
+/// anew in it. The honest router then finds the node's table full, and gets
+/// one of the four places by luck alone: its word waits behind the flood's.
+/// ADR 0089 promises that the node is back within 60 s of its next word **after
+/// the attack**, and it speaks every 10 s. The rest of the scene's 180 s has
+/// room for that.
+const FLOOD_ANEW: Duration = Duration::from_secs(60);
 /// So often the router and the neighbor must each hear beside it that the node
 /// is there.
 const FLOOD_CHECKS: usize = 3;
@@ -614,6 +621,9 @@ impl Link {
         if p.met.is_some() {
             return Ok(true);
         }
+        if self.is_hopeless(&p.mark, now) {
+            self.end_flood();
+        }
         let (what, until) = p.scene.until;
         if !until(self, &p.mark, now) {
             if now - p.mark.at > Duration::from_secs(p.scene.within) {
@@ -625,14 +635,25 @@ impl Link {
         if p.scene.ends == Ends::Alone {
             return Ok(true);
         }
-        if let Some(flood) = mem::take(&mut self.flood) {
-            self.t.floods.push((flood.kind, flood.taken));
-        }
+        self.end_flood();
         if let Some(checks) = self.checks.take() {
             self.t.checks.push(checks.seen);
         }
         p.asks = Some((self.ask(), now, now));
         Ok(false)
+    }
+
+    /// Whether the scene's flood is one that nobody could get out of
+    /// ([`FLOOD_ANEW`]). A node whose link stayed up must get along beside it.
+    fn is_hopeless(&self, mark: &Mark, now: Duration) -> bool {
+        let routers = self.flood.is_some_and(|f| f.kind == Kind::Routers);
+        routers && now - mark.at >= FLOOD_ANEW && self.t.anew.iter().any(|at| *at > mark.at)
+    }
+
+    fn end_flood(&mut self) {
+        if let Some(flood) = mem::take(&mut self.flood) {
+            self.t.floods.push((flood.kind, flood.taken));
+        }
     }
 
     /// Asks the node for an answer, and gives the number.

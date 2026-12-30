@@ -388,6 +388,9 @@ impl Link {
         let target = ip(p.upper.get(8..24)?)?;
         // From `::` it is a check for duplicates.
         if p.from.is_unspecified() {
+            if target.is_unicast_link_local() {
+                self.t.anew.push(now);
+            }
             if self.objections > 0 && in_prefix(target) {
                 self.objections -= 1;
                 self.t.taken.push(target);

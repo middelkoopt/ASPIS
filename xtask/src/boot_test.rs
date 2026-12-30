@@ -6896,7 +6896,9 @@ const NET_FLOOD: Run = Run {
 /// The same with a third of the time that the IP server gives the card's
 /// driver and the entropy service. On a slow machine that may be too little for
 /// an honest driver, so one that is given up is only counted, in the
-/// run's log. Then it must come back, since the groups go on.
+/// run's log. Then it must come back, since the groups go on. If that happens
+/// among the made-up routers, their flood ends after a minute
+/// (`FLOOD_ANEW` in `link_peer/scenes.rs`): no node could count on a way out.
 ///
 /// Once the server gives it up for no reason, when the network works, and looks
 /// itself whether its thread has let the driver's eventcount go. No other boot

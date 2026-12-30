@@ -155,6 +155,9 @@ pub struct Tally {
     card: Mac,
     /// Solicitations for a router.
     asked: usize,
+    /// When the node checked its link-local address for duplicates: its link
+    /// began anew then, with no router and no address.
+    anew: Vec<Duration>,
     /// Each solicitation but checks for duplicates: when, and for whom.
     solicited: Vec<(Duration, Ipv6Addr)>,
     /// Addresses that the node wanted and another node had.

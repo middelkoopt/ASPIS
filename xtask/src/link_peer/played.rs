@@ -5,6 +5,8 @@
 //! that these tests make up. So a scene that can't be done, or a check that
 //! can't be passed, shows here and not in a boot.
 
+use std::collections::VecDeque;
+
 use aspis_net::keep::Keep;
 use aspis_net::policy::NETWORK_SERVER;
 use aspis_net::stack::{
@@ -19,6 +21,8 @@ use super::*;
 const CARD: Mac = [0x52, 0x54, 0, 0x12, 0x34, 0x56];
 /// A step of the time, in milliseconds.
 const STEP: u64 = 10;
+/// How many frames a card holds, and so the most of a flood that wait.
+const SLOTS: usize = 32;
 /// The client's session.
 const CLIENTS: Session = 1;
 
@@ -79,6 +83,11 @@ struct Play {
     /// When the client sent last.
     last: u64,
     random: u8,
+    /// The frames that wait for a slow node, which reads one in 50 ms. A flood
+    /// keeps so many of them there, as it keeps QEMU's socket and the card's
+    /// slots full, and an honest frame comes behind them. None: the node is
+    /// fast, and nothing waits.
+    waiting: Option<VecDeque<Vec<u8>>>,
 }
 
 impl Play {
@@ -97,6 +106,7 @@ impl Play {
             turn: 0,
             last: 0,
             random: 0,
+            waiting: None,
         }
     }
 
@@ -179,7 +189,11 @@ impl Play {
         self.now += STEP;
         let mut to_node = self.link.tick(self.at());
         // A flood is as fast as the node reads.
-        for _ in 0..4 {
+        let junk = self
+            .waiting
+            .as_ref()
+            .map_or(4, |w| SLOTS.saturating_sub(w.len()));
+        for _ in 0..junk {
             if let Some(junk) = self.link.junk() {
                 to_node.push(junk);
                 self.link.junk_taken();
@@ -187,6 +201,13 @@ impl Play {
         }
         for frame in std::mem::take(&mut self.hands.frames) {
             to_node.extend(self.link.hears(&frame, Duration::from_millis(self.now)));
+        }
+        if let Some(waiting) = &mut self.waiting {
+            waiting.extend(to_node);
+            let reads = self.now.is_multiple_of(5 * STEP);
+            to_node = if reads { waiting.pop_front() } else { None }
+                .into_iter()
+                .collect();
         }
         for frame in to_node {
             self.stack.frame(&frame, self.now, &mut self.hands);
@@ -413,6 +434,59 @@ fn the_scenes_with_floods() {
             "{c:?}"
         );
     }
+}
+
+/// On a slow machine the server may give its driver up during the flood of
+/// made-up routers. The link then begins anew, and the honest router finds no
+/// place in the node's table. In four of these twelve runs the node wasn't back
+/// after 180 s, so the flood ends early.
+#[test]
+fn a_link_that_begins_anew_during_a_flood_of_routers() {
+    for seed in 0..12 {
+        let mut p = before_the_routers(seed * 21);
+        p.asks_for("routers");
+        p.step();
+        p.cable(false);
+        p.step();
+        p.cable(true);
+        p.done("routers");
+        p.plays(&["over"]);
+        let t = p.judged(floods);
+        println!("{}", t.said());
+    }
+}
+
+/// With a link that stayed up nothing ends the flood but ten echoes and the
+/// answers to both checks.
+#[test]
+fn a_flood_of_routers_goes_on_while_the_node_is_silent() {
+    let mut p = before_the_routers(0);
+    p.asks_for("routers");
+    let mark = p.at();
+    while p.link.playing.is_some() {
+        // The node's frames get lost.
+        p.hands.frames.clear();
+        p.step();
+        assert!(p.link.flood.is_some() || p.link.playing.is_none());
+    }
+    assert!(p.at() - mark > Duration::from_secs(180));
+    let why = p.link.t.failed.unwrap();
+    assert!(why.starts_with("routers: waited in vain"), "{why}");
+}
+
+/// The two floods before that of the routers are over, and the node is slow
+/// from here on.
+fn before_the_routers(random: u8) -> Play {
+    let mut p = Play::new();
+    p.random = random;
+    p.asks_for(FLOODS[0]);
+    p.done(FLOODS[0]);
+    p.cable(true);
+    p.echoes_if(10, false);
+    p.plays(&FLOODS[1..3]);
+    p.waiting = Some(VecDeque::new());
+    p.echoes(10);
+    p
 }
 
 #[test]
