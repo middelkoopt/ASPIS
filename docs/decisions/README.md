@@ -125,7 +125,7 @@ These come from the project brief and aren't re-decided here:
 | [0085](0085-cedar-schemas-and-the-authzen-profile.md) | Cedar schemas from the IDL, and the ASPIS AuthZEN profile | Proposed | 2026-12-21, updated 2026-12-26 |
 | [0086](0086-key-records-and-the-key-service.md) | Key records and the key service | Proposed | 2026-12-22, updated 2026-12-30 |
 | [0087](0087-restores-copies-and-a-nodes-new-authority.md) | Restores, copies and a node's new authority | Proposed | 2026-12-22, updated 2026-12-26 |
-| [0088](0088-time-on-a-node-and-between-nodes.md) | Time on a node and between nodes | Proposed | 2026-12-22, updated 2026-12-26 |
+| [0088](0088-time-on-a-node-and-between-nodes.md) | Time on a node and between nodes | Proposed | 2026-12-22, updated 2026-12-30 |
 | [0089](0089-node-networking.md) | Node networking | Proposed | 2026-12-22, updated 2026-12-25 |
 | [0090](0090-a-small-std-for-the-policy-engine.md) | A small std for the policy engine | Proposed | 2026-12-23, updated 2026-12-30 |
 | [0091](0091-the-authorization-service-and-signed-roots.md) | The authorization service and signed roots | Proposed | 2026-12-26, updated 2026-12-30 |
