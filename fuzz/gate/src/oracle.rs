@@ -88,6 +88,29 @@ pub fn name_runs_explain_exhaustion(input: &[u8]) -> bool {
     name_run_steps(input) >= l.steps_base + l.steps_per_octet * input.len() as u64
 }
 
+/// How deep lists and records lie in one another where the reference matcher
+/// may run out of its depth. Measured: each level of `grammars/authzen.abnf`
+/// takes about 9 of its 768, and a request with 82 in an attribute still gets
+/// a verdict. The reader takes 9 there, and the grammar any number.
+pub const NESTED_DEEP: usize = 64;
+
+/// Whether lists and records nest so deep in a JSON text, whole or broken off,
+/// that the reference matcher may run out of its depth.
+pub fn nesting_explains_exhaustion(input: &[u8]) -> bool {
+    let (mut levels, mut inside, mut escaped) = (0usize, false, false);
+    input.iter().any(|b| {
+        match b {
+            _ if escaped => escaped = false,
+            b'\\' if inside => escaped = true,
+            b'"' => inside = !inside,
+            b'[' | b'{' if !inside => levels += 1,
+            b']' | b'}' if !inside => levels = levels.saturating_sub(1),
+            _ => {}
+        }
+        levels >= NESTED_DEEP
+    })
+}
+
 /// [`grammar_accepts`] for `grammars/names.abnf` and the grammars that
 /// use it (`idl.abnf`), or None when the reference matcher ran out of
 /// steps on an input whose runs of name octets explain it
@@ -97,8 +120,9 @@ pub fn name_runs_explain_exhaustion(input: &[u8]) -> bool {
 /// 10n), so a run of a few hundred octets can pass
 /// [`ORACLE_LIMITS`](crate::ORACLE_LIMITS)' linear budget (at about 720
 /// octets for `action-ref`), and such an input is left unjudged rather
-/// than failed. Running out of budget on any other input, or of any
-/// other budget, is still a finding ("The gate for each target", item 6).
+/// than failed. So is a text of `authzen.abnf` that runs out of depth
+/// because it nests ([`nesting_explains_exhaustion`]). Running out of
+/// budget on any other input, or of any other budget, is still a finding ("The gate for each target", item 6).
 pub fn names_grammar_accepts(grammar: &str, rule: &str, input: &[u8]) -> Option<bool> {
     let g = repo::oracle(grammar).unwrap_or_else(|| panic!("no repository grammar {grammar}"));
     let r = g
@@ -113,8 +137,8 @@ pub fn names_grammar_accepts(grammar: &str, rule: &str, input: &[u8]) -> Option<
 }
 
 /// The verdict [`names_grammar_accepts`] takes from the matcher's
-/// result: separate so `tests/oracles.rs` can show that running out of
-/// steps is still a finding when the input's name runs don't explain it.
+/// result: separate so `tests/oracles.rs` can show that running out of a
+/// budget is still a finding when the input doesn't explain it.
 pub fn names_verdict(
     grammar: &str,
     rule: &str,
@@ -124,6 +148,7 @@ pub fn names_verdict(
     match result {
         Ok(v) => Some(v),
         Err(Exhausted::Steps) if name_runs_explain_exhaustion(input) => None,
+        Err(Exhausted::Depth) if grammar == "authzen" && nesting_explains_exhaustion(input) => None,
         Err(e) => panic!(
             "{grammar}/{rule}: the reference matcher ran out of a budget ({e:?}) on {} octets",
             input.len()

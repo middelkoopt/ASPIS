@@ -949,6 +949,11 @@ fn run(data: &[u8]) -> Vec<&'static str> {
         return vec!["not-utf8"];
     };
     let kinds = read(how, text);
+    // The grammar may have no verdict on one that nests so deep, and the
+    // reader has one: it takes far fewer levels.
+    if oracle::nesting_explains_exhaustion(text.as_bytes()) {
+        assert!(reader(how, text).is_err(), "too many levels are taken");
+    }
     if text.len() <= GRAMMAR_MAX
         && oracle::names_grammar_accepts("authzen", how.rule(), text.as_bytes()) == Some(true)
         && let Err(fault) = reader(how, text)

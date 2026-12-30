@@ -2325,6 +2325,68 @@ fn authzen_request_model_catches_a_broken_reader() {
     }
 }
 
+/// The grammar of a request sets no limit on an attribute's levels, so the
+/// reference matcher may run out of depth where the reader has long said no.
+/// Only so many levels explain that.
+#[test]
+fn authzen_request_nests_deeper_than_the_grammar_is_matched() {
+    use aspis_policy::limits::ATTRIBUTE_LEVELS;
+    use fuzz_gate::request_target::{How, frame, request_kinds, request_seeds};
+    let seeds = request_seeds();
+    let whole = |name: &str| {
+        let seed = &seeds.iter().find(|(n, _)| n == name).unwrap().1;
+        core::str::from_utf8(&seed[1..]).unwrap().to_string()
+    };
+    let nested = |levels: usize| {
+        let lists = format!("{}{}", "[".repeat(levels), "]".repeat(levels));
+        let text = whole("written-evaluate-whole");
+        assert!(text.contains(r#""a0":true"#));
+        text.replacen(r#""a0":true"#, &format!(r#""a0":{lists}"#), 1)
+    };
+    let verdict =
+        |text: &str| oracle::names_grammar_accepts("authzen", "authzen-evaluate", text.as_bytes());
+    let deepest = (1..200)
+        .take_while(|n| verdict(&nested(*n)).is_some())
+        .count();
+    println!("the matcher has a verdict on {deepest} levels");
+    // The properties, the resource and the request are three more.
+    assert!(deepest >= oracle::NESTED_DEEP, "{deepest}");
+    for levels in [1, ATTRIBUTE_LEVELS, oracle::NESTED_DEEP] {
+        assert_eq!(verdict(&nested(levels)), Some(true), "{levels}");
+    }
+    let kinds = request_kinds(&frame(How::Evaluate, &nested(ATTRIBUTE_LEVELS)));
+    assert!(!kinds.contains(&"limit"), "{kinds:?}");
+    for levels in [ATTRIBUTE_LEVELS + 1, oracle::NESTED_DEEP, deepest + 1, 300] {
+        let kinds = request_kinds(&frame(How::Evaluate, &nested(levels)));
+        // The JSON check has a limit too, which comes first.
+        assert!(
+            matches!(kinds[..], ["limit" | "syntax"]),
+            "{levels}: {kinds:?}"
+        );
+    }
+    let ran_out = |text: &str, budget| {
+        common::on_big_stack({
+            let text = text.to_string();
+            move || {
+                assert!(panics(|| {
+                    oracle::names_verdict(
+                        "authzen",
+                        "authzen-evaluate",
+                        text.as_bytes(),
+                        Err(budget),
+                    );
+                }));
+            }
+        });
+    };
+    // Few levels don't explain it, nor brackets in a string, nor many levels
+    // another budget.
+    ran_out(&nested(8), abnf::Exhausted::Depth);
+    let quoted = nested(1).replacen("[]", &format!("{:?}", "[".repeat(300)), 1);
+    ran_out(&quoted, abnf::Exhausted::Depth);
+    ran_out(&nested(300), abnf::Exhausted::Memory);
+}
+
 /// `authzen-request`'s seeds at a limit are taken, and those one past it are
 /// refused. So is each that has what ASPIS can't honor.
 #[test]
