@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! How long a letter takes from a keyboard to the screen: 20 letters while
-//! nothing else happens, and 20 while another client's window scrolls as fast as
-//! it can. A run's script types them, one after the other.
+//! nothing else happens, and 20 each while another client's window scrolls as fast
+//! as it can, first by its texts and then by its group ([`crate::pads`]). A run's
+//! script types them, one after the other.
 //!
 //! This says when it heard of each letter, when it had sent the change that has
 //! the letter, and when that was on the screen. The test build of Display SVG
@@ -14,19 +15,20 @@
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 use aspis_driver::{Process, now_ms, say, sleep_ms, stay};
 use aspis_svg::{Op, ROOT};
 
 use crate::look;
 use crate::ops::{shows, text};
+use crate::pads::{Pad, Way};
 use crate::picture::{FREE, Picture, now_us, window};
 use crate::screen::Kind;
 use crate::surface::{Ends, Got, Listening, Surface, Told};
 use crate::threads::{self, Place};
-use crate::times::{LETTERS, ROWS, TERMINAL, change, row_of, terminal, texts};
-use crate::{BATCHES_ARENA, HEAP, ROOM, expected};
+use crate::times::{TERMINAL, change};
+use crate::{BATCHES_ARENA, HEAP, PAGE_ROOM, ROOM, expected};
 
 /// How many letters each series has. The script types as many.
 const TIMES: usize = 20;
@@ -41,22 +43,36 @@ const STARTS_MS: u64 = 60_000;
 
 /// The changes of the window that scrolls which were on the screen.
 static SCROLLED: AtomicU64 = AtomicU64::new(0);
-static TO_SCROLL: Place<Ends> = Place::new();
+/// It goes on with the other window, by its group.
+static BY_GROUP: AtomicBool = AtomicBool::new(false);
+/// The first window's last change is on the screen, so that may go from there.
+static BY_TEXTS_ENDED: AtomicBool = AtomicBool::new(false);
+static TO_SCROLL: Place<[Ends; 2]> = Place::new();
 
 extern "C" fn scrolls(_: u64) -> ! {
-    threads::begin(&TO_SCROLL, |calls, ends| {
+    threads::begin(&TO_SCROLL, |calls, [texts, group]| {
         assert!(HEAP.inner().claim(BATCHES_ARENA), "no heap");
-        let mut w: Surface<'_, ROOM> = Surface::new(calls, ends);
-        expected(terminal(&mut w));
-        loop {
-            let from = SCROLLED.load(Relaxed) as usize;
-            let rows: Vec<String> = (0..ROWS as usize)
-                .map(|n| row_of(from + n, LETTERS))
-                .collect();
-            expected(change(&mut w, &texts(&rows)));
-            SCROLLED.fetch_add(1, Relaxed);
+        for (way, ends) in [(Way::Texts, texts), (Way::Group, group)] {
+            let mut w: Surface<'_, PAGE_ROOM> = Surface::new(calls, ends);
+            let mut pad = expected(Pad::new(way, &mut w));
+            // The other one goes on until the main thread has shown this one.
+            while way == Way::Group || !BY_GROUP.load(Relaxed) {
+                expected(pad.scrolls(1, |ops| change(&mut w, ops)));
+                SCROLLED.fetch_add(1, Relaxed);
+            }
+            BY_TEXTS_ENDED.store(true, Relaxed);
         }
     })
+}
+
+/// Returns once the other client has scrolled so many times more.
+fn goes_on(times: u64) {
+    let until = now_ms() + STARTS_MS;
+    let before = SCROLLED.load(Relaxed);
+    while SCROLLED.load(Relaxed) < before + times {
+        assert!(now_ms() < until, "the other client doesn't begin");
+        sleep_ms(10);
+    }
 }
 
 /// One letter's times, in microseconds, and the change that has it.
@@ -138,38 +154,55 @@ pub fn echo(p: &mut Process<'_, '_>) -> u64 {
         w.draws(&ops).map(|_| ())
     };
     let mut picture = expected(Picture::<ROOM>::make(p, first));
-    let ends = expected(picture.screen.ends(p, 3, Kind::WINDOW, TERMINAL, ROOM));
-    let number = ends.number;
-    expected(picture.shows(|ops| {
-        shows(ops, FREE, number, TERMINAL);
-        // It lies below the windows.
+    let mut ends = |client| {
+        let made = picture
+            .screen
+            .ends(p, client, Kind::WINDOW, TERMINAL, PAGE_ROOM);
+        expected(made)
+    };
+    let ends = [ends(3), ends(4)];
+    let numbers = [ends[0].number, ends[1].number];
+    // It lies below the windows.
+    let below = |ops: &mut Vec<Op<'_>>, element, number| {
+        shows(ops, element, number, TERMINAL);
         ops.pop();
         ops.push(Op::Insert {
-            element: FREE,
+            element,
             into: ROOT,
             before: Some(FRAME),
         });
-    }));
+    };
+    expected(picture.shows(|ops| below(ops, FREE, numbers[0])));
     p.ready();
     expected(picture.opens());
     let mut heard = expected(picture.a.listens());
     expected(series(p, &mut picture.a, &mut heard, "and nothing else"));
 
     threads::start(p, scrolls, &TO_SCROLL, ends);
-    let until = now_ms() + STARTS_MS;
-    while SCROLLED.load(Relaxed) < 5 {
-        assert!(now_ms() < until, "the other client doesn't begin");
-        sleep_ms(10);
-    }
-    let before = SCROLLED.load(Relaxed);
-    expected(series(
-        p,
-        &mut picture.a,
-        &mut heard,
+    for (way, what) in [
         "while another client scrolls",
-    ));
-    let rows = SCROLLED.load(Relaxed) - before;
-    assert!(rows > 0, "the other client stood still");
-    say!(p, "the other client scrolled {rows} times meanwhile");
+        "while another client scrolls by its group",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if way == 1 {
+            BY_GROUP.store(true, Relaxed);
+            let until = now_ms() + STARTS_MS;
+            while !BY_TEXTS_ENDED.load(Relaxed) {
+                assert!(now_ms() < until, "the other client doesn't end");
+                sleep_ms(10);
+            }
+            let mut ops = vec![Op::Remove { element: FREE }];
+            below(&mut ops, FREE + 1, numbers[1]);
+            expected(picture.root.draws(&ops));
+        }
+        goes_on(5);
+        let before = SCROLLED.load(Relaxed);
+        expected(series(p, &mut picture.a, &mut heard, what));
+        let rows = SCROLLED.load(Relaxed) - before;
+        assert!(rows > 0, "the other client stood still");
+        say!(p, "the other client scrolled {rows} times meanwhile");
+    }
     stay()
 }

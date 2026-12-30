@@ -53,6 +53,7 @@ mod hold;
 mod keys;
 mod look;
 mod ops;
+mod pads;
 mod picture;
 mod screen;
 mod surface;
@@ -98,6 +99,8 @@ static HEAP: Clearing<Crossing<ThreadPointer, Rooms, ARENAS, { total::<Rooms, AR
 
 /// Room for the batches of the picture.
 const ROOM: usize = 8 << 10;
+/// For a page of output.
+const PAGE_ROOM: usize = 24 << 10;
 /// And for one of 64 KiB and more, with what is around it.
 const WIDE: usize = BATCH + ROOM;
 

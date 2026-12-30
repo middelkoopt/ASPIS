@@ -8140,8 +8140,8 @@ const SCREEN_RESTARTS_8_CORES: Run = Run {
 };
 
 /// How long a letter takes from the keyboard to the screen: 20 while nothing else
-/// happens, and 20 while another client's window scrolls (`crate::letters`, which
-/// says the numbers and judges none but by a wide bound).
+/// happens, and 20 each while another client's window scrolls in either way
+/// (`crate::letters`, which says the numbers and judges none but by a wide bound).
 ///
 /// Each letter comes 0.6 s after the one before.
 const SCREEN_ECHO: Run = Run {
@@ -8172,6 +8172,15 @@ const SCREEN_ECHO: Run = Run {
         ),
         (
             "test-screen: its 20 letters are on the screen, while another client scrolls",
+            "keys:20 f24",
+        ),
+        ("display-svg: measured: stacks: ", ""),
+        (
+            "ever:test-screen: next: 20 letters, while another client scrolls by its group",
+            TWENTY_LETTERS,
+        ),
+        (
+            "test-screen: its 20 letters are on the screen, while another client scrolls by its group",
             "keys:20 f24",
         ),
         ("display-svg: measured: stacks: ", "poweroff"),
@@ -8284,9 +8293,11 @@ const SCREEN_FULL: Run = Run {
     ..SCREEN
 };
 
-/// How long Display SVG takes for a letter, a row, a window that scrolls, the
-/// whole screen, and from the attention key to the pad, quiet and flooded
-/// (`programs/test-screen/src/times.rs`). Nothing judges the numbers.
+/// How long Display SVG takes for a letter, a row, a window that scrolls in both
+/// ways that there are, one that is moved, a click that raises one, the pointer,
+/// the whole screen, and from the attention key to the pad, quiet and flooded
+/// (`programs/test-screen/src/times.rs`). `crate::letters` has a line for each,
+/// with its parts. Nothing judges the numbers.
 const SCREEN_TIMES: Run = Run {
     name: "screen-times",
     images: Images::ScreenMemory,
@@ -8294,7 +8305,8 @@ const SCREEN_TIMES: Run = Run {
     args: "root.test-screen.does=times",
     require: &["display-svg: measured: ", "bootfb: measured: "],
     script: &[],
-    look: None,
+    look: Some(crate::letters::times),
+    limit_s: LONG,
     end: End::Line("test-screen: all is measured"),
     off_within_s: 0,
     qemu: &[],

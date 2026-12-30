@@ -59,6 +59,8 @@ mod letters;
 mod meter;
 mod shared;
 mod threads;
+#[cfg(aspis_test_build)]
+mod timed;
 mod waker;
 
 use aspis_display_svg::shares::{CORE, KEYS, PERIOD_US, WAKER, WHOLE_US};

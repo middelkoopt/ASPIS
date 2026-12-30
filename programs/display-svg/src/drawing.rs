@@ -20,7 +20,9 @@
 //! ([`Studio::may_put`]), whatever the glass lacks.
 
 use aspis_display::DARK_AFTER_MS;
-use aspis_display_svg::{Glass, Pictures, Size, Studio, Svg, ToStudio, Turn};
+#[cfg(not(aspis_test_build))]
+use aspis_display_svg::Svg;
+use aspis_display_svg::{Glass, Pictures, Size, Studio, ToStudio, Turn};
 use aspis_driver::Calls;
 use aspis_driver::process::Log;
 use aspis_log::fixed;
@@ -119,7 +121,12 @@ struct Way<'c> {
     news: Option<FromDrawing>,
 }
 
+#[cfg(not(aspis_test_build))]
 type Document = Svg<Letters>;
+#[cfg(not(aspis_test_build))]
+type Board = Pictures<Letters>;
+#[cfg(aspis_test_build)]
+use crate::timed::{Board, Timed as Document};
 
 impl<'c> Way<'c> {
     /// The driver is gone, or gives no output. It is asked again later. The log
@@ -236,19 +243,22 @@ impl<'c> Way<'c> {
             size: self.size,
         };
         #[cfg(aspis_test_build)]
-        let from = now();
+        meter::begins(meter::Part::Glass);
         let damage = pictures.put(arrow, &mut pane);
         #[cfg(aspis_test_build)]
-        meter::put(from);
+        meter::begins(meter::Part::Rest);
         if damage.is_empty() {
             return true;
         }
         waits();
         #[cfg(aspis_test_build)]
-        let from = now();
+        meter::begins(meter::Part::Driver);
         let mut shown = screen.present(damage.rects());
         #[cfg(aspis_test_build)]
-        meter::called(from);
+        {
+            meter::begins(meter::Part::Rest);
+            meter::on_the_glass(arrow);
+        }
         if shown == Err(Why::BufferLost) {
             shown = screen.import(&self.memory).and(Err(Why::BufferLost));
         }
@@ -272,13 +282,15 @@ impl<'c> Way<'c> {
 fn run(calls: &Calls<'_>, g: Given) {
     assert!(HEAP.inner().claim(DRAWING_ARENA), "no heap to draw with");
     let kernel = calls.kernel;
+    #[cfg(aspis_test_build)]
+    meter::draws(g.bells.drawing.address);
     let (mut from_keys, mut to_keys) = (g.from_keys, g.to_keys);
     let format = g.output.map_or(Format::Bgrx8888, |o| o.format);
     let tools = match Tools::new(letters()) {
         Ok(t) => t,
         Err(e) => panic!("no memory to draw with: {e:?}"),
     };
-    let mut pictures = Pictures::new(tools, format);
+    let mut pictures = Board::from(Pictures::new(tools, format));
     let mut studio: Studio<Document> = Studio::new();
     let mut way = g
         .output
@@ -397,8 +409,12 @@ fn run(calls: &Calls<'_>, g: Given) {
         }
         waits();
         let until = until.map(|ns| calls.timing.counts(ns));
+        #[cfg(aspis_test_build)]
+        meter::begins(meter::Part::Idle);
         // It is rung, or its time has come.
         let _ = kernel.wait_count(g.bells.drawing, seen.saturating_add(1), until);
+        #[cfg(aspis_test_build)]
+        meter::begins(meter::Part::Rest);
     }
 }
 

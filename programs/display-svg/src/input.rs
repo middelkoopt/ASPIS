@@ -154,6 +154,7 @@ fn give(desk: &mut Desk<u16>, state: &mut State, event: &Output) {
             }
         }
         Output::Moved { x, y } => {
+            meter::moved();
             state.at = (*x, *y);
             desk.point(state.point(PointerAction::MOVED, 0, 0));
         }

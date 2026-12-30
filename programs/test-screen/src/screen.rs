@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The window manager's calls, and a keyboard's.
+//! The window manager's calls, and those of the driver of a keyboard and a mouse.
+
+use core::cell::Cell;
 
 use aspis_call::stream::StreamEntry;
 use aspis_driver::process::Log;
@@ -26,6 +28,11 @@ pub use types::SurfaceKind as Kind;
 /// HID's page of keys, and F12 in it, which is the attention key.
 const KEYBOARD: u16 = 7;
 const F12: u16 = 0x45;
+/// Its page of axes, with a mouse's two, and that of buttons.
+const AXES: u16 = 1;
+const X: u16 = 0x30;
+const Y: u16 = 0x31;
+const BUTTONS: u16 = 9;
 /// F24, with which this program asks a test build of Display SVG for what it
 /// measured.
 pub const ASKS: u16 = 0x73;
@@ -169,8 +176,14 @@ impl<'p> Screen<'p> {
 
     /// Has the server keep its events for this window manager from now on.
     pub fn listens(&mut self) -> Got<Listening> {
+        self.listens_after(None)
+    }
+
+    /// The same for the events behind this position. Without one, those that were
+    /// read come again.
+    pub fn listens_after(&mut self, after: Option<u64>) -> Got<Listening> {
         let req = methods::events::Request {
-            after: None,
+            after,
             unknown_: Unknown::default(),
         };
         match self.client.events(&opts(), req) {
@@ -178,6 +191,23 @@ impl<'p> Screen<'p> {
             Err(e) if is_over(e.rpc()) => Err(Lost),
             Err(e) => panic!("no events: {}", name(&e)),
         }
+    }
+
+    /// Waits until a surface that doesn't have the focus was clicked, and says
+    /// which, and the event's position. Whoever asks has listened before.
+    pub fn hears_click(&mut self, l: Listening) -> Got<(u64, u64)> {
+        let surface = Cell::new(0);
+        let heard = l.waits(&mut self.client.channel, "a click", |item| {
+            let mut cx = DecodeCx::new(screen::MINOR, Mode::Tolerant, 0);
+            match decode_all(item, &mut cx, types::Event::decode).map(|e| e.what) {
+                Ok(types::Happening::Clicked(c)) => {
+                    surface.set(c.surface);
+                    true
+                }
+                _ => false,
+            }
+        })?;
+        Ok((surface.get(), heard))
     }
 
     /// Reads what has come, each with its position, without waiting. Whether there
@@ -258,8 +288,8 @@ fn name(e: &CallError<'_, Error<'_>>) -> &'static str {
     }
 }
 
-/// A keyboard, as its driver would hand it in. A table with real drivers gives
-/// this program no grant for one, and then it can press nothing.
+/// A keyboard with a mouse, as their driver would hand them in. A table with real
+/// drivers gives this program no grant for one, and then it can press nothing.
 pub struct Keyboard<'p> {
     client: Option<source::Client<Session<'p, Rt>>>,
     sequence: u64,
@@ -293,7 +323,7 @@ impl<'p> Keyboard<'p> {
         };
         let req = source::methods::describe::Request {
             keyboard: true,
-            pointer: false,
+            pointer: true,
             lights: Lights(0),
             area: None,
             unknown_: Unknown::default(),
@@ -321,32 +351,54 @@ impl<'p> Keyboard<'p> {
 
     /// Presses this key and lets it go.
     pub fn press(&mut self, usage: u16) -> Got<()> {
-        let Some(client) = &mut self.client else {
-            panic!("it has no keyboard of its own");
-        };
         for value in [1, 0] {
-            let at = match time::now().and_then(time::to_nanos) {
-                Ok(ns) => ns,
-                Err(e) => panic!("no clock: {e:?}"),
-            };
-            self.sequence += 1;
-            let events = [Input {
+            self.submits(&[Input {
                 page: KEYBOARD,
                 usage,
                 value,
-            }];
-            let req = source::methods::submit::Request {
-                sequence: self.sequence,
-                at,
-                events: Seq::Slice(&events),
-                unknown_: Unknown::default(),
-            };
-            match client.submit(&opts(), req) {
-                Ok(_) => {}
-                Err(e) if is_over(e.rpc()) => return Err(Lost),
-                Err(e) => panic!("submit: {e:?}"),
-            }
+            }])?;
         }
         Ok(())
+    }
+
+    /// Moves the mouse by so many pixels.
+    pub fn moves(&mut self, x: i32, y: i32) -> Got<()> {
+        self.submits(&[(X, x), (Y, y)].map(|(usage, value)| Input {
+            page: AXES,
+            usage,
+            value,
+        }))
+    }
+
+    /// The mouse's first button goes down, or up.
+    pub fn button(&mut self, down: bool) -> Got<()> {
+        self.submits(&[Input {
+            page: BUTTONS,
+            usage: 1,
+            value: down.into(),
+        }])
+    }
+
+    /// What the device says at one time.
+    fn submits(&mut self, events: &[Input]) -> Got<()> {
+        let Some(client) = &mut self.client else {
+            panic!("it has no keyboard of its own");
+        };
+        let at = match time::now().and_then(time::to_nanos) {
+            Ok(ns) => ns,
+            Err(e) => panic!("no clock: {e:?}"),
+        };
+        self.sequence += 1;
+        let req = source::methods::submit::Request {
+            sequence: self.sequence,
+            at,
+            events: Seq::Slice(events),
+            unknown_: Unknown::default(),
+        };
+        match client.submit(&opts(), req) {
+            Ok(_) => Ok(()),
+            Err(e) if is_over(e.rpc()) => Err(Lost),
+            Err(e) => panic!("submit: {e:?}"),
+        }
     }
 }

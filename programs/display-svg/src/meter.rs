@@ -10,7 +10,14 @@
 //! often at one thing for long fails the run.
 //!
 //! **A context's processor time** is what the kernel added to it when its thread
-//! last left the core. So the stand-in asks while nothing is drawn.
+//! last left the core, or made a call that begins with that ([`counted`]). So the
+//! stand-in asks while nothing is drawn.
+//!
+//! **The thread that draws is always at one [`Part`],** and each has its time on
+//! the clock and on the core. What the first is longer than the second the thread
+//! waited: for its share, for the thread that takes keys, or, in
+//! [`Part::Driver`], for the driver. Each change of the part is two calls to the
+//! kernel, whose time is in both numbers.
 //!
 //! **A stack's depth** is where its last page's worth of zeros ends. What was
 //! overwritten with zeros after a key ([`crate::keys`]) counts as untouched.
@@ -21,8 +28,9 @@ use aspis_display_svg::shares::KEYS;
 use aspis_driver::Process;
 use aspis_driver::process::Log;
 use aspis_log::fixed;
+use aspis_rt::interfaces::eventcount::v1 as eventcount;
 use aspis_rt::interfaces::sched_context::v1 as sched_context;
-use aspis_rt::kernel::{Memory, SchedContext};
+use aspis_rt::kernel::{Eventcount, Memory, SchedContext};
 use aspis_rt::time;
 use aspis_rt::window::{Area, Shared};
 use idl_rt::kernel::Slot;
@@ -75,11 +83,49 @@ static PASS: Count = Count::new();
 /// for what comes next, and how many took over [`LONG_PASS_US`].
 static KEYS_PASS: Count = Count::new();
 static LONG_PASSES: Count = Count::new();
-/// The frames on the screen, the time that their pixels took into the buffer,
-/// and that of the calls to the driver.
+/// All its passes together, and how many there were.
+static KEYS_PASSES: Count = Count::new();
+static KEYS_TIMES: Count = Count::new();
+/// The frames on the screen.
 static FRAMES: Count = Count::new();
-static PUTTING: Count = Count::new();
-static CALLING: Count = Count::new();
+
+/// What the thread that draws is at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// Messages, whose turn it is, and all that has no part of its own.
+    Rest,
+    /// Reading a batch, checking it, and working out what it changes.
+    Checks,
+    /// A surface's document into its canvas.
+    Drawing,
+    /// The root document into the back, with all surfaces.
+    Composing,
+    /// The canvas's new pixels into the shown picture.
+    Shown,
+    /// The back's into the front.
+    Front,
+    /// The front's into the buffer.
+    Glass,
+    /// The driver's call, until the buffer is back.
+    Driver,
+    /// Nothing is to be done.
+    Idle,
+}
+const PARTS: usize = Part::Idle as usize + 1;
+
+/// Of each part the time on the clock and on the core, in nanoseconds.
+static ON_THE_CLOCK: [Count; PARTS] = [const { Count::new() }; PARTS];
+static ON_THE_CORE: [Count; PARTS] = [const { Count::new() }; PARTS];
+/// The part now, and since when. The thread that draws alone writes them.
+static AT: AtomicU64 = AtomicU64::new(Part::Rest as u64);
+static SINCE_WHEN: AtomicU64 = AtomicU64::new(0);
+
+/// When the pointer moved last, and the same once the thread that draws knows of
+/// it. And how long each movement took to the screen, in nanoseconds.
+static MOVED: AtomicU64 = AtomicU64::new(0);
+static MOVES: AtomicU64 = AtomicU64::new(0);
+static MOVEMENTS: [AtomicU64; 32] = [const { AtomicU64::new(0) }; 32];
+static MOVEMENT: Count = Count::new();
 
 /// What happens after the attention key, one after the other: the thread that
 /// draws sees it, and the first and the second frame after it are whole, and on
@@ -97,6 +143,8 @@ static WORKED: [Count; STEPS] = [const { Count::new() }; STEPS];
 
 /// Of the thread that draws: the slots of its context and its stack.
 static DRAWING: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+/// The eventcount with which [`counted`] calls the kernel.
+static BELL: AtomicU64 = AtomicU64::new(0);
 
 /// Of each letter since the last answer: when its driver took it from the device,
 /// and when it was here, in nanoseconds. Never which letter it was. The run
@@ -126,6 +174,12 @@ pub fn drawing_thread(context: u64, stack: u64) {
     s.store(stack, Relaxed);
 }
 
+/// The thread that draws begins. The eventcount is one that it may read.
+pub fn draws(bell: u64) {
+    BELL.store(bell, Relaxed);
+    SINCE_WHEN.store(now(), Relaxed);
+}
+
 /// The attention key.
 pub fn pressed() {
     PRESSED.store(now(), Relaxed);
@@ -150,6 +204,10 @@ fn step(n: usize, units: u64) {
 
 /// The thread that draws has its messages, after so many units in all.
 pub fn seen(units: u64) {
+    let moved = MOVED.swap(0, Relaxed);
+    if moved != 0 {
+        MOVES.store(moved, Relaxed);
+    }
     step(0, units);
 }
 
@@ -175,12 +233,71 @@ pub fn presented(units: u64) {
     step(4, units);
 }
 
-pub fn put(from: u64) {
-    PUTTING.add(now().saturating_sub(from));
+/// The thread that draws goes on to this part. Which one it was at.
+pub fn begins(part: Part) -> Part {
+    let was = AT.swap(part as u64, Relaxed) as usize;
+    let time = now();
+    let since = SINCE_WHEN.swap(time, Relaxed);
+    if let (Some(clock), Some(core)) = (ON_THE_CLOCK.get(was), ON_THE_CORE.get(was)) {
+        clock.add(time.saturating_sub(since));
+        core.add(counted());
+    }
+    ALL.get(was).copied().unwrap_or(Part::Rest)
 }
 
-pub fn called(from: u64) {
-    CALLING.add(now().saturating_sub(from));
+const ALL: [Part; PARTS] = [
+    Part::Rest,
+    Part::Checks,
+    Part::Drawing,
+    Part::Composing,
+    Part::Shown,
+    Part::Front,
+    Part::Glass,
+    Part::Driver,
+    Part::Idle,
+];
+const _: () = {
+    let mut at = 0;
+    while at < PARTS {
+        assert!(ALL[at] as usize == at);
+        at += 1;
+    }
+};
+
+/// Does this as that part of the thread's work.
+pub fn during<R>(part: Part, does: impl FnOnce() -> R) -> R {
+    let was = begins(part);
+    let r = does();
+    begins(was);
+    r
+}
+
+/// The processor time of the calling thread, which is the one that draws, since
+/// this was asked last. A wait for a count that is there already has the kernel
+/// add what the thread used so far.
+fn counted() -> u64 {
+    let bell = Eventcount::from(Slot(BELL.load(Relaxed)));
+    let _ = eventcount::Calls::wait(&bell, 0, None);
+    ran_ns(DRAWING[0].load(Relaxed))
+}
+
+/// The pointer has moved.
+pub fn moved() {
+    MOVED.store(now(), Relaxed);
+}
+
+/// The screen has all that is to be there now, and the arrow at this place.
+pub fn on_the_glass(arrow: Option<(i32, i32)>) {
+    if arrow.is_none() {
+        return;
+    }
+    let since = MOVES.swap(0, Relaxed);
+    if since != 0 {
+        let place = MOVEMENT.0.fetch_add(1, Relaxed) as usize;
+        if let Some(took) = MOVEMENTS.get(place) {
+            took.store(now().saturating_sub(since), Relaxed);
+        }
+    }
 }
 
 /// A pass, or a part of one, that began at `from`, if there was one.
@@ -194,14 +311,21 @@ pub fn passed(from: Option<u64>) {
 pub fn keys_passed(from: u64) {
     let ns = now().saturating_sub(from);
     KEYS_PASS.most(ns);
+    KEYS_PASSES.add(ns);
+    KEYS_TIMES.add(1);
     LONG_PASSES.add(u64::from(us(ns) > LONG_PASS_US));
 }
 
-/// The processor time of a context since this was asked last, in microseconds.
-fn ran(context: u64) -> u64 {
+/// The processor time of a context since this was asked last, in nanoseconds.
+fn ran_ns(context: u64) -> u64 {
     let context = SchedContext::from(Slot(context));
     let counts = sched_context::Calls::consumed(&context).unwrap_or(0);
-    us(time::to_nanos(counts).unwrap_or(0))
+    time::to_nanos(counts).unwrap_or(0)
+}
+
+/// The same in microseconds.
+fn ran(context: u64) -> u64 {
+    us(ran_ns(context))
 }
 
 const fn us(ns: u64) -> u64 {
@@ -262,7 +386,10 @@ impl Meter {
             return false;
         }
         let log = self.log;
-        let [context, stack] = &DRAWING;
+        let [_, stack] = &DRAWING;
+        // A part that isn't over is in the next answer.
+        let clock = ON_THE_CLOCK.each_ref().map(|c| us(c.take()));
+        let core = ON_THE_CORE.each_ref().map(|c| us(c.take()));
         let [worker, workers] = aspis_driver::worker::made();
         fixed!(
             log,
@@ -280,14 +407,78 @@ impl Meter {
         fixed!(
             log,
             INFO,
-            "measured: {} us into the buffer, {} us in calls to the driver; processor time: \
-             keys {} us, drawing {} us, the log's waker {} us",
-            us(PUTTING.take()),
-            us(CALLING.take()),
+            "measured: processor time: keys {} us, drawing {} us, the log's waker {} us; the \
+             thread that takes keys had {} passes, of {} us",
             ran(worker),
-            ran(context.load(Relaxed)),
-            ran(self.main)
+            core.iter().sum::<u64>(),
+            ran(self.main),
+            KEYS_TIMES.take(),
+            us(KEYS_PASSES.take())
         );
+        let [
+            rest,
+            checks,
+            drawing,
+            composing,
+            shown,
+            front,
+            glass,
+            driver,
+            _,
+        ] = clock;
+        fixed!(
+            log,
+            INFO,
+            "measured: on the clock, in us: checks {}, drawing {}, composing {}, to the shown \
+             pictures {}, to the front {}, to the buffer {}, the driver's calls {}, the rest {}",
+            checks,
+            drawing,
+            composing,
+            shown,
+            front,
+            glass,
+            driver,
+            rest
+        );
+        let [
+            rest,
+            checks,
+            drawing,
+            composing,
+            shown,
+            front,
+            glass,
+            driver,
+            idle,
+        ] = core;
+        fixed!(
+            log,
+            INFO,
+            "measured: on the core, in us: checks {}, drawing {}, composing {}, to the shown \
+             pictures {}, to the front {}, to the buffer {}, the driver's calls {}, the rest {}",
+            checks,
+            drawing,
+            composing,
+            shown,
+            front,
+            glass,
+            driver,
+            rest + idle
+        );
+        let count = (MOVEMENT.take() as usize).min(MOVEMENTS.len());
+        let mut took = MOVEMENTS.each_ref().map(|t| t.load(Relaxed));
+        if let Some(took) = took.get_mut(..count).filter(|t| !t.is_empty()) {
+            took.sort_unstable();
+            fixed!(
+                log,
+                INFO,
+                "measured: {} movements of the pointer, each on the screen after {} us in the \
+                 middle, and {} us at the most",
+                count,
+                us(took.get(count / 2).copied().unwrap_or(0)),
+                us(took.last().copied().unwrap_or(0))
+            );
+        }
         let [seen, whole, shown, whole2, shown2] = SINCE.each_ref().map(|c| us(c.take()));
         let [_, units, _, units2, _] = WORKED.each_ref().map(Count::take);
         fixed!(

@@ -418,26 +418,9 @@ impl<'p, const BUF: usize> Surface<'p, BUF> {
     /// The same, for whoever listened before the event could come. The event's
     /// position.
     pub fn hears_on(&mut self, l: Listening, what: &str, is: impl Fn(Told) -> bool) -> Got<u64> {
-        let mut pull = Pull::new(&mut self.client.channel, l.id, l.start, 16);
-        let patience = Patience::new();
-        loop {
-            match pull.next(limit()) {
-                Ok(Pulled::Batch(b)) => {
-                    for entry in b.iter() {
-                        if let StreamEntry::Item { position, item } = entry
-                            && is(told(&happening(item)))
-                        {
-                            return Ok(position);
-                        }
-                    }
-                }
-                Ok(Pulled::End(e)) => panic!("{what}: the events end: {:?}", e.reason),
-                Err(e) if is_over(Some(&e.error)) => return Err(Lost),
-                // The time is over.
-                Err(_) => {}
-            }
-            patience.wait_for(what, 0);
-        }
+        l.waits(&mut self.client.channel, what, |item| {
+            is(told(&happening(item)))
+        })
     }
 }
 
@@ -466,6 +449,35 @@ impl Listening {
     /// The position behind which it reads on.
     pub const fn after(&self) -> u64 {
         self.start
+    }
+
+    /// Reads until `is` says that this was the event, and returns its position.
+    pub fn waits<const BUF: usize>(
+        self,
+        session: &mut Session<'_, Rt, BUF>,
+        what: &str,
+        is: impl Fn(&[u8]) -> bool,
+    ) -> Got<u64> {
+        let mut pull = Pull::new(session, self.id, self.start, AT_ONCE);
+        let patience = Patience::new();
+        loop {
+            match pull.next(limit()) {
+                Ok(Pulled::Batch(b)) => {
+                    for entry in b.iter() {
+                        if let StreamEntry::Item { position, item } = entry
+                            && is(item)
+                        {
+                            return Ok(position);
+                        }
+                    }
+                }
+                Ok(Pulled::End(e)) => panic!("{what}: the events end: {:?}", e.reason),
+                Err(e) if is_over(Some(&e.error)) => return Err(Lost),
+                // The time is over.
+                Err(_) => {}
+            }
+            patience.wait_for(what, 0);
+        }
     }
 
     /// Asks once what has come, and hands on each entry. Whether there was one.

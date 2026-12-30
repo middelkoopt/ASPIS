@@ -6,6 +6,9 @@
 //! floods. Each 20 times: the middle one and the worst, on the clock. After each
 //! series the test build of Display SVG says what its threads did meanwhile
 //! (`programs/display-svg/src/meter.rs`), and the display's driver.
+//! `xtask/src/letters.rs` puts the three together, with a line for each series.
+//!
+//! Text scrolls in both ways that programs have ([`crate::pads`]).
 //!
 //! Nothing here judges a number.
 
@@ -14,15 +17,16 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use aspis_driver::{Process, say, sleep_ms, stay};
-use aspis_svg::{Attribute, Kind as Element, Op};
+use aspis_svg::{Attribute, Kind as Element, Op, ROOT};
 
 use crate::flood::{Floods, done};
 use crate::look::{self, Rect};
-use crate::ops::{ink, into_root, px, rect, set, shows};
+use crate::ops::{ink, into_root, place, px, rect, set, shows};
+use crate::pads::{PAGE, Pad, Way};
 use crate::picture::{FREE, Picture, now_us, window};
 use crate::screen::{ASKS, Kind};
 use crate::surface::{Got, Surface, Told};
-use crate::{ROOM, expected};
+use crate::{PAGE_ROOM, ROOM, expected};
 
 const TIMES: usize = 20;
 
@@ -39,6 +43,23 @@ const REST_MS: u64 = 100;
 /// And around a question to the servers.
 const QUIET_MS: u64 = 500;
 
+/// How many lines come one after the other without a rest, for the frames in a
+/// second.
+const IN_A_ROW: usize = 10;
+
+/// The element of the root document that shows the window which scrolls by its
+/// group. The floods have some behind [`FREE`].
+const BY_GROUP: u32 = FREE + 10;
+/// The elements of the root document that are the two windows' frames. The window
+/// itself has the next number.
+const FRAMES: [u32; 2] = [10, 12];
+/// Where the windows lie so that each covers a part of the other, and a place in
+/// each that the other leaves free.
+const OVERLAP: [Rect; 2] = [[440, 260, 340, 220], [560, 360, 340, 220]];
+const FREE_IN: [(i32, i32); 2] = [(460, 280), (880, 560)];
+/// How far a window goes in one step.
+const STEP: (u32, u32) = (13, 5);
+
 pub fn row_of(n: usize, letters: usize) -> String {
     let all = (0..letters).map(|i| char::from(b'!' + ((n * 7 + i) % 90) as u8));
     all.collect()
@@ -50,7 +71,7 @@ pub fn texts(rows: &[String]) -> Vec<Op<'_>> {
         .collect()
 }
 
-pub fn terminal(w: &mut Surface<'_, ROOM>) -> Got<()> {
+pub fn terminal<const BUF: usize>(w: &mut Surface<'_, BUF>) -> Got<()> {
     let [_, _, width, height] = TERMINAL;
     let mut ops = vec![];
     rect(
@@ -76,7 +97,7 @@ pub fn terminal(w: &mut Surface<'_, ROOM>) -> Got<()> {
 }
 
 /// The time from a change to the frame that shows it.
-pub fn change(w: &mut Surface<'_, ROOM>, ops: &[Op<'_>]) -> Got<u64> {
+pub fn change<const BUF: usize>(w: &mut Surface<'_, BUF>, ops: &[Op<'_>]) -> Got<u64> {
     let heard = w.listens()?;
     let from = now_us();
     let number = w.sends_once(ops)?;
@@ -112,7 +133,104 @@ fn series(
     expected(asks(picture));
     took.sort_unstable();
     let [median, worst] = [took[TIMES / 2], took[TIMES - 1]];
-    say!(p, "time: {what}: {median} us, {worst} us at the most");
+    let all: u64 = took.iter().sum();
+    say!(
+        p,
+        "time: {what}: {median} us, {worst} us at the most, {all} us in all"
+    );
+}
+
+/// The three series of a window that scrolls.
+fn scrolls(
+    p: &Process<'_, '_>,
+    picture: &mut Picture<'_, ROOM>,
+    [line, page, lines]: [&str; 3],
+    w: &mut Surface<'_, PAGE_ROOM>,
+    pad: &mut Pad,
+) {
+    series(p, picture, line, |_, _| {
+        pad.scrolls(1, |ops| change(w, ops))
+    });
+    series(p, picture, page, |_, _| {
+        pad.scrolls(PAGE, |ops| change(w, ops))
+    });
+    series(p, picture, lines, |_, _| {
+        (0..IN_A_ROW).try_fold(0, |sum, _| Ok(sum + pad.scrolls(1, |ops| change(w, ops))?))
+    });
+}
+
+/// A window that is moved, one that is raised by a click, and the pointer. The
+/// two windows lie over the full one.
+fn windows(p: &Process<'_, '_>, picture: &mut Picture<'_, ROOM>) {
+    let below = Op::Insert {
+        element: BY_GROUP,
+        into: ROOT,
+        before: Some(FRAMES[0]),
+    };
+    expected(change(&mut picture.root, &[below]));
+    let [first, _] = FRAMES;
+    series(p, picture, "a window that is moved", |picture, n| {
+        let ([x, y, w, h], n) = (look::WINDOWS[0], n as u32 + 1);
+        let at = [x - n * STEP.0, y + n * STEP.1, w, h];
+        change(&mut picture.root, &stands(first, at))
+    });
+    let mut ops = vec![];
+    for (frame, at) in FRAMES.into_iter().zip(OVERLAP) {
+        ops.extend(stands(frame, at));
+    }
+    expected(change(&mut picture.root, &ops));
+    // The first window has the focus. The mouse goes to a corner first, since
+    // nobody knows where it is.
+    let mut mouse = (0, 0);
+    expected(picture.keyboard.moves(-4_000, -4_000));
+    let mut heard = None;
+    series(p, picture, "a click that raises a window", |picture, n| {
+        let raised = 1 - n % 2;
+        let (x, y) = FREE_IN[raised];
+        picture.keyboard.moves(x - mouse.0, y - mouse.1)?;
+        mouse = (x, y);
+        sleep_ms(REST_MS);
+        let numbers = [picture.a.number, picture.b.number];
+        let (l, shown) = (
+            picture.screen.listens_after(heard)?,
+            picture.root.listens()?,
+        );
+        let from = now_us();
+        picture.keyboard.button(true)?;
+        let (clicked, position) = picture.screen.hears_click(l)?;
+        heard = Some(position);
+        assert_eq!(clicked, numbers[raised], "another window was clicked");
+        assert!(picture.screen.tries_focus(clicked)?, "no focus");
+        let frame = FRAMES[raised];
+        let number = picture
+            .root
+            .sends_once(&[into_root(frame), into_root(frame + 1)])?;
+        picture.root.hears_on(
+            shown,
+            "the raised window",
+            |t| matches!(t, Told::Shown(n) if n >= number),
+        )?;
+        let took = now_us() - from;
+        picture.keyboard.button(false)?;
+        Ok(took)
+    });
+    // Nobody says when that is on the screen but Display SVG's test build. This
+    // is how long the driver's call takes.
+    series(p, picture, "the pointer's movement", |picture, _| {
+        let from = now_us();
+        picture.keyboard.moves(-9, -4)?;
+        Ok(now_us() - from)
+    });
+}
+
+/// A window with its frame stands there.
+fn stands(frame: u32, at: Rect) -> Vec<Op<'static>> {
+    let [x, y, w, h] = at;
+    let edge = look::EDGE;
+    let around = [x - edge, y - edge, w + 2 * edge, h + 2 * edge];
+    let mut ops = place(frame, around).to_vec();
+    ops.extend(place(frame + 1, at));
+    ops
 }
 
 #[inline(never)]
@@ -120,17 +238,12 @@ pub fn times(p: &mut Process<'_, '_>) -> u64 {
     let first = |_: &Process<'_, '_>, w: &mut Surface<'_, ROOM>| w.draws(&window(0)).map(|_| ());
     let mut picture = expected(Picture::<ROOM>::make(p, first));
     let made = picture.screen.make(p, 3, Kind::WINDOW, TERMINAL);
-    let mut w: Surface<'_, ROOM> = expected(made);
-    expected(terminal(&mut w));
+    let mut w: Surface<'_, PAGE_ROOM> = expected(made);
+    let mut pad = expected(Pad::new(Way::Texts, &mut w));
     let number = w.number;
     expected(picture.shows(|ops| shows(ops, FREE, number, TERMINAL)));
     expected(picture.opens());
     p.ready();
-    let rows = |from| -> Vec<String> {
-        let of = |n: u32| row_of(from + n as usize, LETTERS);
-        (0..ROWS).map(of).collect()
-    };
-    expected(change(&mut w, &texts(&rows(0))));
 
     let last = ROWS;
     series(p, &mut picture, "a letter in a full row", |_, n| {
@@ -153,12 +266,29 @@ pub fn times(p: &mut Process<'_, '_>) -> u64 {
             }],
         )
     });
-    series(
-        p,
-        &mut picture,
-        "a window of 1024x700 that scrolls",
-        |_, n| change(&mut w, &texts(&rows(n + 1))),
-    );
+    let names = [
+        "a new line, by its texts",
+        "a page of output, by its texts",
+        "ten lines without a rest, by their texts",
+    ];
+    scrolls(p, &mut picture, names, &mut w, &mut pad);
+
+    let made = picture.screen.make(p, 4, Kind::WINDOW, TERMINAL);
+    let mut w: Surface<'_, PAGE_ROOM> = expected(made);
+    let mut pad = expected(Pad::new(Way::Group, &mut w));
+    // It takes the other's place.
+    let mut ops = vec![];
+    shows(&mut ops, BY_GROUP, w.number, TERMINAL);
+    ops.push(Op::Remove { element: FREE });
+    expected(change(&mut picture.root, &ops));
+    let names = [
+        "a new line, by its group",
+        "a page of output, by its group",
+        "ten lines without a rest, by their group",
+    ];
+    scrolls(p, &mut picture, names, &mut w, &mut pad);
+    windows(p, &mut picture);
+
     series(p, &mut picture, "the whole screen", |picture, n| {
         // The root's ground lies under all of it.
         change(&mut picture.root, &[set(1, ink([n as u8, 40, 90]))])
