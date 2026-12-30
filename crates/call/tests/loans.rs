@@ -740,20 +740,19 @@ fn a_body_that_cant_be_read_runs_nothing() {
     let id = r.id();
     let whole = body_of(1_500);
     let (octets, good) = long(&r, method::STORE, id, 0, &whole);
-    for (why, name, disposition) in [
-        (Unread::Theirs, "malformed", Disposition::NONE),
-        (Unread::Ours, "overloaded", Disposition::LATER),
-        (Unread::Late, "overloaded", Disposition::NONE),
+    // The time was up, and it wasn't the request's.
+    let second = Some(1_000_000_000);
+    for (why, name, disposition, retry_after) in [
+        (Unread::Theirs, "malformed", Disposition::NONE, None),
+        (Unread::Ours, "overloaded", Disposition::LATER, None),
+        (Unread::Late, "overloaded", Disposition::LATER, second),
     ] {
         port.fail_copy(why);
         let got = r.octets(s, &octets, &[good]);
         assert_eq!(got.no(), (name, REFUSED), "{why:?}");
         let e = got.error();
-        assert_eq!(
-            (e.disposition, e.retry_after),
-            (disposition, None),
-            "{why:?}"
-        );
+        let advice = (e.disposition, e.retry_after);
+        assert_eq!(advice, (disposition, retry_after), "{why:?}");
     }
     // What isn't memory, what can't be read and what nobody touched.
     let bad = [
@@ -771,17 +770,21 @@ fn a_body_that_cant_be_read_runs_nothing() {
     assert_eq!((r.total(), r.net().shop.stored), (1, 1_500));
 }
 
-/// A copy ends at the request's deadline, or after a second.
+/// A copy ends at the request's deadline, or after a second. Only then may the
+/// client come again: a server with a small share of a core may have had no time.
 #[test]
 fn a_slow_copy_gives_up() {
     let mut r = Raw::new(LIMITS);
     let (_, s) = r.session(1);
     let whole = body_of(1_500);
-    for (deadline, slow, spent, went) in [
-        (NONE, 999, 999, true),
-        (NONE, 5_000, 1_000, false),
-        (300, 5_000, 300, false),
-        (9_000, 5_000, 1_000, false),
+    let again = (Disposition::LATER, Some(1_000_000_000));
+    let never = (Disposition::NONE, None);
+    for (deadline, slow, spent, refused) in [
+        (NONE, 999, 999, None),
+        (NONE, 5_000, 1_000, Some(again)),
+        (300, 5_000, 300, Some(never)),
+        (1_000, 5_000, 1_000, Some(never)),
+        (9_000, 5_000, 1_000, Some(again)),
     ] {
         r.desk.port.slow_copies(slow);
         let (id, from) = (r.id(), r.now());
@@ -793,12 +796,13 @@ fn a_slow_copy_gives_up() {
         let (octets, object) = long(&r, method::STORE, id, deadline, &whole);
         let run = r.total();
         let got = r.octets(s, &octets, &[object]);
-        assert_eq!(got.is_reply(), went);
+        assert_eq!(got.is_reply(), refused.is_none());
         assert_eq!(r.now(), from + spent);
-        assert_eq!(r.total(), run + u32::from(went));
-        if !went {
+        assert_eq!(r.total(), run + u32::from(refused.is_none()));
+        if let Some(advice) = refused {
             assert_eq!(got.no(), ("overloaded", REFUSED));
-            assert_eq!(got.error().disposition, Disposition::NONE);
+            let e = got.error();
+            assert_eq!((e.disposition, e.retry_after), advice);
         }
     }
 }

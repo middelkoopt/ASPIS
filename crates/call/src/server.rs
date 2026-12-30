@@ -1107,12 +1107,20 @@ impl<
                 let Some(CapIn::Slot(object)) = object else {
                     return Err(Refusal::Malformed.into());
                 };
-                let until = now.saturating_add(self.timing.fetch(at.length));
+                let most = self.timing.fetch(at.length);
+                let until = now.saturating_add(most);
                 let until = deadline.map_or(until, |d| d.min(until));
                 port.fetch(object, at, room, until).map_err(|e| match e {
                     Unread::Theirs => Refusal::Malformed,
                     Unread::Ours => Refusal::Overloaded { retry_after: None },
-                    Unread::Late => Refusal::Late,
+                    Unread::Late if deadline.is_some_and(|d| port.now() >= d) => Refusal::Late,
+                    // The server's own limit. A server with a small share of a
+                    // core may only have had no time, so another try can go
+                    // well. After a pause as long as the limit, a client whose
+                    // memory is slow has the server for half of the time.
+                    Unread::Late => Refusal::Overloaded {
+                        retry_after: Some(self.timing.nanoseconds(most)),
+                    },
                 })?;
                 &*room
             }
