@@ -8,10 +8,11 @@ mod common;
 
 use aspis_display::Refusal;
 use aspis_virtio_gpu::Fail;
+use aspis_virtio_gpu::link::LONGEST_MS;
 use aspis_virtio_gpu::modes::FALLBACK;
 use aspis_virtio_gpu::screen::Ended;
 use common::driver::each;
-use common::{Bench, Did, LIMIT_MS, Lie, Picture, SMALL, owner, play, rect};
+use common::{Bench, Did, Lie, Picture, SMALL, owner, play, rect};
 
 /// All that a client does, each step once. The names of those that the device
 /// failed at.
@@ -117,11 +118,61 @@ fn one_at_each_step() {
             assert!(failed.len() <= 1, "{lie:?} at {at}: {failed:?}");
             heard += failed.len();
             let now = b.gpu.device().now();
-            assert!(now < 20_000 + 2 * LIMIT_MS, "{lie:?} at {at}: {now} ms");
+            assert!(now < 20_000 + 2 * LONGEST_MS, "{lie:?} at {at}: {now} ms");
         }
         assert!(!must || heard >= 15, "{lie:?}: heard of {heard}");
         if lie == Lie::Twice || lie == Lie::Late(4_000) {
             println!("{lie:?}: heard of {heard}");
+        }
+    }
+}
+
+/// One that is slow with everything, but just in time for each command. No call
+/// takes the sum of it all.
+#[test]
+fn slow_with_everything() {
+    type Call = fn(&mut Bench) -> Result<(), Fail>;
+    let by = owner(1, 1);
+    let calls: [(&str, Call); 5] = [
+        ("claim", |b| b.gpu.claim(owner(2, 1), 0).map(|_| ())),
+        ("present", |b| {
+            let all = rect(0, 0, 1024, 768);
+            let id = b.gpu.owner().map(|_| 1).unwrap();
+            b.gpu.present(owner(1, 1).badge, 0, id, [all]).map(|_| ())
+        }),
+        ("set_mode", |b| {
+            b.gpu.set_mode(owner(1, 1).badge, 0, 1280, 800)
+        }),
+        ("set_pointer", |b| {
+            b.gpu
+                .set_pointer(owner(1, 1).badge, 0, Some(&[1; 4]), (1, 1), (0, 0))
+        }),
+        ("drop", |b| b.gpu.drop_buffer(owner(1, 1).badge, 1)),
+    ];
+    for ms in [300, 4_900] {
+        for (what, call) in calls {
+            let mut b = Bench::start(None, |_| {}).unwrap();
+            let (_, id) = b.client(by, 1);
+            assert_eq!(id, 1);
+            b.gpu
+                .present(by.badge, 0, id, [rect(0, 0, 1024, 768)])
+                .unwrap();
+            b.gpu
+                .set_pointer(by.badge, 0, Some(&[1; 4]), (1, 1), (0, 0))
+                .unwrap();
+            b.gpu.move_pointer(by.badge, 0, (5, 5), true).unwrap();
+            b.back(|d| (d.slow, d.slow_all) = (ms, ms));
+            b.gpu.move_pointer(by.badge, 0, (6, 6), true).unwrap();
+            let start = b.gpu.device().now();
+            let r = call(&mut b);
+            let took = b.gpu.device().now() - start;
+            assert!(took <= LONGEST_MS, "{what}: {took} ms");
+            assert!(ms > 1_000 || r.is_ok(), "{what}: {r:?}");
+            // Nobody waits for the rest: a session's end, and the dark.
+            let start = b.gpu.device().now();
+            let _ = b.gpu.settle(|_| false).and_then(|()| b.gpu.darken());
+            let took = b.gpu.device().now() - start;
+            assert!(took <= 2 * LONGEST_MS, "{what}: {took} ms");
         }
     }
 }

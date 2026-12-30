@@ -48,12 +48,28 @@ pub mod wire;
 use aspis_display::claims::{self, Claims, Limits};
 use aspis_display::{OUTPUT, Owner, PixelFormat, Rect, Refusal};
 use aspis_driver::Device;
+use aspis_driver::worker::{Budget, Share};
 use aspis_interfaces::aspis::display::v1::consts::MAX_POINTER;
 
 use modes::{Mode, Modes, Set};
 use pointer::Pointer;
 use screen::{Copied, Down, Ended, Health, NotShown, Outside, Screen};
 use wire::{Command, Format};
+
+/// Where the driver runs, above every client.
+pub const PRIORITY: u8 = 150;
+
+/// The entry's share, 10% of core 1, which the worker gets nearly whole. The
+/// driver moves no pixels, so a frame costs it the same at every size: some
+/// ten commands, and without an IOMMU a list of the buffer's pages.
+pub const SHARE: Share = Share {
+    core: 1,
+    whole: Budget {
+        budget_us: 1_000,
+        period_us: 10_000,
+    },
+    priority: PRIORITY,
+};
 
 /// The format that clients draw in.
 pub const FORMAT: PixelFormat = PixelFormat::BGRX8888;
@@ -209,6 +225,7 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
     /// `claim`. The console is there only if the kernel drew it until this
     /// call.
     pub fn claim(&mut self, by: Owner<G>, output: u32) -> Result<Option<O::Console>, Fail> {
+        self.screen.link().begins();
         let modes = self.named(output)?;
         let given = self.claims.claim(&mut self.screen, by);
         // It may have taken the output from another session.
@@ -233,6 +250,7 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
         format: PixelFormat,
         size: (u32, u32, u32),
     ) -> Result<u32, Fail> {
+        self.screen.link().begins();
         self.has_claim(badge)?;
         let mode = self.modes.ok_or(Refusal::BadBuffer)?.current();
         let limits = Limits {
@@ -251,6 +269,7 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
 
     /// `drop_buffer`. The device has forgotten it when this returns.
     pub fn drop_buffer(&mut self, badge: u64, buffer: u32) -> Result<(), Fail> {
+        self.screen.link().begins();
         self.claims.drop_buffer(&mut self.screen, badge, buffer)?;
         Self::even_so(self.try_to(|_| Ok(())))
     }
@@ -263,6 +282,7 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
         buffer: u32,
         damage: impl IntoIterator<Item = Rect>,
     ) -> Result<u64, Fail> {
+        self.screen.link().begins();
         let mode = self.claimed(badge, output)?.current();
         let (place, buffer) = self.claims.buffer(buffer)?;
         let damage = claims::damage((mode.width, mode.height), &buffer, damage)?;
@@ -287,6 +307,7 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
         width: u32,
         height: u32,
     ) -> Result<(), Fail> {
+        self.screen.link().begins();
         let modes = self.claimed(badge, output)?;
         let mode = modes.find(width, height).ok_or(Refusal::NotSupported)?;
         if mode == modes.current() {
@@ -326,6 +347,7 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
         (width, height): (u32, u32),
         hot: (u32, u32),
     ) -> Result<(), Fail> {
+        self.screen.link().begins();
         self.claimed(badge, output)?;
         let Some(pixels) = pixels else {
             self.pointer.clear();
@@ -354,6 +376,7 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
         place: (u32, u32),
         shown: bool,
     ) -> Result<(), Fail> {
+        self.screen.link().begins();
         let mode = self.claimed(badge, output)?.current();
         self.pointer.moves(place, shown, mode);
         self.look_at_pointer()
@@ -366,6 +389,7 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
     /// Ends the claim of a session that has ended. The screen keeps its
     /// picture. The program calls it after each request.
     pub fn settle(&mut self, lives: impl Fn(u64) -> bool) -> Result<(), Ended> {
+        self.screen.link().begins();
         // Its badge may be another session's later.
         self.gone = self.gone.filter(|badge| lives(*badge));
         let ended = self.claims.settle(&mut self.screen, lives);
@@ -379,6 +403,7 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
     /// tells it the last place. The program calls it when something woke it,
     /// and at [`Gpu::due`].
     pub fn look(&mut self) -> Result<(), Ended> {
+        self.screen.link().begins();
         self.quietly(|g| g.pointer.tend(&mut g.screen))
     }
 
@@ -390,6 +415,7 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
     /// Makes the screen black: nobody has claimed it again for a while, and
     /// the picture that is there may be private.
     pub fn darken(&mut self) -> Result<(), Ended> {
+        self.screen.link().begins();
         let Some(mode) = self.mode() else {
             return Ok(());
         };

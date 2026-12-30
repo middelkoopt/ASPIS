@@ -17,7 +17,7 @@
 //!   that isn't the client's any more;
 //! - no memory is given back that the device can still read;
 //! - a frame that was answered was counted;
-//! - no call takes longer than [`LIMIT_MS`] of the device's time.
+//! - no call takes longer than [`LONGEST_MS`] of the device's time.
 #![allow(dead_code)]
 
 #[path = "../../../driver/tests/common/mod.rs"]
@@ -30,7 +30,7 @@ use std::rc::Rc;
 
 use aspis_display::{NotMapped, Owner, PixelFormat, Rect, Refusal, StillMapped};
 use aspis_virtio::model::ADDRESS;
-use aspis_virtio_gpu::link::SHAPE;
+use aspis_virtio_gpu::link::{LONGEST_MS, SHAPE};
 use aspis_virtio_gpu::modes::Mode;
 use aspis_virtio_gpu::screen::{Ended, Outside, WINDOW};
 use aspis_virtio_gpu::{Fail, Gpu};
@@ -42,8 +42,6 @@ pub const PAGE: usize = 4096;
 const BASE: u64 = 0x1_0040_0000;
 /// Where scattered pages are, for a machine without an IOMMU.
 const FRAMES: u64 = 0x4000_0000;
-/// The longest that a call may take: some batches of 5 s each, and a reset.
-pub const LIMIT_MS: u64 = 30_000;
 
 /// What a page has in it once it is somebody else's.
 pub const FOREIGN: u32 = 0xdead_beef;
@@ -307,6 +305,8 @@ pub struct Display {
     pub before: Option<Hook>,
     /// The pointer's commands wait for so many milliseconds.
     pub slow: u64,
+    /// And all others.
+    pub slow_all: u64,
     /// What may be on the screen, if somebody looks: any of these.
     pub allowed: Option<Vec<Picture>>,
 }
@@ -599,6 +599,9 @@ impl Display {
             Some(Lie::Twice) => bus.finish(&request, long),
             _ => {}
         }
+        if self.slow_all > 0 {
+            return self.held.push((now + self.slow_all, request, long));
+        }
         bus.finish(&request, long);
     }
 
@@ -708,6 +711,7 @@ pub fn device(change: impl FnOnce(&mut Display)) -> (Model<Display, 2>, Rc<RefCe
         did: Vec::new(),
         before: None,
         slow: 0,
+        slow_all: 0,
         allowed: None,
     };
     change(&mut display);
@@ -1089,7 +1093,7 @@ fn go(b: &mut Bench, s: &mut Script<'_>, lies: bool, seen: &mut Seen) -> Result<
             }
         }
         let took = b.gpu.device().now() - before;
-        assert!(took <= LIMIT_MS, "a call of {took} ms");
+        assert!(took <= LONGEST_MS, "a call of {took} ms");
         if gone {
             // It has nothing any more, and the device no picture of it.
             assert_eq!(b.gpu.owner(), None);

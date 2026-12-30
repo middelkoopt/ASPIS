@@ -18,6 +18,7 @@ use core::fmt;
 use aspis_driver::device::watch;
 use aspis_driver::virtio::Shape;
 use aspis_driver::{Device, Held};
+use aspis_virtio::transport::RESET_MS;
 use aspis_virtio::{Broken, Fault, Features, Queue, Refused, Segment, Shared};
 
 use crate::wire::{self, Command, Cursor, EDID, ENTRIES, ENTRY, HEADER, Wrong, feature};
@@ -75,6 +76,11 @@ pub const SHAPE: Shape<2> = Shape {
 /// How long the device may take over a batch, or over a command of the
 /// pointer's.
 pub const ANSWER_MS: u64 = 5_000;
+/// How long it may take over all batches of one call ([`Link::begins`]).
+pub const CALL_MS: u64 = 10_000;
+/// The longest that a call takes: then the device is reset, and tells that it
+/// has no pointer.
+pub const LONGEST_MS: u64 = CALL_MS + RESET_MS + ANSWER_MS;
 
 /// Why only a reset helps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,6 +173,8 @@ pub struct Link<D> {
     listed: usize,
     /// Since when the device has the pointer's last command.
     cursor: Option<u64>,
+    /// When the call that runs must be over.
+    until: u64,
 }
 
 fn queue(queues: &mut [Queue; 2], which: usize) -> &mut Queue {
@@ -187,7 +195,18 @@ impl<D: Device<2>> Link<D> {
             fence: 0,
             listed: 0,
             cursor: None,
+            until: 0,
         }
+    }
+
+    /// A call begins, or a new start of the device: it may take [`CALL_MS`].
+    pub fn begins(&mut self) {
+        self.until = self.device.now_ms().saturating_add(CALL_MS);
+    }
+
+    /// How long the device may take over something that it has since `start`.
+    fn most(&self, start: u64) -> u64 {
+        ANSWER_MS.min(self.until.saturating_sub(start))
     }
 
     /// Resets the device, and lets it work. It has no picture then. It keeps
@@ -196,6 +215,7 @@ impl<D: Device<2>> Link<D> {
         self.cursor = None;
         self.listed = 0;
         self.device.settle()?;
+        self.begins();
         self.device.run()
     }
 
@@ -332,7 +352,8 @@ impl<D: Device<2>> Link<D> {
 
         let mut octets = [0; BATCH];
         let mut left = commands.len();
-        let done = watch(&mut self.device, start, ANSWER_MS, |device| {
+        let most = self.most(start);
+        let done = watch(&mut self.device, start, most, |device| {
             let held = device.held();
             let done = queue(held.queues, CONTROL).poll(held.memory)?;
             for c in done.as_slice() {
@@ -407,7 +428,8 @@ impl<D: Device<2>> Link<D> {
         let Some(since) = self.cursor else {
             return Ok(());
         };
-        let done = watch(&mut self.device, since, ANSWER_MS, |device| {
+        let most = self.most(since);
+        let done = watch(&mut self.device, since, most, |device| {
             let held = device.held();
             let done = queue(held.queues, CURSOR).poll(held.memory)?;
             if !done.is_empty() {
