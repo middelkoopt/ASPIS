@@ -4,7 +4,7 @@
 # 0085. Cedar schemas from the IDL, and the ASPIS AuthZEN profile
 
 - **Status:** Proposed
-- **Date:** 2026-12-21, updated 2026-12-26
+- **Date:** 2026-12-21, updated 2026-12-30
 
 ## Context
 
@@ -149,7 +149,7 @@ The project owner decided on 2026-12-22 that dependencies may also be under 0BSD
    - **`context has token` is needed.** With no token, the shorter form errors, and Cedar skips a `forbid` that errors. A request with no token is denied, but for the next one.
    - **A node asks for its certificate without a token** ([0095](0095-admission-enrollment-and-the-rpc-ca.md)). It has none before it is in the realm. So the ceiling leaves the two actions of `aspis.ca/1` to nodes that show no token. It names actions, and not the connection that a question came over: the founding node asks on its own machine, and a node that joins has no node connection yet. A token that is there still counts, so one without the scope denies.
    - A grant's template lists its actions as methods and groups, never `*`.
-   - Seven more policies ship ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 11): one that forbids external principals everything, two that let administrators ask the PDP and change policies, `nodes-certify`, which permits every node those two actions, and three for people on a node (C39a). A realm that wants no node to come back by itself takes `nodes-certify` away. The policy service asks it to say that it means that (`needed`).
+   - Nine more policies ship ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 11): one that forbids external principals everything, two that let administrators ask the PDP and change policies, `nodes-certify`, which permits every node those two actions, three for people on a node (C39a), and two for what the realm knows of its people (C38). A realm that wants no node to come back by itself takes `nodes-certify` away. The policy service asks it to say that it means that (`needed`).
    - **What a person's token needs for the node and its directories** (C39a): `aspis.node/1/*`, and `aspis.directory/1/*`, `aspis.collection/1/*` and `aspis.base/1/*`, or the groups of them that the person's program uses. **With any of them it needs `aspis.catalog/1/discover`,** since every manager asks for that first, and hides the object without it.
 10. **A stale tree** gives the system error `tree_too_stale` over RPC ([0065](0065-typed-errors-and-minor-versions-on-the-wire.md), rule 6). Over HTTPS, which has no such error, it is a denial whose `reason` is `tree_too_stale`.
 11. **A remote caller presents its token once,** when it binds to the PDP, and then uses the session. Calls carry no token, as [0015](0015-jwt-tokens-and-oidc-identity.md), rule 1 says.
