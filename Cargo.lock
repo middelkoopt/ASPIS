@@ -1471,6 +1471,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-update"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-storage",
+ "bootinfo",
+]
+
+[[package]]
+name = "aspis-update-service"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-driver",
+ "aspis-rt",
+ "aspis-storage",
+ "aspis-update",
+ "bootinfo",
+ "idl-rt",
+]
+
+[[package]]
 name = "aspis-usb-console"
 version = "1.0.0-beta.1"
 dependencies = [

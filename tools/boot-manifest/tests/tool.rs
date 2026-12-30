@@ -1659,7 +1659,7 @@ fn the_raspberry_pi_4s_table() {
         m.entries.iter().map(|e| e.name.to_string()).collect()
     };
     let mut without = names(&pis);
-    without.retain(|n| !["emmc2", "usb-console", "unlock"].contains(&n.as_str()));
+    without.retain(|n| !["emmc2", "usb-console", "unlock", "update"].contains(&n.as_str()));
     // Storage waits for a person there, and nobody waits for storage.
     let absent = entries::NOT_ON_A_RASPBERRY_PI_4;
     for name in absent {
@@ -1714,8 +1714,16 @@ fn the_raspberry_pi_4s_table() {
             on_the_card.push((e.name.to_string(), g.role, writes));
         }
     }
-    let expected = [("unlock", false), ("storage", true)];
-    assert_eq!(on_the_card, expected.map(|(n, w)| (n.to_string(), role, w)));
+    let boot = Some(aspis_driver::blk::BOOT);
+    let expected = [
+        ("unlock", role, false),
+        ("update", boot, true),
+        ("storage", role, true),
+    ];
+    assert_eq!(
+        on_the_card,
+        expected.map(|(n, role, w)| (n.to_string(), role, w))
+    );
     // The other disk's driver takes any role, and its clients have none.
     let store = find(&usual, "storage");
     let disk = store.grants.iter().find(|g| *g.name == *"disk");
@@ -1801,6 +1809,55 @@ fn the_raspberry_pi_4s_console_and_unlock_service() {
     record_pis(&pis, Flavor::Production, &programs_of(&pis)).expect("a production build's");
     let refused = record_pis(&tests, Flavor::Production, &programs).expect_err("production's");
     assert!(refused.contains("log ring"), "{refused}");
+}
+
+/// Nobody waits for the update program, and a node that gives it up goes on. The other
+/// tables have neither it nor what it waits for.
+#[test]
+fn the_raspberry_pi_4s_update_program() {
+    let pis = manifest(entries::raspberry_pi_4(Flavor::Production));
+    let e = find(&pis, "update");
+    assert!(!e.critical && e.on_late == OnLate::GoOn);
+    assert!(e.serves.iter().next().is_none() && e.liveness_ms.is_none());
+    let waited_for = |w: &Wait<'_>| matches!(w, Wait::Ready(n) if **n == *"update");
+    for other in pis.entries.iter() {
+        assert!(
+            !other.waits.iter().any(|w| waited_for(&w)),
+            "{}",
+            &*other.name
+        );
+    }
+    // Its calls to the card's driver come after storage's.
+    let store = find(&pis, "storage");
+    assert!(e.thread.max_priority < store.thread.priority);
+    let routes: Vec<_> = e.routes.iter().map(|r| r.resource).collect();
+    assert_eq!(
+        routes,
+        [
+            Resource::LogWrite,
+            Resource::BootInformation,
+            Resource::NodeWorks
+        ]
+    );
+    let source = programs_dir().join("update/src/main.rs");
+    let text = std::fs::read_to_string(source).expect("read");
+    let grants = e.grants.iter().map(|g| g.name.to_string());
+    for name in grants.chain(["information".into(), "works".into()]) {
+        assert!(text.contains(&format!("p.named(\"{name}\")")), "{name}");
+    }
+
+    // One question each at least in the time that the node has to work.
+    let asked = pis.entries.iter().filter(|e| e.critical);
+    let longest = asked.filter_map(|e| e.liveness_ms).max();
+    assert!(u64::from(longest.expect("one that is asked")) / 4 < aspis_boot::works::WORKS_MS);
+
+    let tests = Table::ALL.map(|t| t.manifest());
+    for m in tests.into_iter().chain([manifest(entries::production())]) {
+        for e in m.entries.iter() {
+            let gets = e.routes.iter().any(|r| r.resource == Resource::NodeWorks);
+            assert!(!gets && *e.executable != *"update", "{}", &*e.name);
+        }
+    }
 }
 
 /// Whom the test's grants let do what: the role alone makes a clock.

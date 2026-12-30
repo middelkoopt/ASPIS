@@ -75,7 +75,7 @@ const MOST_IN_A_PAGE: u32 = (aspis_virtio::memory::PAGE / SECTOR) as u32;
 /// with their grants: whoever has the store, and whoever has the systems that the
 /// machine starts from.
 pub const STORE: u32 = 1;
-pub const BOOT: u32 = 2;
+pub const BOOT: u32 = aspis_boot::check::BOOT_ROLE;
 
 /// The shared memory: a page of rings, one with the request's header and
 /// status, and the data.

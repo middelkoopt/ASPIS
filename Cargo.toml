@@ -60,6 +60,7 @@ members = [
     "crates/sdcard",
     "crates/seal",
     "crates/unlock",
+    "crates/update",
     "crates/x509",
     "crates/public-cert",
     "crates/nts",
@@ -115,6 +116,7 @@ members = [
     "programs/rng200",
     "programs/emmc2",
     "programs/unlock",
+    "programs/update",
     "programs/usb-console",
     "programs/memory-server",
     "programs/storage-server",
@@ -265,6 +267,7 @@ aspis-object-id = { path = "crates/object-id", default-features = false }
 aspis-seal = { path = "crates/seal", default-features = false }
 # What the boot stub does about the disk's passphrase (C22).
 aspis-unlock = { path = "crates/unlock" }
+aspis-update = { path = "crates/update" }
 # The object store's format and logic (ADR 0077).
 aspis-store = { path = "crates/store" }
 # The storage server's logic, over traits (ADR 0077).

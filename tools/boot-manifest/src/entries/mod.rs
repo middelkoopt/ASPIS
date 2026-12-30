@@ -16,6 +16,7 @@ pub mod pdp;
 pub mod storage;
 pub mod time;
 pub mod unlock;
+pub mod update;
 
 use aspis_boot::check::{Cores, Flavor};
 
@@ -29,7 +30,8 @@ pub fn production() -> Vec<Entry> {
 
 /// The same for a Raspberry Pi 4, whose disk is its SD card, and whose USB-C port
 /// has a console. There the unlock service asks for the disk's passphrase (ADR
-/// 0106), and storage comes last, so that only it waits for the person.
+/// 0106), and storage comes last, so that only it waits for the person. The update
+/// program comes right before it, and storage doesn't wait for that one (ADR 0107).
 ///
 /// **It is for the time being.** Every node of a release is to start the same
 /// image (ADR 0037, rule 6), so production's table has to serve this board too.
@@ -66,7 +68,10 @@ pub fn raspberry_pi_4(flavor: Flavor) -> Vec<Entry> {
     let after = all.iter().position(|e| e.is(console));
     let after = after.map_or(all.len(), |at| at + 1);
     all.insert(after, unlock::unlock(disk, console));
-    all.extend(store.map(|e| e.waits_for(condition(unlock::UNLOCKED))));
+    // Storage waits for what it needs, and for no entry only because it came before.
+    all.push(update::update(disk));
+    let last = |e: Entry| e.without_previous().waits_for(condition(unlock::UNLOCKED));
+    all.extend(store.map(last));
     all
 }
 

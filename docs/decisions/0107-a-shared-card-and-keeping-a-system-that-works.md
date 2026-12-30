@@ -57,18 +57,19 @@ This is for the Raspberry Pi 4's table alone. It answers the part of D146 that t
 5. **The manifest's checks get one more** (44): a grant that allows `aspis.block` with the role `BOOT` goes to one entry alone, whose program is the update program. A test of this table holds the rest: of the entries with the role `STORE`, storage alone may write.
 6. **An update program, `update`, keeps a system that works.**
    - It has the place `BOOT`, the log, and what rules 7 and 8 give it. It runs at a lower priority than storage. It isn't critical: a node whose update program fails goes on, and keeps nothing.
-   - It comes before storage in the table, is ready at once, and opens the disk only when it has something to do there.
+   - It comes before storage in the table, and storage doesn't wait for it. It is ready at once, and opens the disk only when it has something to do there.
    - **It keeps the running system if all of these hold:** it is a or b; it was started for one time; the node works (rule 7); and sector 4,099 is, octet for octet, the text that names the other system as the normal one.
-   - **Then it writes that one sector,** with the text that names the running system, flushes, and reads it back. It says "on trial" in the log when it starts, and "kept" after that.
-   - **In every other case it writes nothing,** and says why, unless the sector names the running system already.
+   - **Then it writes that one sector,** with the text that names the running system, flushes, and reads it back. If the driver fails, it begins anew, three times in all. It says "on trial" in the log when it starts, and "kept" after that.
+   - **In every other case it writes nothing,** and says why. One case is that the sector names the running system already.
    - Both texts are 512 octets long, so the program needs no code for a file system. The sector's number is a constant that goes with the layout above.
 7. **"The node works" is a rule of its own,** and the root server judges it. No other program sees whether the start is complete, who ended, or who answered.
-   - **All of these hold:** the start is complete; since then nothing has ended, but for a task of class `once` that ended well; each critical entry that has `liveness_ms` has answered since then; and 30 s have passed since then, multiplied by the deadline scale.
-   - After any other end this start doesn't count as one that works, however long it goes on.
+   - **All of these hold:** the start is complete; since then nothing has ended, but for a task of class `once` that ended well; each critical entry with a run is ready, and has answered since then if it has `liveness_ms` or drives the watchdog; and 30 s have passed since then, multiplied by the deadline scale.
+   - After any other end this start doesn't count as one that works, however long it goes on. The log says so.
    - Storage is asked least often, every 25 s. So 30 s are enough for one answer of each.
    - **It isn't "settled"** ([0082](0082-supervision-of-system-servers.md), rule 8), which takes 500 s in this table and says whether a node may go on restarting itself.
-   - **The root server tells it by an eventcount,** which it advances once. A new resource of the manifest, `node_works`, gives an entry the right to read it. A later run of the update program finds it advanced.
+   - **The root server tells it by an eventcount,** which it advances once. A new resource of the manifest, `node_works`, gives an entry the right to read it, and a table without it has none of this rule. A later run of the update program finds it advanced.
 8. **The boot information says which system runs, and whether for one time.** It gets a new optional record ([0041](0041-boot-abi.md)): tag 15, "started system", from version 1.6, not critical. It has the bootloader's number of the partition, and whether that was asked for one time.
+   - **After a one-time start the loader waits for nobody.** Where it refuses to go on, it says why and starts the board again, and the normal system comes. Otherwise it waits for Enter at the serial port. It knows once it has read the device tree's node, so what fails before that waits all the same.
    - The loader fills it from the firmware's device tree (`/chosen/bootloader`: `partition` and `tryboot`), and leaves it out if either is missing. Without it nothing is kept.
    - **Both are needed.** After a trial that couldn't start, the recovery system runs with the flag still set: partition 1, `tryboot` 1. After a normal system that couldn't start, the other runs without the flag. Neither is kept.
    - The update program gets it by the route `boot_information`, which exists. That gives it the kernel's place too. Once that is random (C78), the root server should hand on this record alone.
@@ -83,9 +84,7 @@ This is for the Raspberry Pi 4's table alone. It answers the part of D146 that t
 ## Consequences
 
 - **A failed trial needs nobody, if it ends.** A system that hangs, panics or restarts brings back the old one. On a Raspberry Pi 400 (2026-12-30) this was tried with one that hangs, and one whose signature is wrong.
-- **A trial that doesn't end stays.** Two cases are known:
-  - A node that waits for a person, or for a server that doesn't get ready, neither works nor restarts. It isn't kept, and the next start is the old system.
-  - **The loader waits for Enter at the serial port when it refuses to go on,** with the watchdog off (`boot/rpi4/src/board.rs`, `stay`). That has to change before a node updates itself without a person near.
+- **A trial that doesn't end stays.** A node that waits for a person, or for a server that doesn't get ready, neither works nor restarts. It isn't kept, and the next start is the old system.
 - **A power cut during the one write** leaves the old text or the new one, if the card writes a sector whole. What starts if it leaves neither wasn't tried.
 - **The bootloader's choice isn't signed.** Whoever writes the boot area can choose an older system that was signed, or leave the node none that starts. On the node that is the update program alone.
 - **A request of the update program's that fails can stop storage's volume.** If storage had unflushed writes, it takes no more changes, reports `failed` and is started again. The fourth time in a minute, the node reboots (0082, rule 1).
@@ -94,7 +93,6 @@ This is for the Raspberry Pi 4's table alone. It answers the part of D146 that t
   - On a card that fails, one request may take 9.5 s, and two in a row 19 s. Storage gives an operation 18 s, so it can lose its session where one failure alone didn't cost it that.
 - **The liveness check still holds.** The longest call is at most 16 s, and `liveness_ms` is 40 s. The root server's question passes every waiting call.
 - **It costs the driver 64 pages** for the second buffer of 256 KiB. The entry has 320 pages reserved.
-- **Other records change with the code that builds rules 5 to 8:** 0035, rule 6 (a card of this table has four partitions); 0041, rules 2 and 3 (the record); 0073, rule 5 (the resource); and 0082, rule 2 (the update program's class).
 - **What stays open:**
   - **D146's rest:** the choice and the fallback under UEFI; how a new system reaches a node, and who may send one; the kernel interface library's support periods; realm services; and measured boot.
   - **How a node asks for the one-time start.** `aspis.watchdog`'s `start_from` knows only "usual" and "computer", and only the root server has a session of it.

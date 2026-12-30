@@ -1579,6 +1579,8 @@ fn a_manifest_let_by_is_caught() {
         "types-commands": Reason::TypesCommands,
         "second-typist": Reason::SecondTypist,
         "storage-before-unlock": Reason::StorageBeforeUnlock,
+        "boot-role-not-update": Reason::BootRoleNotUpdate,
+        "second-boot-role": Reason::SecondBootRole,
     };
     for (name, broken) in cases {
         let seed = call_seed(boot_manifest_seeds(), name);

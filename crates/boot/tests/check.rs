@@ -10,6 +10,7 @@ mod common;
 use aspis_boot::check::*;
 use aspis_boot::env;
 use aspis_boot::manifest::types::*;
+use aspis_interfaces::aspis::block::v1 as block;
 use common::*;
 use idl_rt::view::{Bytes, Seq};
 use idl_rt::wire::Id;
@@ -2240,6 +2241,8 @@ fn reasons_read_as_sentences() {
         Reason::TypesCommands,
         Reason::SecondTypist,
         Reason::StorageBeforeUnlock,
+        Reason::BootRoleNotUpdate,
+        Reason::SecondBootRole,
     ] {
         let t = r.to_string();
         assert!(
@@ -2413,6 +2416,57 @@ fn rule_43_the_unlock_service() {
         with_unlock(|e| e[STORAGE].jobs.limit_pages = 75_000),
         refused(STORAGE, Reason::TooMuchToClear)
     );
+}
+
+// Rule 44.
+
+#[test]
+fn rule_44_who_writes_what_the_machine_starts_from() {
+    let grants = |e: &mut Entry<'static>, role, interface| {
+        let one = |g: Grant<'static>| {
+            let allows = seq(vec![Allowed {
+                interface,
+                ..allowed(1, 1, None)
+            }]);
+            Grant { role, allows, ..g }
+        };
+        e.grants = seq(e.grants.iter().map(one).collect());
+    };
+    let boot = Some(BOOT_ROLE);
+    let refused = |m: &Manifest<'static>| {
+        let there = Inputs {
+            executable: &|n| ["server", UPDATE_PROGRAM].contains(&n),
+            ..inputs()
+        };
+        check(m, &there).map(drop)
+    };
+    let mut m = with(CLIENT, |e| grants(e, boot, block::ID));
+    assert_eq!(refused(&m), Err(at(CLIENT, Reason::BootRoleNotUpdate)));
+    // Another role on a disk, and that number at another server.
+    for (role, interface) in [
+        (None, block::ID),
+        (Some(1), block::ID),
+        (boot, interface(1)),
+    ] {
+        assert_eq!(
+            refused(&with(CLIENT, |e| grants(e, role, interface))),
+            Ok(())
+        );
+    }
+    let mut all: Vec<_> = m.entries.iter().collect();
+    all[CLIENT].executable = s(UPDATE_PROGRAM);
+    m.entries = seq(all.clone());
+    assert_eq!(refused(&m), Ok(()));
+    let twice = all[CLIENT].grants.iter().flat_map(|g| {
+        let second = Grant {
+            name: s("again"),
+            ..g.clone()
+        };
+        [g, second]
+    });
+    all[CLIENT].grants = seq(twice.collect());
+    m.entries = seq(all);
+    assert_eq!(refused(&m), Err(at(CLIENT, Reason::SecondBootRole)));
 }
 
 // Rule 42.

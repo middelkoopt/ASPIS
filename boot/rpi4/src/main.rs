@@ -18,7 +18,8 @@
 //! ([`aspis_rpi4::paging`]), and the hand-off turns them off.
 //!
 //! What goes wrong is said on the serial port, and stays there until somebody presses Enter. Then the
-//! board starts again.
+//! board starts again. **A start that was asked for one time waits for nobody:** the board starts again at once,
+//! with the system that is the normal one (ADR 0107).
 
 #![no_std]
 #![no_main]
@@ -40,7 +41,8 @@ use aspis_rpi4::{
 };
 use bootinfo::{
     BootInfo, BootKeys, Framebuffer, InitialImage, KernelPlacement, MemoryRange, MemoryType,
-    PAGE_SIZE, PanicRegion, RootServerImage, Stub, Writer, initfs_check, kind, start,
+    PAGE_SIZE, PanicRegion, RootServerImage, StartedSystem, Stub, Writer, initfs_check, kind,
+    start,
 };
 use fdt::Fdt;
 use sha2::{Digest, Sha512};
@@ -228,6 +230,20 @@ fn crash() -> ! {
     static BEFORE: AtomicBool = AtomicBool::new(false);
     if !BEFORE.load(Ordering::Relaxed) {
         BEFORE.store(true, Ordering::Relaxed);
+        give_up();
+    }
+    reset()
+}
+
+/// This start was asked for one time, as far as is known by now.
+static ONCE: AtomicBool = AtomicBool::new(false);
+
+/// Starts the board again, once somebody has read why. After a start for one time that is at once: the bootloader
+/// has cleared its flag, so the next one is of the normal system.
+fn give_up() -> ! {
+    if ONCE.load(Ordering::Relaxed) {
+        say!("aspis loader: this system was started for one time. The normal one starts again.");
+    } else {
         board::stay();
     }
     reset()
@@ -259,8 +275,7 @@ extern "C" fn loader_main(tree: u64, here: u64) -> ! {
         }
     };
     say!("aspis loader: {why}. Not entering the kernel.");
-    board::stay();
-    reset()
+    give_up()
 }
 
 /// The SD card's controller, which nothing else uses before the kernel runs.
@@ -502,6 +517,15 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
     // length from it.
     let firmware =
         unsafe { Fdt::from_ptr(tree as *const u8) }.map_err(|_| "there is no device tree")?;
+    // Before all that can go wrong.
+    let bootloader = firmware.find_node("/chosen/bootloader");
+    let cell = |name| bootloader.and_then(|n| n.property(name)).map(|p| p.value);
+    let system = aspis_rpi4::started(cell("partition"), cell("tryboot"));
+    if let Some(StartedSystem { partition, once }) = system {
+        ONCE.store(once, Ordering::Relaxed);
+        let once = if once { ", for one time" } else { "" };
+        say!("aspis loader: started from partition {partition}{once}");
+    }
     let root = firmware.find_node("/").ok_or("the device tree is empty")?;
     if let Some(model) = root.property("model").and_then(|p| p.as_str()) {
         say!("aspis loader: {model}");
@@ -704,6 +728,7 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
         &root.record,
         &keys,
         picture,
+        system,
     )
     .map_err(|_| "the boot information doesn't fit")?;
 
@@ -721,6 +746,7 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
         || info.boot_keys() != keys
         || info.panic_region() != Some(PANIC)
         || info.framebuffer() != picture
+        || info.started_system() != system
         || Fdt::new(&tree_mem[..tree_len]).is_err()
     {
         return Err("the boot information doesn't read back as written");
@@ -767,6 +793,7 @@ fn write_info(
     root: &RootServerImage,
     keys: &BootKeys,
     picture: Option<Framebuffer>,
+    system: Option<StartedSystem>,
 ) -> Result<usize, bootinfo::Full> {
     let mut w = Writer::new(mem)?;
     w.record(kind::COMMAND_LINE, &[COMMAND_LINE.as_bytes()])?;
@@ -785,6 +812,9 @@ fn write_info(
     }
     if *keys != BootKeys::default() {
         w.record(kind::BOOT_KEYS, &[&keys.to_bytes()])?;
+    }
+    if let Some(s) = system {
+        w.record(kind::STARTED_SYSTEM, &[&s.to_bytes()])?;
     }
     let mut vendor = [0; 64];
     let name = b"Trusted Firmware-A on a Raspberry Pi 4";

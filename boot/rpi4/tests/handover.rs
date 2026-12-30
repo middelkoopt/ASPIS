@@ -10,6 +10,7 @@ use aspis_rpi4::{
     mailbox::{self, Message},
     memmap::{self, Error},
     paging::Tables,
+    started,
     tree::{self, Found},
 };
 use bootinfo::{MemoryRange, MemoryType, PAGE_SIZE};
@@ -195,6 +196,30 @@ fn where_the_initial_image_is() {
         (&s, &[0; 12]),
     ] {
         assert_eq!(initrd(start, end), None);
+    }
+}
+
+/// What the bootloader says, as a Raspberry Pi 400 had it on 2026-12-30 in a start for one time, and what it
+/// may not say.
+#[test]
+fn the_system_that_was_started() {
+    let cell = |n: u32| n.to_be_bytes();
+    let (b, once) = (cell(3), cell(1));
+    for (tryboot, once) in [(cell(0), false), (once, true)] {
+        let started = started(Some(&b), Some(&tryboot)).unwrap();
+        assert_eq!((started.partition, started.once), (3, once));
+    }
+    for (partition, tryboot) in [
+        (None, Some(&once[..])),
+        (Some(&b[..]), None),
+        (Some(&b[..3]), Some(&once[..])),
+        (Some(&[0, 0, 0, 0, 3][..]), Some(&once[..])),
+        (Some(&b[..]), Some(&[1][..])),
+        (Some(&b[..]), Some(&cell(2)[..])),
+        // As if the cell were the other way round.
+        (Some(&b[..]), Some(&1u32.to_le_bytes()[..])),
+    ] {
+        assert_eq!(started(partition, tryboot), None);
     }
 }
 

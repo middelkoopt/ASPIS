@@ -60,6 +60,7 @@ mod silence;
 pub mod supervise;
 pub mod typed;
 pub mod watchdog;
+pub mod works;
 
 pub use aspis_interfaces::aspis::boot::manifest::v1 as manifest;
 

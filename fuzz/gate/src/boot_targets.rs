@@ -39,6 +39,7 @@ use aspis_boot::manifest::types::{
 use aspis_boot::plan::Plan;
 use aspis_boot::supervise::Supervisor;
 use aspis_boot::{ENTRIES, decode, encode, encoded_len, env};
+use aspis_interfaces::aspis::block::v1 as block;
 use idl_rt::view::Seq;
 use kmem::untyped::JOB_BITS;
 
@@ -168,6 +169,8 @@ kinds! {
         Reason::TypesCommands => "types-commands",
         Reason::SecondTypist => "second-typist",
         Reason::StorageBeforeUnlock => "storage-before-unlock",
+        Reason::BootRoleNotUpdate => "boot-role-not-update",
+        Reason::SecondBootRole => "second-boot-role",
     }
 }
 
@@ -430,6 +433,7 @@ fn promises(m: &Manifest<'_>, sums: &Sums, cores: impl Iterator<Item = usize>, f
     restore(&entries);
     disk_key(m, &entries);
     slot_key(&entries);
+    boot_role(&entries);
     shutdown(m, &entries, find);
     supervision(m, &entries, find);
     entries.iter().for_each(|e| roots(e, &entries));
@@ -521,6 +525,20 @@ fn disk_key(m: &Manifest<'_>, entries: &[Entry<'_>]) {
         let waits = waits.any(|w| matches!(w, Wait::Condition(name) if its(&name)));
         assert!(waits, "storage starts before its key is there");
     }
+}
+
+/// Who may write what the machine starts from: one entry at most, and only the update
+/// program.
+fn boot_role(entries: &[Entry<'_>]) {
+    let mut writers = Vec::new();
+    for e in entries {
+        for g in e.grants.iter().filter(|g| g.role == Some(2)) {
+            if g.allows.iter().any(|a| a.interface == block::ID) {
+                writers.push(&*e.executable);
+            }
+        }
+    }
+    assert!(matches!(writers[..], [] | ["update"]), "{writers:?}");
 }
 
 /// Who gets the page with the genesis slot's key: the key service and nobody
@@ -757,7 +775,7 @@ mod common;
 /// the record, one with no entries, and for each reason one that is refused
 /// for it, as in the crate's own tests.
 pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
-    use aspis_boot::manifest::types::{Grant, RestartBound, Served};
+    use aspis_boot::manifest::types::{Allowed, Grant, RestartBound, Served};
     use common::*;
     use idl_rt::view::Bytes;
 
@@ -1284,6 +1302,34 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
             e[DRIVER].routes = seq(vec![route("typed", Resource::MonitorInput)]);
         }
         add(name, flavor, &manifest_of(e));
+    }
+
+    // The update program, another in its place, and two grants of its kind.
+    for (name, program, twice) in [
+        ("update", "update", false),
+        ("boot-role-not-update", "server", false),
+        ("second-boot-role", "update", true),
+    ] {
+        let mut e = entries();
+        e[CLIENT].executable = s(program);
+        let on_disk = |g: Grant<'static>| Grant {
+            role: Some(2),
+            allows: seq(vec![Allowed {
+                interface: block::ID,
+                ..allowed(1, 1, None)
+            }]),
+            ..g
+        };
+        let mut grants: Vec<_> = e[CLIENT].grants.iter().map(on_disk).collect();
+        if twice {
+            let name = s("again");
+            grants.push(Grant {
+                name,
+                ..grants[0].clone()
+            });
+        }
+        e[CLIENT].grants = seq(grants);
+        add(name, TEST, &manifest_of(e));
     }
 
     // The key service behind it, and each way to get its page wrong.

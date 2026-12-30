@@ -8,6 +8,8 @@
 
 #![no_std]
 
+use bootinfo::StartedSystem;
+
 pub mod mailbox;
 pub mod memmap;
 pub mod paging;
@@ -55,4 +57,19 @@ pub fn initrd(start: &[u8], end: &[u8]) -> Option<(u64, u64)> {
     let (start, end) = (address(start)?, address(end)?);
     let size = end.checked_sub(start)?;
     (size > 0).then_some((start, size))
+}
+
+/// Which system the board's bootloader started, from `partition` and `tryboot` in `/chosen/bootloader` of the
+/// firmware's device tree, each of one cell. `None` if they don't say, and then nobody keeps this system
+/// (ADR 0107, rule 8).
+pub fn started(partition: Option<&[u8]>, tryboot: Option<&[u8]>) -> Option<StartedSystem> {
+    let cell = |b: Option<&[u8]>| Some(u32::from_be_bytes(b?.try_into().ok()?));
+    Some(StartedSystem {
+        partition: cell(partition)?,
+        once: match cell(tryboot)? {
+            0 => false,
+            1 => true,
+            _ => return None,
+        },
+    })
 }

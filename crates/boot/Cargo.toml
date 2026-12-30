@@ -103,6 +103,10 @@ name = "watchdog"
 path = "tests/watchdog.rs"
 
 [[test]]
+name = "works"
+path = "tests/works.rs"
+
+[[test]]
 name = "recovery"
 path = "tests/recovery.rs"
 

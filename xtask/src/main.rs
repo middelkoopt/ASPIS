@@ -2122,6 +2122,8 @@ fn services_tests() {
                 "-p",
                 "aspis-unlock",
                 "-p",
+                "aspis-update",
+                "-p",
                 "aspis-x509",
                 "-p",
                 "aspis-tree",
@@ -3992,6 +3994,8 @@ fn lint() {
         "-p",
         "aspis-unlock",
         "-p",
+        "aspis-update",
+        "-p",
         "aspis-gpt",
         "-p",
         "aspis-x509",
@@ -4287,7 +4291,8 @@ fn lint() {
     // manager's windows, and aspis-words, the language of commands (C46),
     // aspis-seal, how a node's keys are sealed, without its `testing` feature
     // (C25), aspis-unlock, what
-    // the stub does with the disk's passphrase (C22), aspis-panic-record, what
+    // the stub does with the disk's passphrase (C22), aspis-update, what keeps a
+    // system that works (ADR 0107), aspis-panic-record, what
     // the kernel's panic path writes with (C73), aspis-x509, the X.509
     // library, without its `testing` feature (C28), aspis-tree, the
     // authorization tree, which the authorization service and every node's
@@ -4334,7 +4339,7 @@ fn lint() {
             .args(["-p", "aspis-raster", "-p", "aspis-svg"])
             .args(["-p", "aspis-display-svg", "-p", "aspis-input"])
             .args(["-p", "aspis-pad", "-p", "aspis-words"])
-            .args(["-p", "aspis-unlock"])
+            .args(["-p", "aspis-unlock", "-p", "aspis-update"])
             .args(["-p", "aspis-x509", "-p", "aspis-tree", "-p", "aspis-keys"])
             .args(["-p", "aspis-key-sessions"])
             .args(["-p", "aspis-authzen", "-p", "aspis-authz"])

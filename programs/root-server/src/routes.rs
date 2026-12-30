@@ -14,7 +14,7 @@ use aspis_rt::start::Start;
 use aspis_startup_block::root_server;
 
 use crate::entry::Starts;
-use crate::{devices, display, entropy, memory, shutdown, slots};
+use crate::{devices, display, entropy, memory, shutdown, slots, works};
 
 /// The boot's objects that a route gives as they are: each one's slot, or
 /// None if this machine has none.
@@ -36,13 +36,15 @@ pub struct Boot {
     pub slot_key: Option<CSlot>,
     /// B's own ([`entropy::make_restore`]).
     pub restore: CSlot,
+    /// B's own too, if somebody gets it ([`works::make`]).
+    pub works: Option<CSlot>,
 }
 
 impl Boot {
     /// What the boot gave. The kernel leaves out the name of an object that
     /// it hasn't, and a slot that is empty all the same holds none either
     /// ([`Start::object`]).
-    pub fn of(start: &Start<'_>, restore: CSlot) -> Boot {
+    pub fn of(start: &Start<'_>, restore: CSlot, works: Option<CSlot>) -> Boot {
         Boot {
             seed: Cell::new(start.object("seed")),
             device_tree: start.object("device_tree"),
@@ -52,6 +54,7 @@ impl Boot {
             disk_key: start.object("disk_key"),
             slot_key: slot_key(start),
             restore,
+            works,
         }
     }
 }
@@ -101,6 +104,7 @@ pub fn find(on: &Starts<'_>, route: &Route<'_>, run: Run) -> Answer {
     match route.resource {
         Resource::Seed => entropy::seed(&on.boot),
         Resource::RestoreSignal => entropy::restore(&on.boot),
+        Resource::NodeWorks => works::route(&on.boot),
         Resource::DeviceTree => devices::device_tree(&on.boot),
         Resource::DeviceControl => devices::control(on, run),
         Resource::DeviceAuthority => devices::authority(),

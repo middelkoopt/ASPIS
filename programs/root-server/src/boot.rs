@@ -12,7 +12,8 @@
 //! 4. the kernel arguments, and what the last boot left in the panic region;
 //! 5. the initial image and the boot manifest, with its digest and its
 //!    checks;
-//! 6. the store's pages, the hardware's tables, the restore eventcount;
+//! 6. the store's pages, the hardware's tables, the restore eventcount and that of
+//!    a node that works;
 //! 7. every entry's service job;
 //! 8. the plan (`aspis_boot::plan`).
 //!
@@ -36,6 +37,7 @@ use aspis_boot::reboots::{self, Due, Reboots};
 use aspis_boot::settled::Settling;
 use aspis_boot::shutdown::{Kind, Reason};
 use aspis_boot::supervise::Supervisor;
+use aspis_boot::works::Works;
 use aspis_rt::interfaces::memory::v1 as memory_object;
 use aspis_rt::kernel::{
     Endpoint, Job, Memory as Object, Power, SchedContext, SchedControl, Thread,
@@ -62,7 +64,7 @@ use crate::routes::{self, Boot};
 use crate::slots::Slots;
 use crate::threads::{self, Maker};
 use crate::watch::Watch;
-use crate::{cells, devices, entropy, jobs, log, manager, shutdown, supervise, watch};
+use crate::{cells, devices, entropy, jobs, log, manager, shutdown, supervise, watch, works};
 
 const PAGE: u64 = 4096;
 
@@ -192,6 +194,7 @@ pub fn run(start: &mut Start<'_>) -> ! {
     let restore = slots
         .own
         .with(|own| entropy::make_restore(own, &mut memory.own));
+    let works = slots.own.with(|own| works::make(&m, own, &mut memory.own));
 
     // 7.
     jobs::make_service_jobs(&m, &root, &mut memory, &slots.rows, &cores);
@@ -258,7 +261,7 @@ pub fn run(start: &mut Start<'_>) -> ! {
         me: Thread::from(Slot(self_.main_thread)),
         cores: &cores,
         slots,
-        boot: Boot::of(start, restore),
+        boot: Boot::of(start, restore, works),
         spawner,
         kernel,
         log_ring: given(start, "log_ring").0,
@@ -583,6 +586,7 @@ fn boot(starts: &mut Starts<'_>, mut supervision: Supervision) -> ! {
     }
     plan.on_cores(starts.cores.len());
     let mut settling = Settling::new(m, scale, now_ms());
+    let mut works = Works::new(m, scale);
     if supervision.reboots.limit().is_none() {
         plan.may_arm(true, now_ms());
     }
@@ -612,6 +616,7 @@ fn boot(starts: &mut Starts<'_>, mut supervision: Supervision) -> ! {
             }
             Action::Log(line) => {
                 settling.line(now_ms(), &line);
+                let fails = works.as_mut().is_some_and(|w| w.line(now_ms(), m, &line));
                 // How long a server takes to answer is for the tests, unless
                 // it is long.
                 if matches!(line, Line::Answered { slow: false, .. }) && !cfg!(aspis_test_build) {
@@ -623,6 +628,9 @@ fn boot(starts: &mut Starts<'_>, mut supervision: Supervision) -> ! {
                     Level::Error => log::Level::ERROR,
                 };
                 log::line(level, format_args!("{}", line.text(m)));
+                if fails {
+                    log!(WARNING, "so this start doesn't count as one that works");
+                }
                 match line {
                     Line::Halted { .. } => {
                         supervision.reboot(plan, m);
@@ -641,14 +649,19 @@ fn boot(starts: &mut Starts<'_>, mut supervision: Supervision) -> ! {
                 if settling.settles(now_ms()) {
                     supervision.settled();
                 }
+                if works.as_mut().is_some_and(|w| w.works(now_ms(), plan)) {
+                    works::tell(&starts.boot);
+                }
                 supervision.turn(plan, m);
                 // That may have changed what the plan does next.
                 if supervision.reboots.limit().is_some() != supervision.limited {
                     continue;
                 }
                 // The stock of prefixes may be tried again before that, the
-                // boot may settle, and a node that waits for a person says so.
+                // boot may settle, the node may work, and one that waits for a person
+                // says so.
                 let others = refill.into_iter().chain(settling.at());
+                let others = others.chain(works.and_then(|w| w.at(now_ms())));
                 let others = others.chain(supervision.reboots.at());
                 let until = until.into_iter().chain(others).min();
                 let until = until.map(|ms| after_ms(ms.saturating_sub(now_ms())));

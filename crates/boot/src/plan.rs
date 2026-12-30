@@ -2562,6 +2562,26 @@ impl<P: Policy> Plan<P> {
         (0..self.count).filter_map(since).max()
     }
 
+    /// Whether every critical entry that has a run is ready, and has answered after
+    /// `since` if it is asked something again and again. One that nobody asked for
+    /// has none, as a driver without its device. [`crate::works`] asks.
+    pub fn answers_since(&self, since: u64) -> bool {
+        let answers = |i: usize| {
+            let live = &self.live[i];
+            match live.state {
+                State::Idle => true,
+                State::Stopped(_) => live.restart_at.is_none(),
+                _ if !self.is_up(i) => false,
+                _ if !self.is_asked(i) => true,
+                _ => {
+                    let last = live.up_at.saturating_add(live.worked.into());
+                    live.unanswered.is_none() && last > since
+                }
+            }
+        };
+        (0..self.count).all(|i| !self.is_critical(i) || answers(i))
+    }
+
     /// Whether the entropy service's gate is open: the condition that the
     /// entry with its role makes holds, as long as its run lasts. Of several,
     /// the first is the gate.

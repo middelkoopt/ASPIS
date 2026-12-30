@@ -53,6 +53,7 @@
 //! | 41 | Only a test build has an entry that reads the log ring |
 //! | 42 | Only a test build has an entry that types at the boot monitor, and it has one at the most |
 //! | 43 | The unlock service ([`UNLOCK_PROGRAM`]) gets the page with the disk's key too, has `never_debug`, and stops in the phase `server`. The storage server waits for a condition that it makes. What it may hold passes rule 22's limit, for the derivation, and has one of its own ([`MAX_UNLOCK_PAGES`]) |
+//! | 44 | A grant on a disk with the role [`BOOT_ROLE`], for the part that the machine starts from, goes to one entry alone, whose program is the update program ([`UPDATE_PROGRAM`]) |
 //!
 //! `lifecycle` counts as the entry's offer number 0, of `aspis.lifecycle`,
 //! for rules 4 and 10. So do the pool as number 1, of `aspis.memory.manage`,
@@ -79,6 +80,7 @@ use crate::manifest::types::{
 use crate::shutdown::{self, Phase};
 use crate::supervise::{MAX_RESTARTS, waits_ms};
 use aspis_interfaces::LOCAL;
+use aspis_interfaces::aspis::block::v1 as block;
 use aspis_interfaces::aspis::lifecycle::v1 as lifecycle;
 use aspis_interfaces::aspis::memory::manage::v1 as manage;
 use aspis_interfaces::aspis::watchdog::v1 as watchdog;
@@ -174,6 +176,12 @@ pub const MAX_MANAGER_GRANTS: usize = 16;
 /// role leads to `/` (ADR 0078, rule 10). `aspis_names::server` has the same
 /// number, which a test of `tools/boot-manifest` compares.
 pub const NETWORK_ROLE: u32 = 1;
+
+/// The role of a grant on a disk's driver for the systems that the machine starts
+/// from (ADR 0107, rule 1). `aspis_driver::blk` has it from here.
+pub const BOOT_ROLE: u32 = 2;
+/// The program that may have such a grant.
+pub const UPDATE_PROGRAM: &str = "update";
 
 /// The routes that may give the root server's interface, `aspis.root`.
 pub const MAX_ROOT_HOLDERS: usize = 4;
@@ -624,6 +632,12 @@ pub enum Reason {
     /// The storage server doesn't wait for the unlock service, or there is none
     /// beside it.
     StorageBeforeUnlock,
+    // Rule 44.
+    /// The entry has a grant on a disk with [`BOOT_ROLE`], and its program isn't
+    /// [`UPDATE_PROGRAM`].
+    BootRoleNotUpdate,
+    /// Another grant has that role already.
+    SecondBootRole,
     // The marks of C25, C29 and C49.
     /// The capability table's size isn't in [`TABLE_BITS`].
     BadTable,
@@ -773,6 +787,10 @@ impl fmt::Display for Reason {
             StorageBeforeUnlock => {
                 "is the storage server and doesn't wait for the unlock service, or is that alone"
             }
+            BootRoleNotUpdate => {
+                "may write what the machine starts from, and isn't the update program"
+            }
+            SecondBootRole => "is one too many that may write what the machine starts from",
             BadTrustedCore => "has a trusted core that isn't one of 1 to 7",
         })
     }
@@ -904,6 +922,7 @@ pub fn check(m: &Manifest<'_>, inputs: &Inputs<'_>) -> Result<Sums, Refusal> {
     once(m)?;
     disk_key(m)?;
     slot_key(m)?;
+    boot_role(m)?;
     order(m, &rows)?;
     managers(m, &rows)?;
     roots(m)?;
@@ -1413,6 +1432,25 @@ fn disk_key(m: &Manifest<'_>) -> Result<(), Refusal> {
     } else {
         Err(at(i, Reason::StorageBeforeUnlock))
     }
+}
+
+/// Rule 44.
+fn boot_role(m: &Manifest<'_>) -> Result<(), Refusal> {
+    let mut one = false;
+    for (i, e) in m.entries.iter().enumerate() {
+        for g in e.grants.iter().filter(|g| g.role == Some(BOOT_ROLE)) {
+            if !g.allows.iter().any(|a| a.interface == block::ID) {
+                continue;
+            }
+            if *e.executable != *UPDATE_PROGRAM {
+                return Err(at(i, Reason::BootRoleNotUpdate));
+            }
+            if core::mem::replace(&mut one, true) {
+                return Err(at(i, Reason::SecondBootRole));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Rule 40.

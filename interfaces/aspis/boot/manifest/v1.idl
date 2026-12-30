@@ -169,6 +169,9 @@ interface manifest {
         /// The page through which a second console hands its lines to the boot
         /// monitor, which one entry gets, in test builds alone.
         monitor_input = 18,
+        /// The eventcount that the root server advances once, when the node
+        /// works (ADR 0107, rule 7), to read.
+        node_works = 19,
     }
 
     /// An entry's share of one core (ADR 0058, rule 8), in microseconds.
