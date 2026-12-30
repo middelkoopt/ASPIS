@@ -218,6 +218,9 @@ pub struct World {
     pub now: Time,
     /// The date at the node's first moment, or None.
     pub date: Option<i64>,
+    /// By how much the count runs faster than the date, in millionths. Somebody
+    /// holds the date right, a second at a time.
+    pub drift_ppm: u64,
     pub restored: bool,
     /// Whether the key service signs at all, and with which key.
     pub signs: bool,
@@ -229,6 +232,8 @@ pub struct World {
     /// The highest date of a token that the present key signed, and the moment.
     /// After a start the provider knows of the last good login's alone.
     pub signed: Option<(i64, Time)>,
+    /// The provider has started, and hasn't done anything yet.
+    begins: bool,
     pub has_memory: bool,
     pub random_fails: bool,
     /// The entropy service says yes, and fills in nothing.
@@ -307,12 +312,14 @@ impl World {
             commits: 0,
             now: Time(5 * SECOND),
             date: Some(NOW),
+            drift_ppm: 0,
             restored: false,
             signs: true,
             key: TOKEN_KEY,
             has_spare: true,
             replaced: 0,
             signed: None,
+            begins: true,
             has_memory: true,
             random_fails: false,
             random_is_empty: false,
@@ -520,7 +527,8 @@ impl World {
     }
 
     fn date_now(&self) -> Option<i64> {
-        let running = i64::try_from(self.now.0 / SECOND).unwrap();
+        let too_much = self.now.0 / 1_000_000 * self.drift_ppm;
+        let running = i64::try_from((self.now.0 - too_much) / SECOND).unwrap();
         self.date.map(|date| date + running)
     }
 
@@ -530,6 +538,7 @@ impl World {
         let pad = Some(self.pad()).filter(|pad| pad.mark.is_none());
         let last = pad.and_then(|pad| pad.last_login.map(|date| date.seconds));
         self.signed = last.map(|last| (last, self.now));
+        self.begins = true;
     }
 
     // ---- What a test looks up ------------------------------------------------
@@ -871,7 +880,9 @@ impl Outside for Node {
         let (date, now) = (world.date_now().unwrap(), world.now);
         let mut highest = (date, now);
         if let Some((last, at)) = world.signed {
-            let last = last + i64::try_from(now.since(at) / SECOND).unwrap();
+            // The count may be too fast by the clock's own bound.
+            let passed = now.since(at) - now.since(at) / 1_000_000 * 100;
+            let last = last + i64::try_from(passed / SECOND).unwrap();
             assert!(date >= last - 121, "{date}, and {last} before");
             highest = highest.max((last, now));
         }
@@ -905,6 +916,12 @@ impl Outside for Node {
 
     fn read(&mut self, first: usize, count: usize) -> Result<Zeroizing<Vec<u8>>, NoAnswer> {
         let mut world = self.world.borrow_mut();
+        if std::mem::take(&mut world.begins) {
+            // A program does this as soon as it is started, and a test may let
+            // time pass before. From here on the provider's clock runs.
+            let now = world.now;
+            world.signed = world.signed.map(|(last, _)| (last, now));
+        }
         let fault = world.begin(Call::Read(first, count));
         world.step();
         let is_blind = world.now < world.blind_until;

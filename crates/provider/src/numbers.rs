@@ -64,6 +64,10 @@ pub const CODE_BACK_S: i64 = HOUR as i64;
 /// about as much between two nodes. After a larger step the realm gets another
 /// key for its tokens (ADR 0099, rule 6).
 pub const STEP_BACK_S: u64 = 2 * MINUTE;
+/// How fast the node's running count may drift, in millionths, by which the
+/// date may fall behind it without a step. It is the clock's own bound
+/// (`aspis_time::clock::PPM`): that corrects the date, and never the count.
+pub const DRIFT_PPM: u64 = 100;
 
 /// How long a login lasts after the passphrase was typed, in seconds.
 pub const LOGIN_S: u64 = DAY;

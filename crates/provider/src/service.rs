@@ -103,8 +103,8 @@ impl core::fmt::Display for Program {
     }
 }
 
-/// Which program calls. **Both come from its session, and never from what it
-/// says.**
+/// Which program calls. **Who it is comes from its session, and never from what
+/// it says.**
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Caller {
     /// The number of its session with the provider's program, which no other
@@ -298,6 +298,7 @@ impl<O: Outside> Provider<O> {
     /// Reads the next slots. After the last it serves, if the pad is there.
     fn read_on(&mut self, first: usize) -> Result<Option<Time>, Trouble> {
         if first == 0 {
+            self.begins();
             self.rows = Rows::new();
             self.replaced.clear();
         }

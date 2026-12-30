@@ -22,7 +22,9 @@
 //! look.
 //!
 //! **How a step back is noticed.** The provider compares each date that it
-//! reads with the highest one so far and with the monotonic clock. The pad has
+//! reads with the highest one so far and with the monotonic clock. That one may
+//! run a little too fast, and nobody corrects it, so the date falls behind it
+//! by up to [`DRIFT_PPM`] without a step, and that is allowed. The pad has
 //! the date of the last good login, for a start. What it can't notice is a
 //! step back while it wasn't running, to a date after that login, nor one
 //! before a crash that came before the mark was stored.
@@ -40,7 +42,7 @@ use aspis_tree_replica::{Time, tree::Held};
 use idl_rt::view::{Bytes, Unknown};
 
 use crate::{
-    numbers::{SECOND, STEP_BACK_S},
+    numbers::{DRIFT_PPM, SECOND, STEP_BACK_S},
     outside::{Change, NoAnswer, NotReplaced, Note, Outside, Set, Trouble},
     rows::{PAD_SLOT, Slot},
     service::{Again, CALL_LIMIT, LOOKS, NotReady, NotSent, NotStored, Provider, SET_LIMIT},
@@ -50,6 +52,9 @@ use crate::{
 /// has to go.
 #[derive(Debug)]
 pub(crate) struct Dates {
+    /// When the provider began. The date of the last good login is from before
+    /// that, however long the store then takes to say it.
+    began: Option<Time>,
     /// The highest one, and when it was read.
     highest: Option<(i64, Time)>,
     /// The date went back, and the mark may not be stored yet.
@@ -64,6 +69,7 @@ pub(crate) struct Dates {
 impl Dates {
     pub(crate) const fn new() -> Self {
         Self {
+            began: None,
             highest: None,
             went_back: false,
             new: None,
@@ -76,9 +82,13 @@ impl Dates {
     /// far.
     fn take(&mut self, date: i64, now: Time) -> Option<u64> {
         if let Some((highest, at)) = self.highest {
-            let passed = i64::try_from(now.since(at) / SECOND).unwrap_or(i64::MAX);
-            let expected = highest.saturating_add(passed);
-            // The highest one stays, so many small steps are a large one.
+            let passed = now.since(at);
+            // What a count that runs too fast has too much.
+            let real = passed - passed / 1_000_000 * DRIFT_PPM;
+            let real = i64::try_from(real / SECOND).unwrap_or(i64::MAX);
+            let expected = highest.saturating_add(real);
+            // The highest one stays, so small steps add up to a large one,
+            // unless they are as slow as the drift.
             let back = u64::try_from(expected.saturating_sub(date)).unwrap_or(0);
             if (1..=STEP_BACK_S).contains(&back) {
                 return None;
@@ -108,12 +118,17 @@ impl<O: Outside> Provider<O> {
         Some(date)
     }
 
+    /// The provider begins to read what it stores.
+    pub(crate) fn begins(&mut self) {
+        let now = self.outside.now();
+        self.dates.began.get_or_insert(now);
+    }
+
     /// What the last good login's date says at a start.
     pub(crate) fn begin_dates(&mut self) {
         let last = self.rows.pad().and_then(|pad| pad.last_login);
-        let now = self.outside.now();
         if self.dates.highest.is_none() {
-            self.dates.highest = last.map(|last| (last, now));
+            self.dates.highest = last.zip(self.dates.began);
         }
     }
 

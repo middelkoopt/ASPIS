@@ -95,6 +95,38 @@ fn a_large_step_back_costs_the_key() {
     }
 }
 
+/// **The date falls behind a count that runs too fast, and nobody put it back.**
+/// Nothing corrects the count, so what it is ahead by grows for as long as the
+/// node runs. That costs no key, however the date is held right, and a real step
+/// is still noticed.
+#[test]
+fn a_count_that_runs_too_fast_costs_no_key() {
+    // How fast, and the seconds by which the date is corrected each week if
+    // it follows the count in between.
+    for (ppm, weekly) in [(0, 0), (20, 0), (100, 0), (0, -60)] {
+        let at = format!("{ppm}, {weekly}");
+        let mut stand = Stand::founded(1);
+        stand.world.borrow_mut().drift_ppm = ppm;
+        for quarter in 0..4 * 100 {
+            stand.wait(6 * 60 * MINUTE);
+            if quarter % 28 == 27 {
+                date_goes(&mut stand, weekly);
+            }
+            stand.settle();
+            if quarter % 40 == 0 {
+                let login = logged_in(&mut stand);
+                assert!(renew(&mut stand, login).is_ok(), "{at}: {quarter}");
+            }
+        }
+        assert_eq!(notes(&stand, went_back), 0, "{at}");
+        is_whole(&mut stand, 0, &at);
+        date_goes(&mut stand, -(STEP_BACK_S as i64) - 2);
+        stand.settle();
+        assert_eq!(notes(&stand, went_back), 1, "{at}");
+        is_whole(&mut stand, 1, &at);
+    }
+}
+
 /// The provider's own work may not have come yet. Whoever asks for a token
 /// gets none, and the mark is stored at once.
 #[test]
@@ -138,6 +170,27 @@ fn a_step_back_before_a_start_is_noticed() {
         stand.restart();
         stand.settle();
         is_whole(&mut stand, replaced, &format!("{back}"));
+    }
+}
+
+/// The same, and the store says nothing for a while after the start. That time
+/// has passed since the login too.
+#[test]
+fn a_slow_start_hides_no_step_back() {
+    for (minutes, back, replaced) in [(10, 0, 0), (10, 600, 1), (60, 3_000, 1)] {
+        let mut stand = Stand::founded(1);
+        let login = logged_in(&mut stand);
+        renew(&mut stand, login).unwrap();
+        stand.restart();
+        for _ in 0..minutes {
+            stand.world.borrow_mut().fault_in = Some((0, Fault::Refused));
+            stand.call(|p| p.work());
+            stand.wait(MINUTE);
+        }
+        date_goes(&mut stand, -back);
+        stand.settle();
+        assert_eq!(notes(&stand, went_back), replaced, "{minutes}, {back}");
+        is_whole(&mut stand, replaced as u32, &format!("{minutes}, {back}"));
     }
 }
 

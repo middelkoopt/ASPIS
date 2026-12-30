@@ -17,6 +17,9 @@ use idl_rt::view::{Str, Unknown};
 
 use crate::link::{Kind, Link, Undone, Why, count, now};
 
+// By how much the count may outrun the date is the clock's to say.
+const _: () = assert!(aspis_provider::numbers::DRIFT_PPM == aspis_time::clock::PPM);
+
 /// How long the date may take, in nanoseconds.
 const DATE: u64 = SECOND;
 
