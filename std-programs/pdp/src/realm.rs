@@ -3,11 +3,11 @@
 
 //! What a test build knows of the realm that `programs/test-tree` makes: the
 //! enterprise number of its certificates, and the roles of the clients that the
-//! boot tests have. Of these roles only the node manager's and the name
-//! service's ship.
+//! boot tests have, after those that ship. None of these roles ships.
 
-use aspis_object_id::well_known;
-use aspis_policy::roles::{Managed, NAME_SERVICE, NODE_MANAGER, Role, Roles};
+use std::sync::LazyLock;
+
+use aspis_policy::roles::{Managed, Role, Roles, SHIPPED};
 use aspis_test_tree::{largest, who};
 use aspis_x509::EnterpriseNumber;
 
@@ -38,31 +38,7 @@ const BOXES: &[Managed<'static>] = &[
     },
 ];
 
-/// The node manager's, as its row has it that ships.
-const NODES: &[Managed<'static>] = &[Managed {
-    name: "aspis.node",
-    id: Some(well_known::node_type()),
-}];
-
-/// The name service's, the same way.
-const DIRECTORIES: &[Managed<'static>] = &[Managed {
-    name: "aspis.directory",
-    id: Some(well_known::directory_type()),
-}];
-
-static ROLES: [Role<'static>; 5] = [
-    Role {
-        number: NAME_SERVICE,
-        types: DIRECTORIES,
-        may_search: false,
-        may_place: true,
-    },
-    Role {
-        number: NODE_MANAGER,
-        types: NODES,
-        may_search: false,
-        may_place: false,
-    },
+static TESTS: [Role<'static>; 3] = [
     Role {
         number: who::MAY_SEARCH,
         types: ITEMS,
@@ -82,6 +58,12 @@ static ROLES: [Role<'static>; 5] = [
         may_place: true,
     },
 ];
+
+/// All of them. The realm's own services have theirs in these boots too.
+static ROLES: LazyLock<Vec<Role<'static>>> = LazyLock::new(|| {
+    let ships = SHIPPED.rows().iter().copied();
+    ships.chain(TESTS).collect()
+});
 
 pub fn roles() -> Roles<'static> {
     core::hint::black_box(&MARKER);
