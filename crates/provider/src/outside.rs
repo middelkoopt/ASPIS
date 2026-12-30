@@ -349,7 +349,8 @@ pub enum Note {
     /// Somebody chose their first passphrase with a code, and is logged in.
     CodeUsed(ObjectId, u32),
     /// A wrong try, the `n`-th in a row, with the name of this person. None if
-    /// nobody has the name. **What was typed is never said.**
+    /// nobody has the name. **What was typed is never said,** and a log that
+    /// others can read mustn't say which of the two it was, nor the `n`.
     Wrong(Option<ObjectId>, u32),
     /// Somebody came with this person's code, which was used already.
     CodeCameAgain(ObjectId),
@@ -373,7 +374,7 @@ pub enum Note {
     Joined(ObjectId, ObjectId),
     /// It isn't any more.
     Left(ObjectId, ObjectId),
-    /// This administrator vouched for the time. True if it went back.
+    /// This administrator vouched for the time. True if they let it go back.
     TimeConfirmed(ObjectId, bool),
     /// The date went back by so many seconds. Nothing is signed until the realm
     /// has another key for its tokens.

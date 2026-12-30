@@ -3,7 +3,10 @@
 
 //! The provider's log. Its lines are fixed words and integers
 //! ([`aspis_log::fixed!`]). **None ever says who:** neither a name nor an
-//! object's ID, and nothing that somebody typed. Who changed what in the tree
+//! object's ID, and nothing that somebody typed. **Nor does one say whether
+//! somebody has the name of a wrong try, or how many there were:** the lines go
+//! to the serial line too, and the login pad tells nobody (ADR 0099, rule 18).
+//! The person hears how many at their next login. Who changed what in the tree
 //! is the audit log's to say. The lines go into the kernel's ring, and nowhere
 //! else yet: the log service isn't in any image.
 
@@ -108,30 +111,12 @@ pub fn note(note: Note) {
             "slot {} is from before a new code, and is erased",
             n
         ),
-        Note::LoggedIn(_, wrong) => fixed!(
-            LOG,
-            NOTICE,
-            "somebody logged in, after {} wrong tries",
-            wrong
-        ),
-        Note::CodeUsed(_, wrong) => fixed!(
-            LOG,
-            NOTICE,
-            "somebody chose a passphrase with their code, after {} wrong tries",
-            wrong
-        ),
-        Note::Wrong(Some(_), n) => fixed!(
-            LOG,
-            NOTICE,
-            "a wrong try, the {}. in a row for this account",
-            n
-        ),
-        Note::Wrong(None, n) => fixed!(
-            LOG,
-            NOTICE,
-            "a wrong try, the {}. in a row with this name, which nobody has",
-            n
-        ),
+        Note::LoggedIn(..) => fixed!(LOG, NOTICE, "somebody logged in"),
+        Note::CodeUsed(..) => {
+            fixed!(LOG, NOTICE, "somebody chose a passphrase with their code");
+        }
+        // One line, whether somebody has the name.
+        Note::Wrong(..) => fixed!(LOG, NOTICE, "a wrong name or passphrase"),
         Note::CodeCameAgain(_) => fixed!(LOG, WARNING, "a code came again after its use"),
         Note::PassphraseChanged(_) => fixed!(LOG, NOTICE, "somebody changed their passphrase"),
         Note::CodeMade(..) => fixed!(LOG, NOTICE, "an administrator made a new code"),
@@ -147,7 +132,11 @@ pub fn note(note: Note) {
             fixed!(LOG, NOTICE, "an administrator confirmed the time");
         }
         Note::TimeConfirmed(_, true) => {
-            fixed!(LOG, WARNING, "an administrator put the time back");
+            fixed!(
+                LOG,
+                WARNING,
+                "an administrator set the time, and let it go back"
+            );
         }
         Note::WentBack(by) => fixed!(
             LOG,
