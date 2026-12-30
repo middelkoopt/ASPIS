@@ -2,350 +2,39 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The Raspberry Pi 4's USB-C port as a serial port, against a model of its
-//! controller and of the computer at the other end. The model is of what the
-//! driver relies on. It panics where the driver does what the controller has no
-//! answer for: a word that isn't in a FIFO, one too many for a packet, or DMA.
+//! controller and of the computer at the other end (`usb/mod.rs`).
 
-use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
-use std::rc::Rc;
-
-use aspis_driver::Registers;
 use aspis_driver::usb_serial::*;
 
-/// What the computer gets from an endpoint.
-#[derive(Debug, PartialEq)]
-enum Got {
-    Packet(Vec<u8>),
-    Nothing,
-    Stalled,
+mod usb;
+use usb::{Device, Got, Shared};
+
+type Bench = usb::Bench<Serial<Shared>>;
+
+fn new(device: Device) -> Bench {
+    Bench::new(device, |serial| serial)
 }
 
-#[derive(Default)]
-struct Device {
-    plain: HashMap<u64, u32>,
-    /// What was received: an entry of GRXSTSP and its words.
-    received: VecDeque<(u32, Vec<u32>)>,
-    /// The words of the entry that was taken last.
-    reading: VecDeque<u32>,
-    /// What the driver wrote for each IN endpoint, in octets with the padding.
-    written: HashMap<u64, Vec<u8>>,
-    events: HashMap<u64, u32>,
-    happened: u32,
-    pauses: u32,
-    resets: u32,
-    /// Bits of GRSTCTL that stay as they are written, or IDLE, which never comes.
-    stuck: u32,
-    stays_host: bool,
-    /// An IN endpoint never says that its NAK works.
-    no_nak: bool,
+/// Started, and the computer has reset the bus.
+fn there() -> Bench {
+    let mut b = new(Device::new());
+    b.start().unwrap();
+    b.reset();
+    b
 }
 
-impl Device {
-    /// As the firmware leaves it after it has power.
-    fn new() -> Device {
-        Device {
-            plain: HashMap::from([
-                (GSNPSID, 0x4f54_280a),
-                (GAHBCFG, DMA | INTERRUPTS),
-                (ep_in(0), ENABLE | ACTIVE),
-            ]),
-            ..Device::default()
-        }
-    }
-
-    fn at(&self, at: u64) -> u32 {
-        self.plain.get(&at).copied().unwrap_or(0)
-    }
-
-    fn read(&mut self, at: u64) -> u32 {
-        match at {
-            GRSTCTL => (IDLE & !self.stuck) | (self.at(GRSTCTL) & self.stuck & !IDLE),
-            GINTSTS => {
-                let forced = self.at(GUSBCFG) & FORCE_DEVICE != 0 && self.pauses >= 25;
-                let host = if forced && !self.stays_host {
-                    0
-                } else {
-                    HOST_MODE
-                };
-                let received = if self.received.is_empty() {
-                    0
-                } else {
-                    RECEIVED
-                };
-                host | received | self.happened
-            }
-            GRXSTSP => {
-                assert!(self.reading.is_empty(), "words are left in the FIFO");
-                let (entry, words) = self.received.pop_front().expect("nothing was received");
-                self.reading = words.into();
-                entry
-            }
-            _ if at == fifo(0) => self.reading.pop_front().expect("no word in the FIFO"),
-            _ if at >= 0x1000 => panic!("reads the FIFO at {at:#x}"),
-            _ if (0x900..0xd00).contains(&at) && at & 0x1f == EVENTS => {
-                self.events.get(&at).copied().unwrap_or(0)
-            }
-            _ => self.at(at),
-        }
-    }
-
-    fn write(&mut self, at: u64, value: u32) {
-        match at {
-            GAHBCFG => {
-                assert_eq!(value & DMA, 0, "turns DMA on");
-                self.plain.insert(at, value);
-            }
-            GRSTCTL => {
-                if value & CORE_RESET != 0 {
-                    assert_eq!(self.at(GAHBCFG), 0, "resets it with DMA on");
-                    let stuck = self.stuck;
-                    let (stays_host, no_nak) = (self.stays_host, self.no_nak);
-                    let resets = self.resets + 1;
-                    *self = Device {
-                        plain: HashMap::from([(GSNPSID, 0x4f54_280a)]),
-                        stuck,
-                        stays_host,
-                        no_nak,
-                        resets,
-                        ..Device::default()
-                    };
-                }
-                if value & FLUSH_TX != 0 && value & ALL_TX != 0 {
-                    self.written.clear();
-                } else if value & FLUSH_TX != 0 {
-                    self.written.remove(&u64::from(value >> 6 & 0x1f));
-                }
-                if value & FLUSH_RX != 0 {
-                    self.received.clear();
-                    self.reading.clear();
-                }
-                self.plain.insert(at, value);
-            }
-            GINTSTS => self.happened &= !value,
-            GRXSTSP | GSNPSID => panic!("writes {at:#x}"),
-            _ if at >= 0x1000 => {
-                let ep = at / 0x1000 - 1;
-                assert_eq!(at, fifo(ep));
-                assert_ne!(self.at(ep_in(ep)) & ENABLE, 0, "a word for no packet");
-                let to = self.written.entry(ep).or_default();
-                to.extend(value.to_le_bytes());
-                let size = (self.plain[&(ep_in(ep) + SIZE)] & 0x7f) as usize;
-                assert!(to.len() < size + 4, "a word too many for {ep}");
-            }
-            _ if (0x900..0xd00).contains(&at) && at & 0x1f == EVENTS => {
-                *self.events.entry(at).or_default() &= !value;
-            }
-            _ if (0x900..0xd00).contains(&at) && at & 0x1f == 0 => self.control(at, value),
-            _ => {
-                self.plain.insert(at, value);
-            }
-        }
-    }
-
-    /// An endpoint's control register.
-    fn control(&mut self, at: u64, value: u32) {
-        let was = self.at(at);
-        let mut now = value & !(CLEAR_NAK | SET_NAK | DATA0 | DISABLE) | was & ENABLE;
-        let events = self.events.entry(at + EVENTS).or_default();
-        if value & SET_NAK != 0 && now & ENABLE != 0 && !self.no_nak {
-            *events |= NAK_WORKS;
-        }
-        if value & CLEAR_NAK != 0 {
-            *events &= !NAK_WORKS;
-        }
-        if value & DISABLE != 0 {
-            now &= !ENABLE;
-            *events |= DISABLED;
-        }
-        if was & ENABLE == 0 && now & ENABLE != 0 && at < ep_out(0) {
-            self.written.remove(&((at - ep_in(0)) / 0x20));
-        }
-        self.plain.insert(at, now);
-    }
-}
-
-#[derive(Clone)]
-struct Shared(Rc<RefCell<Device>>);
-
-impl Registers for Shared {
-    fn read(&self, at: u64) -> u32 {
-        self.0.borrow_mut().read(at)
-    }
-
-    fn write(&self, at: u64, value: u32) {
-        self.0.borrow_mut().write(at, value);
-    }
-}
-
-/// The driver, and the computer that it is plugged into.
-struct Bench {
-    serial: Serial<Shared>,
-    device: Rc<RefCell<Device>>,
-}
-
-fn words(octets: &[u8]) -> Vec<u32> {
-    octets
-        .chunks(4)
-        .map(|c| {
-            let mut word = [0; 4];
-            word[..c.len()].copy_from_slice(c);
-            u32::from_le_bytes(word)
-        })
-        .collect()
-}
-
-impl Bench {
-    fn new(device: Device) -> Bench {
-        let device = Rc::new(RefCell::new(device));
-        Bench {
-            serial: Serial::new(Shared(device.clone())),
-            device,
-        }
-    }
-
-    fn start(&mut self) -> Result<(), Failed> {
-        let device = self.device.clone();
-        self.serial.start(|| device.borrow_mut().pauses += 1)
-    }
-
-    /// Started, and the computer has reset the bus.
-    fn there() -> Bench {
-        let mut b = Bench::new(Device::new());
-        b.start().unwrap();
-        b.reset();
-        b
-    }
-
-    /// One that a program on the computer has open.
-    fn open() -> Bench {
-        let mut b = Bench::there();
-        b.enumerate();
-        b.ask([0x21, 0x22, 1, 0, 0, 0, 0, 0]).unwrap();
-        assert!(b.serial.is_open());
-        b
-    }
-
-    fn reset(&mut self) {
-        self.device.borrow_mut().happened |= BUS_RESET | SPEED_KNOWN;
-        self.poll();
-    }
-
-    /// As the interrupt has it called: as long as there is something.
-    fn poll(&mut self) {
-        while self.device.borrow_mut().read(GINTSTS) & (RECEIVED | BUS_RESET) != 0 {
-            self.serial.poll().unwrap();
-        }
-        self.serial.poll().unwrap();
-    }
-
-    fn receive(&self, ep: u64, kind: u32, octets: &[u8]) {
-        let entry = ep as u32 | (octets.len() as u32) << 4 | kind << 17;
-        let mut d = self.device.borrow_mut();
-        d.received.push_back((entry, words(octets)));
-    }
-
-    /// The controller takes a request always, and ends a stall with it.
-    fn request(&mut self, setup: [u8; 8]) {
-        self.receive(0, GOT_SETUP, &setup);
-        self.receive(0, SETUP_DONE, &[]);
-        let mut d = self.device.borrow_mut();
-        for at in [ep_in(0), ep_out(0)] {
-            let now = d.at(at) & !STALL;
-            d.plain.insert(at, now);
-        }
-    }
-
-    /// Sends a packet, if the driver lets one come.
-    fn send(&mut self, ep: u64, octets: &[u8]) -> bool {
-        let control = self.device.borrow().at(ep_out(ep));
-        if control & STALL != 0 || control & ENABLE == 0 {
-            return false;
-        }
-        let mut d = self.device.borrow_mut();
-        d.plain.insert(ep_out(ep), control & !ENABLE);
-        drop(d);
-        self.receive(ep, GOT_DATA, octets);
-        self.receive(ep, GOT_ALL, &[]);
-        true
-    }
-
-    fn fetch(&mut self, ep: u64) -> Got {
-        let mut d = self.device.borrow_mut();
-        let control = d.at(ep_in(ep));
-        if control & STALL != 0 {
-            return Got::Stalled;
-        }
-        if control & ENABLE == 0 {
-            return Got::Nothing;
-        }
-        let size = d.at(ep_in(ep) + SIZE);
-        assert_eq!(size >> 19, 1, "one packet at a time");
-        let len = (size & 0x7f) as usize;
-        let mut packet = d.written.remove(&ep).unwrap_or_default();
-        assert_eq!(packet.len(), len.next_multiple_of(4), "words of a packet");
-        packet.truncate(len);
-        d.plain.insert(ep_in(ep), control & !ENABLE);
-        *d.events.entry(ep_in(ep) + EVENTS).or_default() |= DONE;
-        Got::Packet(packet)
-    }
-
-    /// A request without data of the computer's, up to its end. `None` if it is
-    /// refused.
-    fn ask(&mut self, setup: [u8; 8]) -> Option<Vec<u8>> {
-        self.request(setup);
-        self.poll();
-        let wanted = usize::from(u16::from_le_bytes([setup[6], setup[7]]));
-        let mut answer = Vec::new();
-        while setup[0] & 0x80 != 0 && answer.len() < wanted {
-            match self.fetch(0) {
-                Got::Packet(p) => {
-                    let last = p.len() < PACKET;
-                    answer.extend(p);
-                    self.poll();
-                    if last {
-                        break;
-                    }
-                }
-                Got::Stalled => return None,
-                Got::Nothing => panic!("no answer to {setup:x?}"),
-            }
-        }
-        if setup[0] & 0x80 != 0 && wanted > 0 {
-            assert!(self.send(0, &[]), "it doesn't take the end of {setup:x?}");
-        } else {
-            match self.fetch(0) {
-                Got::Stalled => return None,
-                got => assert_eq!(got, Got::Packet(vec![]), "{setup:x?}"),
-            }
-        }
-        self.poll();
-        Some(answer)
-    }
-
-    fn descriptor(&mut self, kind: u8, which: u8, len: u16) -> Option<Vec<u8>> {
-        let [low, high] = len.to_le_bytes();
-        self.ask([0x80, 6, which, kind, 0, 0, low, high])
-    }
-
-    /// What a computer does with a new device.
-    fn enumerate(&mut self) {
-        assert_eq!(self.descriptor(1, 0, 8).unwrap().len(), 8);
-        self.ask([0, 5, 9, 0, 0, 0, 0, 0]).unwrap();
-        let address = self.device.borrow().at(DCFG) & ADDRESS_BITS;
-        assert_eq!(address, 9 << 4);
-        assert_eq!(self.descriptor(1, 0, 18).unwrap().len(), 18);
-        let head = self.descriptor(2, 0, 9).unwrap();
-        let whole = u16::from_le_bytes([head[2], head[3]]);
-        assert_eq!(self.descriptor(2, 0, whole).unwrap().len(), whole.into());
-        self.ask([0, 9, 1, 0, 0, 0, 0, 0]).unwrap();
-        assert_eq!(self.ask([0x80, 8, 0, 0, 0, 0, 1, 0]).unwrap(), [1]);
-    }
+/// One that a program on the computer has open.
+fn open() -> Bench {
+    let mut b = there();
+    b.enumerate();
+    b.open(true);
+    assert!(b.serial.is_open());
+    b
 }
 
 #[test]
 fn a_start_puts_it_on_the_bus_without_dma() {
-    let mut b = Bench::new(Device::new());
+    let mut b = new(Device::new());
     b.start().unwrap();
     let d = b.device.borrow();
     assert_eq!((d.resets, d.at(GAHBCFG)), (1, INTERRUPTS));
@@ -366,7 +55,7 @@ fn a_start_that_fails_says_why() {
     let start = |change: fn(&mut Device)| {
         let mut d = Device::new();
         change(&mut d);
-        let mut b = Bench::new(d);
+        let mut b = new(d);
         let why = b.start().unwrap_err();
         // It is off the bus, or was never touched.
         assert!(!b.serial.has_room());
@@ -390,7 +79,7 @@ fn a_start_that_fails_says_why() {
 
 #[test]
 fn a_computer_finds_a_serial_port() {
-    let mut b = Bench::there();
+    let mut b = there();
     b.enumerate();
     let device = b.descriptor(1, 0, 18).unwrap();
     assert_eq!(device[8..12], TEST_ID);
@@ -425,7 +114,7 @@ fn a_computer_finds_a_serial_port() {
 
 #[test]
 fn what_is_not_known_is_refused() {
-    let mut b = Bench::open();
+    let mut b = open();
     for setup in [
         [0x80, 6, 0, 6, 0, 0, 10, 0], // what it would be at high speed
         [0x80, 6, 4, 3, 0, 0, 255, 0],
@@ -445,7 +134,7 @@ fn what_is_not_known_is_refused() {
 
 #[test]
 fn the_lines_settings_are_kept() {
-    let mut b = Bench::open();
+    let mut b = open();
     let get = [0xa1, 0x21, 0, 0, 0, 0, 7, 0];
     assert_eq!(b.ask(get).unwrap(), [0x00, 0xc2, 0x01, 0, 0, 0, 8]);
     let set = |b: &mut Bench, line: &[u8]| {
@@ -466,7 +155,7 @@ fn the_lines_settings_are_kept() {
 
 #[test]
 fn it_sends_only_to_an_open_port() {
-    let mut b = Bench::there();
+    let mut b = there();
     assert_eq!(b.serial.send(b"nobody"), 0);
     // A port that isn't configured can't be opened.
     b.ask([0x21, 0x22, 1, 0, 0, 0, 0, 0]).unwrap();
@@ -503,7 +192,7 @@ fn it_sends_only_to_an_open_port() {
 /// Whatever is typed is taken, so that the computer never waits with it.
 #[test]
 fn what_is_typed_is_dropped() {
-    let mut b = Bench::open();
+    let mut b = open();
     for len in [1, 3, 4, 63, 64, 0, 7] {
         assert!(b.send(DATA_EP, &vec![b'x'; len]), "{len}");
         b.poll();
@@ -515,7 +204,7 @@ fn what_is_typed_is_dropped() {
 
 #[test]
 fn a_new_request_ends_the_last_answer() {
-    let mut b = Bench::open();
+    let mut b = open();
     b.request([0x80, 6, 0, 2, 0, 0, 67, 0]);
     b.poll();
     // It fetches one packet of two, and then asks something else.
@@ -537,21 +226,20 @@ fn a_new_request_ends_the_last_answer() {
 
 #[test]
 fn a_bus_reset_closes_the_port() {
-    let mut b = Bench::open();
+    let mut b = open();
     assert!(b.serial.send(b"lost") > 0);
     b.reset();
     assert!(!b.serial.is_open() && !b.serial.has_room());
     assert_eq!(b.device.borrow().at(DCFG) & ADDRESS_BITS, 0);
     b.enumerate();
-    b.ask([0x21, 0x22, 1, 0, 0, 0, 0, 0]).unwrap();
-    assert_eq!(b.serial.send(b"there"), 5);
-    assert_eq!(b.fetch(DATA_EP), Got::Packet(b"there".to_vec()));
+    b.open(true);
+    b.says(b"there");
 }
 
 /// The packet that was on its way isn't mixed with the next.
 #[test]
 fn the_same_configuration_again() {
-    let mut b = Bench::open();
+    let mut b = open();
     assert_eq!(b.serial.send(b"lost, and longer"), 16);
     b.ask([0, 9, 1, 0, 0, 0, 0, 0]).unwrap();
     assert_eq!(b.serial.send(b"next"), 4);
@@ -565,7 +253,7 @@ fn the_same_configuration_again() {
 /// One poll ends, however much the computer sends.
 #[test]
 fn a_flood_waits_for_the_next_poll() {
-    let mut b = Bench::open();
+    let mut b = open();
     for _ in 0..100 {
         b.receive(DATA_EP, GOT_DATA, &[b'x'; PACKET]);
     }
@@ -601,7 +289,7 @@ fn a_computer_that_does_anything() {
         [0x21, 0x23],
     ];
     for _ in 0..200 {
-        let mut b = Bench::open();
+        let mut b = open();
         for _ in 0..200 {
             match chance(8) {
                 0..=2 => {
@@ -635,9 +323,8 @@ fn a_computer_that_does_anything() {
         }
         b.reset();
         b.enumerate();
-        b.ask([0x21, 0x22, 1, 0, 0, 0, 0, 0]).unwrap();
-        assert_eq!(b.serial.send(b"still there"), 11);
-        assert_eq!(b.fetch(DATA_EP), Got::Packet(b"still there".to_vec()));
+        b.open(true);
+        b.says(b"still there");
     }
 }
 

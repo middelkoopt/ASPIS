@@ -697,3 +697,10 @@ path = "fuzz_targets/sdcard-answers.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "usb-requests"
+path = "fuzz_targets/usb-requests.rs"
+test = false
+doc = false
+bench = false

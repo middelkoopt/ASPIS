@@ -92,6 +92,9 @@ In `call-client`, what is left of octet 0 after the row, bits 0 to 3 of the quot
   - **Only the card lies.** The controller is a part of the chip, and does as its specification says. The model of both is the one of the crate's own tests, `crates/sdcard/tests/model`, included by path.
   - **The model watches the crate too:** a DMA transfer, a command while the line is busy or one that the card isn't ready for is a finding.
   - **Time is the model's own.** A call that takes longer than the driver reckons with is a finding, though no run takes more than a fraction of a second.
+- C63's `usb-requests` (`gate/src/usb_target.rs`): what a computer asks and sends over the USB-C port, over `aspis_driver::usb_serial`, by which a Raspberry Pi 4 is the serial port of the computer that powers it. An input is a script of up to 64 steps, which the file's header describes: change none of its octets' meanings, or the corpus loses its own. Its seeds are all generated. Two things to know:
+  - **Only the computer lies.** The controller does as the model of the crate's own tests has it, `crates/driver/tests/usb`, included by path. That model panics on DMA, on a word too many or too few and on a packet on top of another, and each is a finding.
+  - **The target counts all of `crates/driver` in its coverage,** and any change there selects it, though it runs the one module. Look at `usb_serial.rs` alone in the report.
 
 Names under `seeds/` and `regressions/` are lowercase letters, digits, hyphens and dots, with no spaces. The tools list them with `git ls-files`, so iCloud's conflict copies are never read.
 

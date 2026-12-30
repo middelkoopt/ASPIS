@@ -5360,3 +5360,135 @@ fn sdcard_answers_seeds_do_what_they_say() {
         );
     }
 }
+
+/// `usb-requests`' checks (C63) pass the driver, and catch each promise broken: a
+/// port that says it is open or takes a packet when it isn't or doesn't, one that
+/// says it is closed, a log with an octet left out, sent twice or changed, a port
+/// that forgets to look, and one that starts anew by itself.
+#[test]
+fn usb_requests_catches_a_wrong_driver() {
+    use aspis_driver::usb_serial::{Failed, Serial};
+    use fuzz_gate::usb_target::{
+        model::{Port, Shared},
+        requests, requests_seeds, run,
+    };
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Bug {
+        AlwaysOpen,
+        NeverOpen,
+        AlwaysRoom,
+        TakesAll,
+        LeavesOut,
+        Changes,
+        LooksOnce,
+        StartsAnew,
+    }
+
+    struct Wrong(Serial<Shared>, Bug, u32);
+
+    impl Port for Wrong {
+        fn start(&mut self, mut pause: &mut dyn FnMut()) -> Result<(), Failed> {
+            self.0.start(&mut pause)
+        }
+
+        fn poll(&mut self) -> Result<(), Failed> {
+            self.2 += 1;
+            match self.1 {
+                // The model has it called until all is taken.
+                Bug::LooksOnce if self.2.is_multiple_of(2) => Err(Failed::Late("look")),
+                Bug::StartsAnew if self.2 == 60 => self.0.start(|| {}),
+                _ => self.0.poll(),
+            }
+        }
+
+        fn is_open(&self) -> bool {
+            match self.1 {
+                Bug::AlwaysOpen => true,
+                Bug::NeverOpen => false,
+                _ => self.0.is_open(),
+            }
+        }
+
+        fn has_room(&self) -> bool {
+            self.0.has_room() || self.1 == Bug::AlwaysRoom
+        }
+
+        fn send(&mut self, octets: &[u8]) -> usize {
+            let went = match self.1 {
+                Bug::LeavesOut if octets.len() > 1 => self.0.send(&octets[1..]) + 1,
+                Bug::Changes => {
+                    let other: Vec<u8> = octets.iter().map(|o| o ^ 1).collect();
+                    self.0.send(&other)
+                }
+                _ => self.0.send(octets),
+            };
+            match self.1 {
+                Bug::TakesAll => octets.len(),
+                _ => went,
+            }
+        }
+    }
+
+    let seed = call_seed(requests_seeds(), "honest");
+    requests(&seed);
+    for bug in [
+        Bug::AlwaysOpen,
+        Bug::NeverOpen,
+        Bug::AlwaysRoom,
+        Bug::TakesAll,
+        Bug::LeavesOut,
+        Bug::Changes,
+        Bug::LooksOnce,
+        Bug::StartsAnew,
+    ] {
+        let caught = panics(|| drop(run(&seed, |s| Wrong(s, bug, 0))));
+        assert!(caught, "{bug:?}");
+    }
+}
+
+/// `usb-requests`' seeds are within its limit, and reach what they are named for.
+#[test]
+fn usb_requests_seeds_do_what_they_say() {
+    use fuzz_gate::usb_target::{INPUT_MAX, requests_kinds, requests_seeds};
+    let seeds = requests_seeds();
+    for (name, seed) in &seeds {
+        assert!(seed.len() <= INPUT_MAX, "{name}");
+    }
+    for (name, wants) in [
+        ("nothing", &[][..]),
+        ("honest", &["answered", "arrived", "closed", "opened"]),
+        ("high-speed", &["refused"]),
+        ("no-such-text", &["refused"]),
+        ("no-length", &["answered"]),
+        ("no-such-configuration", &["refused"]),
+        ("statuses", &["answered"]),
+        ("line", &["answered", "line-set"]),
+        ("line-short", &["answered"]),
+        ("line-long", &["answered"]),
+        ("line-other-length", &["refused"]),
+        ("open-too-early", &["answered"]),
+        ("half-an-answer", &["answered"]),
+        (
+            "configured-again",
+            &["answered", "arrived", "dropped", "opened"],
+        ),
+        (
+            "closed-with-a-packet",
+            &["answered", "arrived", "closed", "opened"],
+        ),
+        (
+            "reset-with-a-packet",
+            &["answered", "arrived", "opened", "reset"],
+        ),
+        ("reset-with-a-request", &["reset"]),
+        ("types", &["answered", "opened", "typed"]),
+        ("clears-a-halt", &["answered", "arrived", "opened"]),
+    ] {
+        assert_eq!(
+            requests_kinds(&call_seed(seeds.clone(), name)),
+            wants,
+            "{name}"
+        );
+    }
+}
