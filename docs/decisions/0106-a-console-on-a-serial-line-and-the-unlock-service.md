@@ -35,6 +35,11 @@ A console for programs has a danger of its own. Any program that can write there
    - It begins anew too when the person leaves the console, or when some of what they typed was lost: whoever comes next doesn't go on with a phrase that somebody else began.
 3. **Its memory passes the limit of what a shutdown clears** ([0073](0073-the-root-server-and-the-boot-manifest.md), rule 8). The derivation takes 256 MiB. The manifest's check 43 gives this one program 320 MiB. It gives the memory back before it reports. From the first try up to then a shutdown has that much to clear. On a Raspberry Pi 400 that took 6 s.
 4. **An image without the program boots as before:** the boot stub asks. No image for UEFI has it. The Raspberry Pi 4's loader can't ask, and refuses an image that has storage without this program.
+5. **A machine may keep the passphrase itself,** so that its node starts without a person. That departs from what the project owner decided for every node (0097, Context), so it is a choice for one machine: whoever sets that machine up writes the passphrase into the settings of its own bootloader.
+   - On a Raspberry Pi 4 without UEFI that is a line `ASPIS_PASSPHRASE=` in the EEPROM. The firmware leaves a copy of the settings in memory, and the loader hands the line on, in the page for the disk's key, behind the storage server's part.
+   - The unlock service tries it first, and asks a person if it is wrong. It never sets up a new disk with it.
+   - It is cleared from the page once that is as it stays. The firmware's copy lies in memory that no program gets.
+   - **It protects a disk that is taken alone, and nothing else.** Whoever has the machine can read it. A key in the chip's one-time memory, behind a boot that takes only signed images, would come the same way, and would protect more.
 
 ## Consequences
 

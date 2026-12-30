@@ -534,6 +534,8 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
             }
         }
     }
+    // SAFETY: the caches are still off, and the firmware's tree says that this is there.
+    unsafe { board::keep_settings(&firmware) };
     for (base, size) in reserved.get() {
         say!("aspis loader: reserved {base:#x}, {size:#x} bytes");
     }

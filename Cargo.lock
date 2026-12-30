@@ -1017,6 +1017,7 @@ dependencies = [
  "aspis-driver",
  "aspis-elf",
  "aspis-sdcard",
+ "aspis-seal",
  "bootinfo",
  "fdt",
  "initfs",
@@ -1024,6 +1025,7 @@ dependencies = [
  "kmem",
  "ksched",
  "sha2",
+ "zeroize",
 ]
 
 [[package]]

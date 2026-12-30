@@ -4,15 +4,18 @@
 //! What the loader finds out about the board and leaves it with: whether there is an SD card, an empty page
 //! for the disk's key, the watchdog, and a person who presses Enter.
 //!
-//! **It asks for no passphrase, and has no secret.** The unlock service does that once the node runs (ADR
-//! 0106).
+//! **It asks for no passphrase.** The unlock service does that once the node runs (ADR 0106). If the settings
+//! of the board's bootloader have one, this hands it on, and clears its own copy.
 
 use aspis_driver::Registers;
 use aspis_driver::pm_wdt::PmWdt;
 use aspis_rpi4::DISK_KEY_AT;
 use aspis_sdcard::{Card, Failed, Unusable};
+use aspis_seal::kept;
 use bootinfo::{BootKeys, PAGE_SIZE};
 use core::fmt::Write as _;
+use fdt::Fdt;
+use zeroize::Zeroize;
 
 use crate::{Slot, Uart, counter, take};
 
@@ -37,8 +40,39 @@ pub fn card() -> Result<bool, &'static str> {
     }
 }
 
+/// The most of the bootloader's settings that are looked at: all that its EEPROM has room for.
+const SETTINGS: usize = 2_048;
+static mut KEPT: [u8; SETTINGS] = [0; SETTINGS];
+
+/// Copies the settings of the board's bootloader, of which the firmware leaves a copy in memory of its own
+/// (`raspberrypi,bootloader-config` in its device tree).
+///
+/// # Safety
+///
+/// Call it once, with the caches off: that memory isn't mapped later.
+pub unsafe fn keep_settings(tree: &Fdt<'_>) {
+    let Some(node) = tree.find_compatible(&["raspberrypi,bootloader-config"]) else {
+        return;
+    };
+    let status = node.property("status").and_then(|p| p.as_str());
+    let Some(at) = node.reg().and_then(|mut r| r.next()) else {
+        return;
+    };
+    let from = at.starting_address;
+    let len = at.size.unwrap_or(0).min(SETTINGS);
+    if status != Some("okay") || from.is_null() {
+        return;
+    }
+    let to = (&raw mut KEPT).cast::<u8>();
+    for n in 0..len {
+        // SAFETY: one octet at a time, as this is device memory for now. The firmware's tree says that the
+        // first is there, and the second is within `KEPT`, which nobody else has now.
+        unsafe { to.add(n).write_volatile(from.add(n).read_volatile()) };
+    }
+}
+
 /// The page that the storage server gets with the disk's key, if the `image` has that program: of zeros, for
-/// the unlock service to fill. The kernel keeps such a page out of the caches, and the root server clears it
+/// the unlock service to fill, but for a passphrase that the bootloader's settings have (`aspis_seal::kept`). The kernel keeps such a page out of the caches, and the root server clears it
 /// last (ADR 0097, rules 6 and 8).
 ///
 /// # Safety
@@ -54,8 +88,15 @@ pub unsafe fn key_page(image: &[u8]) -> Result<BootKeys, &'static str> {
         image.has_executable(initfs::UNLOCK_NAME),
     ) {
         (true, true) => {
-            // SAFETY: the caller's contract.
-            unsafe { take(DISK_KEY_AT, PAGE_SIZE) };
+            let kept_here = &raw mut KEPT;
+            // SAFETY: the caller's contract, and nobody else has the settings any more.
+            let (page, settings) = unsafe { (take(DISK_KEY_AT, PAGE_SIZE), &mut *kept_here) };
+            let place = page.get_mut(kept::AT..).and_then(|p| p.first_chunk_mut());
+            if let (Some(phrase), Some(place)) = (kept::find(settings), place) {
+                kept::put(place, phrase);
+                say!("aspis loader: this board keeps a passphrase");
+            }
+            settings.zeroize();
             Ok(BootKeys {
                 disk: Some(DISK_KEY_AT),
                 slot: None,

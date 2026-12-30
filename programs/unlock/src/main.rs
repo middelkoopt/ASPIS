@@ -11,6 +11,9 @@
 //! 2. It opens the disk, to read alone, and asks. A wrong try costs time and
 //!    nothing else. If the console goes away, or the person leaves it, it begins
 //!    anew.
+//!    **If the boot handed over a passphrase that the machine keeps,** it tries that
+//!    first, and asks nobody if it opens the disk (`aspis_seal::kept`). It never
+//!    sets up a new disk so: that takes a person.
 //! 3. It fills the page that the boot handed over empty, gives back the disk and
 //!    all of its memory, and says that it is done ([`DONE`]). The storage server
 //!    waits for that as for a condition of the manifest's.
@@ -38,6 +41,8 @@
 
 extern crate alloc;
 
+use alloc::boxed::Box;
+
 use aspis_crypto::stack::wiped;
 use aspis_driver::{Calls, Log, Process, limit, opts, sleep_ms, stay, with};
 use aspis_gpt::{ReadError, SECTOR_SIZE, SectorReader};
@@ -52,6 +57,7 @@ use aspis_rt::slots::CSlot;
 use aspis_rt::start::Start;
 use aspis_rt::window::{Area, Only, Rw, Shared};
 use aspis_seal::disk::is_filled;
+use aspis_seal::kept::{self, Kept};
 use aspis_seal::page;
 use aspis_seal::prompt::{ConsoleError, Key, Stop};
 use aspis_session::{Binder, Rt, Session, Want};
@@ -208,6 +214,51 @@ impl<'p> Console<'p> {
     }
 }
 
+/// Who answers the questions: the machine itself, once, or a person.
+enum Talk<'p> {
+    /// The passphrase that it keeps, and how much of it was typed.
+    Kept(Kept, usize),
+    Person(Box<Console<'p>>),
+}
+
+impl aspis_unlock::Console for Talk<'_> {
+    fn can_type(&self) -> bool {
+        true
+    }
+
+    fn drop_keys(&mut self) -> Result<(), ConsoleError> {
+        match self {
+            Talk::Kept(..) => Ok(()),
+            Talk::Person(c) => c.drop_keys(),
+        }
+    }
+
+    /// The passphrase and Enter, and then an end: if it is asked again, that was
+    /// wrong, or the disk is new.
+    fn key(&mut self) -> Result<Key, ConsoleError> {
+        match self {
+            Talk::Kept(kept, at) => {
+                let phrase = kept.phrase();
+                let key = match phrase.get(*at) {
+                    Some(octet) => char::from(*octet),
+                    None if *at == phrase.len() => '\r',
+                    None => return Err(ConsoleError),
+                };
+                *at += 1;
+                Ok(Key::Char(key))
+            }
+            Talk::Person(c) => c.key(),
+        }
+    }
+
+    fn show(&mut self, text: &str) -> Result<(), ConsoleError> {
+        match self {
+            Talk::Kept(..) => Ok(()),
+            Talk::Person(c) => c.show(text),
+        }
+    }
+}
+
 impl aspis_unlock::Console for Console<'_> {
     fn can_type(&self) -> bool {
         true
@@ -294,6 +345,26 @@ impl Page {
         is_filled(&head)
     }
 
+    /// The passphrase that the boot left behind the storage server's part, if it did.
+    fn kept(&mut self) -> Option<Kept> {
+        self.behind(|page| Kept::read(|to| _ = page.read(kept::AT as u64, to)))
+    }
+
+    /// Clears that.
+    fn forget_kept(&mut self) {
+        self.behind(|page| page.zero(kept::AT as u64, kept::LEN as u64));
+    }
+
+    fn behind<R>(&mut self, f: impl FnOnce(&Rw) -> R) -> R {
+        let window = match Rw::map_in(self.area(), self.object, 0) {
+            Ok(w) => w,
+            Err((_, e)) => panic!("the page for the disk's key can't be mapped: {e:?}"),
+        };
+        let done = f(&window);
+        self.area = window.unmap().ok();
+        done
+    }
+
     /// Has `f` fill it, from zeros: a run that ended while it asked has left a head
     /// there. The storage server waits until this program is done, so nobody else
     /// has it mapped.
@@ -325,34 +396,53 @@ fn ask(p: &mut Process<'_, '_>, page: &mut Page) -> bool {
     let random = Mapped::new(p.addresses(1));
     let random = Service::new(p.caller, p.named("entropy"), DRAW, "unlock", random);
     let grant = p.named("console");
+    let person = || Talk::Person(Box::new(Console::bind(p.caller, grant, p.log())));
     let mut on = Machine {
         disks: Disks(disk),
-        console: Console::bind(p.caller, grant, p.log()),
+        console: page.kept().map_or_else(person, |kept| Talk::Kept(kept, 0)),
         random: Random(random),
         costs: RealCosts,
     };
     loop {
         let done = page.fill(|page| wiped::<STACK, _>(|| unlock(&mut on, page, None)));
-        on.console.forget();
-        match done {
-            Ok(Ready::Page) => {
+        if let Talk::Person(console) = &mut on.console {
+            console.forget();
+        }
+        match (done, &mut on.console) {
+            (Ok(Ready::Page), Talk::Kept(..)) => {
+                fixed!(
+                    p.log(),
+                    NOTICE,
+                    "the disk is unlocked, by the passphrase that this machine keeps"
+                );
+                return true;
+            }
+            (Ok(Ready::Page), Talk::Person(console)) => {
                 let _ =
-                    aspis_unlock::Console::show(&mut on.console, "This node's storage starts.\r\n");
+                    aspis_unlock::Console::show(&mut **console, "This node's storage starts.\r\n");
                 fixed!(p.log(), INFO, "the disk is unlocked");
                 return true;
             }
-            Ok(Ready::Nothing(_)) => {
+            (Ok(Ready::Nothing(_)), _) => {
                 fixed!(p.log(), INFO, "there is nothing to unlock");
                 return true;
             }
             // The console went away, or the person did.
-            Err(Halt::Prompt(Stop::Console)) => {
-                if on.console.broken {
+            (Err(Halt::Prompt(Stop::Console)), Talk::Person(console)) => {
+                if console.broken {
                     sleep_ms(AGAIN_MS);
-                    on.console = Console::bind(p.caller, grant, p.log());
+                    on.console = person();
                 }
             }
-            Err(_) => {
+            (Err(_), Talk::Kept(..)) => {
+                fixed!(
+                    p.log(),
+                    WARNING,
+                    "the passphrase that this machine keeps doesn't open the disk"
+                );
+                on.console = person();
+            }
+            (Err(_), Talk::Person(_)) => {
                 fixed!(
                     p.log(),
                     ERROR,
@@ -398,6 +488,7 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
     } else {
         ask_with_heap(p, &mut page)
     };
+    page.forget_kept();
     if done && let Err(e) = p.manager().report(Status::RUNNING, DONE, None, limit()) {
         panic!("the root server doesn't take the report: {e:?}");
     }
