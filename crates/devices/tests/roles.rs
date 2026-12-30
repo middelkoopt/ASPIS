@@ -19,9 +19,9 @@ fn entries(f: &Functions, first: bool) -> Vec<&'static str> {
 #[test]
 fn the_table_names_each_role_and_entry_once() {
     for (i, a) in RULES.iter().enumerate() {
-        assert!(a.entry.len() <= 32 && a.role != 0);
+        assert!(a.entry.is_none_or(|e| e.len() <= 32) && a.role != 0);
         for b in &RULES[..i] {
-            assert!(a.role != b.role && a.entry != b.entry);
+            assert!(a.role != b.role && (a.entry.is_none() || a.entry != b.entry));
             assert_ne!((a.vendor, a.device, a.nth), (b.vendor, b.device, b.nth));
         }
     }
@@ -49,6 +49,18 @@ fn qemus_functions() {
     assert_eq!(f.function(0x38, VIRTIO, VIRTIO_NET), Ok(None));
     assert_eq!(f.function(0x40, 0x1b36, VIRTIO_BLK), Ok(None));
     assert_eq!(entries(&f, false).len(), 5);
+}
+
+/// The GPU has a role, and nobody is asked to start its driver: it starts in
+/// its turn. A second one gets nothing.
+#[test]
+fn a_gpu() {
+    let mut f = Functions::new();
+    f.bridge();
+    assert_eq!(f.function(0x08, VIRTIO, VIRTIO_GPU), Ok(Some(role::GPU)));
+    assert_eq!(f.function(0x10, VIRTIO, VIRTIO_GPU), Ok(None));
+    assert_eq!(f.function(0x18, VIRTIO, VIRTIO_BLK), Ok(Some(role::BLK)));
+    assert_eq!(entries(&f, true), ["virtio-blk"]);
 }
 
 /// The keyboard and the tablet of a window, whose kind the device manager

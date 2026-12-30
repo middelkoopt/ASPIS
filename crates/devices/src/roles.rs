@@ -31,6 +31,8 @@ pub mod role {
     pub const INPUT: u32 = 6;
     /// The second virtio input device.
     pub const INPUT_1: u32 = 7;
+    /// The first virtio GPU.
+    pub const GPU: u32 = 8;
 }
 
 /// The vendor of virtio's devices, and the devices (VIRTIO 1.4, section
@@ -39,6 +41,7 @@ pub const VIRTIO: u16 = 0x1af4;
 pub const VIRTIO_NET: u16 = 0x1041;
 pub const VIRTIO_BLK: u16 = 0x1042;
 pub const VIRTIO_RNG: u16 = 0x1044;
+pub const VIRTIO_GPU: u16 = 0x1050;
 pub const VIRTIO_INPUT: u16 = 0x1052;
 
 /// A row of the table.
@@ -50,8 +53,10 @@ pub struct Rule {
     /// requester ID.
     pub nth: usize,
     pub role: u32,
-    /// The manifest entry that drives it.
-    pub entry: &'static str,
+    /// The manifest entry that drives it, if the device manager asks for it
+    /// once the function is there. None for a driver that starts in its turn,
+    /// whether its function is there or not, since others wait for it.
+    pub entry: Option<&'static str>,
 }
 
 const fn rule(device: u16, nth: usize, role: u32, entry: &'static str) -> Rule {
@@ -60,12 +65,12 @@ const fn rule(device: u16, nth: usize, role: u32, entry: &'static str) -> Rule {
         device,
         nth,
         role,
-        entry,
+        entry: Some(entry),
     }
 }
 
 /// The table.
-pub const RULES: [Rule; 7] = [
+pub const RULES: [Rule; 8] = [
     rule(VIRTIO_RNG, 0, role::RNG, "virtio-rng"),
     rule(VIRTIO_BLK, 0, role::BLK, "virtio-blk"),
     rule(VIRTIO_BLK, 1, role::BLK_1, "virtio-blk-1"),
@@ -73,6 +78,14 @@ pub const RULES: [Rule; 7] = [
     rule(VIRTIO_RNG, 1, role::RNG_1, "virtio-rng-1"),
     rule(VIRTIO_INPUT, 0, role::INPUT, "virtio-input-0"),
     rule(VIRTIO_INPUT, 1, role::INPUT_1, "virtio-input-1"),
+    // Display SVG waits for it, also on a node without one.
+    Rule {
+        vendor: VIRTIO,
+        device: VIRTIO_GPU,
+        nth: 0,
+        role: role::GPU,
+        entry: None,
+    },
 ];
 
 /// Most functions in one report, as a length.
@@ -176,7 +189,7 @@ impl Functions {
     }
 
     /// Every function was reported: the asks for the entry of each role that
-    /// was given out, in the table's order. `first` is the PCIe driver's
+    /// was given out, in the table's order, if it has one. `first` is the PCIe driver's
     /// word that its run is new, and so whether each driver gets a new run.
     pub fn scanned(&self, first: bool) -> impl Iterator<Item = Ask> + '_ {
         RULES
@@ -187,10 +200,12 @@ impl Functions {
                     .iter()
                     .any(|r| r.role == Some(rule.role))
             })
-            .map(move |rule| Ask {
-                entry: rule.entry,
-                resources: Resources::NONE,
-                again: first,
+            .filter_map(move |rule| {
+                Some(Ask {
+                    entry: rule.entry?,
+                    resources: Resources::NONE,
+                    again: first,
+                })
             })
     }
 }
