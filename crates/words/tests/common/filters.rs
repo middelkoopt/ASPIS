@@ -9,11 +9,12 @@ use std::cmp::Ordering;
 use aspis_words::{
     check::{Asked, check},
     filter::{Chain, Stop},
+    limits::ROW,
     parse::parse,
-    pipe::{End, Field, Put, Record, Taken},
+    pipe::{End, Field, Put, Record, Taken, Unfit},
     shell::SHELL,
     table::Column,
-    written::word,
+    written::{word, written},
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -122,6 +123,12 @@ impl PartialOrd for Whole {
     }
 }
 
+/// How long a row's line is, with the tabs between its fields.
+fn length(row: &Row) -> usize {
+    let fields: usize = row.iter().map(|field| written(field).unwrap().len()).sum();
+    fields + row.len().saturating_sub(1)
+}
+
 /// What a filter makes of whole rows, and whether they are all.
 pub struct Plain {
     pub rows: Vec<Row>,
@@ -166,6 +173,13 @@ impl Plain {
                         let mut row = row.clone();
                         if asked.has("l") {
                             row.insert(0, (n + 1).to_string().into_bytes());
+                            // Nothing is cut, so a line that has no room for
+                            // its number is where all ends (ADR 0105, rule 7).
+                            if length(&row) > ROW {
+                                self.end = End::Cut;
+                                stop = Stop::Unfit(Unfit::Long);
+                                break;
+                            }
                         }
                         found.push(row);
                     }

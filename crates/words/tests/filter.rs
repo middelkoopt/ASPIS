@@ -14,7 +14,7 @@ use aspis_words::{
     filter::{Chain, Filter, Stop, columns},
     limits::{ROW, SORTED, SORTED_LINES, STEP},
     parse::parse,
-    pipe::{End, Pipe, Put, Record, Taken},
+    pipe::{End, Pipe, Put, Record, Taken, Unfit},
     shell::SHELL,
     table::{Holds, Place},
 };
@@ -172,6 +172,75 @@ fn chains_do_what_plain_filters_do() {
         reached.insert((end == End::Cut, fields.len().min(2), filters.len()));
     }
     assert!(reached.len() >= 20, "{}", reached.len());
+}
+
+/// `fpat -l` makes a line longer. One that has no room left for its number ends
+/// the filter with an error, like any other line that is too long, and what came
+/// before it goes on as a text that was cut.
+#[test]
+fn a_line_without_room_for_its_number() {
+    // `1`, a tab, the name, a tab, and a note without anything: from the tenth
+    // line on the number takes an octet more.
+    let full = vec![vec![b'x'; ROW - 3], vec![]];
+    let over = vec![vec![b'x'; ROW - 2], vec![]];
+    let long = Some(Stop::Unfit(Unfit::Long));
+    let cut = Some(Stop::InputCut);
+    let done = Some(Stop::Done);
+    for (typed, rows, count, end, stops) in [
+        (
+            "fpat -l x",
+            vec![full.clone(); 9],
+            9,
+            End::Complete,
+            vec![done],
+        ),
+        ("fpat -l x", vec![full.clone(); 10], 9, End::Cut, vec![long]),
+        ("fpat -l x", vec![over.clone()], 0, End::Cut, vec![long]),
+        // Without a number, or if it isn't handed on, there is room for it.
+        ("fpat x", vec![over.clone()], 1, End::Complete, vec![done]),
+        (
+            "fpat -l y",
+            vec![over.clone()],
+            0,
+            End::Complete,
+            vec![done],
+        ),
+        // Whoever counts what is left of it says nothing.
+        (
+            "fpat -l x | flen",
+            vec![full.clone(); 10],
+            0,
+            End::Cut,
+            vec![long, cut],
+        ),
+        // Enough was found before it.
+        (
+            "fpat -rm 9 -l x",
+            vec![full; 10],
+            9,
+            End::Complete,
+            vec![done],
+        ),
+    ] {
+        let asked = line(&format!("pst -col name,note | {typed}"));
+        let input: Vec<Record> = rows.iter().map(record).collect();
+        let mut plain = Plain {
+            rows,
+            end: End::Complete,
+            stops: vec![],
+        };
+        for asked in &asked[1..] {
+            let text = if typed.contains('y') { b"y" } else { b"x" };
+            plain.filter(asked, &[text.to_vec()]);
+        }
+        let mut chain = Chain::new(&asked).unwrap().unwrap();
+        let (out, how) = run(&mut chain, &input, End::Complete, &mut Rng(1));
+        assert_eq!((out.len(), how), (count, end), "{typed}");
+        assert_eq!((plain.rows.len(), plain.end), (count, end), "{typed}");
+        let ended: Vec<_> = chain.stops().map(|(_, stop)| stop).collect();
+        assert_eq!(ended, stops, "{typed}");
+        assert_eq!(plain.stops, stops.into_iter().flatten().collect::<Vec<_>>());
+    }
 }
 
 /// What a line's filters make of texts, each a row with one field.
