@@ -222,13 +222,14 @@ pub fn emmc2() -> Entry {
     disk(driver(EMMC2)).stops(StopPhase::Device)
 }
 
-/// The driver that shows the log on the Raspberry Pi 4's USB-C port. Only a test
-/// build may have it, since it reads the log. It gets 2% of core 1, serves
-/// nobody, and nothing waits for it.
+/// The driver of the console on the Raspberry Pi 4's USB-C port, which shows the
+/// log and takes the boot monitor's commands. Only a test build may have it, for
+/// both reasons. It gets 2% of core 1, serves nobody, and nothing waits for it.
 pub fn usb_console() -> Entry {
     driver(USB_CONSOLE)
         .thread(Thread::on(1).priority(DRIVERS_AT).budget_us(1_000, 50_000))
         .route("records", Resource::LogRead)
+        .route("typed", Resource::MonitorInput)
         .stops(StopPhase::Device)
 }
 

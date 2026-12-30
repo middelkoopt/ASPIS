@@ -31,12 +31,18 @@
 //! - whether the port is open, whether it takes more, the address and the answers
 //!   are what a second reader, [`Known`], says, written from the standards (USB 2.0,
 //!   chapter 9; PSTN 1.2, 6.3);
+//! - what is typed arrives as it was sent, a packet at a time, or not at all if the
+//!   bus was reset or the configuration chosen again, and the lines made of it are
+//!   of printable ASCII and no longer than the boot monitor takes;
 //! - each packet of the log arrives as it was given, once, or not at all if the bus
 //!   was reset or the configuration chosen again;
-//! - after all of it a computer finds the port, opens it, and gets what is said.
+//! - after all of it a computer finds the port, opens it, gets what is said, and
+//!   types.
 
 use std::collections::BTreeSet;
 
+use aspis_boot::command::MAX_LINE;
+use aspis_driver::typing::Screen;
 use aspis_driver::usb_serial::{ADDRESS_BITS, DATA_EP, DCFG, PACKET, SENDS, Serial};
 
 #[path = "../../../crates/driver/tests/usb/mod.rs"]
@@ -65,7 +71,8 @@ pub mod op {
 
 /// The kinds `usb-requests` reaches.
 pub const USB_KINDS: &[&str] = &[
-    "answered", "refused", "line-set", "opened", "closed", "typed", "arrived", "dropped", "reset",
+    "answered", "refused", "line-set", "opened", "closed", "typed", "entered", "arrived",
+    "dropped", "reset",
 ];
 
 /// The requests that are known, by their first two octets.
@@ -106,6 +113,7 @@ fn sets_line(setup: [u8; 8]) -> bool {
 enum Sent {
     Request([u8; 8]),
     Data(Vec<u8>),
+    Typed(Vec<u8>),
 }
 
 /// What the port must be, by what was sent to it.
@@ -117,6 +125,10 @@ struct Known {
     wants_line: bool,
     /// The packet of the log that is on its way.
     said: Option<Vec<u8>>,
+    /// What was typed, and the driver hasn't handed on.
+    typed: Option<Vec<u8>>,
+    /// What makes lines of it.
+    screen: Screen,
     /// The descriptions, by their kind and number: what a computer that asks
     /// nothing else gets.
     texts: Vec<((u8, u8), Vec<u8>)>,
@@ -129,12 +141,17 @@ impl Known {
         self.address = 0;
         self.wants_line = false;
         self.said = None;
+        self.typed = None;
     }
 
     /// What a request does.
     fn heeds(&mut self, sent: Sent, kinds: &mut BTreeSet<&'static str>) {
         let setup = match sent {
             Sent::Request(setup) => setup,
+            Sent::Typed(octets) => {
+                self.typed = Some(octets);
+                return;
+            }
             Sent::Data(octets) => {
                 if std::mem::take(&mut self.wants_line)
                     && let Ok(line) = octets.try_into()
@@ -151,6 +168,7 @@ impl Known {
             (request::CONFIGURE, to @ (0 | 1)) => {
                 self.configured = to == 1;
                 self.open &= self.configured;
+                self.typed = None;
                 if self.said.take().is_some() {
                     kinds.insert("dropped");
                 }
@@ -221,6 +239,13 @@ fn look<P: Port>(
     assert_eq!(bench.serial.has_room(), room, "room");
     let address = bench.device.borrow().at(DCFG) & ADDRESS_BITS;
     assert_eq!(address >> 4, u32::from(known.address), "address");
+    let typed = bench.serial.typed();
+    assert_eq!(typed, known.typed.take(), "typed");
+    known.screen.typed(&typed.unwrap_or_default(), |line| {
+        let printable = line.iter().all(|c| matches!(c, b' '..=b'~'));
+        assert!(printable && line.len() <= MAX_LINE, "a line: {line:x?}");
+        kinds.insert("entered");
+    });
 }
 
 /// Runs a script with a driver, and returns the kinds that it reached.
@@ -237,6 +262,8 @@ pub fn run<P: Port>(data: &[u8], make: impl FnOnce(Serial<Shared>) -> P) -> Vec<
         line: [0x00, 0xc2, 0x01, 0x00, 0, 0, 8],
         wants_line: false,
         said: None,
+        typed: None,
+        screen: Screen::new(),
         texts: texts
             .map(|(what, which)| {
                 let text = bench.descriptor(what, which, u16::MAX);
@@ -295,6 +322,7 @@ pub fn run<P: Port>(data: &[u8], make: impl FnOnce(Serial<Shared>) -> P) -> Vec<
                         sent.push(Sent::Data(octets));
                     }
                 } else if bench.send(DATA_EP, &octets) {
+                    sent.push(Sent::Typed(octets));
                     kinds.insert("typed");
                 }
             }
@@ -330,6 +358,7 @@ pub fn run<P: Port>(data: &[u8], make: impl FnOnce(Serial<Shared>) -> P) -> Vec<
     bench.enumerate();
     bench.open(true);
     bench.says(b"still there");
+    bench.hears(b"help");
     kinds.into_iter().collect()
 }
 
@@ -445,6 +474,24 @@ pub fn requests_seeds() -> Vec<(String, Vec<u8>)> {
             vec![
                 open(),
                 vec![op::PACKET, 0x80 | 64, b'x', op::PACKET, 0x80, 0],
+            ],
+        ),
+        (
+            "enters",
+            vec![
+                open(),
+                vec![op::PACKET, 0x80 | 64, b'x'].repeat(2),
+                vec![op::PACKET, 0x80 | 2, b'\r', op::PACKET, 0x80 | 3, 0x1b],
+            ],
+        ),
+        // The configuration is chosen again behind what is typed.
+        (
+            "types-and-configures",
+            vec![
+                open(),
+                vec![op::PACKET | LATER, 0x80 | 9, b'x'],
+                configure(1),
+                vec![op::PACKET, 0x80 | 5, b'y'],
             ],
         ),
         (

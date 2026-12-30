@@ -36,7 +36,8 @@
 //!   the Raspberry Pi 4's random number generator, tested on the host against
 //!   models;
 //! - [`usb_serial`]: the Raspberry Pi 4's USB-C port as a serial port of the
-//!   computer at the other end, tested on the host against a model of both.
+//!   computer at the other end, tested on the host against a model of both;
+//! - [`typing`]: the screen of such a console, with the line that is typed there.
 //!
 //! **A driver that can't go on panics.** The root server logs the message,
 //! and starts the entry again as the manifest says. What a device or a
@@ -66,6 +67,7 @@ pub mod sd;
 pub mod server;
 pub mod source;
 pub mod storage;
+pub mod typing;
 pub mod usb_serial;
 pub mod virtio;
 pub mod worker;

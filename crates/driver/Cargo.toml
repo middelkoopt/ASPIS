@@ -67,6 +67,10 @@ name = "usb_serial"
 path = "tests/usb_serial.rs"
 
 [[test]]
+name = "typing"
+path = "tests/typing.rs"
+
+[[test]]
 name = "input"
 path = "tests/input.rs"
 

@@ -1701,7 +1701,8 @@ fn the_raspberry_pi_4s_second_console() {
         routes,
         [
             ("log".to_string(), Resource::LogWrite),
-            ("records".to_string(), Resource::LogRead)
+            ("records".to_string(), Resource::LogRead),
+            ("typed".to_string(), Resource::MonitorInput)
         ]
     );
     assert_eq!((e.serves.iter().count(), e.grants.iter().count()), (0, 0));

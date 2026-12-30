@@ -189,13 +189,19 @@ fn it_sends_only_to_an_open_port() {
     assert_eq!(b.serial.send(b"nobody"), 0);
 }
 
-/// Whatever is typed is taken, so that the computer never waits with it.
+/// What is typed comes whole, a packet at a time.
 #[test]
-fn what_is_typed_is_dropped() {
+fn what_is_typed_arrives() {
     let mut b = open();
+    assert_eq!(b.serial.typed(), None);
     for len in [1, 3, 4, 63, 64, 0, 7] {
-        assert!(b.send(DATA_EP, &vec![b'x'; len]), "{len}");
+        let packet: Vec<u8> = (0..len).collect();
+        assert!(b.send(DATA_EP, &packet), "{len}");
         b.poll();
+        // The next one waits until this one is taken.
+        assert!(!b.send(DATA_EP, b"more"));
+        assert_eq!(b.serial.typed().unwrap().octets(), packet);
+        assert_eq!(b.serial.typed(), None);
     }
     // It isn't taken for the line's settings.
     let get = [0xa1, 0x21, 0, 0, 0, 0, 7, 0];
@@ -222,6 +228,31 @@ fn a_new_request_ends_the_last_answer() {
     b.start().unwrap();
     b.reset();
     b.enumerate();
+}
+
+/// What was typed before it is gone too, and more can come after.
+#[test]
+fn a_bus_reset_forgets_what_was_typed() {
+    let again: [fn(&mut Bench); 2] = [
+        |b| {
+            b.reset();
+            assert!(!b.send(DATA_EP, b"too early"));
+            b.enumerate();
+        },
+        |b| {
+            b.ask([0, 9, 1, 0, 0, 0, 0, 0]).unwrap();
+        },
+    ];
+    for again in again {
+        let mut b = open();
+        assert!(b.send(DATA_EP, b"poweroff"));
+        b.poll();
+        again(&mut b);
+        assert_eq!(b.serial.typed(), None);
+        assert!(b.send(DATA_EP, b"help"));
+        b.poll();
+        assert_eq!(b.serial.typed().unwrap().octets(), b"help");
+    }
 }
 
 #[test]
@@ -320,11 +351,15 @@ fn a_computer_that_does_anything() {
             if chance(3) > 0 {
                 b.serial.poll().unwrap();
             }
+            if chance(3) > 0 {
+                b.serial.typed();
+            }
         }
         b.reset();
         b.enumerate();
         b.open(true);
         b.says(b"still there");
+        b.hears(b"help");
     }
 }
 
@@ -339,11 +374,14 @@ fn a_record_is_a_line_as_on_the_kernels_port() {
     line.went(usize::MAX);
     assert_eq!(line.left(), b"");
 
+    line.clear();
     line.record(true, "user:2", "one\ntwo");
     let want = b"usb-console: lines were lost here\r\nuser:2: one\r\ntwo\r\n";
     assert_eq!(line.left(), want);
     // The longest there is, all of line ends.
+    line.clear();
+    line.push("\r\x1b[K");
     line.record(true, "0123456789abcdef", &"\n".repeat(1024));
-    assert_eq!(line.left().len(), 35 + 18 + 2048 + 2);
+    assert_eq!(line.left().len(), 4 + 35 + 18 + 2048 + 2);
     assert!(line.left().ends_with(b"\r\n"));
 }

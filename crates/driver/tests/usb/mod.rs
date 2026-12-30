@@ -23,6 +23,7 @@ pub trait Port {
     fn is_open(&self) -> bool;
     fn has_room(&self) -> bool;
     fn send(&mut self, octets: &[u8]) -> usize;
+    fn typed(&mut self) -> Option<Vec<u8>>;
 }
 
 impl Port for Serial<Shared> {
@@ -44,6 +45,10 @@ impl Port for Serial<Shared> {
 
     fn send(&mut self, octets: &[u8]) -> usize {
         Serial::send(self, octets)
+    }
+
+    fn typed(&mut self) -> Option<Vec<u8>> {
+        Serial::typed(self).map(|t| t.octets().to_vec())
     }
 }
 
@@ -358,6 +363,13 @@ impl<P: Port> Bench<P> {
     pub fn open(&mut self, yes: bool) {
         self.ask([0x21, 0x22, yes.into(), 0, 0, 0, 0, 0]).unwrap();
         assert_eq!(self.serial.is_open(), yes);
+    }
+
+    /// Somebody types a packet, and the driver hands it on.
+    pub fn hears(&mut self, octets: &[u8]) {
+        assert!(self.send(DATA_EP, octets));
+        self.poll();
+        assert_eq!(self.serial.typed(), Some(octets.to_vec()));
     }
 
     /// The driver sends one packet, and the computer gets it.

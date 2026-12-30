@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! A second console, on the Raspberry Pi 4's USB-C port: the board is a serial
-//! port of the computer that powers it, and this driver sends it the kernel's log
-//! ring (ADR 0042, rule 5). How the port works is
-//! [`aspis_driver::usb_serial`]'s.
+//! port of the computer that powers it. This driver sends it the kernel's log
+//! ring (ADR 0042, rule 5), and hands the lines that are typed there to the root
+//! server's boot monitor (ADR 0073, rule 11). How the port works is
+//! [`aspis_driver::usb_serial`]'s, and what is on its screen
+//! [`aspis_driver::typing`]'s.
 //!
-//! **In test builds alone.** The log can show how memory is laid out, so only a
-//! test build's manifest may give it to be read (ADR 0073, rule 5). And whoever
-//! has this controller's registers could have it reach all memory, since nothing
-//! on this board confines a device. This program has no unsafe code, and keeps
-//! that off.
+//! **In test builds alone.** The log can show how memory is laid out, and the
+//! monitor can stop any program, so only a test build's manifest may give an
+//! entry either (ADR 0073, rule 5). And whoever has this controller's registers
+//! could have it reach all memory, since nothing on this board confines a
+//! device. This program has no unsafe code, and keeps that off.
 //!
 //! **It begins with the oldest record there is,** once a program on the computer
 //! opens the port, so one that is opened late shows the boot from its first line.
@@ -21,7 +23,8 @@
 //! those of the level `debug`.
 //!
 //! **It logs little,** since each of its lines goes out too: that it is ready, and
-//! that the port was opened or closed, but nothing about a packet.
+//! that the port was opened or closed, but nothing about a packet, and nothing of
+//! what is typed.
 //!
 //! Nothing waits for it, and a node goes on without it.
 
@@ -29,14 +32,30 @@
 #![no_main]
 #![forbid(unsafe_code)]
 
+use aspis_boot::typed;
 use aspis_driver::irq::Irq;
+use aspis_driver::typing::Screen;
 use aspis_driver::usb_serial::{Line, Serial};
 use aspis_driver::{Process, say, sleep_ms, with};
 use aspis_rt::interfaces::log_ring::v1::{self as log_ring, types::Level};
-use aspis_rt::kernel::{LogRing, LogStream};
+use aspis_rt::kernel::{LogRing, LogStream, Memory};
 use aspis_rt::start::Start;
-use aspis_rt::window::Mmio;
+use aspis_rt::window::{Mmio, Rw};
 use idl_rt::kernel::Slot;
+
+aspis_boot::typed_page! {
+    /// The page that the boot monitor reads lines from.
+    Monitor
+}
+
+/// Maps it.
+fn monitor(p: &mut Process<'_, '_>) -> Monitor {
+    let page = Memory::from(Slot(p.named("typed").address));
+    match Rw::map_in(p.addresses(1), page, 0) {
+        Ok(page) => Monitor(page),
+        Err((_, e)) => panic!("the boot monitor's page can't be mapped: {e:?}"),
+    }
+}
 
 /// The registers take 64 KiB, with the FIFOs.
 const REGISTER_BITS: u8 = 16;
@@ -75,11 +94,15 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
         Ok(r) => r,
         Err(e) => panic!("the log can't be read: {e:?}"),
     };
+    let monitor = monitor(p);
     start(&mut usb);
     p.ready();
-    say!(p, "ready: the log on the USB-C port");
+    say!(
+        p,
+        "ready: the log on the USB-C port, and the boot monitor's commands"
+    );
 
-    let mut line = Line::new();
+    let mut screen = Screen::new();
     let mut was_open = false;
     loop {
         if let Err(why) = usb.poll() {
@@ -90,10 +113,21 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
             was_open = usb.is_open();
             let now = if was_open { "open" } else { "closed" };
             say!(p, "the port is {now}");
+            if !was_open {
+                screen.closed();
+            }
         }
-        while usb.has_room() && (!line.left().is_empty() || next(&mut records, &mut line)) {
-            let sent = usb.send(line.left());
-            line.went(sent);
+        if let Some(packet) = usb.typed()
+            && was_open
+        {
+            screen.typed(packet.octets(), |line| {
+                // It is no longer than the monitor takes.
+                typed::put(&monitor, line);
+            });
+        }
+        while usb.has_room() && screen.more(|line| next(&mut records, line)) {
+            let sent = usb.send(screen.left());
+            screen.went(sent);
         }
         irq.done();
         irq.wait_for(LOOKS_MS);

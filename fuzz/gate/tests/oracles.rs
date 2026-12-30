@@ -5367,7 +5367,8 @@ fn sdcard_answers_seeds_do_what_they_say() {
 /// `usb-requests`' checks (C63) pass the driver, and catch each promise broken: a
 /// port that says it is open or takes a packet when it isn't or doesn't, one that
 /// says it is closed, a log with an octet left out, sent twice or changed, a port
-/// that forgets to look, and one that starts anew by itself.
+/// that forgets to look, one that starts anew by itself, and one that hands on what
+/// was typed changed, twice or not at all.
 #[test]
 fn usb_requests_catches_a_wrong_driver() {
     use aspis_driver::usb_serial::{Failed, Serial};
@@ -5386,6 +5387,9 @@ fn usb_requests_catches_a_wrong_driver() {
         Changes,
         LooksOnce,
         StartsAnew,
+        Mishears,
+        HearsTwice,
+        Deaf,
     }
 
     struct Wrong(Serial<Shared>, Bug, u32);
@@ -5431,6 +5435,16 @@ fn usb_requests_catches_a_wrong_driver() {
                 _ => went,
             }
         }
+
+        fn typed(&mut self) -> Option<Vec<u8>> {
+            let got = self.0.typed().map(|t| t.octets().to_vec());
+            match self.1 {
+                Bug::Mishears => got.map(|t| t.iter().map(|o| o ^ 1).collect()),
+                Bug::HearsTwice => got.or(Some(b"help".to_vec())),
+                Bug::Deaf => None,
+                _ => got,
+            }
+        }
     }
 
     let seed = call_seed(requests_seeds(), "honest");
@@ -5444,6 +5458,9 @@ fn usb_requests_catches_a_wrong_driver() {
         Bug::Changes,
         Bug::LooksOnce,
         Bug::StartsAnew,
+        Bug::Mishears,
+        Bug::HearsTwice,
+        Bug::Deaf,
     ] {
         let caught = panics(|| drop(run(&seed, |s| Wrong(s, bug, 0))));
         assert!(caught, "{bug:?}");
@@ -5486,6 +5503,8 @@ fn usb_requests_seeds_do_what_they_say() {
         ),
         ("reset-with-a-request", &["reset"]),
         ("types", &["answered", "opened", "typed"]),
+        ("enters", &["answered", "entered", "opened", "typed"]),
+        ("types-and-configures", &["answered", "opened", "typed"]),
         ("clears-a-halt", &["answered", "arrived", "opened"]),
     ] {
         assert_eq!(

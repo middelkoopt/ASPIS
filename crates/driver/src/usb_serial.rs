@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The controller of the Raspberry Pi 4's USB-C port (`brcm,bcm2708-usb` in the
-//! device tree) as a serial port of the computer that it is plugged into. It
-//! only sends: what is typed there is taken and dropped.
+//! device tree) as a serial port of the computer that it is plugged into.
 //!
 //! The controller is Synopsys's DWC2, version 2.80a, which has no public manual.
 //! Its registers and the order of its start are from TinyUSB
@@ -19,7 +18,8 @@
 //! **What the computer sends is not trusted.** It chooses every request, their
 //! order, and how much it sends. An answer comes from the tables here and from
 //! seven octets that it may set, a request that isn't known is refused, and one
-//! [`Serial::poll`] looks at [`AT_ONCE`] packets at the most.
+//! [`Serial::poll`] looks at [`AT_ONCE`] packets at the most. What is typed comes a
+//! packet at a time, and the next one is let in once [`Serial::typed`] took it.
 //!
 //! It runs at full speed, 12 Mbit/s, though the controller could do 480: a log
 //! needs no more, and a device at high speed has more to describe.
@@ -216,6 +216,27 @@ pub struct Serial<R> {
     open: bool,
     /// A packet of data is on its way.
     sending: bool,
+    /// The last packet that was typed, and whether it waits to be taken.
+    typed: Typed,
+    waits: bool,
+}
+
+/// A packet of what was typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Typed {
+    octets: [u8; PACKET],
+    len: usize,
+}
+
+impl Typed {
+    const NONE: Typed = Typed {
+        octets: [0; PACKET],
+        len: 0,
+    };
+
+    pub fn octets(&self) -> &[u8] {
+        self.octets.get(..self.len).unwrap_or(&self.octets)
+    }
 }
 
 impl<R: Registers> Serial<R> {
@@ -230,6 +251,8 @@ impl<R: Registers> Serial<R> {
             configured: false,
             open: false,
             sending: false,
+            typed: Typed::NONE,
+            waits: false,
         }
     }
 
@@ -307,6 +330,7 @@ impl<R: Registers> Serial<R> {
         self.configured = false;
         self.open = false;
         self.sending = false;
+        self.forget();
         self.asked = Asked::Nothing;
         for ep in 0..=NOTICE_EP {
             self.change(ep_out(ep), 0, SET_NAK);
@@ -362,6 +386,22 @@ impl<R: Registers> Serial<R> {
         self.open
     }
 
+    /// What was typed since the last call, if anything was, and lets more come.
+    /// **Call it after each [`Serial::poll`],** also when nobody wants it: the
+    /// computer waits meanwhile, and a program there can't close the port.
+    pub fn typed(&mut self) -> Option<Typed> {
+        if !core::mem::take(&mut self.waits) {
+            return None;
+        }
+        self.listen(DATA_EP);
+        Some(core::mem::replace(&mut self.typed, Typed::NONE))
+    }
+
+    /// Drops what was typed and not taken.
+    fn forget(&mut self) {
+        (self.typed, self.waits) = (Typed::NONE, false);
+    }
+
     /// Whether [`Serial::send`] would take something now.
     pub fn has_room(&self) -> bool {
         self.configured && self.open && !self.sending
@@ -413,15 +453,20 @@ impl<R: Registers> Serial<R> {
                 self.obey()?;
             }
             GOT_DATA => {
-                let mut line = self.line;
+                let mut got = Typed::NONE;
                 for i in 0..octets.div_ceil(4) as usize {
                     let word = self.get(fifo(0)).to_le_bytes();
-                    for (to, from) in line.iter_mut().skip(4 * i).zip(word) {
+                    for (to, from) in got.octets.iter_mut().skip(4 * i).zip(word) {
                         *to = from;
                     }
                 }
-                let whole = octets as usize == line.len();
-                if ep == 0 && self.asked == Asked::WantsLine && whole {
+                got.len = PACKET.min(octets as usize);
+                if ep == DATA_EP {
+                    self.typed = got;
+                } else if ep == 0
+                    && self.asked == Asked::WantsLine
+                    && let Ok(line) = got.octets().try_into()
+                {
                     self.line = line;
                 }
             }
@@ -433,11 +478,7 @@ impl<R: Registers> Serial<R> {
             }
             GOT_ALL if ep == DATA_EP => {
                 self.set(ep_out(DATA_EP) + EVENTS, DONE);
-                // What was typed is dropped. Else a program there couldn't close
-                // the port before it was taken.
-                if self.configured {
-                    self.listen(DATA_EP);
-                }
+                self.waits = self.configured;
             }
             _ => {}
         }
@@ -514,6 +555,7 @@ impl<R: Registers> Serial<R> {
         self.drop_packet(DATA_EP)?;
         self.configured = yes;
         self.sending = false;
+        self.forget();
         if !yes {
             self.open = false;
         }
@@ -647,7 +689,7 @@ impl<R: Registers> Serial<R> {
 
 /// The longest line: a record's tag and its text, each octet of which may be a
 /// line end that takes two, and what stands around them.
-const LONGEST: usize = 64 + 16 + 2 + 2 * 1024 + 2;
+const LONGEST: usize = 72 + 16 + 2 + 2 * 1024 + 2;
 
 /// One record as the serial port shows it, while it goes out in packets.
 #[derive(Debug)]
@@ -682,10 +724,14 @@ impl Line {
         self.at = self.len.min(self.at.saturating_add(n));
     }
 
-    /// Takes a record, as the kernel writes it on its own serial port. `lost` says
+    /// Nothing is to go any more.
+    pub fn clear(&mut self) {
+        (self.at, self.len) = (0, 0);
+    }
+
+    /// Adds a record, as the kernel writes it on its own serial port. `lost` says
     /// that others before it were overwritten.
     pub fn record(&mut self, lost: bool, tag: &str, text: &str) {
-        (self.at, self.len) = (0, 0);
         if lost {
             self.push("usb-console: lines were lost here\n");
         }
@@ -694,7 +740,8 @@ impl Line {
         }
     }
 
-    fn push(&mut self, text: &str) {
+    /// Adds a text, of which what has no room is dropped.
+    pub fn push(&mut self, text: &str) {
         for &octet in text.as_bytes() {
             if octet == b'\n' {
                 self.octet(b'\r');
