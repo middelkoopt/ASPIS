@@ -563,6 +563,11 @@ impl<D: Device<2>, S: Server> Input<D, S> {
             self.miss(Reason::UNREADABLE);
         }
         if self.room.may_have_lost(took) {
+            // What was dropped may have come after the beginning of a group
+            // that is still open. The loss is told now, so the rest of that
+            // group may not go out after it: the release of a key in it may be
+            // what was dropped.
+            self.give_up();
             self.miss(Reason::NO_BUFFERS);
         }
         Ok(took)

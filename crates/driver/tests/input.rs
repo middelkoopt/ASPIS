@@ -766,6 +766,37 @@ fn a_group_without_an_end() {
     typed_for_nobody(driver);
 }
 
+/// A group begins, and then others are dropped, the release of its key among
+/// them. The next group's end is no end of the first: that would put the key
+/// down after the loss, for good.
+#[test]
+fn a_group_without_an_end_before_a_drop() {
+    let mut driver = started(Hardware::both());
+    let fill = (0..31).map(|n| vec![event(kind::REL, WHEEL, n), SYN]);
+    happen(&driver, fill);
+    happen(&driver, [vec![key(A, true)[0]], key(A, false)]);
+    assert_eq!(driver.device.back(|b| b.dropped), 1);
+    driver.turn().unwrap();
+    // The device may have dropped more after this poll, so the next one says it
+    // again, and the one after that has nothing to say.
+    driver.turn().unwrap();
+    let lost = |n| Called::Lost(n, Reason::NO_BUFFERS.0);
+    let calls = [Called::Submit(1, 31), lost(2), lost(3)];
+    assert_eq!(driver.server.calls, calls);
+
+    happen(&driver, [key(B, true)]);
+    driver.turn().unwrap();
+    assert_eq!(driver.server.keys, []);
+    assert!(driver.server.down.is_empty());
+    // What came with it is told as lost, and the next group counts.
+    let lost = Called::Lost(4, Reason::UNREADABLE.0);
+    assert_eq!(driver.server.calls[3..], [lost]);
+    happen(&driver, [key(C, true)]);
+    driver.turn().unwrap();
+    assert_eq!(driver.server.keys, [(KEYS[C].1, true)]);
+    clean(&driver);
+}
+
 /// The end of a group that began when nobody served brings no key, and the
 /// next group does.
 fn typed_for_nobody(mut driver: Driver) {
