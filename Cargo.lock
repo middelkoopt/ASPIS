@@ -1993,6 +1993,7 @@ dependencies = [
  "aspis-storage",
  "aspis-time",
  "aspis-unlock",
+ "aspis-virtio-gpu",
  "idl-rt",
  "initfs",
 ]

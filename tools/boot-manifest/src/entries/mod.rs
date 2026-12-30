@@ -21,6 +21,7 @@ pub mod provider;
 pub mod shell;
 pub mod storage;
 pub mod time;
+pub mod virtio_gpu;
 
 use crate::table::Entry;
 

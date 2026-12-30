@@ -42,6 +42,8 @@
 //!   has one that draws while the script starts the driver and it again,
 //!   [`Table::DisplayBusy`] one that starts while another draws, and
 //!   [`Table::DisplaySpeed`] one that measures how fast the driver copies.
+//! - [`Table::Gpu`]: the driver of a virtio GPU, what it needs, and one client
+//!   (`crate::test_gpu`; C48).
 //! - [`Table::Supervise`]: entries that end, and what the root server then
 //!   does by itself (C73).
 //! - [`Table::Names`] and [`Table::NamesSlow`]: the name service with its
@@ -141,9 +143,9 @@ use crate::table::{
     self, Entry, Memory, Phases, Resource, StopPhase, Systype, Thread, allows, condition, ready,
 };
 use crate::{
-    test_authz, test_ceremony, test_chain, test_devices, test_display, test_input, test_keys,
-    test_login, test_names, test_net, test_node, test_nts, test_pdp, test_people, test_rpc,
-    test_screen, test_shell, test_store, test_time,
+    test_authz, test_ceremony, test_chain, test_devices, test_display, test_gpu, test_input,
+    test_keys, test_login, test_names, test_net, test_node, test_nts, test_pdp, test_people,
+    test_rpc, test_screen, test_shell, test_store, test_time,
 };
 
 /// The program's name in the image.
@@ -191,6 +193,7 @@ pub enum Table {
     DisplayBusy,
     DisplayTree,
     DisplaySpeed,
+    Gpu,
     Supervise,
     Names,
     NamesSlow,
@@ -255,7 +258,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 79] = [
+    pub const ALL: [Table; 80] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -280,6 +283,7 @@ impl Table {
         Table::DisplayBusy,
         Table::DisplayTree,
         Table::DisplaySpeed,
+        Table::Gpu,
         Table::Supervise,
         Table::Names,
         Table::NamesSlow,
@@ -363,6 +367,7 @@ impl Table {
             Table::DisplayBusy => "display-busy",
             Table::DisplayTree => "display-tree",
             Table::DisplaySpeed => "display-speed",
+            Table::Gpu => "gpu",
             Table::Supervise => "supervise",
             Table::Names => "names",
             Table::NamesSlow => "names-slow",
@@ -451,6 +456,7 @@ impl Table {
             Table::DisplayBusy => test_display::busy(),
             Table::DisplayTree => test_display::tree(),
             Table::DisplaySpeed => test_display::speed(),
+            Table::Gpu => test_gpu::client(),
             Table::Supervise => supervise(),
             Table::Names => names_clients(REPEATS),
             Table::NamesSlow => names_clients(FEW),
@@ -547,6 +553,7 @@ impl Table {
             Table::DisplayHold | Table::DisplayBusy | Table::DisplaySpeed | Table::DisplayTree => {
                 test_display::quick(self.whole())
             }
+            Table::Gpu => test_gpu::table(),
             Table::Names | Table::NamesSlow => {
                 let clients = self.whole().into_iter().map(|(_, e)| e);
                 [name_service(self)].into_iter().chain(clients).collect()
@@ -685,6 +692,7 @@ impl Table {
             | Table::DisplayBusy
             | Table::DisplayTree
             | Table::DisplaySpeed
+            | Table::Gpu
             | Table::Supervise
             | Table::Names
             | Table::NamesSlow

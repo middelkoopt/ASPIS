@@ -591,6 +591,7 @@ fn the_boot_tests_tables_pass() {
         entries::devices::VIRTIO_INPUT,
         test_input::PROGRAM,
         entries::display_svg::DISPLAY_SVG,
+        entries::virtio_gpu::VIRTIO_GPU,
         test_screen::PROGRAM,
         entries::shell::SHELL,
         test_shell::PROGRAM,
@@ -732,6 +733,7 @@ fn each_entry_has_a_behavior() {
         (Table::DisplayBusy, "test-display"),
         (Table::DisplayTree, "test-picture"),
         (Table::DisplaySpeed, "test-display"),
+        (Table::Gpu, "test-display"),
         (Table::Net, "test-device"),
         (Table::Rpc, "test-rpc"),
         (Table::Shell, "test-dm"),
@@ -1680,7 +1682,7 @@ fn the_stub_and_the_device_manager_mean_one_disk() {
     let rules = aspis_devices::roles::RULES.iter();
     let of: Vec<_> = rules
         .filter(|r| {
-            let is = |w| matches!(w, Wait::Ready(n) if &*n == r.entry);
+            let is = |w| matches!(w, Wait::Ready(n) if Some(&*n) == r.entry);
             waits.iter().any(is)
         })
         .map(|r| ((r.vendor, r.device), r.nth))
@@ -1719,7 +1721,7 @@ fn the_display_drivers_row() {
     for e in &rows {
         let served: Vec<String> = e.serves.iter().map(|s| s.name.to_string()).collect();
         assert_eq!(served, ["main"]);
-        assert!(main.contains("giving::start(p, \"main\", &SERVED)"));
+        assert!(main.contains("giving::start_with(p, \"main\", &SERVED"));
         let routes: Vec<String> = e.routes.iter().map(|r| r.name.to_string()).collect();
         // The log is `aspis-driver`'s to find.
         assert_eq!(routes, ["log", "framebuffer", "boot_framebuffer"]);
@@ -1794,6 +1796,44 @@ fn draws_too_slowly(m: &Manifest<'_>) -> bool {
     let both = driver.jobs.shares.iter().next().expect("one").budget_us;
     let least = main.min(both - main);
     has_client && u64::from(least) * 20 < u64::from(driver.thread.period_us)
+}
+
+/// The driver of a virtio GPU looks for what its row gives by the row's names.
+/// It starts in its turn, after the PCIe driver, and all of its worker's share is
+/// in its row. Production hasn't got it yet.
+#[test]
+fn the_virtio_gpus_row() {
+    let src = programs_dir().join("virtio-gpu/src");
+    let read = |file: &str| std::fs::read_to_string(src.join(file)).expect("read");
+    let (main, port) = (read("main.rs"), read("port.rs"));
+    let production = manifest(entries::production());
+    let gpu = entries::virtio_gpu::VIRTIO_GPU;
+    assert!(production.entries.iter().all(|e| &*e.executable != gpu));
+    let m = Table::Gpu.manifest();
+    let e = find(&m, gpu);
+    assert_eq!(e.start, types::Start::InOrder);
+    let waits: Vec<String> = e
+        .waits
+        .iter()
+        .filter_map(|w| match w {
+            Wait::Ready(n) => Some(n.to_string()),
+            Wait::Condition(_) => None,
+        })
+        .collect();
+    assert_eq!(waits, ["device-manager", "pcie"]);
+    let served: Vec<String> = e.serves.iter().map(|s| s.name.to_string()).collect();
+    assert_eq!(served, ["main"]);
+    assert!(main.contains("giving::start_with(p, \"main\", &SERVED"));
+    let grants: Vec<String> = e.grants.iter().map(|g| g.name.to_string()).collect();
+    assert_eq!(grants, ["pci"]);
+    assert!(main.contains("Function::bind(p, \"pci\")"));
+    let role = e.grants.iter().next().and_then(|g| g.role);
+    assert_eq!(role, Some(aspis_devices::roles::role::GPU));
+    let routes: Vec<String> = e.routes.iter().map(|r| r.name.to_string()).collect();
+    // The log is `aspis-driver`'s to find.
+    assert_eq!(routes, ["log", "boot_framebuffer"]);
+    assert!(port.contains("cap(\"boot_framebuffer\")"));
+    assert_eq!(e.ready_within_ms, 20_000);
 }
 
 /// Nobody draws in production before C45. Whoever changes that gives the

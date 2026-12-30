@@ -170,7 +170,7 @@ pub fn draws(e: Entry) -> Entry {
 /// Compares the screen with what it drew: it has the framebuffer's memory,
 /// and its kernel object, which says how the pixels lie there. A whole buffer
 /// takes 469 pages at 800x600.
-fn sees(e: Entry) -> Entry {
+pub fn sees(e: Entry) -> Entry {
     e.route("framebuffer", Resource::Framebuffer)
         .route("boot_framebuffer", Resource::BootFramebuffer)
         .pages(700, 1_024)

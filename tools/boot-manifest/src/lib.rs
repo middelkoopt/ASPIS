@@ -24,6 +24,7 @@ pub mod test_chain;
 pub mod test_devices;
 pub mod test_display;
 pub mod test_entries;
+pub mod test_gpu;
 pub mod test_input;
 pub mod test_keys;
 pub mod test_login;
