@@ -222,6 +222,11 @@ path = "tests/heap.rs"
 required-features = ["heap"]
 
 [[test]]
+name = "large"
+path = "tests/large.rs"
+required-features = ["heap"]
+
+[[test]]
 name = "crossing"
 path = "tests/crossing.rs"
 required-features = ["heap"]

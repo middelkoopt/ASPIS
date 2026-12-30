@@ -30,7 +30,8 @@
 //! The arenas' memory is part of the static, so a program that is loaded
 //! has its heap. Allocation fails when the thread's arena is full, and that
 //! ends the process. An arena can have blocks of nearly its own size, up to
-//! 32 MiB: past that it is cut into pieces that never join.
+//! 32 MiB: past that it is cut into pieces that never join. [`large`] has one
+//! larger block, whose pages go back when it is freed.
 //!
 //! ```ignore
 //! #[global_allocator]
@@ -46,6 +47,7 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering, compiler_fence};
 
 pub mod crossing;
+pub mod large;
 
 /// The allocator of a program with at most two threads that use the heap:
 /// the first one's arena has `MAIN` octets, and the second's `SECOND`.
