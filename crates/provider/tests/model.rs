@@ -777,6 +777,12 @@ impl Run<'_> {
             let days = self.rng.below(41) as i64 - 20;
             let mut world = self.stand.world.borrow_mut();
             world.date = world.date.map(|date| date + days * 86_400);
+        } else if self.rng.below(4) == 0 {
+            // Or goes back by 3 to 50 minutes. That costs the token key, and
+            // no code that nobody used yet.
+            let minutes = 3 + self.rng.below(48) as i64;
+            let mut world = self.stand.world.borrow_mut();
+            world.date = world.date.map(|date| date - minutes * 60);
         }
         if self.is_rough {
             let is_fresh = self.rng.below(8) > 0;
