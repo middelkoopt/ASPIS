@@ -111,6 +111,9 @@ const CLICKS: &[u8] = &[36, 36, 36, 44, 44, 54, 60, 76, 79, 96];
 const ENDS: &[u8] = &[0, 36, 36, 36, 54, 60, 76, 79, 79, 88, 89];
 /// Keys that are held while the input side loses some, in windows and in the pad.
 const LOSSES: &[u8] = &[0, 0, 0, 33, 36, 36, 36, 36, 50, 54, 76, 79, 98];
+/// Somebody types and moves the focus while clients change what they show all of
+/// the time, as with text that scrolls.
+const SCROLLS: &[u8] = &[0, 36, 36, 50, 54, 63, 63, 63, 63, 63, 79, 96];
 
 /// Surfaces that end faster than their places are free.
 const CROWD: &[u8] = &[36, 54, 54, 54, 54, 60, 89, 89, 89, 76, 79];
@@ -132,6 +135,7 @@ pub fn surface_seeds() -> Vec<(String, Vec<u8>)> {
         ("ends", ENDS, 100, 3),
         ("losses", LOSSES, 100, 2),
         ("crowd", CROWD, 150, 1),
+        ("scrolls", SCROLLS, 200, 2),
     ] {
         for seed in 0..count {
             let record = Rng::Record {

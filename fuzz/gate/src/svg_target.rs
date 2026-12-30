@@ -22,7 +22,8 @@
 //!   the drawing stopped, whatever its budget, and whatever came in between.
 //!   The model draws each element on the whole screen, one after another. Its
 //!   small paths come from the drawing library's own slow model. No pixel
-//!   changes outside of those that are said to be drawn.
+//!   changes outside of those that are said to be drawn. The same with the
+//!   pixels that only moved taken from the picture before.
 //! - **The work is what was said.** A call passes its budget by less than the
 //!   largest piece, and a drawing takes at most two and a half times the
 //!   document's work. Batches take no more steps than a bound from the number
@@ -41,8 +42,9 @@ use aspis_raster::{
 };
 use aspis_svg::{
     Attribute, Batch, Bound, Console, Display, Document, Face, Glyph, Glyphs, Handle, Hit, Ink,
-    Kind, Letters, List, Name, Op, Painted, Placed, Price, Problem, ROOT, Refused, Rule, Segment,
-    Size, Step, Style, Surfaces, TextAnchor, Tools, ViewBox, Visibility, WhiteSpace, limits, work,
+    Kind, Letters, List, Name, Op, Painted, Placed, Price, Problem, ROOT, Refused, Rule, SEARCH,
+    Scroll, Segment, Size, Step, Style, Surfaces, TextAnchor, Tools, ViewBox, Visibility,
+    WhiteSpace, limits, work,
 };
 use common::{
     State,
@@ -81,6 +83,8 @@ pub mod setting {
     pub const SHOWS: u8 = 1;
     /// The console's letters, and not those that are each of another width.
     pub const CELLS: u8 = 2;
+    /// Whoever draws moves the pixels that only moved, and draws the rest.
+    pub const MOVES: u8 = 4;
 }
 
 /// What is done: an octet's lower four bits, modulo [`act::COUNT`].
@@ -129,6 +133,7 @@ pub const SVG_KINDS: &[&str] = &[
     "several-parts",
     "too-dear",
     "modeled",
+    "moved",
     "surface",
     "hit",
     "hit-surface",
@@ -226,6 +231,8 @@ pub trait Subject {
     fn resize(&mut self, size: Size, letters: &dyn Letters);
     fn redraw(&mut self, pixels: PixelRect);
     fn drop_paint(&mut self);
+    /// Begins a drawing with pixels that are to be moved, if there are some.
+    fn begin(&mut self) -> Option<Scroll>;
     fn paint(
         &mut self,
         tools: &mut Tools<Font>,
@@ -272,6 +279,10 @@ impl Subject for Document {
 
     fn drop_paint(&mut self) {
         self.drop_paint();
+    }
+
+    fn begin(&mut self) -> Option<Scroll> {
+        self.begin()
     }
 
     fn paint(
@@ -436,6 +447,7 @@ struct Run<S> {
     subject: S,
     model: Model,
     letters: &'static dyn Letters,
+    moves: bool,
     tools: Tools<Font>,
     /// The model's own letters and renderer.
     font: Font,
@@ -458,6 +470,7 @@ impl<S: Subject> Run<S> {
             subject: S::new(size, shows),
             model: Model::new(size, shows),
             letters: Font::letters(setting),
+            moves: setting & setting::MOVES != 0,
             tools: Tools::new(Font::new(setting)).expect("room for the tools"),
             font: Font::new(setting),
             slow: Slow {
@@ -493,6 +506,10 @@ impl<S: Subject> Run<S> {
         let took = self.subject.document().steps() - steps;
         // Doing it, and at most as much again to take it back.
         let most = 2 * most_steps(&changes, batch.len(), elements, rules);
+        // And to look for what only moved: walks through the tree, and comparisons
+        // of texts.
+        let walks = 8 * (elements + changes.len()) as u64 + 5 * SEARCH;
+        let most = most + if keep { walks } else { 0 };
         assert!(took <= most, "{took} steps, and {most} is the most");
         let mut next = self.model.clone();
         let expected = next.batch(&changes);
@@ -570,6 +587,26 @@ impl<S: Subject> Run<S> {
         self.kinds.insert("resized");
     }
 
+    /// Begins a drawing with the pixels that only moved. The canvas has to be the
+    /// last whole picture for that.
+    fn moved(&mut self) {
+        self.before = self.glass.clone();
+        self.canvas = self.glass.clone();
+        let Some(scroll) = self.subject.begin() else {
+            return;
+        };
+        let (to, from, all) = (scroll.to, scroll.from(), self.canvas.all());
+        assert!(!to.is_empty() && all.contains(&to), "{scroll:?}");
+        assert!(all.contains(&from) && scroll.by != (0, 0), "{scroll:?}");
+        for y in to.y0..to.y1 {
+            let row = self.glass.row(from, y - scroll.by.1);
+            let mut canvas = self.canvas.canvas();
+            let pixels = canvas.row(y, to.x0, to.x1);
+            pixels.as_flattened_mut().copy_from_slice(row);
+        }
+        self.kinds.insert("moved");
+    }
+
     /// Draws with at most so many calls, and holds a picture that is whole to
     /// the model's.
     fn paint(&mut self, budget: u32, calls: usize) {
@@ -581,6 +618,9 @@ impl<S: Subject> Run<S> {
             }
             self.left -= most;
             self.before = self.canvas.clone();
+            if self.moves {
+                self.moved();
+            }
         }
         let (mut spent, mut all) = self.going.take().unwrap_or((0, 0));
         for _ in 0..calls {
@@ -907,6 +947,75 @@ pub fn svg_seeds() -> Vec<(String, Vec<u8>)> {
             .paint(2, 0);
         out.push((name, seed));
     }
+    // Text that scrolls, in a group and from element to element, in one drawing
+    // and in pieces, with something over it, and back again.
+    let ground = rect(1, [0.0, 0.0, 80.0, 60.0], ink(20, 20, 60, 255));
+    let says = [
+        "first",
+        "a second",
+        "",
+        "and third",
+        "fourth",
+        "5 more",
+        "no 7",
+    ];
+    let scrolls = || Seed::new(setting::MOVES | setting::CELLS);
+    let row = |i: usize| (i as Handle + 10, says[i % says.len()]);
+    let mut group = ground.clone();
+    group.extend(made(2, Kind::Group, ROOT, &[]));
+    for i in 0..7 {
+        let (element, text) = row(i);
+        group.extend(line(element, 1.0, 12.0 + 15.0 * i as f64, text));
+        group.push(Op::Insert {
+            element,
+            into: 2,
+            before: None,
+        });
+    }
+    let up = [-15.0, -30.0, -45.0].map(|y| [Step::Translate(n(0.0), n(y))]);
+    let up = |i: usize| set(2, Attribute::Transform(List::new(&up[i])));
+    let mut texts = ground;
+    for i in 0..4 {
+        let (element, text) = row(i);
+        texts.extend(line(element, 1.0, 12.0 + 15.0 * i as f64, text));
+    }
+    let on = |by: usize| {
+        let text = move |i: usize| Op::Text {
+            element: row(i).0,
+            text: row(i + by).1,
+        };
+        (0..4).map(text).collect::<Vec<_>>()
+    };
+    let over = rect(3, [20.0, 12.0, 30.0, 9.0], GLASS);
+    out.push((
+        "scrolls-by-its-group",
+        scrolls()
+            .keep(&group)
+            .paint(200, 0)
+            .keep(&[up(0)])
+            .paint(200, 0)
+            .keep(&over)
+            .keep(&[up(2)])
+            .paint(1, 2)
+            .act(&[act::DROP])
+            .keep(&[up(1)])
+            .paint(1, 0),
+    ));
+    out.push((
+        "scrolls-by-its-texts",
+        scrolls()
+            .keep(&texts)
+            .paint(200, 0)
+            .keep(&on(1))
+            .paint(200, 0)
+            .keep(&on(2))
+            .back(&on(3))
+            .act(&[act::REDRAW, 20, 20, 9, 9])
+            .keep(&on(3))
+            .paint(1, 2)
+            .keep(&on(2))
+            .paint(1, 0),
+    ));
     let glass = rect(5, [1.0, 1.0, 78.0, 57.0], GLASS);
     out.push((
         "overtaken",

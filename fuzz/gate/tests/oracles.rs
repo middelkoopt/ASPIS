@@ -4488,8 +4488,8 @@ mod svg {
 
     use aspis_raster::{Canvas, PixelRect, Point};
     use aspis_svg::{
-        Document, Hit, Letters, Painted, Placed, Price, Problem, ROOT, Refused, Size, Surfaces,
-        Tools, work,
+        Document, Hit, Letters, Painted, Placed, Price, Problem, ROOT, Refused, Scroll, Size,
+        Surfaces, Tools, work,
     };
     use fuzz_gate::svg_target::{Font, Subject, judge, svg_kinds, svg_seeds};
 
@@ -4548,6 +4548,8 @@ mod svg {
     const INSIDE: usize = 23;
     /// The surfaces are the other way around.
     const ORDER: usize = 24;
+    /// What only moved is taken from a row too far down.
+    const ROW: usize = 25;
 
     impl<const WRONG: usize> Subject for Bad<WRONG> {
         fn new(size: Size, shows: bool) -> Self {
@@ -4617,6 +4619,15 @@ mod svg {
 
         fn drop_paint(&mut self) {
             self.with.drop_paint();
+        }
+
+        fn begin(&mut self) -> Option<Scroll> {
+            let mut scroll = self.with.begin()?;
+            if WRONG == ROW {
+                scroll.to.y1 -= 1;
+                scroll.by.1 -= 1;
+            }
+            Some(scroll)
         }
 
         fn paint(
@@ -4707,7 +4718,7 @@ mod svg {
     #[test]
     fn each_wrong_document_is_seen() {
         type Holds = fn(&str) -> bool;
-        let all: [(&str, Holds, &str); 24] = [
+        let all: [(&str, Holds, &str); 25] = [
             ("keeps", holds::<KEEPS>, "overtaken"),
             ("loses", holds::<LOSES>, "windows"),
             ("octets", holds::<OCTETS>, "windows"),
@@ -4732,6 +4743,7 @@ mod svg {
             ("beside", holds::<BESIDE>, "windows"),
             ("inside", holds::<INSIDE>, "surfaces"),
             ("order", holds::<ORDER>, "surfaces"),
+            ("row", holds::<ROW>, "scrolls-by-its-group"),
         ];
         for (wrong, holds_with, seed) in all {
             assert!(holds::<NOTHING>(seed), "{seed}");
@@ -4745,6 +4757,8 @@ mod svg {
         let seeds = svg_seeds();
         for (name, want) in [
             ("windows", "a-part"),
+            ("scrolls-by-its-group", "moved"),
+            ("scrolls-by-its-texts", "moved"),
             ("shapes", "stopped"),
             ("panes", "stopped"),
             ("windows-uneven", "hit"),
