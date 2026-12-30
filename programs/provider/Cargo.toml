@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: 2026 Nicole Roy
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "aspis-provider-program"
+description = "The realm's provider on a node: who has an account, how a person logs in, and the tokens that they get (ADR 0099, proposed)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+# A no_std, no_main user program for EL0 (aarch64-unknown-none), built by
+# `cargo xtask` with the `user` profile and linked with the flags its build.rs
+# gives (ADR 0035, rule 5). It doesn't build for the host, so the host test and
+# clippy lists leave it out, and what can be tested there is in
+# `aspis-provider` and `aspis-provider-sessions`.
+autobins = false
+autotests = false
+autobenches = false
+
+[[bin]]
+name = "aspis-provider-program"
+path = "src/main.rs"
+test = false
+bench = false
+
+[features]
+# The enterprise number for documentation, with which a test build reads the
+# certificates of the boot test's realm (ADR 0083, rule 9). ASPIS has none of
+# its own yet, so any other build trusts no tree, and logs nobody in.
+example-number = ["aspis-x509/example-number"]
+
+[dependencies]
+# What the provider does.
+aspis-provider = { path = "../../crates/provider" }
+# Its clients, and the servers that it calls.
+aspis-provider-sessions = { path = "../../crates/provider-sessions" }
+# Who gets a session with it: the check of tokens, as every manager has it.
+aspis-enforce = { path = "../../crates/enforce", features = ["client"] }
+# Its copy of the realm's tree.
+aspis-tree-replica = { path = "../../crates/tree-replica", features = ["client"] }
+# The wiped stack, and what a test build measures passes on.
+aspis-crypto = { workspace = true, features = ["composite"] }
+aspis-seal = { workspace = true, features = ["passphrase"] }
+aspis-object-id.workspace = true
+aspis-random.workspace = true
+# The enterprise number's type.
+aspis-x509.workspace = true
+# The process, and its session with the root server.
+aspis-driver.workspace = true
+aspis-session.workspace = true
+aspis-interfaces.workspace = true
+aspis-call.workspace = true
+idl-rt = { workspace = true, features = ["rpc"] }
+# Its log, of fixed words and integers alone.
+aspis-log = { path = "../../crates/log" }
+# The entry point and the heap.
+aspis-rt = { workspace = true, features = ["heap"] }
+
+[lints]
+workspace = true

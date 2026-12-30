@@ -1067,6 +1067,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-provider-program"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-call",
+ "aspis-crypto",
+ "aspis-driver",
+ "aspis-enforce",
+ "aspis-interfaces",
+ "aspis-log",
+ "aspis-object-id",
+ "aspis-provider",
+ "aspis-provider-sessions",
+ "aspis-random",
+ "aspis-rt",
+ "aspis-seal",
+ "aspis-session",
+ "aspis-tree-replica",
+ "aspis-x509",
+ "idl-rt",
+]
+
+[[package]]
 name = "aspis-provider-sessions"
 version = "1.0.0-beta.1"
 dependencies = [

@@ -123,6 +123,7 @@ members = [
     "programs/key-service",
     "programs/authz-server",
     "programs/ceremony",
+    "programs/provider",
     "programs/name-service",
     "programs/node-manager",
     "programs/test-root",
