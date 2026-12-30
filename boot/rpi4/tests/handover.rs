@@ -5,8 +5,8 @@
 //! through what the device manager does.
 
 use aspis_rpi4::{
-    DISK_KEY_AT, FIRMWARE, HEAP_AT, HEAP_LEN, INFO_AT, INFO_LEN, IO_AT, IO_END, KERNEL_AT,
-    LOADER_AT, PANIC_AT, PANIC_LEN, ROOT_AT, ROOT_MAX, SLOT_KEY_AT, TREE_AT, TREE_LEN, initrd,
+    DISK_KEY_AT, FIRMWARE, INFO_AT, INFO_LEN, IO_AT, IO_END, KERNEL_AT, LOADER_AT, PANIC_AT,
+    PANIC_LEN, ROOT_AT, ROOT_MAX, TREE_AT, TREE_LEN, initrd,
     mailbox::{self, Message},
     memmap::{self, Error},
     paging::Tables,
@@ -36,17 +36,14 @@ const ROOT_LEN: u64 = 0xc_4000;
 const IMAGE: (u64, u64) = (0x800_0000, 0x46f_c000);
 /// The loader's code, data and stack, in whole pages.
 const LOADER_LEN: u64 = 0x1f_4000;
-/// With a key for the storage server, and none for a key service.
-const PLACED: [(u64, u64, MemoryType); 10] = [
+const PLACED: [(u64, u64, MemoryType); 8] = [
     (LOADER_AT, LOADER_LEN, MemoryType::Usable),
     (KERNEL_AT, KERNEL_LEN, MemoryType::KernelImage),
     (INFO_AT, INFO_LEN, MemoryType::BootInformation),
     (TREE_AT, TREE_LEN, MemoryType::BootInformation),
     (DISK_KEY_AT, PAGE_SIZE, MemoryType::BootKeys),
-    (SLOT_KEY_AT, PAGE_SIZE, MemoryType::Usable),
     (ROOT_AT, ROOT_LEN, MemoryType::RootServerImage),
     (IMAGE.0, IMAGE.1, MemoryType::InitialImage),
-    (HEAP_AT, HEAP_LEN, MemoryType::Usable),
     (PANIC_AT, PANIC_LEN, MemoryType::PanicRegion),
 ];
 const NONE: MemoryRange = MemoryRange {
@@ -81,8 +78,8 @@ fn map_of_a_raspberry_pi_400() {
             (KERNEL_AT, KERNEL_AT + KERNEL_LEN, KernelImage),
             (KERNEL_AT + KERNEL_LEN, INFO_AT, Usable),
             (INFO_AT, TREE_AT + TREE_LEN, BootInformation),
-            (DISK_KEY_AT, SLOT_KEY_AT, BootKeys),
-            (SLOT_KEY_AT, ROOT_AT, Usable),
+            (DISK_KEY_AT, DISK_KEY_AT + PAGE_SIZE, BootKeys),
+            (DISK_KEY_AT + PAGE_SIZE, ROOT_AT, Usable),
             (ROOT_AT, ROOT_AT + ROOT_LEN, RootServerImage),
             (ROOT_AT + ROOT_LEN, IMAGE.0, Usable),
             (IMAGE.0, IMAGE.0 + IMAGE.1, InitialImage),
@@ -128,10 +125,9 @@ fn the_kernel_gives_no_reserved_memory_away() {
     // The root server's pages are the one thing placed that the kernel may write to.
     assert!(c.kept_writable.contains(ROOT_AT, ROOT_AT + ROOT_LEN));
     // The key's page is neither free nor kept with the rest, which the kernel maps.
-    assert!(c.boot_keys.contains(DISK_KEY_AT, SLOT_KEY_AT));
-    assert!(!c.usable.overlaps(DISK_KEY_AT, SLOT_KEY_AT));
-    assert!(!c.kept.overlaps(DISK_KEY_AT, SLOT_KEY_AT));
-    assert!(c.usable.contains(HEAP_AT, HEAP_AT + HEAP_LEN));
+    let key = (DISK_KEY_AT, DISK_KEY_AT + PAGE_SIZE);
+    assert!(c.boot_keys.contains(key.0, key.1));
+    assert!(!c.usable.overlaps(key.0, key.1) && !c.kept.overlaps(key.0, key.1));
     // Nothing clears the panic region.
     let panic = (PANIC_AT, PANIC_AT + PANIC_LEN);
     assert!(c.panic_region.contains(panic.0, panic.1) && !c.usable.overlaps(panic.0, panic.1));

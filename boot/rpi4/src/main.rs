@@ -8,7 +8,7 @@
 //! initial image into RAM too, and the device tree says where.
 //!
 //! It works out the memory map, checks the initial image against the digest it carries (ADR 0040),
-//! asks for the passphrase of the store on the SD card, if there is one (ADR 0097; `disk.rs`), places and
+//! looks whether there is an SD card and leaves an empty page for its key (`board.rs`), places and
 //! relocates the root server from the image and the kernel that it carries itself, writes the boot
 //! information (ADR 0041) and a device tree the kernel can read ([`aspis_rpi4::tree`]), reads both back as
 //! the kernel will, and enters the kernel at EL1.
@@ -23,8 +23,6 @@
 #![no_std]
 #![no_main]
 
-extern crate alloc;
-
 use core::arch::{asm, global_asm};
 use core::fmt::{self, Write as _};
 
@@ -33,8 +31,8 @@ use core::sync::atomic::{AtomicBool, Ordering};
 use aspis_sdcard::Host;
 
 use aspis_rpi4::{
-    FIRMWARE, HEAP_AT, HEAP_LEN, INFO_AT, INFO_LEN, KERNEL_AT, LOADER_AT, PANIC_AT, PANIC_LEN,
-    ROOT_AT, ROOT_MAX, TREE_AT, TREE_LEN,
+    DISK_KEY_AT, FIRMWARE, INFO_AT, INFO_LEN, KERNEL_AT, LOADER_AT, PANIC_AT, PANIC_LEN, ROOT_AT,
+    ROOT_MAX, TREE_AT, TREE_LEN,
     mailbox::{self, Message},
     memmap::{self, MAX_RANGES},
     paging::{self, Tables},
@@ -50,10 +48,10 @@ use sha2::{Digest, Sha512};
 // The stub's own, unchanged: placing the kernel, and leaving EL2 for it.
 #[path = "../../stub/src/elf.rs"]
 mod elf;
+// The loader has no secret, so nothing to forget.
+#[allow(dead_code)]
 #[path = "../../stub/src/handoff.rs"]
 mod handoff;
-
-mod heap;
 
 const VERSION: u32 = 2; // 0.2
 /// The kernel's virtual base, as the stub has it (ADR 0035, rule 4).
@@ -185,7 +183,7 @@ macro_rules! say {
 #[path = "../../stub/src/root.rs"]
 mod root;
 
-mod disk;
+mod board;
 
 /// The memory type `root` asks [`pages`] for.
 const MT_ROOT_IMAGE: u32 = MemoryType::RootServerImage as u32;
@@ -225,54 +223,12 @@ extern "C" fn loader_exception(esr: u64, elr: u64, far: u64) -> ! {
     crash()
 }
 
-/// Goes on in [`crashed`] with a stack that is overwritten from its top. The registers that a function puts
-/// back are cleared here, before one saves them on that stack; [`disk::clear`] clears the others.
+/// Starts the board again once somebody has pressed Enter. A crash in here does so at once.
 fn crash() -> ! {
-    let top = own_end();
-    // SAFETY: nothing goes back to what was on the stack or in the registers.
-    unsafe {
-        asm!(
-            "mov sp, {top}",
-            "2: stp xzr, xzr, [{at}], #16",
-            "cmp {at}, {top}",
-            "b.lo 2b",
-            "mov x19, xzr",
-            "mov x20, xzr",
-            "mov x21, xzr",
-            "mov x22, xzr",
-            "mov x23, xzr",
-            "mov x24, xzr",
-            "mov x25, xzr",
-            "mov x26, xzr",
-            "mov x27, xzr",
-            "mov x28, xzr",
-            "mov x29, xzr",
-            "movi v8.2d, #0",
-            "movi v9.2d, #0",
-            "movi v10.2d, #0",
-            "movi v11.2d, #0",
-            "movi v12.2d, #0",
-            "movi v13.2d, #0",
-            "movi v14.2d, #0",
-            "movi v15.2d, #0",
-            "b {crashed}",
-            top = in(reg) top,
-            at = in(reg) top - disk::STACK as u64,
-            crashed = sym crashed,
-            options(noreturn)
-        )
-    }
-}
-
-/// Clears what else may hold a key, which nothing else does after a crash, and starts the board again once
-/// somebody has pressed Enter. A crash in here does so at once.
-extern "C" fn crashed() -> ! {
     static BEFORE: AtomicBool = AtomicBool::new(false);
     if !BEFORE.load(Ordering::Relaxed) {
         BEFORE.store(true, Ordering::Relaxed);
-        // SAFETY: nothing else runs any more.
-        unsafe { disk::clear() };
-        disk::stay();
+        board::stay();
     }
     reset()
 }
@@ -302,7 +258,7 @@ extern "C" fn loader_main(tree: u64, here: u64) -> ! {
         }
     };
     say!("aspis loader: {why}. Not entering the kernel.");
-    disk::stay();
+    board::stay();
     reset()
 }
 
@@ -463,11 +419,6 @@ fn now_ms() -> u64 {
     count / (freq / 1000).max(1)
 }
 
-fn pause_ms(ms: u64) {
-    let start = now_ms();
-    while now_ms() - start <= ms {}
-}
-
 /// Where the loader's own memory ends: code, data and stack.
 fn own_end() -> u64 {
     unsafe extern "C" {
@@ -605,25 +556,27 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
         "the kernel it carries is not a valid ELF"
     })?;
     // `build` refuses places that aren't free RAM, or that overlap, so it comes before anything is
-    // written to them: first with all the room the root server may take. The loader itself and its heap are
-    // among them for that, and are free RAM again for the kernel.
+    // written to them: first with all the room the root server may take. The loader itself is
+    // among them for that, and is free RAM again for the kernel.
     let own_len = own_end().next_multiple_of(PAGE_SIZE) - LOADER_AT;
     let own = |root_len, keys: &BootKeys| {
-        let [disk_key, slot_key] = disk::places(keys);
+        // Free RAM, if there is no such page.
+        let key_kind = match keys.disk {
+            Some(_) => MemoryType::BootKeys,
+            None => MemoryType::Usable,
+        };
         [
             (LOADER_AT, own_len, MemoryType::Usable),
             (KERNEL_AT, kernel.span, MemoryType::KernelImage),
             (INFO_AT, INFO_LEN, MemoryType::BootInformation),
             (TREE_AT, TREE_LEN, MemoryType::BootInformation),
-            disk_key,
-            slot_key,
+            (DISK_KEY_AT, PAGE_SIZE, key_kind),
             (ROOT_AT, root_len, MemoryType::RootServerImage),
             (image_at, image_span, MemoryType::InitialImage),
-            (HEAP_AT, HEAP_LEN, MemoryType::Usable),
             (PANIC_AT, PANIC_LEN, MemoryType::PanicRegion),
         ]
     };
-    const OWN: usize = 10;
+    const OWN: usize = 8;
     // And the picture's memory, which is none of the loader's.
     let placed = |root_len, keys: &BootKeys, picture: Option<Framebuffer>| {
         let mut all = [(0, 0, MemoryType::Framebuffer); OWN + 1];
@@ -706,11 +659,9 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
     }
     let root = root::place(image)?.ok_or("the initial image has no root server")?;
 
-    // Before the kernel is placed (ADR 0097, rule 1). The pages are cleared if anything below fails.
-    let mut card = disk::Disk::start()?;
-    // SAFETY: once, with the caches on, and `build` checked the three places.
-    let key_pages = unsafe { disk::keys(image, card.as_mut()) }?;
-    let keys = disk::record(&key_pages);
+    let card = board::card()?;
+    // SAFETY: once, with the caches on, and `build` checked its place.
+    let keys = unsafe { board::key_page(image) }?;
     let ranges = build(root.span.len() as u64, &keys, picture)?;
 
     // SAFETY: free RAM, as `build` checked, and nobody else's.
@@ -726,10 +677,7 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
         "couldn't load and relocate the kernel"
     })?;
     let entry = KERNEL_AT + (kernel.entry - kernel.link_base);
-    let found = Found {
-        card: card.is_some(),
-        usb,
-    };
+    let found = Found { card, usb };
     let tree_len =
         tree::write(tree_mem, found).map_err(|_| "the kernel's device tree doesn't fit")?;
     let placement = KernelPlacement {
@@ -787,15 +735,15 @@ unsafe fn run(tree: u64) -> Result<core::convert::Infallible, &'static str> {
         kernel.span >> 10
     );
 
-    // The heap was written out right after the prompt, and nothing here touches the panic region.
+    // Nothing here touches the panic region.
     for (at, len, _) in own(root.span.len() as u64, &keys)
         .iter()
-        .filter(|p| p.0 != HEAP_AT && p.0 != PANIC_AT)
+        .filter(|p| p.0 != PANIC_AT)
     {
         handoff::clean_invalidate(*at as usize, *len as usize);
     }
     Uart::wait(Uart::BUSY);
-    disk::watch();
+    board::watch();
     // SAFETY: the kernel is loaded and relocated, and the boot information complete; they, the root
     // server, the initial image and the pages with keys are in memory and not in a cache.
     unsafe { handoff::enter_kernel(entry, INFO_AT) }
