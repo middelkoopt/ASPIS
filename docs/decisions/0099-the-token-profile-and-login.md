@@ -12,11 +12,11 @@
 
 **Terms.** JSON is the JavaScript Object Notation. A JWT is a JSON Web Token, a signed set of statements (claims) in JSON. JOSE is the family of standards around it (JSON Object Signing and Encryption): a JWS is a signed object (JSON Web Signature), a JWK a key (JSON Web Key), and AKP the kind of key that carries its algorithm's name (Algorithm Key Pair, RFC 9964). WIMSE is the IETF's working group on Workload Identity in Multi System Environments. An **access token** says which person this is, for a few minutes. A **WIT** (Workload Identity Token) says which program this is, and which key it holds. A **WPT** (Workload Proof Token), here **a proof**, is signed with that key, for one bind or for one renewal of a session (rule 6). The **provider** is the realm's OpenID Provider and authorization server. The **PDP** is the policy decision point.
 
-**It says of each rule whether it is built.** What is built are three libraries: `crates/token` (`aspis-token`), with `grammars/token.abnf`; `crates/provider` (`aspis-provider`), the provider's logic; and `crates/enforce` (`aspis-enforce`), the managers' check (C39a). The third also runs on ASPIS, in the boot test: in a test's server, in the node manager ([0107](0107-the-node-manager.md), proposed) and in a build of the name service ([0078](0078-the-realm-namespace-and-path-resolution.md), rule 6). No production image has any of them, so nobody can log in there, and no manager there asks for a token.
+**It says of each rule whether it is built.** What is built are four libraries: `crates/token` (`aspis-token`), with `grammars/token.abnf`; `crates/provider` (`aspis-provider`), the provider's logic; `crates/provider-sessions` (`aspis-provider-sessions`), how the provider talks to its clients and servers; and `crates/enforce` (`aspis-enforce`), the managers' check (C39a). The provider's program, `programs/provider`, runs on ASPIS in boot tests, with a test's manager that asks for tokens. The managers' check also runs there in the node manager ([0107](0107-the-node-manager.md), proposed) and in a build of the name service ([0078](0078-the-realm-namespace-and-path-resolution.md), rule 6). No production image has any of them, and no manager there asks for a token. So nobody can log in to a node of their own yet.
 
 **What a manager does with tokens** is in rules 24 to 28: the bind, what ends a session, what makes the manager ask again, and its bounds.
 
-**How a person logs in** is in rules 15 to 23: names and passphrases, codes for new people, waits after wrong tries, where the provider's key is, and who may change people and groups. It answers D89 for a realm with one node, and the passphrase part of D105. **The provider's part of it is built as a library, and nothing that a person could see.** Each rule says what is built, and names the step of the plan for a first login that brings the rest:
+**How a person logs in** is in rules 15 to 23: names and passphrases, codes for new people, waits after wrong tries, where the provider's key is, and who may change people and groups. It answers D89 for a realm with one node, and the passphrase part of D105. **The provider is built as a program, in test images, and nothing that a person could see.** Each rule says what is built, and names the step of the plan for a first login that brings the rest:
 
 | Step | What |
 |---|---|
@@ -24,7 +24,7 @@
 | L3 | The managers' check at a bind, and of each open session. *Built, with a test server alone* |
 | L4 | Two new purposes of keys in the key service. *Built, in test images* |
 | L6 | The realm ceremony as a program. *Built, in test images* ([0094](0094-the-realm-ceremony-on-one-node.md), proposed) |
-| L7 | The provider as a program |
+| L7 | The provider as a program. *Built, in test images* |
 | L8 | The node manager, and the name service's check of rights |
 | L9 | The login pad, in the display manager (dm) |
 | L10 | Users and grants, with the methods for them, and the emergency way |
@@ -112,7 +112,9 @@ What was read, on 2026-12-24:
      - *Weighed and left out:* a memory on the disk, which would be a write for each bind; a wait after each start, which was 65 to 120 seconds in the first draft of this rule; and a number for each bind, which a manager would have to keep for each caller that never comes back.
    - **After a large step back the same rule would stop new proofs too,** until the date is nearly where it was. Up to about two minutes, no program notices. After a larger step the manager draws a new word and begins with an empty memory, as at its start, so nobody waits.
      - Only a date brings that about, never many proofs. When the memory is full, further proofs are refused, with `resource_limit`, and none is forgotten to make room (rule 28).
-     - Such a correction needs new token keys in any case. The tokens that were issued under the wrong date hold again when that date comes. With new token keys, and the old ones out of the tree at once, all of them are refused. L7 is to have the provider change its key after a correction by more than two minutes.
+     - Such a correction needs new token keys in any case. The tokens that were issued under the wrong date hold again when that date comes. With new token keys, and the old ones out of the tree at once, all of them are refused.
+     - **The provider changes its key once the date has gone back by more than two minutes,** whoever caused it. *Built, in test images.* It compares each date with the highest one so far and with the running count. It first stores a mark, and from then on it signs nothing. Then it has the key service replace the key ([0086](0086-key-records-and-the-key-service.md), rule 7, proposed). One set puts the new public key into the old one's slot of the tree, so the old one is gone in the same epoch. Then the mark goes. After a crash the mark says what is left to do. Without a mark no new key ever gets into the tree.
+     - *What it can't notice:* a step back while the provider isn't running, to a date after the last login's; and one right before a crash, if the mark wasn't stored yet. The tokens of that time hold for their ten minutes once more.
 
 7. **Lifetimes.** *Built.* They are one table.
 
@@ -147,7 +149,7 @@ What was read, on 2026-12-24:
 10. **Scopes.** *Built.*
     - A scope is an action string of [0063](0063-names-and-the-canonical-call-text.md), rule 7: a method, a group (`x/1/@g`) or a whole major (`x/1/*`). Their order and repetition mean nothing (RFC 6749, section 3.3).
     - **`x/1/*` covers every method of major 1 of `x`**, those that a later minor adds and those in no group too. A group covers its methods ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rules 5 and 9, proposed). No scope covers more than one major. The PDP works out the names that cover an action, and `x/1/*` is one of them.
-    - **An access token without the scope `aspis.catalog/1/discover` is good for no bind.** A manager asks first whether the person may know of the object ([0072](0072-the-bind-interface-and-bootstrap-binding.md), rule 3), and the token's scopes hold for that question too. So a login has to ask for this scope beside the others. `crates/provider` says nothing of it yet: L5 and L7 see to it.
+    - **An access token without the scope `aspis.catalog/1/discover` is good for no bind.** A manager asks first whether the person may know of the object ([0072](0072-the-bind-interface-and-bootstrap-binding.md), rule 3), and the token's scopes hold for that question too. So a login has to ask for this scope beside the others. `renew` of `aspis.login/1` refuses with `bad_scopes` if no scope covers it, and adds none by itself: a token never says more than was asked for. `aspis.catalog/1/*` covers it too.
 
 11. **Why a token was refused.** *Built.* `token_rejected` of `aspis.rpc` has five reasons ([L13](../design/call-language.md#l13-token-rejected-reasons)), and the list is enough:
 
@@ -172,32 +174,32 @@ What was read, on 2026-12-24:
 
 14. **What no token has:** the epoch it was issued at, attached proofs of the authorization tree ([0016](0016-authorization-sparse-merkle-tree.md), rule 5), or a chain of delegation. Token exchange is D90's. An access token and a WIT have no number that a manager gave. A proof depends on two: the manager's word and, for a renewal, the session's number. Both are in the text behind `rqh`, and neither stands in the proof by itself.
 
-15. **A person logs in with a name and a passphrase.** *The provider's part is built, on the host (L2). Not built: its program (L7) and the pad (L9).*
+15. **A person logs in with a name and a passphrase.** *The provider is built, in test images (L2, L7). Not built: the pad (L9).*
     - **The project owner's answers, of 2026-12-24:**
       1. The first login is a name and a passphrase. Security keys and smart cards come later.
       2. There are two passphrases: one for the disk at each start, one for the person.
       3. The first realms are for trying out, and may be erased later. The login pad says so.
       4. F12 is the attention key. It leads to the real login pad, is pressed before a passphrase is typed, and no program ever sees it.
     - The rest of this record is about how that is done. The key's way through the input and the display is another record's.
-    - **Tokens are used from the first login on.** The provider checks the passphrase and issues an access token. No service hands out rights in its place, since [0015](0015-jwt-tokens-and-oidc-identity.md), rule 1 allows a bind without a token only below the bootstrap line.
+    - **Tokens are used from the first login on.** The provider checks the passphrase and issues an access token. No service hands out rights in its place, since [0015](0015-jwt-tokens-and-oidc-identity.md), rule 1 allows a bind without a token only below the bootstrap line, and to the provider's login interface (rule 21).
     - **The calls are `aspis.login/1`** (`0x0236`, unpublished): `log_in`, `first_passphrase` with a code, `change_passphrase`, `confirm_time`, `renew` and `renew_program` for tokens, and `log_out`. It is `[local]`, so a passphrase never leaves the node.
     - **A person's name has the form of a node's friendly name** ([0078](0078-the-realm-namespace-and-path-resolution.md), rule 2): 1 to 63 lowercase letters, digits and inner hyphens. It is in their record in the tree ([0084](0084-the-authorization-trees-format.md), rule 9, proposed), and the ceremony asks for the first administrator's. If two people had one name, neither could log in.
     - **The typed name is as secret as the passphrase,** because people type a passphrase into the name's line by mistake. No log line and no error repeats it. A line of up to 128 octets is read, so that such a mistake fails as a wrong name does.
     - Other kinds of credential fit in later. A stored credential has a kind, the login call has a union of methods, and the token says which one it was (`acr`, rule 5). Which algorithms a security key or a card may use stays open in D105.
 
-16. **What is stored of a passphrase.** *Built, on the host. Not built: that the program and the pad clear what was typed (L7 and L9).*
+16. **What is stored of a passphrase.** *Built, in test images. Not built: that the pad clears what was typed (L9).*
     - The rules for a new one are those of the disk's passphrase ([0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), proposed; `crates/seal/src/phrase.rs`): 15 to 128 printable characters of ASCII, at least 5 different ones, and none from a short list of common ones. 15 is also the least that NIST SP 800-63B-4 asks for a password that stands alone. NIST is the National Institute of Standards and Technology of the United States.
     - **Only a hash is stored:** Argon2id (RFC 9106) with a random salt of 16 octets, 64 MiB of memory, 3 passes and one lane. The costs are stored beside it, within the bounds of the disk's, so that they can grow. A hash that cost less than a new one is replaced at the next good login.
-    - A whole login took 65 to 71 ms on the development Mac. How long it takes in QEMU hasn't been measured. L7 does.
+    - A whole login took 65 to 71 ms on the development Mac, outside QEMU. **In QEMU, with the provider's 10% of a core, it takes 4 to 8 seconds,** nearly all of it the hash (Consequences).
     - **The hash is in an object of the provider's, in the encrypted store, and never in the authorization tree.** Every node has a copy of the tree, with its history. A stolen node would give everybody's hash to a guesser. The object is number `0xf005` under the node's authority.
     - **The object** has 545 slots of 512 octets: one for all wrong tries together, 32 for names that nobody has (rule 18), and 512 for people. Slots that belong together are stored in one commit. A person's slot that can't be read stays as it is, and they need a new code.
     - **A slot that can be read again never brings an old passphrase back.** The first slot counts the codes that were made, and each person's row has the number of the code that it was written for. If two slots have one person, the higher number counts, and the other slot is erased. If the numbers are the same, neither counts, and the person needs a new code.
     - **If a call's last commit fails and the slots can't be read either, nobody knows what is stored.** The answer says so (`unfinished`), and never that nothing was changed. The provider serves nobody until it has read everything again.
-    - One passphrase is checked at a time, so nobody takes the node's memory by logging in often. The memory is reserved before the try is counted. If there is none, the answer is "not now", whoever asks.
-    - The passphrase goes from dm to the provider in one call, in a field marked `[sensitive]`, which is never logged. Both clear their buffers. The library keeps no copy: a test looks for what was typed in all memory that it gave back.
+    - One passphrase is checked at a time, so nobody takes the node's memory by logging in often. The memory is reserved before the try is counted. If there is none, the answer is "not now", whoever asks. On a node the entry has reserved the 64 MiB for itself. The program takes them after its start, a piece at a time between two calls, and keeps them.
+    - The passphrase goes from dm to the provider in one call, in a field marked `[sensitive]`, which is never logged. Both clear their buffers. The library keeps no copy: a test looks for what was typed in all memory that it gave back. The program clears each block that is freed, and after each turn its stack and its buffers. The boot test `login-memory` finds nothing of what was typed in the machine's whole memory, while the login is still open. In that test a program stands in for dm.
     - *Open, for the project owner:* whether a crashed server is copied ([0098](0098-encrypted-copies-of-crashed-servers.md), proposed) while it holds a passphrase that is being typed or checked. It is asked before the first copy is made (C85).
 
-17. **The first administrator, and everybody after, starts with a code.** *Codes are built, on the host, and the first one is drawn, stored and handed over by the ceremony, in test images. Not built: the pad (L9), and a method by which an administrator makes one (L10).*
+17. **The first administrator, and everybody after, starts with a code.** *Codes are built, in test images, and the first one is drawn, stored and handed over by the ceremony, also there. In the boot tests of the provider's program it is a fixed one. Not built: the pad (L9), and a method by which an administrator makes one (L10).*
     - The realm ceremony makes the first administrator's account, and no credential. So it also draws a code of 128 random bits, and hands it over with the recovery key. The provider's library makes the first contents of the provider's object from it, and the ceremony's program stores them before the realm exists ([0094](0094-the-realm-ceremony-on-one-node.md), rule 4, proposed). `tools/first-login` has tried such a code on the host, on what a founding left on a disk. It was good once.
     - **A code is written as 32 hexadecimal digits in groups of 4.** It is read in either case, with or without spaces and hyphens.
     - The provider stores a hash of the code with the person's object ID, SHA3-256 over a label and the two. 128 random bits need no slow hash. At the first login the person types name and code, and then a passphrase twice. **The code is used up in the commit that stores the passphrase.**
@@ -208,7 +210,7 @@ What was read, on 2026-12-24:
     - **A new code ends the old passphrase and the person's open sessions at once.** So it is also the answer to a stolen passphrase. Their next login says who made it, and when. Nobody makes a code for themselves: they change the passphrase instead. Rule 23 says for whom no code is made.
     - **The code and the recovery key never stand on a disk in the open.** The program that starts the ceremony makes a key pair in memory, for that one run. The ceremony encrypts both to it.
 
-18. **Wrong tries cost time, and never the account.** *Built, on the host.*
+18. **Wrong tries cost time, and never the account.** *Built, in test images. The boot tests end the machine and the provider right after wrong tries, and none is lost.*
     - **Five wrong tries are free. Then each one doubles a wait, from 5 seconds up to 5 minutes.** That leaves at most 288 tries a day.
     - **A try is counted before it is checked.** One commit adds it to the count for the name and to the pad's. Then the passphrase is hashed and compared. If it was right, and a login begins, a second commit takes the try back, and clears what the person is told of. So no crash hides a try whose result somebody saw. A crash between the two commits counts one too many. If the count can't be stored, nothing is checked.
     - Before a wait is over nothing is checked, nothing is stored and nothing counts.
@@ -223,20 +225,20 @@ What was read, on 2026-12-24:
     - The next good login says how many wrong tries there were.
     - **An account is never locked for good.** NIST SP 800-63B-4 asks that a credential is disabled after at most 100 wrong tries in a row. In a realm with one administrator that would let anybody at the keyboard shut the owner out. This is a departure, on purpose.
 
-19. **The two passphrases.** *The disk's is built ([0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), proposed). Of the person's, the check is built, on the host. Not built: L7 and L9.*
+19. **The two passphrases.** *The disk's is built ([0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), proposed). Of the person's, the check is built, in test images. Not built: the pad (L9).*
     - **The disk's belongs to the machine, the login's to a person.** Whoever starts the machine isn't always the one who uses it. The boot stub checks the first and hands it to nobody. The provider checks the second.
     - Nobody compares them, because no program ever has both. The pad advises against using one for both.
     - **What two don't protect against:** whoever knows the disk's passphrase and can copy the disk has every key on it, the provider's among them ([0086](0086-key-records-and-the-key-service.md), rule 6; [0087](0087-restores-copies-and-a-nodes-new-authority.md), rule 6, both proposed). They can become anybody in the realm.
     - **What is forgotten:** for a login passphrase an administrator makes a new code (rule 17), and the person's things stay as they are. If it is the only administrator's, the emergency way needs the root key's file, the recovery key and the founding node together. It isn't built either (L10), and until it is, that realm is over. For the disk's, 0097 holds.
 
-20. **A node without a date, and a restored one.** *The provider's part is built, on the host, and the locks in the key service, in test images (L4). Not built: the program (L7) and the pad (L9).*
+20. **A node without a date, and a restored one.** *The provider's part is built, and the locks in the key service, in test images (L4, L7). Not built: the pad (L9).*
     - **No date, no token** (rule 7). Public time servers may give one ([0088](0088-time-on-a-node-and-between-nodes.md), rule 11, proposed). Where they don't, only a person can confirm the date, and nobody could log in to do it. So the provider checks the passphrase, which needs no date, and opens the session. If the person is an administrator, the pad shows the hardware clock's time and asks. The provider hands the answer to the time service, and then issues tokens.
-    - For that the provider looks up the group `administrators` in the tree by itself. **It is the one decision that it takes without the PDP.** [0088](0088-time-on-a-node-and-between-nodes.md), rule 3, proposed, has to let the provider confirm a time. L7 proposes that edit.
+    - For that the provider looks up the group `administrators` in the tree by itself. **It is the one decision that it takes without the PDP.** [0088](0088-time-on-a-node-and-between-nodes.md), rule 3, proposed, lets the provider confirm a time, and its grant at the time service allows that call alone.
     - Lowering the clock's floor is a second question, and never the same one. It is an argument of its own in the call.
     - If the time service doesn't say whether it took the time, the answer is `unfinished` too: it may have.
     - **After a restore the provider's key and dm's are locked,** as the realm's others are ([0087](0087-restores-copies-and-a-nodes-new-authority.md), rule 6, proposed). The provider asks the key service for that first, and then takes no passphrase and counts no try. The pad says that the node was restored and what to do. Only the session with the root key's file and the recovery key unlocks them. Nothing at the login pad can.
 
-21. **A login is a session, and nothing of it is on the disk.** *The provider's part is built, on the host. Not built: its program (L7), and what dm does (L9).*
+21. **A login is a session, and nothing of it is on the disk.** *The provider's part is built, in test images. Not built: what dm does (L9).*
     - **There is no refresh token.** dm holds a session with the provider, and gets a new access token at half of the old one's life.
     - **The session ends** at log out; when dm's connection to the provider or the provider itself ends; when the account is suspended or removed; at a new code; when the passphrase is changed in another session; and 24 hours after the passphrase was last typed. The provider looks at the tree for each token, before and after it is signed.
     - A person has at most 16 sessions, and a node 128. A session's number is random, and good only for the program that opened it.
@@ -244,20 +246,21 @@ What was read, on 2026-12-24:
     - **The scopes are those that dm asks for,** within the bounds of rule 4. They only narrow what the person may do.
     - **The access token and the program's WIT come from two calls,** `renew` and `renew_program`, because the longest two don't fit one answer of 16 KiB.
     - dm locks the screen after 15 minutes without a key or the mouse. Programs go on, and the passphrase opens it again.
-    - **If the provider dies, dm locks the screen,** since nobody can say any more who is logged in. The same person's passphrase opens it, with a new session. Sessions with managers go on until their tokens end. The provider is critical for the node ([0082](0082-supervision-of-system-servers.md), rule 1). L7 proposes that edit.
-    - dm needs a WIT and a key of its own (rule 8). **Until the process manager attests programs (C49), the root server does so by the grant that it gives:** it started the program from an image that the boot checked. The provider has a list of the grants' roles with a principal for each, and gives a WIT for the caller's principal and no other. [0022](0022-spiffe-and-wimse-workload-identity.md), rule 7 needs a sentence for that, which L7 proposes.
-    - A bind to the provider's own login interface rests on a grant from the boot manifest, since nobody has a token before the login. L7 proposes that sentence for [0015](0015-jwt-tokens-and-oidc-identity.md), rule 1.
+    - **If the provider dies, dm locks the screen,** since nobody can say any more who is logged in. The same person's passphrase opens it, with a new session. Sessions with managers go on until their tokens end. **The provider starts again by itself, and is critical for the node** ([0082](0082-supervision-of-system-servers.md), rule 2). It also starts again whenever the storage server does, since it maps that server's object.
+    - **A node needs four cores for a login.** With fewer it leaves the provider out, says so in its log and goes on ([0073](0073-the-root-server-and-the-boot-manifest.md), rule 2).
+    - dm needs a WIT and a key of its own (rule 8). **Until the process manager attests programs (C49), the root server does so by the grant that it gives:** it started the program from an image that the boot checked. The provider has a list of the grants' roles with a principal for each, and gives a WIT for the caller's principal and no other. [0022](0022-spiffe-and-wimse-workload-identity.md), rule 7 says so.
+    - **A bind to the provider's own login interface rests on a grant from the boot manifest,** since nobody has a token before the login ([0015](0015-jwt-tokens-and-oidc-identity.md), rule 1). `aspis.people/1` is the other way round: whoever wants it shows tokens, and a grant alone is never enough.
 
-22. **Where the provider's key is.** *Its place in the tree is built, and who may write there, and its purpose in the key service, in test images (L4). The ceremony makes both keys and the first record, in test images (L6). Not built: a change of the key (L7).*
+22. **Where the provider's key is.** *Its place in the tree is built, and who may write there, and its purpose in the key service, in test images (L4). The ceremony makes both keys and the first record, in test images (L6). A change of the key after a step back of the date is built too (rule 6). Not built: a change of the key at a set time.*
     - **It is in the node's key service** ([0086](0086-key-records-and-the-key-service.md), proposed), under a purpose of its own, `token`, and never leaves it. dm's key has one too, `session`. The ceremony makes both, with the realm's other keys.
     - The key service signs the digest that `aspis-token` gives it (rule 1), with an empty context.
     - **Its `kid` is its thumbprint** (rule 3). Its public half is a record in the authorization tree. So a manager trusts it because the tree's root is signed, and no key is fetched over the network.
     - A realm has 1 to 4 such keys at one time. **Each has a slot in tree 0** ([0084](0084-the-authorization-trees-format.md), rules 4 and 9, proposed), so a reader finds all of them at four paths. A key that no token needs is deleted and not revoked, so that its slot can be used again.
-    - A new one is in the tree before the first token that it signs. **The provider's library signs with no key that isn't there.** The old one stays until its last token has ended: 3,600 seconds and the leeway.
+    - A new one is in the tree before the first token that it signs. **The provider's library signs with no key that isn't there.** When a key is changed for its age, the old one is to stay until its last token has ended: 3,600 seconds and the leeway. When the date went back it leaves at once (rule 6).
     - **Only the provider and the ceremony may write these records.** The provider has a role of its own at the authorization service (rule 23), and the ceremony writes the first key.
     - The keys for tokens to the outside, and more than one provider, stay open in D89 and D88.
 
-23. **People and groups.** *Built, on the host. Two policies for `aspis.people/1` ship ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 11). Not built: methods for changes and the policy for them (L10), and the program (L7).*
+23. **People and groups.** *Built, on the host. The program serves the three methods that read, in test images. Two policies for `aspis.people/1` ship. Not built: methods for changes and the policy for them (L10), and a policy with which somebody may bind `aspis.people/1` ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 11). The boot test's realm has one of its own.*
     - **The tree has who exists:** a person's name, their state and their groups. The provider's object has what they log in with (rule 16), and only the person's ID is in both. A new person is active in the tree at once, and waits because the provider has no passphrase for them.
     - **The provider's role at the authorization service** is `provider` of `aspis.authz/1`. It writes the records of people and groups, the token keys, and nothing else. It ends people one at a time. Its changes have a share of the audit log's room of their own, so neither it nor the registry can use up the other's.
     - **Each change is one record in one set,** and the set names the epoch in which it was checked. If another set comes first, everything is checked again. An account's row is stored first with a mark, the tree is changed second, and then the mark goes. After a crash the provider settles a marked row by looking at the tree.
@@ -380,7 +383,25 @@ What was read, on 2026-12-24:
 - The managers need the time, the PDP with the realm's token keys, random octets for their word, and a place to remember `jti`s, with the date of what they forgot (rule 6).
 - **A manager takes tokens as soon as it has started and knows the tree.** An earlier draft had it refuse all proofs for about a minute.
 - **Every object type that is bound with tokens has to be in the list of `aspis.catalog/1/discover`** in the schema fragment of `aspis.pdp/1`, an app's types too ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 4, proposed). Who adds an app's type is open.
-- **The provider needs 64 MiB of memory for each check of a passphrase.** Its thread needs 128 KiB of stack, by a measurement on the development Mac: a token took 62,025 octets.
+- **How long a login takes, measured on 2026-12-30** in QEMU on the development Mac, on four cores, with the shares that production has or is to have. "Busy" is with other builds and boots on the same Mac:
+
+  | What | Quiet | Busy, at most |
+  |---|---|---|
+  | A login, from the call to the answer | 4.1 to 5.6 s | 8.2 s |
+  | Of it the hash | 3.5 to 4.8 s | 7.4 s |
+  | Of it the two commits, and the check that nothing was restored and there is memory | 0.2 to 0.6 s, and 0.1 to 0.3 s | |
+  | The first login after a start, with a code and a new passphrase | 11 to 16 s | 28 s |
+  | Of it taking the hash's 64 MiB for the first time | 5.4 to 9.7 s | 14 s |
+  | Both tokens | 0.5 to 1.2 s | 2.5 s |
+  | The first bind with them, and the next one | 0.7 to 1.5 s, and 0.24 to 0.42 s | |
+  | From a person's suspension to the end of their open session | 0.4 to 1.5 s | |
+  | The provider's start, until it serves | 11.5 s | |
+
+  - **Binds stay below 2 seconds. A login doesn't always stay below 5.** The hash takes about 0.4 s of a core, and the provider has 10% of one, so nearly all of the wait is its share. Three things would shorten it, and none is done: a larger share, where 20% would halve the wait; a lower cost of the hash, which would weaken every stored one; and a second thread with a share of its own.
+  - **For the first login after a start,** the root server could wait with the entries that follow until the provider has its memory. It doesn't.
+  - These are times of an emulator. Nothing was measured on a board.
+- **The provider needs 64 MiB of memory for the check of a passphrase, and keeps them reserved.** Beside them it had at most 730,016 octets of heap in use, in a small realm. Its heap may grow to 36 MiB, for the largest tree. Its stack has 1 MiB: a turn went 167,296 octets deep, and the start needs over 512 KiB once. 256 KiB are cleared after each turn.
+- **While the provider checks a passphrase it answers nobody else,** since it has one thread. A renewal waits for seconds then.
 - **Who can stop the provider's store from answering can stop everybody from logging in,** since a try that can't be counted isn't checked.
 - **Somebody at the keyboard can make everybody wait up to 5 minutes,** by wrong tries with many names (rule 18). They can switch the machine off, too.
 - **A realm has room for 512 people at this node's provider.**
@@ -390,8 +411,9 @@ What was read, on 2026-12-24:
 - **The two drafts can change.** ASPIS alone uses these tokens at first, so a change costs a new version of the library.
 - **Records that change with this one,** each by a proposed edit: 0015, rule 2, which gave WITs to nodes, and its Consequences, which said that the profile is still to be specified; 0022, rule 10, which named one departure and no revisions; and 0085, rule 9, which left `*` open. With the provider's library: [0070](0070-the-object-id-format.md), rule 5, whose table has the numbers of two interfaces, a type and the provider's object; and 0084, rules 1, 4, 5, 9 and 10, with a person's name and the keys for tokens. With the managers' check: [0016](0016-authorization-sparse-merkle-tree.md), rule 6; [0072](0072-the-bind-interface-and-bootstrap-binding.md), rules 1 and 4; [0078](0078-the-realm-namespace-and-path-resolution.md), rule 7; [0036](0036-qemu-configuration-and-test-builds.md), rule 5, for a boot; 0085, rules 6, 8, 9 and 13; and [0092](0092-the-node-pdp-and-the-policy-service.md), rules 3, 4, 12 and 14. The first four are accepted, so each edit is a proposal in a commit of its own.
 - **With the node manager and the name service's check** came [0107](0107-the-node-manager.md), and edits of 0036, rule 5; 0070, rule 5; 0073, rules 2, 5, 6 and 8; 0078, rules 5 to 7 and 10 to 12; 0081, rule 3; 0082, rules 2 and 7; 0085, rule 9; 0088, rule 3; 0092, rules 2 to 4 and 11; and 0096, rule 11.
-- **Records that change when the login is built:** 0015, rule 1, 0022, rule 7, and 0088, rule 3, with 0082 for the provider's class (L7).
-- **Open:** what rules 25 to 27 mark as open; D88, D90 and D91; D89 for keys to the outside and for more than one node; and D105 for security keys, smart cards and step-up.
+- **Records that change with the provider's program:** 0015, rule 1, and 0072, rule 4, for the bind without a token; 0022, rule 7, for who attests a program; 0073, rule 2, for a critical entry that needs four cores; 0082, rules 1 and 2, for the provider's class; and 0036, rules 5, 6 and 8, for its boots. These are accepted, so each edit is a proposal in a commit of its own. Of the proposed ones, 0086, rules 7 and 11, 0088, rule 3, and 0092, rule 11.
+- **What the provider waits for before production has it:** ASPIS has no enterprise number, without which no real realm can be founded ([0083](0083-the-certificate-profile-and-its-library.md), rule 9, proposed); the ceremony, which makes its key and its first contents, isn't in production; and nobody outside ASPIS has reviewed how the key service seals the node's keys ([0086](0086-key-records-and-the-key-service.md), rule 18, proposed). Beside these the pages that a shutdown clears need a higher limit.
+- **Open:** whether the authorization service and the time service are critical in production, as the provider's class would ask for ([0082](0082-supervision-of-system-servers.md), rule 2), which is a question for the project owner; what rules 25 to 27 mark as open; D88, D90 and D91; D89 for keys to the outside and for more than one node; and D105 for security keys, smart cards and step-up.
 
 ## References
 
