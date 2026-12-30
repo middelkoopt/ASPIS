@@ -18,7 +18,7 @@
 //! if the client asks again. Once it can't any more, nobody will ever have the
 //! session, and [`Cache::take_unheard`] names it for the server to end.
 
-use aspis_crypto::hash::Sha3_256;
+use aspis_crypto::{hash::Sha3_256, stack};
 use idl_rt::cap::Rights;
 
 use crate::{
@@ -40,17 +40,27 @@ pub struct Key {
 /// What a request asks for, hashed: a retry has the same one.
 pub type Digest = [u8; 32];
 
+/// More than the hash takes of the stack: some 1 KiB.
+const HASHES: usize = 4 << 10;
+
 /// The digest of a request: its method, how many capabilities its
 /// parameters name, and its body as the method reads it, wherever that was.
 /// The rest of the header may differ in a retry, such as its trace context.
 /// Which capabilities came isn't covered: a retry of the same call brings
 /// other copies.
+///
+/// **The hash's stack is cleared.** The octets of a cell that nothing is written
+/// to are copied from the stack with the rest, and a cell stays for minutes. So
+/// it had pieces of what somebody had typed, long after the server had cleared
+/// its stack. A search of the login service's memory found one (C38).
 pub fn digest(method: u16, caps: u8, body: &[u8]) -> Digest {
-    let mut h = Sha3_256::new();
-    h.update(&method.to_be_bytes());
-    h.update(&[caps]);
-    h.update(body);
-    h.finalize()
+    stack::wiped::<HASHES, _>(|| {
+        let mut h = Sha3_256::new();
+        h.update(&method.to_be_bytes());
+        h.update(&[caps]);
+        h.update(body);
+        h.finalize()
+    })
 }
 
 /// A capability that a kept answer gave, for its replays.
