@@ -724,7 +724,8 @@ fn run(seed: u64, seen: &Seen) {
             run.town.now() + SECOND
         };
         if let Some(t) = healed {
-            end = end.min(t);
+            // A client that left took its time, and that may be over by now.
+            end = end.min(t).max(run.town.now());
         }
         run.town.step(end);
         run.take();
