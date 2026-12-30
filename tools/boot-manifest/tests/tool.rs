@@ -32,7 +32,7 @@ use boot_manifest::table::{
 use boot_manifest::test_entries::{COUNTER_ID, FORGED, PDP, PROGRAM, STORE_ID, Table};
 use boot_manifest::{
     Programs, entries, record, record_but, test_chain, test_devices, test_display, test_input,
-    test_pdp, test_people, test_rpc, test_screen, test_shell,
+    test_login, test_pdp, test_people, test_rpc, test_screen, test_shell,
 };
 use idl_rt::view::Seq;
 
@@ -166,6 +166,11 @@ fn who_holds_secrets_is_never_debugged() {
         if *program == entries::ceremony::PROGRAM {
             // That of a node that founds its realm, and no everyday one.
             assert_eq!(tables, ["founding"]);
+            continue;
+        }
+        if *program == entries::provider::PROVIDER {
+            // The table `login` alone, until a realm can be founded.
+            assert_eq!(tables, ["login"]);
             continue;
         }
         assert!(tables.len() > 1, "{program} is in no table");
@@ -526,6 +531,7 @@ fn the_boot_tests_tables_pass() {
         entries::names::PROGRAM,
         entries::authz::PROGRAM,
         entries::ceremony::PROGRAM,
+        entries::provider::PROVIDER,
     ];
     // An image has the storage server's program and the key service's exactly
     // when its table has their entries.
@@ -863,6 +869,7 @@ fn a_server_has_room_for_its_grants() {
     let keys = aspis_key_sessions::wire::LIMITS.grants;
     let time = aspis_time::service::LIMITS.grants;
     let authz = aspis_authz_sessions::wire::LIMITS.grants;
+    let provider = aspis_provider_sessions::wire::LIMITS.grants;
     let tables = Table::ALL.map(|t| (t.name(), t.manifest()));
     let production = [("production", manifest(entries::production()))];
     for (table, m) in production.into_iter().chain(tables) {
@@ -874,6 +881,7 @@ fn a_server_has_room_for_its_grants() {
                 entries::keys::PROGRAM => keys,
                 entries::time::TIME_SERVICE => time,
                 entries::authz::PROGRAM => authz,
+                entries::provider::PROVIDER => provider,
                 _ => continue,
             };
             let clients = m.entries.iter();
@@ -988,10 +996,10 @@ fn the_storage_server_draws_from_the_entropy_service() {
     }
     // Production's, `store-start`, the four with stored names, `servers`,
     // `key`, `full`, `full-screen`, `nts-kept`, the key service's four, the
-    // authorization service's two, `chain`, the two in which the name service
-    // checks people and the ceremony's three; and those that measure, with the
-    // time service's `time-kept`.
-    assert_eq!((with, without), (23, 5));
+    // authorization service's two, `chain`, `login`, the two in which the name
+    // service checks people and the ceremony's three; and those that measure,
+    // with the time service's `time-kept`.
+    assert_eq!((with, without), (24, 5));
 }
 
 /// The key service's row (C25; ADR 0086): what a node with its keys can't do
@@ -1084,7 +1092,7 @@ fn the_key_services_row() {
         assert_eq!(is("SEQUENCE"), Some(&b"1"[..]));
         assert_eq!(is("NO_TEST_AUTHORITY"), Some(&b"1"[..]));
     }
-    assert_eq!(seen, 12);
+    assert_eq!(seen, 13);
 }
 
 /// The authorization service's row (C30a): that no production image has it,
@@ -1136,6 +1144,127 @@ fn the_authorization_services_row() {
     let served = e.serves.iter().map(|e| e.name.to_string());
     for name in grants.chain(served).chain(["numbers".into()]) {
         assert!(text.contains(&format!(": &str = \"{name}\";")), "{name}");
+    }
+}
+
+/// The provider's row, which the table `login` alone has. All that it can't
+/// start without is critical too, on a node with the cores for it, and nobody
+/// else is made so for it.
+#[test]
+fn the_providers_row() {
+    use aspis_interfaces::aspis::{
+        authz::v1::{self as authz, types::Role},
+        keys::{manage::v1 as manage, record::v1::types::Purpose},
+        pdp::v1 as pdp,
+        time::control::v1 as control,
+    };
+    use entries::provider::PROVIDER;
+
+    let production = manifest(entries::production());
+    assert!(
+        production
+            .entries
+            .iter()
+            .all(|e| *e.executable != *PROVIDER)
+    );
+
+    let m = Table::Login.manifest();
+    let e = find(&m, PROVIDER);
+    assert!(e.critical && e.lifecycle && e.never_debug && e.class == Class::Restart);
+    assert_eq!((e.stops, e.thread.core), (StopPhase::Server, 1));
+    let share = e.jobs.shares.iter().next().expect("a share");
+    assert_eq!(share.budget_us * 10, share.period_us);
+    let gate = condition(entries::entropy::GATE);
+    assert!(e.waits.iter().any(|w| w == gate));
+    // Its hash has its memory from the start, whatever the others take.
+    let hash = aspis_provider::numbers::COST_KIB / 4;
+    assert!(e.jobs.pages >= hash && e.jobs.limit_pages > e.jobs.pages);
+
+    let grant = |name: &str| e.grants.iter().find(|g| *g.name == *name).expect("a grant");
+    let role = |name| grant(name).role;
+    let grants: Vec<_> = e.grants.iter().map(|g| g.name.to_string()).collect();
+    let want = ["store", "tree", "keys", "pdp", "time", "control", "entropy"];
+    assert_eq!(grants, want);
+    assert_eq!(role("store"), Some(aspis_provider::rows::MANAGER));
+    assert_eq!(role("tree"), Some(Role::PROVIDER.0 | Role::REPLICA.0));
+    assert_eq!(role("keys"), Some(Purpose::TOKEN.0.into()));
+    assert_eq!(role("pdp"), Some(aspis_policy::roles::PROVIDER));
+    // The narrowest that will do.
+    let groups = |name: &str, interface| {
+        let allows = grant(name).allows;
+        let allowed = allows.iter().find(|a| a.interface == interface);
+        let groups = allowed.expect("allowed").groups.expect("not all of them");
+        groups.iter().map(|g| g.to_string()).collect::<Vec<_>>()
+    };
+    assert_eq!(groups("keys", manage::ID), ["watch", "replace"]);
+    assert_eq!(groups("control", control::ID), ["confirm"]);
+    assert_eq!(groups("time", time::ID), ["read"]);
+    assert_eq!(groups("pdp", pdp::ID), ["decide", "follow"]);
+    assert_eq!(groups("entropy", entropy::ID), ["draw"]);
+    let both: Vec<_> = grant("tree").allows.iter().map(|a| a.interface).collect();
+    assert_eq!(both, [authz::ID, tree::ID]);
+    let restarts = e.grants.iter().filter(|g| g.restart_with);
+    let restarts: Vec<_> = restarts.map(|g| g.manager.to_string()).collect();
+    assert_eq!(restarts, ["storage"]);
+
+    // Each program has the role that the variable says, with one interface.
+    let programs = env::get(&e.environment, "PROGRAMS").expect("the programs");
+    let programs = std::str::from_utf8(programs).expect("a text");
+    let programs = aspis_provider::Program::list(programs).expect("a list");
+    assert_eq!(programs, [test_login::PAD]);
+    let user = find(&m, test_login::USER);
+    let pad = user
+        .grants
+        .iter()
+        .find(|g| *g.name == *"pad")
+        .expect("a pad");
+    assert_eq!(
+        (&*pad.manager, pad.role),
+        (PROVIDER, Some(programs[0].role))
+    );
+
+    // Whoever it calls serves above it, and its clients are below.
+    for g in e.grants.iter() {
+        let manager = find(&m, &g.manager);
+        assert!(manager.critical, "{}", &*g.manager);
+        assert!(
+            manager.thread.calls_at > e.thread.priority,
+            "{}",
+            &*g.manager
+        );
+    }
+    assert!(user.thread.priority < e.thread.priority);
+
+    // The program knows each by the row's name.
+    let text = programs_dir().join(PROVIDER).join("src/serve.rs");
+    let text = std::fs::read_to_string(text).expect("read");
+    let served = e.serves.iter().map(|e| e.name.to_string());
+    let grants = grants.into_iter().chain(served);
+    for name in grants.chain(["numbers", "PROGRAMS"].map(String::from)) {
+        assert!(text.contains(&format!(": &str = \"{name}\";")), "{name}");
+    }
+}
+
+/// A login takes four cores. A node with fewer leaves out all that logs
+/// somebody in, though it is critical, and starts the rest of the realm.
+#[test]
+fn a_login_runs_on_four_cores_and_more() {
+    let m = Table::Login.manifest();
+    for cores in 1..=MAX_CORES {
+        assert_eq!(checked(&m, cores, Flavor::Test), Ok(()), "{cores} cores");
+        let left_out = m.entries.iter();
+        let left_out = left_out.filter(|e| usize::from(e.fewest_cores) > cores);
+        let left_out: Vec<_> = left_out.map(|e| e.name.to_string()).collect();
+        let want: &[&str] = match cores {
+            1..=3 => &[
+                PDP,
+                entries::provider::PROVIDER,
+                test_chain::SHOP,
+                test_login::USER,
+            ],
+            _ => &[],
+        };
+        assert_eq!(left_out, want, "{cores} cores");
     }
 }
 
@@ -1244,8 +1373,9 @@ fn the_ceremonys_row() {
 }
 
 /// The boot test's client with every purpose has one grant for each, whose
-/// role is the purpose's number, and one for the management. No other table
-/// gives anybody the keys for tokens or for sessions (C25, L4).
+/// role is the purpose's number, and one for the management. Where people log
+/// in the provider has the key for tokens, and a program the one for its
+/// sessions. No other table gives anybody either of them (C25, L4).
 #[test]
 fn a_grant_for_each_purpose() {
     use aspis_interfaces::aspis::keys::{manage::v1 as manage, v1 as keys};
@@ -1266,17 +1396,24 @@ fn a_grant_for_each_purpose() {
     let new = [Purpose::Token, Purpose::Session].map(|p| Some(u32::from(p.number().0)));
     let tables = Table::ALL.into_iter().filter(|&t| t != Table::KeysPurposes);
     let tables = tables.map(|t| (t.name(), t.manifest()));
+    let mut seen = Vec::new();
     for (table, m) in tables.chain([("production", manifest(entries::production()))]) {
         for e in m.entries.iter() {
             for g in e
                 .grants
                 .iter()
-                .filter(|g| &*g.manager == entries::keys::KEYS)
+                .filter(|g| &*g.manager == entries::keys::KEYS && new.contains(&g.role))
             {
-                assert!(!new.contains(&g.role), "{table}: {:?}", e.name);
+                seen.push((table, e.name.to_string(), g.role));
             }
         }
     }
+    let [token, session] = new;
+    let want = [
+        ("login", "provider".into(), token),
+        ("login", "user".into(), session),
+    ];
+    assert_eq!(seen, want);
 }
 
 /// The boot stub asks for the disk's passphrase when the image has the
@@ -2329,6 +2466,7 @@ fn the_policy_decision_points_row() {
         Table::Enforce,
         Table::Chain,
         Table::Node,
+        Table::Login,
     ] {
         let m = table.manifest();
         let e = find(&m, PDP);
@@ -2373,9 +2511,11 @@ fn the_policy_decision_points_row() {
                 .any(|w| w == condition(entries::entropy::GATE))
         );
         assert_eq!((e.thread.budget_us, e.thread.period_us), (8_000, 20_000));
+        // It is critical where people log in.
+        let is_critical = table == Table::Login;
         assert_eq!(
             (e.class, e.critical, e.lifecycle),
-            (Class::Restart, false, true)
+            (Class::Restart, is_critical, true)
         );
         assert_eq!(e.jobs.limit_pages, 14_336);
         // Whoever it calls serves at its priority or above, and no client is
@@ -2388,9 +2528,14 @@ fn the_policy_decision_points_row() {
         let above: Vec<bool> = clients
             .map(|c| c.thread.priority > e.thread.priority)
             .collect();
-        // Two of the tables have a manager and its client.
-        let two = matches!(table, Table::Enforce | Table::Chain);
-        let all = vec![false; if two { 2 } else { 1 }];
+        // Three of the tables have a manager and its client, and the last the
+        // provider too.
+        let count = match table {
+            Table::Login => 3,
+            Table::Enforce | Table::Chain => 2,
+            _ => 1,
+        };
+        let all = vec![false; count];
         assert_eq!(above, all, "{}", table.name());
     }
 }
@@ -2423,11 +2568,13 @@ fn the_chain_runs_on_three_cores_and_more() {
         };
         assert_eq!(left_out, want, "{cores} cores");
     }
-    // That is this table's own choice, and `node`, `shell-node` and the two in
-    // which the name service checks people ask for two. The row says nothing of
-    // cores, and with the stand-in one is enough elsewhere.
+    // That is this table's own choice, `login` needs one more, and `node`,
+    // `shell-node` and the two in which the name service checks people ask for
+    // two. The row says nothing of cores, and with the stand-in one is enough
+    // elsewhere.
     let choose = [
         Table::Chain,
+        Table::Login,
         Table::Node,
         Table::ShellNode,
         Table::NamesPeople,
@@ -2456,14 +2603,13 @@ mod first_login {
     use super::*;
     use aspis_display_svg::shares::ENDPOINT;
     use entries::display_svg::{DISPLAY_SVG, display_svg};
-    use entries::{authz, bootfb, devices, keys, names, node, pdp, shell};
+    use entries::{authz, bootfb, devices, keys, names, node, pdp, provider, shell};
 
-    /// In thousandths of a core, on this core: the window system, the provider,
-    /// and a second shell beside the one that has a row. **They are guesses**,
-    /// until each has a row. Whoever adds one takes its constant away.
+    /// In thousandths of a core, on this core: the window system, and a second
+    /// shell beside the one that has a row. **They are guesses**, until each has
+    /// a row. Whoever adds one takes its constant away.
     const WINDOWS: (u16, u32) = (1, 100);
     const SHELL: (u16, u32) = (1, 50);
-    const PROVIDER: (u16, u32) = (1, 100);
     /// The node manager's and the name service's, in microseconds of a period:
     /// 5% of core 1 each (the project owner, 2026-12-30). Production's name
     /// service, which checks nobody, has 1% of core 2 until then.
@@ -2484,7 +2630,7 @@ mod first_login {
             let thread = Thread::on(core).priority(100);
             Entry::server(name, "server").thread(thread.budget_us(share * 100, 100_000))
         };
-        let guesses = [("dm", WINDOWS), ("shell-1", SHELL), ("provider", PROVIDER)];
+        let guesses = [("dm", WINDOWS), ("shell-1", SHELL)];
         let input = |name| devices::virtio_input(name, 0, DISPLAY_SVG, ENDPOINT);
         let names = Thread::on(1).priority(names::NAMES_AT);
         let names = names.budget_us(FOR_PEOPLE.0, FOR_PEOPLE.1);
@@ -2497,6 +2643,7 @@ mod first_login {
             keys::server_with(SIGNS_US),
             authz::server(),
             pdp::pdp(authz::AUTHZ, authz::ENDPOINT),
+            provider::provider(&[test_login::PAD]),
         ];
         let inputs = ["virtio-input-0", "virtio-input-1"].map(input);
         let all = rows.into_iter().chain(inputs);

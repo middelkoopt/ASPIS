@@ -10,8 +10,8 @@
 //!
 //! The boot test's tables are in [`test_entries`], [`test_devices`],
 //! [`test_store`], [`test_names`], [`test_net`], [`test_node`], [`test_people`],
-//! [`test_rpc`], [`test_time`], [`test_authz`], [`test_ceremony`] and
-//! [`test_chain`].
+//! [`test_rpc`], [`test_time`], [`test_authz`], [`test_ceremony`],
+//! [`test_chain`] and [`test_login`].
 //!
 //! `cargo xtask build` runs the tool as a process, after it builds the
 //! programs, since the checks read them.
@@ -26,6 +26,7 @@ pub mod test_display;
 pub mod test_entries;
 pub mod test_input;
 pub mod test_keys;
+pub mod test_login;
 pub mod test_names;
 pub mod test_net;
 pub mod test_node;

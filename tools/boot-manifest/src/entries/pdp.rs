@@ -3,7 +3,8 @@
 
 //! The entry of the policy decision point (ADR 0092, proposed; C32). The boot
 //! test's tables have it: with the real authorization service
-//! (`crate::test_chain`), and with a stand-in for it (`crate::test_pdp`).
+//! (`crate::test_chain`), with that and the provider (`crate::test_login`), and
+//! with a stand-in for it (`crate::test_pdp`).
 //!
 //! **It isn't in production's table yet.** No production image has the
 //! authorization service, since none has the key service (`super::authz`,
@@ -11,9 +12,9 @@
 //! certificates with. Once both are there, the entry is
 //! `pdp(AUTHZ, ENDPOINT)` after that service's, with `fewest_cores`: 3 by
 //! `crate::test_chain`, and 4 for all that a login needs
-//! (`docs/design/node-components.md`, section 5). **Such an entry can't be
-//! critical as well** (check 39 of `aspis-boot`), and ADR 0082, rule 2 wants it
-//! critical once logins depend on it. That is still to be settled.
+//! (`docs/design/node-components.md`, section 5). It is critical once logins
+//! need it (ADR 0082, rule 2), as in `crate::test_login`, on every node that has
+//! the cores to start it.
 //!
 //! It draws the secret key of its hash maps from the entropy service, so it
 //! waits for that service's gate. It is ready before it has a tree, and answers
@@ -27,9 +28,9 @@
 //!
 //! **If it ends, it starts again,** and nothing is lost: all that it has it
 //! reads again. After a restore of the machine it ends by itself, and such an
-//! end doesn't count toward its bound (ADR 0082, rule 1). It isn't critical:
-//! the node goes on without decisions, and every bind that needs one is
-//! refused.
+//! end doesn't count toward its bound (ADR 0082, rule 1). By this row it isn't
+//! critical: the node goes on without decisions, and every bind that needs one
+//! is refused.
 //!
 //! **Its memory:** the heap has 48 MiB and the stack 1 MiB, and each page is
 //! taken when it is first touched. The limit has room for all of both, for the

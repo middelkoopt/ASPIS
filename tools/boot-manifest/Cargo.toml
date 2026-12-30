@@ -31,6 +31,10 @@ aspis-memory.workspace = true
 aspis-names = { workspace = true, features = ["kept"] }
 # How long a turn of the authorization service may take (C30a).
 aspis-authz = { path = "../../crates/authz" }
+# The provider's programs, and the roles of its grants on storage and on the
+# policy decision point (C38).
+aspis-provider = { path = "../../crates/provider" }
+aspis-policy = { path = "../../crates/policy" }
 # The time service's endpoint and the bindings' numbers (C34a).
 aspis-time.workspace = true
 # The IP server's share and its endpoint, and the roles of its clients.
@@ -61,6 +65,8 @@ aspis-keys = { path = "../../crates/keys" }
 aspis-authz-sessions = { path = "../../crates/authz-sessions" }
 # How long the node manager's turns may be.
 aspis-node-manager = { path = "../../crates/node-manager" }
+# And of the provider.
+aspis-provider-sessions = { path = "../../crates/provider-sessions" }
 # Whether the boot stub asks for a passphrase, from the initial image.
 aspis-unlock.workspace = true
 initfs = { workspace = true, features = ["std"] }

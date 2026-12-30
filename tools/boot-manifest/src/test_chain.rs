@@ -83,7 +83,7 @@ pub fn table(clients: Vec<(&'static str, Entry)>) -> Vec<Entry> {
     test_authz::table(behind.chain(clients).collect())
 }
 
-fn founder() -> Entry {
+pub(crate) fn founder() -> Entry {
     let founder = Entry::server(FOUNDER, PROGRAM)
         .thread(Thread::on(1).priority(FOUNDER_AT).budget_us(4_800, 40_000))
         .pages(PAGES, PAGES)
@@ -111,7 +111,7 @@ fn founder() -> Entry {
         .grant("keys", keys::KEYS, keys::ENDPOINT, None, vec![manages])
 }
 
-fn shop() -> (&'static str, Entry) {
+pub(crate) fn shop() -> (&'static str, Entry) {
     let draw = allows(randomness::ID, randomness::META.major, Some(&["draw"]));
     client(SHOP, |e| {
         let e = asks(knows_dates(e), "pdp", &["decide", "follow"]);
@@ -137,21 +137,21 @@ fn buys() -> (&'static str, Entry) {
     })
 }
 
-fn knows_dates(e: Entry) -> Entry {
+pub(crate) fn knows_dates(e: Entry) -> Entry {
     let read = allows(time::ID, time::META.major, Some(&["read"]));
     let endpoint = aspis_time::service::ENDPOINT;
     e.grant("time", dates::TIME, endpoint, None, vec![read])
 }
 
 /// May ask the founder which realm it is, and for changes.
-fn knows_the_realm(e: Entry) -> Entry {
+pub(crate) fn knows_the_realm(e: Entry) -> Entry {
     let all = vec![allows(id(FOUNDER_ID), 1, None)];
     e.grant(FOUNDER, FOUNDER, FOUNDER, None, all)
 }
 
 /// May ask the decision point, with the role that the managers of these tests
 /// have.
-fn asks(e: Entry, name: &str, groups: &[&str]) -> Entry {
+pub(crate) fn asks(e: Entry, name: &str, groups: &[&str]) -> Entry {
     let all = vec![allows(pdp::ID, pdp::META.major, Some(groups))];
     e.grant(name, decides::PDP, decides::PDP, Some(MAY_PLACE), all)
 }
