@@ -1799,6 +1799,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-virtio-gpu-program"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-boot",
+ "aspis-call",
+ "aspis-display",
+ "aspis-driver",
+ "aspis-interfaces",
+ "aspis-rt",
+ "aspis-session",
+ "aspis-virtio-gpu",
+ "idl-rt",
+]
+
+[[package]]
 name = "aspis-virtio-input"
 version = "1.0.0-beta.1"
 dependencies = [

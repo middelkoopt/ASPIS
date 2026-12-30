@@ -107,6 +107,7 @@ members = [
     "programs/device-manager",
     "programs/pcie",
     "programs/virtio-blk",
+    "programs/virtio-gpu",
     "programs/virtio-net",
     "programs/ip-server",
     "programs/network-server",

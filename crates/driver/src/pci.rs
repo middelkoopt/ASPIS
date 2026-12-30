@@ -70,6 +70,17 @@ impl<'c> Function<'c> {
         }
     }
 
+    /// Whether the machine has a function for the grant's role. For a driver
+    /// that starts in its turn, and not because its function was found.
+    pub fn is_there(&mut self) -> bool {
+        let unknown_ = Unknown::default();
+        match self.client.info(&opts(), info::Request { unknown_ }) {
+            Ok(_) => true,
+            Err(e) if matches!(e.app(), Some(Error::NoFunction(_))) => false,
+            Err(e) => panic!("pci/info: {e:?}"),
+        }
+    }
+
     pub fn info(&mut self) -> Info {
         let unknown_ = Unknown::default();
         match self.client.info(&opts(), info::Request { unknown_ }) {

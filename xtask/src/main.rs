@@ -2091,6 +2091,8 @@ fn product_tests() {
                 "-p",
                 "aspis-virtio",
                 "-p",
+                "aspis-virtio-gpu",
+                "-p",
                 "aspis-memory",
                 "-p",
                 "aspis-pager",
@@ -4259,6 +4261,8 @@ fn lint() {
         "-p",
         "aspis-virtio",
         "-p",
+        "aspis-virtio-gpu",
+        "-p",
         "aspis-memory",
         "-p",
         "aspis-pager",
@@ -4630,6 +4634,7 @@ fn lint() {
     // aspis-gpt, which it finds its partition with (C22), aspis-devices,
     // aspis-pci and aspis-virtio, the device manager's, the PCIe driver's and
     // the virtio drivers', and aspis-driver, which all of them share (C20b),
+    // aspis-virtio-gpu, the logic of a virtio GPU's driver (C48),
     // aspis-memory, the memory server's policy, and aspis-pager, the pagers'
     // sweep (C83), aspis-manager, what object managers share, aspis-names, the
     // name service's logic (C23), aspis-entropy, the entropy service's logic,
@@ -4689,6 +4694,7 @@ fn lint() {
             .args(["-p", "aspis-gpt"])
             .args(["-p", "aspis-devices", "-p", "aspis-pci"])
             .args(["-p", "aspis-virtio", "-p", "aspis-driver"])
+            .args(["-p", "aspis-virtio-gpu"])
             .args(["-p", "aspis-memory", "-p", "aspis-pager"])
             .args(["-p", "aspis-entropy", "-p", "aspis-random"])
             .args(["-p", "aspis-display", "-p", "aspis-seal"])
