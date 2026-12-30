@@ -50,6 +50,25 @@ pub fn closed(first: &str, more: &str, most: usize) -> String {
     start + &more.repeat(n) + end
 }
 
+/// Long strings with as many mistakes as they have room for, each of which
+/// Cedar keeps the whole string for (`strings.rs`). It gets the last one alone.
+pub fn mistakes() -> [String; 4] {
+    let string = |inside: &str| format!("{INSIDE}\"{inside}\" }};");
+    let few = (WORDS - count(string("a").as_bytes())) / 2;
+    let long = |mistake: &str, all: usize| {
+        let times = few.min(all / 2);
+        mistake.repeat(times) + &"a".repeat(all - times * mistake.len())
+    };
+    let all = TEXT - string("").len();
+    [
+        string(&"\r".repeat(all)),
+        string(&"\r\n".repeat(all / 2)),
+        string(&long(r"\q", all)),
+        // `\*` is right in a pattern, which this isn't.
+        string(&long(r"\*", PATTERNS + few)),
+    ]
+}
+
 pub fn chain(operands: usize) -> String {
     format!("{INSIDE}{} }};", vec!["true"; operands].join("||"))
 }

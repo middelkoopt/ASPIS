@@ -668,6 +668,7 @@ pub fn text_seeds() -> Vec<(String, Vec<u8>)> {
     let inside = worst::INSIDE;
     let open = worst::words(inside, "(");
     let half = &open[..inside.len() + (open.len() - inside.len()) / 2];
+    let [returns, lines, escapes, stars] = worst::mistakes();
     for (name, text) in [
         ("worst-open", worst::words("", "(")),
         ("worst-open-inside", open.clone()),
@@ -683,6 +684,10 @@ pub fn text_seeds() -> Vec<(String, Vec<u8>)> {
         ("worst-heap", worst::words(inside, "{ : ")),
         ("worst-or", worst::closed("true", "||true", WORDS)),
         ("worst-plus", worst::closed("1", "+1", WORDS)),
+        ("worst-returns", returns),
+        ("worst-lines", lines),
+        ("worst-escapes", escapes),
+        ("worst-stars", stars),
         ("flat", worst::flat(WORDS)),
         ("records", worst::records(WORDS)),
         ("comparisons", worst::comparisons()),

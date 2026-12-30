@@ -24,6 +24,11 @@
 //! memory. After an error the parser's time grows with the square of the
 //! number of words, too.
 //!
+//! **Why strings are looked at first.** Cedar copies a whole string for each
+//! mistake in it, such as a carriage return, which is no word. So a text is
+//! refused at its first (`strings.rs`), and one of 10,000 octets can't take
+//! hundreds of megabytes.
+//!
 //! **Why the depth is 32.** Cedar makes its tree with a function that calls
 //! itself for each pair of brackets, of any of the three sorts. In the policy
 //! decision point's program each takes 13 KB of the stack, so 61 of them, which
@@ -77,6 +82,7 @@ pub mod growth;
 #[cfg(feature = "tree")]
 pub mod question;
 pub mod schema;
+mod strings;
 pub mod templates;
 #[cfg(feature = "tree")]
 pub mod tree;
@@ -203,7 +209,8 @@ pub enum Refused {
     ManyListed(usize),
     /// Cedar can't read it, or it isn't of its kind, or it is deeper than
     /// [`DEPTH`]: the start of the first thing that Cedar says, at most
-    /// [`REASON`] octets.
+    /// [`REASON`] octets. For what can't be in a string, this says it before
+    /// Cedar does.
     Unreadable(String),
 }
 
@@ -441,6 +448,7 @@ fn read(
             .map_or(Ok(()), |f| Err(Refused::Full(f)))
     };
     fits(size)?;
+    strings::check(text)?;
     let named = Some(id.clone());
     #[expect(
         clippy::disallowed_methods,

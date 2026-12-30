@@ -10,6 +10,7 @@ use aspis_policy_load::{
     TEXT, VALUES, WORDS, context, count, shape, worst,
 };
 use cedar_policy::{Authorizer, Context, Decision, Entities, Request};
+use cedar_policy_core::parser::unescape::to_unescaped_string;
 use serde_json::{Value, json};
 
 /// The least policy: 9 words and signs.
@@ -294,6 +295,114 @@ fn the_length_of_patterns_and_strings() {
     // One with fewer can take the place of one of them.
     assert_eq!(p.replace(Kind::Policy, "0", &when(&like(1))), Ok(()));
     assert_eq!(p.sizes().patterns, ALL_PATTERNS - PATTERNS + 1);
+}
+
+/// What a string can't have in it is what Cedar says it can't, and it is found
+/// before Cedar gets the text.
+#[test]
+fn what_cant_be_in_a_string() {
+    let mut p = Policies::new();
+    let mut check = |inside: &str| {
+        let text = when(&format!("\"{inside}\" == \"a\""));
+        let got = p.load(Kind::Policy, "p", &text);
+        p.remove("p");
+        let bad = to_unescaped_string(inside).is_err();
+        match &got {
+            Ok(()) => assert!(!bad, "{inside:?}"),
+            Err(Refused::Unreadable(why)) => {
+                assert!(bad, "{inside:?}: {why}");
+                // Only one that may be a pattern's gets to Cedar.
+                let here = why.starts_with("no string has `");
+                assert!(here || inside.contains(r"\*"), "{inside:?}: {why}");
+            }
+            other => panic!("{inside:?}: {other:?}"),
+        }
+        bad
+    };
+    for good in [
+        "",
+        "a//b",
+        "a\nb\t\u{b}",
+        r#"\n\r\t\\\0\'\""#,
+        r"\x00\x7f\x7F",
+        r"\u{0}\u{10ffff}\u{D7FF}\u{00_e9_}\u{1__}",
+    ] {
+        assert!(!check(good), "{good:?}");
+    }
+    for bad in [
+        "\r",
+        "a\r\n",
+        "\\\r",
+        r"\q",
+        r"\é",
+        r"\*",
+        r"\ ",
+        r"\x",
+        r"\x7",
+        r"\x80",
+        r"\xg0",
+        r"\x+1",
+        r"\u",
+        r"\u61",
+        r"\u{}",
+        r"\u{_1}",
+        r"\u{g}",
+        r"\u{61",
+        r"\u{0000061}",
+        r"\u{d800}",
+        r"\u{110000}",
+        r"\u{6 1}",
+    ] {
+        assert!(check(bad), "{bad:?}");
+    }
+    let pieces = [
+        r"\", r"\\", "x", "u", "{", "}", "_", "0", "7", "d8", "ff", "n", "*", "'", " ", "\t", "\r",
+        "é", "//", r#"\""#,
+    ];
+    let (mut seed, mut refused) = (1u64, 0);
+    let mut next = move |n: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) as usize % n
+    };
+    for _ in 0..20_000 {
+        let mut inside = String::new();
+        for _ in 0..1 + next(8) {
+            inside += pieces[next(pieces.len())];
+        }
+        // Whether it is one string: no quotation mark ends it sooner, and no
+        // `\` takes away the last one.
+        let mut each = inside.chars();
+        let whole = loop {
+            match each.next() {
+                None => break true,
+                Some('"') => break false,
+                Some('\\') if each.next().is_none() => break false,
+                _ => {}
+            }
+        };
+        if whole {
+            refused += usize::from(check(&inside));
+        }
+    }
+    assert!((2_000..18_000).contains(&refused), "{refused} refused");
+
+    // Cedar's strings have no end of a line behind a `\`.
+    let text = when("\"a\\\n b\" == \"a\"");
+    assert!(matches!(
+        p.load(Kind::Policy, "p", &text),
+        Err(Refused::Unreadable(_))
+    ));
+    // A mistake in a comment is none, and one behind a comment is.
+    let text = format!("// \"\\q\n@a(\"b\") // \\q \"\r{ALL}");
+    assert_eq!(p.load(Kind::Policy, "p", &text), Ok(()));
+    let text = format!("// \"\n@a(\"\\q\") {ALL}");
+    let why = Refused::Unreadable(r"no string has `\q` in it".into());
+    assert_eq!(p.load(Kind::Policy, "q", &text), Err(why));
+    let text = when(&format!("\"\\u{{1{}g}}\"", "_".repeat(900)));
+    match p.load(Kind::Policy, "q", &text) {
+        Err(Refused::Unreadable(why)) => assert!(why.len() <= REASON, "{why}"),
+        other => panic!("{other:?}"),
+    }
 }
 
 /// The parts of an expression are those that Cedar evaluates, each as often as

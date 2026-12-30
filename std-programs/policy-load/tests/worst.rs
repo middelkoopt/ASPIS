@@ -70,6 +70,9 @@ const CASES: &[(&str, fn())] = &[
     ("few brackets, then numbers", || {
         refused(&words(&format!("{INSIDE}{}", "(".repeat(500)), "1 "));
     }),
+    ("mistakes in a long string", || {
+        mistakes().iter().for_each(|text| refused(text));
+    }),
     ("a chain of or", || {
         refused(&closed("true", "||true", WORDS))
     }),
