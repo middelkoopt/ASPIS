@@ -16,7 +16,7 @@ use std::{
     collections::HashMap,
 };
 
-use aspis_dm::{pads::Mode, person::Up};
+use aspis_dm::{pads::Mode, person::Up, shares::HEAP};
 use stage::{INSIDE, Stage};
 use world::{ENTER, ESCAPE, NAME, PHRASE, World, f};
 
@@ -43,6 +43,8 @@ thread_local! {
     /// How many blocks had each secret when dm freed them.
     static LEFT: Cell<[usize; SECRETS.len()]> = const { Cell::new([0; SECRETS.len()]) };
     static LIVE: Cell<isize> = const { Cell::new(0) };
+    /// The octets of dm's own blocks while they are followed: now, and at most.
+    static OWN: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
 }
 
 /// The system's allocator, which looks at each block that dm frees.
@@ -79,6 +81,8 @@ unsafe impl GlobalAlloc for Watching {
         if INSIDE.get() {
             with_blocks(|blocks| {
                 blocks.insert(p.addr(), l.size());
+                let (now, most) = OWN.get();
+                OWN.set((now + l.size(), most.max(now + l.size())));
             });
         }
         p
@@ -88,6 +92,8 @@ unsafe impl GlobalAlloc for Watching {
         LIVE.set(LIVE.get() - l.size() as isize);
         with_blocks(|blocks| {
             if blocks.remove(&p.addr()).is_some() {
+                let (now, most) = OWN.get();
+                OWN.set((now - l.size(), most));
                 // SAFETY: the block is the caller's until it is freed below,
                 // and every octet of it was written.
                 let block = unsafe { std::slice::from_raw_parts(p, l.size()) };
@@ -214,9 +220,13 @@ fn a_logout_leaves_nothing() {
     drop(BLOCKS.take());
 }
 
-/// dm keeps no queue of what is to be drawn, whatever sixteen programs write.
+/// dm keeps no queue of what is to be drawn, whatever sixteen programs write, and
+/// a sixth of its heap is free at least when all pads are full. More of the node's
+/// memory that nobody may debug isn't left for it. Of the 18 MB that it takes, 17
+/// are the transcripts, which are never larger.
 #[test]
 fn a_flood_takes_no_more_memory() {
+    BLOCKS.set(Some(HashMap::new()));
     let mut w = World::logged_in(Stage::small(1024, 768));
     while w.pads.iter().len() < aspis_dm::limits::PADS {
         w.command("cp");
@@ -237,6 +247,10 @@ fn a_flood_takes_no_more_memory() {
     assert_eq!(before.1, after.1);
     // The rows on the screen are other ones now.
     assert!((after.0 - before.0).abs() < 128 << 10);
+    drop(BLOCKS.take());
+    let most = OWN.get().1;
+    println!("dm's own blocks: at most {most} octets of {}", HEAP[0]);
+    assert!(most > 16 << 20 && most <= HEAP[0] / 6 * 5);
     w.check();
 }
 

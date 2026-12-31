@@ -28,8 +28,9 @@ use crate::shared::{HEAP, PAGE, WORKS, buffer, now, ring, room};
 use crate::waker::{SET_BITS, Streams};
 
 /// The thread's stack, of which a page has memory only once it is used. The pads
-/// and the server's tables are moved on it.
-pub const STACK: u64 = 1 << 20;
+/// and the server's tables are moved on it. No run has used more than 727 KiB, so
+/// more than a third is free.
+pub const STACK: u64 = 1_280 << 10;
 /// How much of it is overwritten after each turn: a key or a line was on it.
 const WIPED: usize = 32 << 10;
 /// A change of a picture, with its header.
