@@ -6646,7 +6646,10 @@ const NAMES_FOUND: Run = Run {
     ],
     order: &[("names: start: found the root", "kept: found ")],
     reject: NAMES_KEPT_NEVER,
-    script: &[(COMPLETE, ""), ("ever:kept: made 75", "poweroff")],
+    script: &[
+        (COMPLETE, ""),
+        ("ever:kept: 10 more than it found", "poweroff"),
+    ],
     times: &[
         ("names: start: made the root", 0),
         ("names: start: found the root", 1),
@@ -7853,7 +7856,8 @@ const SCREEN_TRICK: Run = Run {
             "test-screen: F12 was pressed 2 times, and it does nothing",
             dump!("pressed"),
         ),
-        (IS_UP, "keys:10 a s p e n f1 ret button:left"),
+        // A click shows the arrow, and the next key takes it away.
+        (IS_UP, "keys:10 button:left a s p e n f1 ret"),
         (IS_UP, dump!("typed")),
         (IS_UP, "keys:0 f12"),
     ],
@@ -8324,7 +8328,9 @@ const NET_USER: Run = Run {
     script: &[
         ("t-udp: round 1: 20 echoes", "restart t-udp"),
         ("t-udp: round 1: 20 echoes", "start t-restore"),
-        ("t-udp: round 2: 5 echoes", "restart ip-server"),
+        ("t-udp: round 2: 5 echoes", ""),
+        // A server reports rarely, and may not have had its turn yet.
+        ("ever:ip-server run 1 reports running", "restart ip-server"),
         ("t-udp: round 3: 5 echoes", "restart virtio-net"),
     ],
     echo: true,

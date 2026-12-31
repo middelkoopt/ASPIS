@@ -233,6 +233,10 @@ fn make_one(names: &mut Names<'_>, n: u32, times: &mut [Times; KINDS.len()]) {
     panic!("change {n}: the service isn't ready");
 }
 
+/// So many changes tell a run of the boot test that this boot makes some too.
+/// How many the last boot made depends on the machine.
+const SOME: u32 = 10;
+
 pub fn run(p: &mut Process<'_, '_>) -> ! {
     let more = p.number("changes") as u32;
     let mut names = Names::new(p);
@@ -252,6 +256,9 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
             say!(p, "waited {ms} ms for change {n}");
         }
         say!(p, "made {n}");
+        if n == from + SOME {
+            say!(p, "{SOME} more than it found");
+        }
     }
     if p.text("times") == "1" {
         for (t, what) in times.iter_mut().zip(KINDS) {
