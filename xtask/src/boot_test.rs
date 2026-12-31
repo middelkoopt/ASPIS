@@ -8323,7 +8323,9 @@ const NET_USER: Run = Run {
     order: &[
         ("the condition gate holds", "started ip-server run 1"),
         ("ready virtio-net run 1", "started ip-server run 1"),
-        ("ready ip-server run 1", "ip-server run 1 reports waiting"),
+        // Its report of waiting comes from another thread of the root server's,
+        // before this line or after it.
+        ("ready ip-server run 1", "started t-udp run 1"),
         (
             "ip-server: has the address fec0::",
             "ip-server run 1 reports running",
