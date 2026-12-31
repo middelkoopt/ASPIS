@@ -15,12 +15,10 @@ use std::rc::Rc;
 
 use aspis_driver::virtio::Shape;
 use aspis_driver::{Device, Held};
-use aspis_virtio::model::{self, ADDRESS, BAR, Bench, CONFIGURATION, NOTIFY, RINGS_OF_DRIVER};
+use aspis_virtio::model::{self, ADDRESS, BAR, Bench, CONFIGURATION, NOTIFY};
 use aspis_virtio::queue::RINGS;
 use aspis_virtio::transport::ACCESS_PLATFORM;
 use aspis_virtio::{Fault, Queue, Regions, Registers, Shared, Time, Transport};
-
-pub use aspis_virtio::model::RINGS_OF_DEVICE;
 
 /// xorshift64*, seeded through splitmix64.
 pub struct Rng(u64);
@@ -116,20 +114,21 @@ impl Bus<'_> {
         if !side.on || d.status() & 4 == 0 {
             return None;
         }
-        let rings = queue * RINGS;
-        let index = d.half(rings + RINGS_OF_DRIVER + 2);
-        let taken = &mut self.taken[queue];
-        if *taken == index {
+        // Where the driver said, which after a panic isn't its own rings.
+        let half = |at: usize| {
+            let octets = self.octets(&d, side.driver, at, 2);
+            u16::from_le_bytes([octets[0], octets[1]])
+        };
+        let taken = self.taken[queue];
+        if taken == half(2) {
             return None;
         }
-        let entry = usize::from(*taken % side.size);
-        let head = d.half(rings + RINGS_OF_DRIVER + 4 + 2 * entry);
-        *taken = taken.wrapping_add(1);
+        let head = half(4 + 2 * usize::from(taken % side.size));
+        self.taken[queue] = taken.wrapping_add(1);
         let mut parts = Vec::new();
         let mut at = head;
         loop {
-            let from = rings + 16 * usize::from(at);
-            let octets = &d.memory[from..from + 16];
+            let octets = self.octets(&d, side.descriptors, 16 * usize::from(at), 16);
             let address = u64::from_le_bytes(octets[..8].try_into().unwrap());
             let n = u32::from_le_bytes(octets[8..12].try_into().unwrap());
             let flags = u16::from_le_bytes([octets[12], octets[13]]);
@@ -145,14 +144,31 @@ impl Bus<'_> {
     /// Puts a request in the used ring, with this many octets written.
     pub fn finish(&mut self, request: &Request, octets: u32) {
         let mut d = self.ring.borrow_mut();
-        let size = d.queue(request.queue).size;
-        let used = request.queue * RINGS + RINGS_OF_DEVICE;
+        let side = d.queue(request.queue);
         let given = &mut self.given[request.queue];
-        let entry = used + 4 + 8 * usize::from(*given % size);
+        let entry = 4 + 8 * usize::from(*given % side.size);
         *given = given.wrapping_add(1);
-        d.memory[entry..entry + 4].copy_from_slice(&u32::from(request.head).to_le_bytes());
-        d.memory[entry + 4..entry + 8].copy_from_slice(&octets.to_le_bytes());
-        d.memory[used + 2..used + 4].copy_from_slice(&given.to_le_bytes());
+        let used = (side.device - ADDRESS) as usize;
+        let own = self.rings * RINGS;
+        let mut put = |at: usize, octets: &[u8]| {
+            let at = used + at;
+            match at.checked_sub(own) {
+                None => d.memory[at..at + octets.len()].copy_from_slice(octets),
+                Some(at) => self.more.borrow_mut()[at..at + octets.len()].copy_from_slice(octets),
+            }
+        };
+        put(entry, &u32::from(request.head).to_le_bytes());
+        put(entry + 4, &octets.to_le_bytes());
+        put(2, &given.to_le_bytes());
+    }
+
+    /// So many octets of a ring that the device finds at `address`.
+    fn octets(&self, d: &model::Device<'_>, address: u64, at: usize, count: usize) -> Vec<u8> {
+        let at = (address - ADDRESS) as usize + at;
+        match at.checked_sub(self.rings * RINGS) {
+            None => d.memory[at..at + count].to_vec(),
+            Some(at) => self.more.borrow()[at..at + count].to_vec(),
+        }
     }
 
     fn data(&self, at: usize) -> usize {
@@ -431,6 +447,11 @@ impl<B: Back, const N: usize> Model<B, N> {
     /// The device works without a word from the driver.
     pub fn work(&self) {
         self.ends.0.work();
+    }
+
+    /// Somebody else than the driver has the registers.
+    pub fn registers(&self) -> impl Registers + use<B, N> {
+        self.ends.clone()
     }
 
     /// The octets of the shared memory past the rings.

@@ -111,7 +111,10 @@ impl<'c> Function<'c> {
     /// Maps the registers of a BAR (base address register). `None` where the
     /// function has no memory BAR of that number, or its driver may not have
     /// it.
-    pub fn registers(&mut self, p: &mut Process<'_, '_>, index: u8) -> Option<Mmio> {
+    ///
+    /// The capability of the registers comes with them. It stays when the window
+    /// goes.
+    pub fn registers(&mut self, p: &mut Process<'_, '_>, index: u8) -> Option<(Mmio, CSlot)> {
         let unknown_ = Unknown::default();
         let r = self.client.bar(&opts(), bar::Request { index, unknown_ });
         let WithCaps { reply, mut caps } = match r {
@@ -119,11 +122,12 @@ impl<'c> Function<'c> {
             Err(e) if matches!(e.app(), Some(Error::NoBar(_))) => return None,
             Err(e) => panic!("pci/bar {index}: {e:?}"),
         };
-        let memory = DeviceMemory::from(Slot(got(caps.take(reply.registers)).address));
+        let object = got(caps.take(reply.registers));
+        let memory = DeviceMemory::from(Slot(object.address));
         // Its size is a power of two, and its object at least a page.
         let pages = reply.size.div_ceil(PAGE);
         match Mmio::map_in(p.addresses(pages), memory, 0) {
-            Ok(m) => Some(m),
+            Ok(m) => Some((m, object)),
             Err((_, e)) => panic!("can't map BAR {index}: {e:?}"),
         }
     }

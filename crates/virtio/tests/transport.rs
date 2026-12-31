@@ -13,6 +13,7 @@ use aspis_virtio::model::{
     Selects,
 };
 use aspis_virtio::queue::RINGS;
+use aspis_virtio::restart::{Access, Rings};
 use aspis_virtio::transport::{
     ACCESS_PLATFORM, ORDER_PLATFORM, RESET_LOOKS, RESET_MS, TRIES, VERSION_1, status,
 };
@@ -525,4 +526,78 @@ fn a_running_device_is_not_asked() {
     assert_eq!(ask(&mut driver, 1, 0), Err(Fault::Generation));
     // A look alone changes nothing.
     assert_eq!(driver.transport.configuration(|c| c.read8(2)), Ok(1));
+}
+
+/// The list of a new start has what a start writes, and none is made before the
+/// device ran, or for a queue that is too short.
+#[test]
+fn a_new_start_as_a_list() {
+    use Access::{Await8, Write8, Write16, Write32};
+    const FIRST: Rings = [0x1_0000_1000, 0x1_0000_1100, 0x1_0000_1140];
+    const SECOND: Rings = [0x2000, 0x2100, 0x2140];
+    let list = |driver: &Driver<'_, '_>| {
+        let [a, b] = &driver.queues;
+        driver.transport.restart([(a, FIRST), (b, SECOND)])
+    };
+    let device = device(|_| {});
+    let mut driver = Driver::new(&device);
+    assert!(list(&driver).is_none(), "nothing is settled");
+    driver.settle().unwrap();
+    assert!(list(&driver).is_none(), "no queue is there");
+    driver.start().unwrap();
+    let made = list(&driver).expect("a list");
+    assert_eq!(made.bar, 4);
+    let steps = made.steps();
+    let short: Vec<_> = steps.iter().map(|s| (s.access, s.at, s.value)).collect();
+    // The device's own feature isn't there: only the version and the IOMMU's.
+    let start = [
+        (Write8, 0x14, 0),
+        (Await8, 0x14, 0),
+        (Write8, 0x14, 1),
+        (Write8, 0x14, 3),
+        (Write32, 0x08, 0),
+        (Write32, 0x0c, 0),
+        (Write32, 0x08, 1),
+        (Write32, 0x0c, 0b11),
+        (Write8, 0x14, 11),
+        (Await8, 0x14, 11),
+    ];
+    let queue = |n: u32, rings: Rings| {
+        let [a, b, c] = rings;
+        let (low, high) = (|a: u64| a as u32, |a: u64| (a >> 32) as u32);
+        [
+            (Write16, 0x16, n),
+            (Write16, 0x18, 16),
+            (Write32, 0x20, low(a)),
+            (Write32, 0x24, high(a)),
+            (Write32, 0x28, low(b)),
+            (Write32, 0x2c, high(b)),
+            (Write32, 0x30, low(c)),
+            (Write32, 0x34, high(c)),
+            (Write16, 0x1c, 1),
+        ]
+    };
+    let wanted = start
+        .into_iter()
+        .chain(queue(0, FIRST))
+        .chain(queue(1, SECOND))
+        .chain([(Write8, 0x14, 15)]);
+    let (before, last) = short.split_last_chunk::<2>().unwrap();
+    assert_eq!(before, wanted.collect::<Vec<_>>());
+    // The queues are told in their order, each at its place.
+    let is_told = |s: &(Access, u64, u32)| s.0 == Write16 && s.1 >= 0x3000;
+    assert!(last.iter().all(is_told) && last[0].2 == 0 && last[1].2 == 1);
+    assert_ne!(last[0].1, last[1].1);
+}
+
+#[test]
+fn no_list_for_a_short_queue() {
+    for (size, is_there) in [(16, true), (8, false)] {
+        let device = device(|d| d.queue_size = size);
+        let mut driver = Driver::new(&device);
+        driver.start().unwrap();
+        let [a, b] = &driver.queues;
+        let list = driver.transport.restart([(a, [0; 3]), (b, [0; 3])]);
+        assert_eq!(list.is_some(), is_there, "{size} entries");
+    }
 }

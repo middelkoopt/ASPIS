@@ -31,7 +31,7 @@ pub const NAMEABLE: u64 = 0xff_ffff | u64::MAX << 50 | ORDER_PLATFORM;
 const NO_VECTOR: u16 = 0xffff;
 
 /// The common configuration's fields.
-mod field {
+pub(crate) mod field {
     pub const DEVICE_FEATURE_SELECT: u64 = 0x00;
     pub const DEVICE_FEATURE: u64 = 0x04;
     pub const DRIVER_FEATURE_SELECT: u64 = 0x08;
@@ -111,6 +111,10 @@ impl<R: Registers> Transport<R> {
         }
     }
 
+    pub fn registers(&self) -> &R {
+        &self.registers
+    }
+
     pub fn regions(&self) -> &Regions {
         &self.regions
     }
@@ -122,7 +126,7 @@ impl<R: Registers> Transport<R> {
 
     /// Where a field of the common configuration is. [`Regions::find`]
     /// checked that all of them are inside.
-    fn common(&self, field: u64) -> (u8, u64) {
+    pub(crate) fn common(&self, field: u64) -> (u8, u64) {
         let c = &self.regions.common;
         (c.bar, u64::from(c.offset) + field)
     }

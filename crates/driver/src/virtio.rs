@@ -42,13 +42,13 @@ pub const IO_BASE: u64 = 1 << 32;
 
 /// The registers in a function's BARs (base address registers).
 #[derive(Debug, Default)]
-pub struct Bars([Option<Mmio>; BARS]);
+pub struct Bars([Option<(Mmio, CSlot)>; BARS]);
 
 impl Bars {
     /// The library names no BAR but those that it was told the size of.
     fn bar(&self, bar: u8) -> &Mmio {
         match self.0.get(usize::from(bar)) {
-            Some(Some(m)) => m,
+            Some(Some((m, _))) => m,
             _ => panic!("BAR {bar} isn't mapped"),
         }
     }
@@ -232,7 +232,7 @@ impl<'c, const N: usize> Virtio<'c, N> {
                 |bar| {
                     let to = bars.0.get_mut(usize::from(bar))?;
                     *to = function.borrow_mut().registers(p, bar);
-                    to.as_ref().map(Mmio::len)
+                    to.as_ref().map(|(m, _)| m.len())
                 },
             )
         };
@@ -279,6 +279,17 @@ impl<'c, const N: usize> Virtio<'c, N> {
     /// The device capability.
     pub fn device(&self) -> kernel::Device {
         kernel::Device::from(Slot(self.device.address))
+    }
+
+    /// The capability of the registers in a BAR, if the device has some there.
+    pub fn registers(&self, bar: u8) -> Option<kernel::DeviceMemory> {
+        let (_, object) = self
+            .transport
+            .registers()
+            .0
+            .get(usize::from(bar))?
+            .as_ref()?;
+        Some(kernel::DeviceMemory::from(Slot(object.address)))
     }
 
     /// A part's first page in the memory, and how many it has.

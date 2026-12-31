@@ -8,6 +8,8 @@
 //! - [`transport`]: its reset, its features, its queues' setup and its
 //!   configuration;
 //! - [`queue`]: the split virtqueue;
+//! - [`restart`]: a new start of the device as a list of register accesses,
+//!   which the kernel can make at the end of a panic;
 //! - [`memory`]: the memory that the driver and the device share, behind a
 //!   trait, with the barriers;
 //! - [`model`]: a device in memory, honest or hostile, for tests;
@@ -51,6 +53,7 @@ pub mod memory;
 pub mod model;
 pub mod queue;
 pub mod regions;
+pub mod restart;
 pub mod transport;
 
 pub use memory::Shared;

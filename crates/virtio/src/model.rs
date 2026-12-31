@@ -101,9 +101,10 @@ pub struct Side {
     pub size: u16,
     pub vector: u16,
     pub on: bool,
-    descriptors: u64,
-    driver: u64,
-    device: u64,
+    /// Where the driver says that its three rings are.
+    pub descriptors: u64,
+    pub driver: u64,
+    pub device: u64,
     /// Its indexes in the available and in the used ring.
     taken: u16,
     given: u16,

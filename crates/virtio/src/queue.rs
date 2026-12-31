@@ -394,6 +394,12 @@ impl Queue {
         Ok((segments.len() as u16, all - writable, writable))
     }
 
+    /// Where the device is told about its requests: the BAR, the place in it and
+    /// the queue's number. None before it was given to the device.
+    pub(crate) fn notified(&self) -> Option<(u8, u64, u16)> {
+        (self.state != State::Detached).then_some(self.notify)
+    }
+
     /// Where to tell the device about new requests, if it needs that.
     pub(crate) fn wants_notify<M: Shared>(&self, memory: &mut M) -> Option<(u8, u64, u16)> {
         if self.state != State::Attached {
