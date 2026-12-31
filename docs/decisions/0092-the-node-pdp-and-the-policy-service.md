@@ -4,7 +4,7 @@
 # 0092. The node PDP and the policy service
 
 - **Status:** Proposed
-- **Date:** 2026-12-23, updated 2026-12-30
+- **Date:** 2026-12-23, updated 2026-12-31
 
 ## Context
 
@@ -24,7 +24,7 @@ Accepted records leave open how the PDP knows that a manager manages an object, 
 - `std-programs/pdp` (`aspis-pdp`), the PDP itself: one decision, a whole call, and the server of `aspis.pdp/1` around them. It runs in tests, on a model of the kernel.
 - `std-programs/policy-service` (`aspis-policy-service`), the policy service itself, over small traits for what is outside of it.
 
-**The PDP runs on ASPIS,** as the program `pdp`, in boot tests (C32). In those named `chain` it reads its tree from the real authorization service ([0091](0091-the-authorization-service-and-signed-roots.md), proposed), and a manager with the check of [0099](0099-the-token-profile-and-login.md) asks it. The others in which it serves have a stand-in for that service, which does what a client tells it. All of these have a realm whose root key everybody has. No production image has the PDP, since none has the authorization service. The policy service has no program.
+**The PDP runs on ASPIS,** as the program `pdp`, in boot tests (C32). In those named `chain` and `login` it reads its tree from the real authorization service ([0091](0091-the-authorization-service-and-signed-roots.md), proposed), and a manager with the check of [0099](0099-the-token-profile-and-login.md) asks it. The others in which it serves have a stand-in for that service, which does what a client tells it. All of these have a realm whose root key everybody has. No production image has the PDP, since none has the authorization service. The policy service has no program.
 
 **Terms.** A **static policy** names everything itself. A **template** has blanks for a principal and an object. A **grant** is a template with the blanks filled in ([0018](0018-cedar-policy-language.md), rule 2). A **fragment** is the Cedar schema of one interface major ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 1).
 

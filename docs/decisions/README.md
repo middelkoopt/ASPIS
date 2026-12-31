@@ -118,7 +118,7 @@ These come from the project brief and aren't re-decided here:
 | [0078](0078-the-realm-namespace-and-path-resolution.md) | The realm namespace and path resolution | Accepted | 2026-12-14, updated 2026-12-30 |
 | [0079](0079-base-discovery-and-enumeration.md) | Base discovery and enumeration | Accepted | 2026-12-14, updated 2026-12-26 |
 | [0080](0080-the-display-driver-interface-and-the-console-handoff.md) | The display driver interface and the console handoff | Accepted | 2026-12-14, updated 2026-12-30 |
-| [0081](0081-shutdown-reboot-and-power.md) | Shutdown, reboot and power | Accepted | 2026-12-14, updated 2026-12-30 |
+| [0081](0081-shutdown-reboot-and-power.md) | Shutdown, reboot and power | Accepted | 2026-12-14, updated 2026-12-31 |
 | [0082](0082-supervision-of-system-servers.md) | Supervision of system servers | Accepted | 2026-12-14, updated 2026-12-30 |
 | [0083](0083-the-certificate-profile-and-its-library.md) | The certificate profile and its library | Proposed | 2026-12-21, updated 2026-12-26 |
 | [0084](0084-the-authorization-trees-format.md) | The authorization tree's format | Proposed | 2026-12-21, updated 2026-12-26 |
@@ -129,14 +129,14 @@ These come from the project brief and aren't re-decided here:
 | [0089](0089-node-networking.md) | Node networking | Proposed | 2026-12-22, updated 2026-12-25 |
 | [0090](0090-a-small-std-for-the-policy-engine.md) | A small std for the policy engine | Proposed | 2026-12-23, updated 2026-12-30 |
 | [0091](0091-the-authorization-service-and-signed-roots.md) | The authorization service and signed roots | Proposed | 2026-12-26, updated 2026-12-30 |
-| [0092](0092-the-node-pdp-and-the-policy-service.md) | The node PDP and the policy service | Proposed | 2026-12-23, updated 2026-12-30 |
+| [0092](0092-the-node-pdp-and-the-policy-service.md) | The node PDP and the policy service | Proposed | 2026-12-23, updated 2026-12-31 |
 | [0093](0093-the-secure-rpc-transport.md) | The secure RPC transport | Proposed | 2026-12-22, updated 2026-12-30 |
 | [0094](0094-the-realm-ceremony-on-one-node.md) | The realm ceremony on one node | Proposed | 2026-12-26, updated 2026-12-30 |
 | [0095](0095-admission-enrollment-and-the-rpc-ca.md) | Admission, enrollment and the RPC CA | Proposed | 2026-12-24, updated 2026-12-25 |
 | [0096](0096-logs-crash-records-and-health-on-one-node.md) | Logs, crash records and health on one node | Proposed | 2026-12-23, updated 2026-12-26 |
 | [0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) | A node's keys and disk are sealed under a passphrase | Proposed | 2026-12-23, updated 2026-12-26 |
 | [0098](0098-encrypted-copies-of-crashed-servers.md) | Encrypted copies of crashed servers' memory | Proposed | 2026-12-23, updated 2026-12-26 |
-| [0099](0099-the-token-profile-and-login.md) | The token profile and login | Proposed | 2026-12-24, updated 2026-12-30 |
+| [0099](0099-the-token-profile-and-login.md) | The token profile and login | Proposed | 2026-12-24, updated 2026-12-31 |
 | [0100](0100-input-from-keyboards-and-pointers.md) | Input from keyboards and pointers | Proposed | 2026-12-24, updated 2026-12-26 |
 | [0101](0101-versions-their-names-and-releases.md) | Versions, their names, and what makes a release | Proposed | 2026-12-24, updated 2026-12-26 |
 | [0102](0102-a-tunnel-to-the-realm.md) | A tunnel to the realm | Proposed | 2026-12-24 |
