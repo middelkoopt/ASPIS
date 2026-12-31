@@ -826,7 +826,11 @@ impl World {
 
     /// So many seconds go by, in which every program does its work.
     pub fn pass(&mut self, seconds: u64) {
-        let end = self.now() + seconds * SECOND;
+        self.pass_until(self.now() + seconds * SECOND);
+    }
+
+    /// The same until its clock is there.
+    pub fn pass_until(&mut self, end: u64) {
         let mut bound = Bound::new(200_000, 60);
         while self.now() < end {
             bound.step();

@@ -91,6 +91,8 @@ pub struct Realm {
     /// What goes wrong at the `n`th call that the registry makes for the next
     /// request.
     pub trouble: Option<(usize, Fate)>,
+    /// The clocks of the node and of the CA after the last request.
+    clocks: Option<(u64, u64)>,
 }
 
 /// The founding node's own side.
@@ -162,6 +164,7 @@ impl Clone for Realm {
             word: self.word.clone(),
             used: self.used,
             trouble: self.trouble,
+            clocks: self.clocks,
         }
     }
 }
@@ -197,6 +200,7 @@ impl Realm {
             word: HashMap::new(),
             used: None,
             trouble: None,
+            clocks: None,
         }
     }
 
@@ -268,6 +272,7 @@ impl Realm {
             new.start();
         }
         self.world = RefCell::new(Power::On(Box::new(new)));
+        self.clocks = None;
     }
 
     /// The tree goes on to its next epoch.
@@ -363,8 +368,14 @@ impl Realm {
     // ---- The CA ----------------------------------------------------------------
 
     /// `enroll` and `renew`. There is no answer if the registry's program ends
-    /// before it.
-    pub fn ask(&mut self, way: Way, octets: &[u8], now: i64) -> Result<Vec<u8>, FarError> {
+    /// before it. `clock` is the node's own, which gave `now`.
+    pub fn ask(
+        &mut self,
+        way: Way,
+        octets: &[u8],
+        now: i64,
+        clock: u64,
+    ) -> Result<Vec<u8>, FarError> {
         let proven = request::read(octets, &MADE.domain, common::node(), Some(at(now)));
         let proven = proven.unwrap_or_else(|e| panic!("a node's own request: {e:?}"));
         let node = proven.node;
@@ -387,7 +398,13 @@ impl Realm {
             Way::Renew => (ca::Way::Renew, ca::From::Node(node)),
         };
         let trouble = self.trouble.take();
+        let clocks = self.clocks;
         let answer = self.with(now, |world| {
+            // `now` has whole seconds alone, and the CA counts every part of
+            // one between two requests, as the node does.
+            if let Some((theirs, own)) = clocks {
+                world.pass_until(own + clock.saturating_sub(theirs));
+            }
             if let Some((at, fate)) = trouble {
                 world.at().calls.clear();
                 world.at().fates = Box::new(move |n, _| (n == at).then_some(fate));
@@ -402,6 +419,8 @@ impl Realm {
             world.start();
             answer
         });
+        let own = self.world().now();
+        self.clocks = Some((clock, own));
         let answer = answer.ok_or(FarError::NoAnswer)?;
         let answer = answer.map_err(|refusal| FarError::Ca(said(refusal)))?;
         let known = self.nodes.entry(node).or_default();

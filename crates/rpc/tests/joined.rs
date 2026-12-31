@@ -131,7 +131,7 @@ impl Manager for Desk {
             };
             let date = FOUNDED + (now / SECOND) as i64;
             let way = if first { Way::Enroll } else { Way::Renew };
-            match self.around.at().realm.ask(way, &asked, date) {
+            match self.around.at().realm.ask(way, &asked, date, now) {
                 Err(FarError::Ca(e)) => (refusal(method, e), None, Vec::new()),
                 Err(e) => panic!("the registry never crashes here: {e:?}"),
                 Ok(out) => {

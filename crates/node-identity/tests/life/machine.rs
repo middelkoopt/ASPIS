@@ -300,7 +300,8 @@ impl Around {
             kept.push(request.to_vec());
             Err(FarError::Ca(Refusal::UsedKey))
         } else {
-            let answer = inner.realm.ask(way, request, now);
+            let clock = inner.world.see().now;
+            let answer = inner.realm.ask(way, request, now, clock);
             let mut far = inner.far.take();
             let answer = answer.and_then(|mut octets| match &mut far {
                 Some(far) => far(&mut inner.realm, way, &mut octets).map_or(Ok(octets), Err),
