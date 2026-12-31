@@ -329,6 +329,26 @@ fn the_scenes_of_a_hostile_link() {
     );
 }
 
+/// On a fast machine a script asks for the next scene at once. The peer must
+/// not ask the node for more answers than it may give in a second (ADR 0089,
+/// rule 2), since it waits for each and asks only once.
+#[test]
+fn the_scenes_one_right_after_the_other() {
+    let mut p = Play::new();
+    p.asks_for(PEER[0]);
+    p.done(PEER[0]);
+    p.cable(true);
+    while p.now < 13_000 {
+        p.step();
+    }
+    p.plays(&PEER[1..2]);
+    p.echoes(10);
+    for name in &PEER[2..] {
+        p.asks_for(name);
+        p.done(name);
+    }
+}
+
 #[test]
 fn the_scenes_with_more_routers() {
     let mut p = Play::new();

@@ -28,6 +28,12 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(30);
 /// driver: it is asked again every [`ASK_AGAIN`].
 const ANSWER_AFTER_FLOOD: Duration = Duration::from_secs(60);
 const ASK_AGAIN: Duration = Duration::from_secs(2);
+/// A node sends 10 echo replies in a second and no more (ADR 0089, rule 2), and
+/// outside a flood it is asked only once. So the peer never asks more often than
+/// this. It asks once the last answer is there, and so the node's own count of a
+/// second has 9 of them at most, too.
+const ASKS: usize = 9;
+const ASKS_WITHIN: Duration = Duration::from_millis(1_100);
 
 /// A flood lasts this long at least, until so many echoes went back beside
 /// it, and has at most so many frames.
@@ -604,13 +610,17 @@ impl Link {
             }
             if flooded && now - *last >= ASK_AGAIN {
                 *last = now;
-                self.ask();
+                self.ask(now);
             }
+            return Ok(false);
+        }
+        if self.asked.len() == ASKS && self.asked.front().is_some_and(|at| now - *at < ASKS_WITHIN)
+        {
             return Ok(false);
         }
         if let Some(group) = p.groups.pop_front() {
             self.out.extend(group);
-            p.asks = Some((self.ask(), now, now));
+            p.asks = Some((self.ask(now), now, now));
             p.is_read = false;
             return Ok(false);
         }
@@ -639,7 +649,7 @@ impl Link {
         if let Some(checks) = self.checks.take() {
             self.t.checks.push(checks.seen);
         }
-        p.asks = Some((self.ask(), now, now));
+        p.asks = Some((self.ask(now), now, now));
         Ok(false)
     }
 
@@ -657,8 +667,12 @@ impl Link {
     }
 
     /// Asks the node for an answer, and gives the number.
-    fn ask(&mut self) -> u16 {
+    fn ask(&mut self, now: Duration) -> u16 {
         self.t.barriers += 1;
+        if self.asked.len() == ASKS {
+            self.asked.pop_front();
+        }
+        self.asked.push_back(now);
         self.barrier(self.t.barriers);
         self.t.barriers
     }

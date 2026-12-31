@@ -5,6 +5,7 @@
 //! was seen. It has no socket and no clock: the thread gives it both, and so
 //! do the tests, which have the node's own stack at the other end.
 
+use std::collections::VecDeque;
 use std::mem;
 use std::net::Ipv6Addr;
 use std::time::Duration;
@@ -129,6 +130,8 @@ pub struct Link {
     pub out: Vec<Vec<u8>>,
     /// The numbered echo requests that have no answer yet.
     unanswered: Vec<u16>,
+    /// When the last of them were sent.
+    pub asked: VecDeque<Duration>,
     /// Lines for the run.
     pub lines: Vec<String>,
     /// The routers speak only when they are asked.
@@ -159,6 +162,7 @@ impl Link {
             playing: None,
             out: Vec::new(),
             unanswered: Vec::new(),
+            asked: VecDeque::new(),
             lines: Vec::new(),
             quiet: false,
             announced: Duration::ZERO,
