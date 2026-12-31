@@ -9083,6 +9083,21 @@ const DM_NEVER: &[&str] = &[
     "no answer from ",
 ];
 
+/// The same but for the shells, each of which ends in order with its pad, and starts
+/// again: which one a pad gets depends on which was ready first. That none ended in
+/// another way is for the row's `look` to see.
+const DM_LOOK_NEVER: &[&str] = &[
+    "FAILED: ",
+    " panicked: ",
+    ": fault ",
+    "started dm run 2",
+    "started display-svg run 2",
+    "display-svg: the thread that takes keys is held up",
+    "not started ",
+    "late ",
+    "no answer from ",
+];
+
 /// Shift with F10 closes the pad in front, and with F1 opens another, 16 times.
 const DM_16_MORE: &str = "keys:20 +shift f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 \
     f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 -shift";
@@ -9184,7 +9199,14 @@ const DM_LOOK: Run = Run {
         ("screen:pad0070", "keys:20 q u i t e"),
         ("screen:pad0070 && quite", "poweroff"),
     ],
-    look: Some(|_| dm_screens::the_windows(&out().join("run-dm-look"))),
+    look: Some(|seen| {
+        // A shell's bad ends have several statuses, and its next run hides each.
+        if let Some(line) = lines::crashed(seen, &[]) {
+            return Err(format!("a program ended badly: {line}"));
+        }
+        dm_screens::the_windows(&out().join("run-dm-look"))
+    }),
+    reject: DM_LOOK_NEVER,
     ..DM
 };
 
@@ -13858,6 +13880,18 @@ mod tests {
         for name in rows.chain(PRODUCTION.map(|(name, _)| name)) {
             let is_another = crate::is_another_boot(name) || name.starts_with(crate::MATRIX);
             assert!(!is_another, "{name}");
+        }
+    }
+
+    /// The run `dm-look` lets a shell start again after its pad, and after no other
+    /// end: a panic, a thread that didn't start, a line that didn't stop.
+    #[test]
+    fn dm_look_sees_a_shell_that_ends_badly() {
+        let look = DM_LOOK.look.unwrap();
+        for status in [1, 3, 4, 101] {
+            let line = format!("user:1: ended shell run 1: exit status {status}");
+            let seen = format!("{line}\r\nuser:1: started shell run 2\r\n");
+            assert_eq!(look(&seen), Err(format!("a program ended badly: {line}")));
         }
     }
 
