@@ -4,10 +4,13 @@
 //! Whether QEMU emulates the processor or runs ASPIS on the Mac's own, through
 //! Apple's Hypervisor framework (HVF) (ADR 0036, rule 2).
 //!
-//! **On a Mac that can, a local boot runs on the hypervisor by itself.** It is
-//! 5 to 30 times as fast there, with real caches and a real memory order, and so
-//! it shows other faults than emulation does. GitHub's boots are all emulated,
-//! on the two configurations of ADR 0036, rule 3, and so is every boot on Linux.
+//! **On a Mac that can, a local boot runs on the hypervisor by itself.** The
+//! caches and the order of memory accesses are real ones there, and so it shows
+//! other faults than emulation does. It is also faster: 87 rows of the boot test
+//! took 2.2 times less time together (2026-12-30, an M5 Max), one of them 7 times
+//! less, and those that wait on purpose about the same. GitHub's boots are all
+//! emulated, on the two configurations of ADR 0036, rule 3, and so is every boot
+//! on Linux.
 //! **`--accel tcg`, or [`VARIABLE`] with that value, has a Mac do the same,** for
 //! the whole run once some chunks are joined, and to look for the cause of a
 //! failure on GitHub.
@@ -24,6 +27,10 @@
 //! needs ([`Need`], [`place`]), and say so in a line of its own ([`begin`]). At
 //! the end they count both kinds ([`counted`]), so that no run looks like more
 //! than it was.
+//!
+//! **`ASPIS_QEMU_EXTRA` may name an accelerator too.** QEMU then uses that one,
+//! and xtask says so, adds none of its own, and judges the run by it
+//! ([`accelerator`]).
 //!
 //! **How a run ends there.** QEMU's status is 0 however a test build ended,
 //! since there is no semihosting. The kernel's line [`EXIT`] says it, and
@@ -170,6 +177,11 @@ pub fn choose(
     host: Host,
     trial: impl FnOnce() -> Result<(), String>,
 ) -> Result<Choice, String> {
+    if let Some(name) = accelerator(asked.extra)
+        && name != "tcg"
+    {
+        return chosen_by_the_extra(asked, name);
+    }
     let accel = match asked.accel {
         Some(accel) => accel,
         None if asked.window || host.is_a_developers_mac() => Accel::Auto,
@@ -220,6 +232,56 @@ pub fn choose(
         },
         Err(e) => emulation(Some(format!("QEMU can't use Apple's hypervisor: {e}"))),
     })
+}
+
+/// What a run uses if `ASPIS_QEMU_EXTRA` names the accelerator `name`, which
+/// isn't the emulator. Nobody tries it: QEMU says itself if it can't. It is an
+/// error if `--accel` names one as well.
+fn chosen_by_the_extra(asked: &Asked<'_>, name: &str) -> Result<Choice, String> {
+    let named = match asked.accel {
+        Some(Accel::Hvf) => "hvf",
+        Some(Accel::Tcg) => "tcg",
+        Some(Accel::Auto) | None => {
+            let hvf = name == "hvf";
+            let mut said = match hvf {
+                true => format!("{USES_HVF}, as ASPIS_QEMU_EXTRA says"),
+                false => format!("QEMU runs ASPIS with {name}, as ASPIS_QEMU_EXTRA says"),
+            };
+            if hvf && asked.gdb {
+                said.push_str(GDB_TAKES);
+            }
+            return Ok(Choice {
+                hvf,
+                said: Some(said),
+            });
+        }
+    };
+    Err(format!(
+        "--accel {named}: ASPIS_QEMU_EXTRA names the accelerator {name} itself"
+    ))
+}
+
+/// The accelerator that these arguments of QEMU's name, if any: the first, which
+/// QEMU tries first.
+pub fn accelerator(extra: &str) -> Option<&str> {
+    let mut words = extra.split_whitespace();
+    while let Some(word) = words.next() {
+        let name = word.strip_prefix("--").or(word.strip_prefix('-'));
+        let found = match name {
+            Some("accel") => words.next().and_then(|v| v.split(',').next()),
+            Some("machine" | "M") => words.next().and_then(|v| {
+                let accel = v.split(',').find_map(|p| p.strip_prefix("accel="))?;
+                accel.split(':').next()
+            }),
+            Some("enable-kvm") => Some("kvm"),
+            _ => None,
+        };
+        // `-accel accel=hvf` is another way to say `-accel hvf`.
+        if let Some(found) = found {
+            return Some(found.strip_prefix("accel=").unwrap_or(found));
+        }
+    }
+    None
 }
 
 /// Whether these arguments of QEMU's name an accelerator, a CPU or a machine.
@@ -512,6 +574,8 @@ pub fn for_all(args: &[String]) -> Vec<String> {
     state.machines = match (hvf, accel) {
         (false, _) => Machines::Emulated,
         (true, Some(Accel::Hvf)) => Machines::Hypervisor,
+        // Every QEMU of the command has those arguments.
+        (true, _) if accelerator(&extra).is_some() => Machines::Hypervisor,
         (true, _) => Machines::Each,
     };
     state.without = said.filter(|_| !hvf && accel != Some(Accel::Tcg));
@@ -682,7 +746,7 @@ mod tests {
             config: true,
             virtualization: true,
             gdb: true,
-            extra: "-accel hvf",
+            extra: "-cpu max -accel tcg",
             ..NOTHING
         };
         for host in [LINUX, CI[0], CI[1]] {
@@ -817,7 +881,6 @@ mod tests {
             ),
         ];
         for extra in [
-            "-accel hvf -cpu host",
             "-d int --accel tcg",
             "-cpu max",
             "-machine gic-version=3",
@@ -890,6 +953,69 @@ mod tests {
                 let found = chosen(asked, host, true);
                 assert_eq!(found, (Ok(false), USES_TCG.into(), false));
             }
+        }
+    }
+
+    /// `ASPIS_QEMU_EXTRA` may name the accelerator. xtask then never says that
+    /// it emulates, tries nothing, and judges the run by what QEMU uses, with a
+    /// window or without.
+    #[test]
+    fn the_extra_arguments_may_choose_the_accelerator() {
+        for extra in [
+            "-accel hvf -cpu host -machine gic-version=3",
+            "--accel hvf,ipa-granule-size=4k",
+            "-M virt,accel=hvf:tcg",
+        ] {
+            for (asked, host) in [(WINDOW, MAC), (NOTHING, MAC), (WINDOW, LINUX)] {
+                for accel in [None, Some(Accel::Auto)] {
+                    let asked = Asked {
+                        accel,
+                        extra,
+                        ..asked
+                    };
+                    let (hvf, said, tried) = chosen(asked, host, false);
+                    assert_eq!((hvf, tried), (Ok(true), false), "{extra}: {said}");
+                    assert!(said.contains("ASPIS_QEMU_EXTRA"), "{said}");
+                    let gdb = Asked { gdb: true, ..asked };
+                    assert!(chosen(gdb, host, false).1.contains("debug registers"));
+                }
+            }
+        }
+        for extra in ["-accel kvm -cpu host", "-enable-kvm"] {
+            let (hvf, said, tried) = chosen(Asked { extra, ..WINDOW }, LINUX, true);
+            assert_eq!((hvf, tried), (Ok(false), false));
+            assert!(
+                said.contains("with kvm") && !said.contains("emul"),
+                "{said}"
+            );
+        }
+        // Two that contradict each other, or say the same twice.
+        for (accel, name) in [(Accel::Tcg, "tcg"), (Accel::Hvf, "hvf")] {
+            let asked = Asked {
+                accel: Some(accel),
+                extra: "-accel hvf",
+                ..WINDOW
+            };
+            let (hvf, said, tried) = chosen(asked, MAC, true);
+            assert!(hvf.is_err() && !tried, "{said}");
+            assert!(said.starts_with(&format!("--accel {name}: ")), "{said}");
+        }
+    }
+
+    #[test]
+    fn the_first_accelerator_is_qemus() {
+        for (extra, is) in [
+            ("", None),
+            ("-cpu host -machine gic-version=3", None),
+            ("-d int -accel", None),
+            ("accel hvf", None),
+            ("-accel tcg,thread=multi -accel hvf", Some("tcg")),
+            ("-accel accel=hvf", Some("hvf")),
+            ("-machine gic-version=3 -accel hvf", Some("hvf")),
+            ("-machine gic-version=3,accel=kvm:tcg", Some("kvm")),
+            ("--enable-kvm", Some("kvm")),
+        ] {
+            assert_eq!(accelerator(extra), is, "{extra}");
         }
     }
 

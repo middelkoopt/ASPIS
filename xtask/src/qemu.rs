@@ -1125,7 +1125,8 @@ pub fn start(o: &Options) -> Qemu {
         false => machine(&o.config),
     };
     let mut cmd = Command::new("qemu-system-aarch64");
-    if o.hvf {
+    // QEMU takes no second one beside a machine's own `accel=`.
+    if o.hvf && accel::accelerator(&extra).is_none() {
         cmd.args(["-accel", "hvf"]);
     }
     cmd.args([
