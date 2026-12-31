@@ -264,7 +264,8 @@ pub fn the_first_commands(run: &Path, seen: &str, count: usize) -> Judged {
     }
     wrong.has(&["$ frobnicate", UNKNOWN])?;
     // Two minutes later.
-    back.has(&["$ frobnicate", UNKNOWN, "$ wd", "/"])
+    back.has(&["$ frobnicate", UNKNOWN])?;
+    back.has(&["$ wd", "/"])
 }
 
 /// What `netstat` may say of the node's address, by what the IP server logged last

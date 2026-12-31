@@ -9410,7 +9410,7 @@ const DM_TIMES: Run = Run {
         ("screen:Press F12.", "keys:20 f12"),
         ("screen:Do not type one. Press Enter.", "keys:20 ret"),
         ("screen:$ && Test image: nobody is logged in", "keys:20 f24"),
-        (LETTERS_SAID, "took:letter 100 22,714,9,22"),
+        (LETTERS_SAID, "took:letter 100 18,714,7,22"),
         ("measured: a letter, ", "keys:20 f24"),
         (LETTERS_SAID, "took:line 10 4,34,700,680 ld /services"),
         ("measured: the line ", "took:line 10 4,34,700,680 help"),
@@ -9427,7 +9427,7 @@ const DM_TIMES: Run = Run {
         (LETTERS_SAID, ""),
         (LETTERS_SAID, "keys:20 f2"),
         // The first letter's way beside it.
-        ("soon:pad0000", "took:letter 100 22,714,9,22"),
+        ("soon:pad0000", "took:letter 100 18,714,7,22"),
         ("measured: a letter, ", ""),
         (A_MINUTE, ""),
         ("dm: measured: heaps ", "poweroff"),
@@ -9451,7 +9451,7 @@ const DM_TIMES_SMALL: Run = Run {
         ("screen:Press F12.", "keys:20 f12"),
         ("screen:Do not type one. Press Enter.", "keys:20 ret"),
         ("screen:$ && Test image: nobody is logged in", ""),
-        ("", "took:letter 100 22,546,9,22"),
+        ("", "took:letter 100 18,546,7,22"),
         (
             "measured: a letter, ",
             "took:line 10 4,34,780,510 ld /services",
