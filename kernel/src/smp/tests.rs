@@ -698,6 +698,12 @@ crate::kernel_smp_test!(an_idle_core_lets_the_lock_go_between_batches, {
     panic!("core {me} didn't take the lock between core {k}'s batches in any of three attempts");
 });
 
+/// Whether core [`K`] has no deadlines left, or the record of takes is half
+/// full. A fast machine fills it well before the deadlines pass.
+fn no_deadlines_or_many_takes() -> bool {
+    core_k_has_no_deadlines() || order::takes().len() >= order::CAPACITY / 2
+}
+
 /// One attempt of `an_idle_core_lets_the_lock_go_between_batches` on core
 /// `k`: 0 if this core took the lock between two of `k`'s later batches,
 /// else the number of takes recorded. Every other check is made here.
@@ -738,9 +744,36 @@ fn batches_with_a_turn_between(k: usize) -> usize {
         });
         crate::sched::run::deadline_insert(t, deadline);
     }
-    let done = run_until(core_k_has_no_deadlines, ms(5_000));
+    // Core k's first take is at the SGI, to program its timer, and may run
+    // a batch too if the deadline has passed by then: it isn't counted, so
+    // the check is of takes between two later batches. The take between
+    // them is this core's, for its thread's trap or its own interrupt.
+    let (mut k_takes, mut mine, mut between) = (0, false, false);
+    let mut recorded = 0;
+    let until = crate::timer::now() + ms(5_000);
+    loop {
+        let left = until.saturating_sub(crate::timer::now());
+        let stopped = run_until(no_deadlines_or_many_takes, left);
+        for t in order::takes() {
+            if t.core == k {
+                if k_takes >= 2 {
+                    between |= mine;
+                }
+                k_takes += 1;
+                mine = false;
+            } else if k_takes > 0 && t.core == me {
+                mine = true;
+            }
+        }
+        recorded += order::takes().len();
+        // This core has the lock, so no take is lost between two records.
+        order::start();
+        if core_k_has_no_deadlines() {
+            break;
+        }
+        assert!(stopped, "core {k}'s deadlines didn't pass");
+    }
     order::stop();
-    assert!(done, "core {k}'s deadlines didn't pass");
     let now = percore::core(k).stats;
     assert!(
         now.batch_yields - st.batch_yields >= 2,
@@ -751,23 +784,6 @@ fn batches_with_a_turn_between(k: usize) -> usize {
         now.batches_left - st.batches_left,
         now.idles - st.idles
     );
-    // Core k's first take is at the SGI, to program its timer, and may run
-    // a batch too if the deadline has passed by then: it isn't counted, so
-    // the check is of takes between two later batches. The take between
-    // them is this core's, for its thread's trap or its own interrupt.
-    let (mut k_takes, mut mine, mut between) = (0, false, false);
-    for t in order::takes() {
-        if t.core == k {
-            if k_takes >= 2 {
-                between |= mine;
-            }
-            k_takes += 1;
-            mine = false;
-        } else if k_takes > 0 && t.core == me {
-            mine = true;
-        }
-    }
-    let recorded = order::takes().count();
     assert!(
         report::count_of(spinner.tcb.0) > 0,
         "the spinner's traps weren't served while core {k}'s deadlines passed"

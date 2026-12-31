@@ -165,7 +165,7 @@ pub mod order {
     }
 
     /// The takes recorded, in the order they happened.
-    pub fn takes() -> impl Iterator<Item = Take> {
+    pub fn takes() -> impl ExactSizeIterator<Item = Take> {
         let n = COUNT.load(Ordering::Relaxed).min(CAPACITY);
         // SAFETY: read under the kernel lock, so no take writes meanwhile;
         // each is copied.
