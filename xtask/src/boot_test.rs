@@ -6777,9 +6777,12 @@ const NAMES_KEPT: Run = Run {
     types: FIRST_START,
     require: &["storage: formatted a new volume of 16384 blocks, generation "],
     order: &[
+        // The root server writes the first line on another core than the
+        // service, before the service's own next lines or after them.
+        ("ready names run 1", "started kept run 1"),
         (
-            "ready names run 1",
             "names: start: the node has an authority",
+            "names: start: made the root",
         ),
         ("names: start: made the root", "kept: found 0"),
         ("ended names run 1: stopped", "ready names run 2"),
