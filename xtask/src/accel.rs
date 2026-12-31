@@ -386,7 +386,11 @@ impl Count {
         if all == 0 {
             return Vec::new();
         }
-        let mut lines = vec![format!("{all} boots: {}", parts.join(", "))];
+        let mut lines = vec![format!(
+            "{all} {}: {}",
+            if all == 1 { "boot" } else { "boots" },
+            parts.join(", ")
+        )];
         if hypervisor > 0 {
             lines.push(format!(
                 "GitHub emulates all of them, and so does --accel tcg or {VARIABLE}=tcg here"
@@ -430,6 +434,11 @@ pub fn machines() -> Machines {
 /// Whether the boot that is being made is on the hypervisor ([`begin`]).
 pub fn now() -> bool {
     state().now
+}
+
+/// Whether a boot of this command's with this need runs on the hypervisor.
+pub fn on_the_hypervisor(need: Need) -> bool {
+    place(machines(), need) == Place::Hypervisor
 }
 
 /// Whether no machine of this command's can run a boot with this need.
@@ -768,6 +777,7 @@ mod tests {
         };
         assert_eq!(count(0, 0, 0), [""; 0]);
         assert_eq!(count(0, 94, 0), ["94 boots: 94 emulated"]);
+        assert_eq!(count(0, 1, 0), ["1 boot: 1 emulated"]);
         let said = count(80, 13, 1);
         let first = "94 boots: 80 on Apple's hypervisor, 13 emulated, 1 NOT RUN";
         assert_eq!(said[0], first);

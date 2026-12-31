@@ -60,6 +60,16 @@ pub struct Boot {
 }
 
 impl Boot {
+    /// The same boot with half of its cores, if it is one for the hypervisor
+    /// ([`Limits`]).
+    fn weighed(self, on_the_hypervisor: bool) -> Boot {
+        let cores = match on_the_hypervisor {
+            true => self.cores.div_ceil(2),
+            false => self.cores,
+        };
+        Boot { cores, ..self }
+    }
+
     /// The same boot, which now must run alone.
     fn on_its_own(self) -> Boot {
         Boot {
@@ -248,7 +258,10 @@ fn left(ps: &str, of: &Path) -> Vec<String> {
 /// **By the cores of their guests,** unless a person says a number: each counts
 /// with [`Boot::cores`], and all that run together have at most
 /// [`OF_THE_CORES`] of the machine's. On GitHub's four cores that is one boot
-/// of four cores alone, or two of one core.
+/// of four cores alone, or two of one core. **On Apple's hypervisor a boot counts
+/// half** ([`Boot::weighed`]), since its cores sleep most of the time: of a
+/// change's 66 boots that took over 3 s on a Mac, one kept more than 0.4 cores
+/// busy.
 ///
 /// **By memory,** whatever anybody says: the guests' own, and
 /// [`BESIDE_THE_GUEST`] for each QEMU, are at most [`OF_THE_MEMORY`] of the
@@ -328,7 +341,7 @@ impl Limits {
         let by = match self.jobs {
             Some(jobs) => format!("at most {jobs}"),
             None => format!(
-                "as many as {} of {} cores take",
+                "as many as {} of {} cores take, and one on the hypervisor counts half",
                 self.cores * part / of,
                 self.cores
             ),
@@ -541,6 +554,8 @@ pub fn run(boots: &[Boot]) -> Vec<String> {
     crate::grub();
     refuse_a_second(boots);
     let limits = Limits::of_this_command();
+    let weighed = |b: &Boot| b.clone().weighed(accel::on_the_hypervisor(b.need));
+    let boots: Vec<Boot> = boots.iter().map(weighed).collect();
     let may_repeat = std::env::var_os("CI").is_none();
     // Those that must be alone, since they missed a limit beside others.
     let alone: Vec<Boot> = boots.iter().cloned().map(Boot::on_its_own).collect();
@@ -844,6 +859,11 @@ mod tests {
         assert_eq!(at_once(RUNNER, &of(&[1, 4, 1, 1])), [2, 1, 1]);
         assert_eq!(at_once(MAC, &of(&[4, 4, 4, 4])), [3, 1]);
         assert_eq!(at_once(MAC, &of(&[8, 8, 4, 1])), [2, 2]);
+        // On the hypervisor they count half.
+        let half = of(&[4, 4, 4, 4, 4, 4, 4, 8, 1, 1]).into_iter();
+        let half: Vec<Boot> = half.map(|b| b.weighed(true)).collect();
+        assert_eq!(at_once(MAC, &half), [6, 4]);
+        assert_eq!(boot("x", 4, 1024, false).weighed(false).cores, 4);
         // What a person says comes in place of the cores.
         for jobs in [1, 2, 5] {
             let said = Limits {

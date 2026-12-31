@@ -70,7 +70,7 @@ On a Mac with an Apple processor, `run`, `test`, `boot-test` and `matrix` let AS
 - **What stays emulated on a Mac:** the kernel's own tests on both of GitHub's configurations, the boots that are there for the GICv2 of the Raspberry Pi 4, the matrix's grid of processors and interrupt controllers but for the one that is like a Mac, the attach of LLDB, and the rows that need something the hypervisor's machine lacks, or the time that emulation takes (`NOT_THERE` in [`xtask/src/accel.rs`](xtask/src/accel.rs)).
 - **`--accel hvf`** wants the hypervisor for everything. What can't run there is then NOT RUN, and the last line says how many that were.
 
-**Boots run side by side** in `test`, `boot-test` and `matrix`, as many as two thirds of the machine's cores and half of its memory take, and none starts beside another while the machine is busy. `--jobs N` or `ASPIS_JOBS=N` sets the number, and `--jobs 1` makes one after the other.
+**Boots run side by side** in `test`, `boot-test` and `matrix`, as many as two thirds of the machine's cores and half of its memory take, and none starts beside another while the machine is busy. A boot on the hypervisor counts with half of its cores, since they sleep most of the time. `--jobs N` or `ASPIS_JOBS=N` sets the number, and `--jobs 1` makes one after the other.
 
 - The log of a boot is shown whole once it has ended. Until then it is `build/boot-test/run-<name>/log`.
 - A row that measures times runs alone, after the others.
