@@ -149,7 +149,7 @@ The machine has a virtio GPU, whose driver is in this image alone and in those o
 
 Please report a letter in the wrong window, a missing dot, an arrow that stays, a key that does nothing, a picture that doesn't come or has a black part, and one that is seen half drawn: a line across the screen with the old picture on one side of it. Send the terminal's lines with it. They have counts and function keys, and nothing that you typed.
 
-`cargo xtask boot-test screen-typing gpu-pointer` runs the same image without a window, types, clicks and points through QEMU's monitor, and checks what comes of it. The first run has no GPU, and the second has one. So they show that ASPIS does the right thing with the keys, and says nothing about the Mac.
+`cargo xtask boot-test screen-typing gpu-pointer` runs the same image without a window, types, clicks and points through QEMU's monitor, and checks what comes of it. The first run has no GPU, and the second has one. So they show that ASPIS does the right thing with the keys, and say nothing about the Mac.
 
 ### Debugging
 
