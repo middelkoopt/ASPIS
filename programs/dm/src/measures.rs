@@ -120,6 +120,30 @@ impl Measures {
     }
 }
 
+/// What of a login or of a command the binder measures.
+#[derive(Clone, Copy, Debug)]
+pub enum Part {
+    /// A call of the login pad's: with a passphrase, that is the check of it.
+    Pad,
+    /// New tokens, or the look whether the login stands.
+    Tokens,
+    Bind,
+}
+
+/// How long the binder took for something since `began`, if that was long enough to
+/// see. It is a time on the clock, with whatever it waited for.
+pub fn took(log: Log, part: Part, began: u64) {
+    let ms = now().saturating_sub(began) / 1_000_000;
+    if ms == 0 {
+        return;
+    }
+    match part {
+        Part::Pad => fixed!(log, INFO, "measured: a call of the pad: {} ms", ms),
+        Part::Tokens => fixed!(log, INFO, "measured: the tokens: {} ms", ms),
+        Part::Bind => fixed!(log, INFO, "measured: a bind: {} ms", ms),
+    }
+}
+
 /// The processor time of a context since this was asked last, in microseconds.
 fn ran(context: u64) -> u64 {
     let context = SchedContext::from(Slot(context));

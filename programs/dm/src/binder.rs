@@ -51,6 +51,8 @@ use idl_rt::meta::InterfaceMeta;
 use idl_rt::rpc::v1::{errors::Error as RpcError, types::TokenProblem};
 use idl_rt::view::Str;
 
+#[cfg(aspis_test_build)]
+use crate::measures::{Part, took};
 use crate::person::{self, Person, STACK};
 use crate::shared::{BINDS, HEAP, PAGE, Room, buffer, now, ring, room};
 use crate::{BINDS as SHARE, budget};
@@ -130,6 +132,8 @@ struct Given {
     people: Option<To>,
     /// How often the entry has run on this node.
     run: u64,
+    #[cfg(aspis_test_build)]
+    log: aspis_driver::Log,
 }
 
 /// A grant to bind with, and the room for a request with tokens.
@@ -202,6 +206,8 @@ pub fn start(p: &mut Process<'_, '_>, first: CSlot) -> Ends {
         node,
         people,
         run: u64::from(p.run),
+        #[cfg(aspis_test_build)]
+        log: p.log(),
     };
     assert!(GIVEN.put(given).is_ok(), "a second binder");
     if let Err(e) = made.bind_and_resume() {
@@ -256,6 +262,8 @@ extern "C" fn thread(_: u64) -> ! {
         node,
         people,
         run,
+        #[cfg(aspis_test_build)]
+        log,
     } = given;
     assert!(HEAP.inner().claim(BINDS), "no heap to bind with");
     let space = Space::new(&mut slots);
@@ -285,6 +293,8 @@ extern "C" fn thread(_: u64) -> ! {
         heard,
         bells,
         kept: Vec::new(),
+        #[cfg(aspis_test_build)]
+        log,
     };
     let [first, own] = bells;
     loop {
@@ -337,6 +347,8 @@ struct Binds<'c, 's> {
     bells: [CSlot; 2],
     /// Their names on the worker are their slots here.
     kept: Vec<Kept<'s>>,
+    #[cfg(aspis_test_build)]
+    log: aspis_driver::Log,
 }
 
 impl<'s> Binds<'_, 's> {
@@ -346,9 +358,13 @@ impl<'s> Binds<'_, 's> {
     /// bind, and between two tries of one.
     fn pad(&mut self) {
         while let Some(call) = self.calls.receive() {
+            #[cfg(aspis_test_build)]
+            let began = now();
             if let Some((number, said)) = self.person.does(call) {
                 self.tells(Heard::Said(number, said));
             }
+            #[cfg(aspis_test_build)]
+            took(self.log, Part::Pad, began);
         }
         let Binds {
             person,
@@ -356,10 +372,14 @@ impl<'s> Binds<'_, 's> {
             caller,
             ..
         } = self;
+        #[cfg(aspis_test_build)]
+        let began = now();
         let over = person.turn(|| {
             let until = caller.timing.counts(now().saturating_add(RENEWAL));
             Some(time.now(until).ok()?.time.seconds())
         });
+        #[cfg(aspis_test_build)]
+        took(self.log, Part::Tokens, began);
         if let Some((login, over)) = over {
             self.tells(Heard::Over(login, over));
         }
@@ -391,7 +411,14 @@ impl<'s> Binds<'_, 's> {
         let until = self.caller.timing.counts(job.deadline);
         let (mut closed, mut date) = (None, None);
         let outcome = match job.what {
-            What::Bind(wanted) => self.bind(&wanted, to, until, job.deadline),
+            What::Bind(wanted) => {
+                #[cfg(aspis_test_build)]
+                let began = now();
+                let bound = self.bind(&wanted, to, until, job.deadline);
+                #[cfg(aspis_test_build)]
+                took(self.log, Part::Bind, began);
+                bound
+            }
             What::Copy(session) => match self.copy(session, to, until) {
                 Some(()) => Outcome::Copied(to),
                 None => Outcome::Ended,
