@@ -111,6 +111,21 @@ fn refusals_change_nothing() {
         binding: None,
         set_bits: 0,
     });
+    // The boot framebuffer is for devices that read, and nothing else of the
+    // boot's is, whatever it has in common with it.
+    let screen = sys.boot(0x7100_0000, 4, framebuffer()).0;
+    let hidden = object::Flags {
+        outside_direct_map: true,
+        ..object::Flags::of(object::Kind::Contiguous)
+    };
+    let seed = sys.boot(0x7200_0000, 1, hidden).0;
+    // A page with a key, or the panic region: as the framebuffer, but for the mark.
+    let key = object::Flags {
+        for_devices: false,
+        ..framebuffer()
+    };
+    let key = sys.boot(0x7300_0000, 1, key).0;
+    let screen_wo = sys.mint(screen, Rights::WRITE);
     let empty = sys.slot();
     let bad = Status::InvalidArgument;
     let top = 1 << 48;
@@ -145,6 +160,14 @@ fn refusals_change_nothing() {
         (empty, IO, 0, 1, READ, Status::InvalidCapability),
         (paged, IO, 0, 1, READ, bad),
         (contiguous, IO, 0, 1, READ, bad),
+        (contiguous, IO, 0, 1, WRITE, bad),
+        (seed, IO, 0, 1, READ, bad),
+        (key, IO, 0, 1, READ, bad),
+        (key, IO, 0, 1, WRITE, bad),
+        (screen, IO, 0, 1, WRITE, bad),
+        (screen, IO, 0, 5, READ, bad),
+        (screen, IO, 4, 1, READ, bad),
+        (screen_wo, IO, 0, 1, READ, Status::MissingRight),
     ];
     for (i, &(src, io, offset, pages, access, want)) in table.iter().enumerate() {
         let r = sys.dma_map(d, src, io, offset, pages, access);
@@ -155,6 +178,63 @@ fn refusals_change_nothing() {
     assert!(sys.dma_map(d, ro, IO, 0, 1, READ).is_ok());
     let (_, e) = sys.dma_device(SMALL + 1, 9, Some(9));
     assert!(sys.dma_map(e, mo, top - P, 0, 1, WRITE).is_ok());
+    check(&sys, &[], &[o]);
+}
+
+/// The boot framebuffer's flags, as `kernel/src/vm/boot.rs` has them.
+fn framebuffer() -> object::Flags {
+    object::Flags {
+        non_cacheable: true,
+        outside_direct_map: true,
+        for_devices: true,
+        ..object::Flags::of(object::Kind::Contiguous)
+    }
+}
+
+/// A device reads the boot framebuffer: its own pages, non-cacheable, with no pin.
+/// The mapping ends as every other does, and the pages stay the boot's.
+#[test]
+fn a_device_reads_the_boot_framebuffer() {
+    const AT: u64 = 0x7100_0000;
+    let sys = Sys::new(64, 64);
+    let (cap, o) = sys.boot(AT, 770, framebuffer());
+    let (dc, d) = sys.dma_device(SMALL, 8, Some(8));
+    let r = sys.dma_map(d, cap, IO, 1, 769, READ).expect("map");
+    assert_eq!((r.address, r.contiguous), (IO, 769 * P));
+    for i in [0, 1, 511, 512, 768] {
+        assert_eq!(sys.dma_access(d, IO + i * P, false), Some(AT + (1 + i) * P));
+        assert_eq!(sys.dma_access(d, IO + i * P, true), None);
+    }
+    assert_eq!(sys.dma_access(d, IO + 769 * P, false), None);
+    let kind = sys.dma_entry_kind(d, IO + P);
+    assert_eq!(kind, Some(kmem::desc::MAIR_NC));
+    assert_eq!(dma::pins_on(&sys, d, o), 0);
+    check(&sys, &[], &[o]);
+    // The mapping keeps the object where the capability went.
+    sys.dma_touch_all(d);
+    assert_eq!(sys.dma_unmap(d, IO), Ok(()));
+    assert_eq!(sys.dma_access(d, IO, false), None);
+    check(&sys, &[], &[o]);
+    // The device's end takes it too, and a revocation of the memory.
+    let copy = sys.mint(cap, Rights::READ);
+    sys.dma_map(d, copy, IO, 0, 40, READ).expect("map");
+    sys.dma_touch_all(d);
+    sys.revoke(cap);
+    assert_eq!(used(&sys, d), 0);
+    assert_eq!(sys.dma_access(d, IO, false), None);
+    check(&sys, &[], &[o]);
+    sys.dma_map(d, cap, IO, 0, 40, READ).expect("map");
+    sys.dma_touch_all(d);
+    sys.delete(dc);
+    check(&sys, &[], &[]);
+    assert_eq!(object::read(&sys, o).map(|r| r.pinned), Some(0));
+    // Without an SMMU it is one run of bus addresses.
+    let (_, u) = sys.dma_device(14, 9, None);
+    let r = sys.dma_map(u, cap, IO, 0, 300, READ).expect("map");
+    assert_eq!((r.address, r.contiguous), (AT + BUS_OFFSET, 256 * P));
+    let r = dma::resolve(&sys, u, IO + 299 * P, &bus).expect("resolve");
+    assert_eq!((r.address, r.contiguous), (AT + BUS_OFFSET + 299 * P, P));
+    assert_eq!(sys.dma_unmap(u, IO), Ok(()));
     check(&sys, &[], &[o]);
 }
 

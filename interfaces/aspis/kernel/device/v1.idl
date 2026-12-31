@@ -176,12 +176,13 @@ interface device {
     /// Maps `pages` pages of `memory` from page `offset` at the I/O address
     /// `io_address`, a page's, at least 2^20 and below 2^48, for the device
     /// to use as `access` says, which is read, or read and write. `memory`
-    /// must be an anonymous object, and no clone. Each page is made resident
-    /// and the object's own, at its job's cost, and stays so until the
-    /// mapping ends: with `unmap`, with the revocation or deletion of the
-    /// capability in `memory`, with the revocation of the device capability,
-    /// or with the device. The mapping is a child of the capability in
-    /// `memory`. A range that meets another mapping's is `busy`.
+    /// must be an anonymous object, and no clone, or, to be read alone, the
+    /// boot framebuffer, whose pages are the boot's and cost nobody anything.
+    /// Each page is made resident and the object's own, at its job's cost,
+    /// and stays so until the mapping ends: with `unmap`, with the revocation
+    /// or deletion of the capability in `memory`, with the revocation of the
+    /// device capability, or with the device. The mapping is a child of the
+    /// capability in `memory`. A range that meets another mapping's is `busy`.
     ///
     /// Returns the address the device must use, and how many octets from
     /// there it may use the same way. Behind an IOMMU they are `io_address`

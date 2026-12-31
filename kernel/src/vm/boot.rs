@@ -102,6 +102,11 @@ const NON_CACHEABLE: Flags = Flags {
     outside_direct_map: true,
     ..CONTIGUOUS
 };
+/// The boot framebuffer: the only one that a device may read (C48; `kvm::dma`).
+const SCREEN: Flags = Flags {
+    for_devices: true,
+    ..NON_CACHEABLE
+};
 /// Never touched by the kernel.
 const OUTSIDE: Flags = Flags {
     outside_direct_map: true,
@@ -124,7 +129,7 @@ pub const OBJECTS: [Row; 8] = [
     row(Kind::InitialImage, cboot::INITIAL_IMAGE, 24, 0, IMMUTABLE),
     row(Kind::DeviceTree, cboot::DEVICE_TREE, 25, 1, IMMUTABLE),
     row(Kind::BootInformation, cboot::BOOT_INFO, 26, 2, IMMUTABLE),
-    row(Kind::Framebuffer, cboot::FRAMEBUFFER, 27, 3, NON_CACHEABLE),
+    row(Kind::Framebuffer, cboot::FRAMEBUFFER, 27, 3, SCREEN),
     row(Kind::Seed, cboot::SEED, 28, 4, OUTSIDE),
     row(Kind::PanicRegion, cboot::PANIC_REGION, 38, 8, NON_CACHEABLE),
     row(Kind::DiskKey, cboot::DISK_KEY, 39, 9, NON_CACHEABLE),

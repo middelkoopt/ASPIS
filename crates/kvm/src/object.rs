@@ -157,6 +157,10 @@ pub struct Flags {
     /// record is a new one ([`ObjRec::new`]), so a clone of the library is
     /// a plain anonymous object.
     pub library: bool,
+    /// The boot framebuffer, which a device may read ([`crate::dma`]; C48). No
+    /// other object of the boot's has it, whatever else they have in common: the
+    /// pages with keys and the panic region are non-cacheable too.
+    pub for_devices: bool,
 }
 
 impl Flags {
@@ -176,6 +180,7 @@ impl Flags {
             killed: false,
             cutting: false,
             library: false,
+            for_devices: false,
         }
     }
 
@@ -193,6 +198,7 @@ impl Flags {
             | (self.killed as u64) << 17
             | (self.cutting as u64) << 18
             | (self.library as u64) << 19
+            | (self.for_devices as u64) << 20
     }
 
     /// The flags a word holds, or `None` for a word that holds no object.
@@ -214,6 +220,7 @@ impl Flags {
             killed: w & 1 << 17 != 0,
             cutting: w & 1 << 18 != 0,
             library: w & 1 << 19 != 0,
+            for_devices: w & 1 << 20 != 0,
         };
         if f.encode() == w { Some(f) } else { None }
     }
@@ -563,7 +570,8 @@ pub fn create<M: PhysWords>(mem: &mut M, o: Obj, kind: Kind, size: u64, job: Job
 /// Makes the record at `o` a boot memory object (kernel specification,
 /// "What the root server receives"): `pages` resident pages from `base`,
 /// of no job, never paged and never destroyed. `flags` says whether it is
-/// immutable, outside the direct map or non-cacheable. It never makes the
+/// immutable, outside the direct map, non-cacheable or for devices to read. It
+/// never makes the
 /// library's object: only [`create_library`] does.
 pub fn create_boot<M: PhysWords>(mem: &mut M, o: Obj, base: u64, pages: u64, flags: Flags) {
     let mut r = ObjRec::new(Kind::Contiguous, pages, Job::NONE);

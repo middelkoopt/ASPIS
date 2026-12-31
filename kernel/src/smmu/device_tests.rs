@@ -10,6 +10,7 @@
 
 use super::device::{self, event_for_tests, make_device, strays};
 use super::*;
+use crate::cap::boot as cboot;
 use crate::cap::testkit::{Scratch, base, watermark};
 use crate::ipc::testkit::{ec_obj, scratch};
 use crate::testing::audit::{audit, full};
@@ -153,6 +154,7 @@ pub fn steps(f: Mmio) {
         mint_end_and_mint_again,
         aliases,
         mappings,
+        the_boots_objects,
         the_last_capability,
         revokes,
         a_job_ends,
@@ -385,6 +387,41 @@ fn mappings(sc: &mut Scratch) {
     assert_eq!(sent(before), 4);
     assert_eq!(last_sent(), STOP);
     assert_eq!(pinned(mo), 0);
+}
+
+/// Of the boot's objects a device may read the framebuffer, as non-cacheable
+/// memory and with no pin, and reach no other: not the pages with keys, the panic
+/// region, the seed, or what the firmware left.
+fn the_boots_objects(sc: &mut Scratch) {
+    let (s, d) = device(sc, RID);
+    let refused = Status::InvalidArgument;
+    let mut there = 0;
+    for row in &crate::vm::boot::OBJECTS {
+        let mo = cboot::root_slot(row.root);
+        if cap::cap(mo).is_null() {
+            continue;
+        }
+        there += 1;
+        assert_eq!(map(s, mo, IO_BASE, 0, 1, WRITE), refused, "{}", row.root);
+        if row.root != cboot::FRAMEBUFFER {
+            assert_eq!(map(s, mo, IO_BASE, 0, 1, READ), refused, "{}", row.root);
+            continue;
+        }
+        let pages = object::read(&KStore, Obj(base(mo))).expect("it").size;
+        // Longer than one step, and no longer than the test has time for.
+        let pages = pages.min(40);
+        assert_eq!(map(s, mo, IO_BASE, 0, pages, READ), Status::Ok);
+        assert_eq!((pinned(mo), dma::read(&KStore, d, 1).filled), (0, pages));
+        let c = cap::cap(s);
+        let (r, _) = to_end(|| device::unmap(&c, IO_BASE, &mut every()));
+        assert_eq!(r, Ok(()));
+        assert!(device::resolve(&c, IO_BASE).is_err());
+        // The device goes with it mapped.
+        assert_eq!(map(s, mo, IO_BASE, 0, pages, READ), Status::Ok);
+    }
+    assert!(there >= 5, "{there} boot objects");
+    to_end(|| cap::delete_with(s, &mut every()));
+    assert_eq!(last_sent(), STOP);
 }
 
 /// Through GICv2m, whose vectors are every device's, one device's

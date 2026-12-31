@@ -62,6 +62,14 @@ impl Sys {
         }
     }
 
+    /// The attribute index of that entry: which kind of memory it says.
+    pub fn dma_entry_kind(&self, d: Dev, io: u64) -> Option<u8> {
+        match Tables::new(self, d.root(), Half::User).walk(io) {
+            Walk::Leaf { leaf, .. } => Some(leaf.attr_index),
+            Walk::Invalid { .. } => None,
+        }
+    }
+
     /// The device accesses `io`: the frame it reaches, or `None` for a
     /// fault. A translation it caches is used before the tables, and one it
     /// walks is cached.
@@ -92,7 +100,7 @@ impl Sys {
     }
 
     /// [`kvm::store::VmStore::dma_invalidate`]: the entries must be clear
-    /// already, and the pages still pinned.
+    /// already, and the pages still pinned, if they are ever.
     pub fn invalidate_device(&self, asid: u16, addresses: &[u64]) {
         assert!(
             (1..=dma::UNBIND_PAGES as usize).contains(&addresses.len()),
@@ -110,8 +118,10 @@ impl Sys {
         for &io in addresses {
             assert_eq!(self.dma_entry(d, io), None, "{io:#x} invalidated first");
             let (o, page) = self.dma_page(d, io).expect("an address of no mapping");
+            // A boot object's pages never go back, so they have no pins.
+            let boots = object::read(self, o).is_some_and(|r| r.flags.boot);
             assert!(
-                self.pins(o, page) > 0,
+                boots || self.pins(o, page) > 0,
                 "{io:#x} is unpinned before its invalidation"
             );
         }

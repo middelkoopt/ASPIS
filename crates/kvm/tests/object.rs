@@ -46,6 +46,7 @@ fn records_round_trip() {
             killed: true,
             cutting: true,
             library: true,
+            for_devices: true,
         },
         size: kvm::MAX_PAGES,
         job: J2,
@@ -116,7 +117,7 @@ fn flags_refuse_stray_bits() {
     let f = Flags::of(Kind::Anonymous);
     assert_eq!(Flags::decode(f.encode()), Some(f));
     assert_eq!(Flags::decode(0), None, "no kind");
-    assert_eq!(Flags::decode(f.encode() | 1 << 20), None);
+    assert_eq!(Flags::decode(f.encode() | 1 << 21), None);
     assert_eq!(Flags::decode(f.encode() | 1 << 4), None);
 }
 

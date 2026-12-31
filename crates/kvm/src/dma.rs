@@ -55,6 +55,14 @@
 //! invalidate them and wait until the device's earlier accesses have landed,
 //! and only then unpins the pages.
 //!
+//! **The boot framebuffer** is the one object besides anonymous memory that a
+//! device may reach, and only to read it, for a driver that shows on its own
+//! screen what the kernel draws there (C48). Its pages are the boot's: they are
+//! never paged, moved or freed, so a mapping pins none of them. Its entries say
+//! non-cacheable memory, as every mapping of it does. The other boot objects are
+//! refused, the pages with keys, the panic region and the seed's page among them:
+//! only the framebuffer's record says that devices may read it.
+//!
 //! **A mapping's life.** Its slot holds the copy, a child of the capability
 //! presented, so revoking the memory ends it. Its record is *filling* while
 //! [`map`], a long operation, goes on, then *live*. Its slot's unbind makes
@@ -413,9 +421,11 @@ fn check<S: VmStore>(s: &S, src: SlotRef, a: &MapArgs) -> Result<(bool, Obj), St
     object::live(&r)?;
     // Only an anonymous object that is no clone: a snapshot clone is killed
     // with its source, under a mapping's pins, and a read-through clone's
-    // pages are its root's until it writes them.
+    // pages are its root's until it writes them. And the boot framebuffer, for a
+    // device that reads (module docs).
     let cloned = r.source != 0 || r.root != 0 || r.flags.snapshot || r.flags.root_destroyed;
-    if r.flags.kind != Kind::Anonymous || cloned {
+    let fits = r.flags.kind == Kind::Anonymous || (is_screen(&r) && !write);
+    if !fits || cloned {
         return Err(Status::InvalidArgument);
     }
     if write && r.flags.immutable {
@@ -423,6 +433,18 @@ fn check<S: VmStore>(s: &S, src: SlotRef, a: &MapArgs) -> Result<(bool, Obj), St
     }
     args::object_range(a.offset, a.pages, r.size)?;
     Ok((write, o))
+}
+
+/// Whether an object is the boot framebuffer: the boot marked it, and nothing
+/// else can.
+fn is_screen(r: &object::ObjRec) -> bool {
+    let f = &r.flags;
+    f.for_devices && f.boot && f.non_cacheable && f.kind == Kind::Contiguous
+}
+
+/// The same of the object `o`.
+fn screen<M: PhysWords>(mem: &M, o: Obj) -> bool {
+    object::read(mem, o).is_some_and(|r| is_screen(&r))
 }
 
 /// What [`find`] found for a range.
@@ -466,17 +488,17 @@ fn find<S: VmStore>(s: &S, d: Dev, o: Obj, want: &Rec) -> Result<Found, Status> 
     free.map(Found::Free).ok_or(Status::AtLimit)
 }
 
-/// Maps `a.pages` pages of the anonymous memory object whose capability is
-/// in `src` at the I/O address `a.io` of the device `d`, for it to read, and
-/// to write if `a.access` says so. `bus` gives an untranslated device's
+/// Maps `a.pages` pages of the memory object whose capability is in `src` at
+/// the I/O address `a.io` of the device `d`, for it to read, and to write if
+/// `a.access` says so. `bus` gives an untranslated device's
 /// address for a frame's address and length, if the device can reach it.
 ///
 /// A long operation, a page a unit (module docs, "Calls made again").
 /// Everything is checked before anything changes:
 ///
 /// - "invalid argument" for an access word, an I/O range or a range of the
-///   object that isn't one, for an object that isn't anonymous, and for a
-///   clone;
+///   object that isn't one, for an object that isn't anonymous, but for the
+///   boot framebuffer and a device that only reads it, and for a clone;
 /// - "missing right" without the read right, or the write right for a
 ///   device that writes;
 /// - "busy" where the range meets another mapping's;
@@ -583,13 +605,18 @@ fn fill<S: VmStore, P: Pending>(
             Err(e) => return Ok(Err(e)),
         }
     };
-    let root = object::index_root(s, o);
-    if let Err(e) = index::pin(s, &root, page, true) {
-        return Ok(Err(e));
-    }
-    buffer::add_pinned(s, o, true);
+    let mem = if screen(s, o) {
+        UserMem::NonCacheable
+    } else {
+        let root = object::index_root(s, o);
+        if let Err(e) = index::pin(s, &root, page, true) {
+            return Ok(Err(e));
+        }
+        buffer::add_pinned(s, o, true);
+        UserMem::Normal
+    };
     if let Some(room) = room {
-        store(s, d, room, io, frame, UserMem::Normal, r.write);
+        store(s, d, room, io, frame, mem, r.write);
     }
     Ok(Ok(()))
 }
@@ -753,8 +780,8 @@ fn own<S: VmStore, P: Pending>(
 
 /// The frame of page `page` of the object `o`, if it is the object's own.
 fn owned_frame<M: PhysWords>(mem: &M, o: Obj, page: u64) -> Option<u64> {
-    match index::lookup(mem, &object::index_root(mem, o), page) {
-        Entry::Resident { frame, .. } => Some(frame),
+    match object::held(mem, &object::read(mem, o)?, page) {
+        Held::Own(Entry::Resident { frame, .. }) => Some(frame),
         _ => None,
     }
 }
@@ -882,7 +909,8 @@ pub fn unbind_step<S: VmStore>(s: &mut S, slot: SlotRef) -> Unbound {
         }
     }
     let root = object::index_root(s, o);
-    for i in first..r.filled {
+    let pinned = if screen(s, o) { 0..0 } else { first..r.filled };
+    for i in pinned {
         let unpinned = index::pin(s, &root, r.offset + i, false);
         debug_assert!(unpinned.is_ok(), "page {}: {unpinned:?}", r.offset + i);
         buffer::add_pinned(s, o, false);
@@ -904,8 +932,12 @@ pub fn unbind_step<S: VmStore>(s: &mut S, slot: SlotRef) -> Unbound {
 }
 
 /// How many pins the mappings of the device `d` hold on the pages of the
-/// object `o`: with its IPC buffers' ([`crate::buffer`]), all it has.
+/// object `o`: with its IPC buffers' ([`crate::buffer`]), all it has. None on the
+/// boot framebuffer's.
 pub fn pins_on<S: VmStore>(s: &S, d: Dev, o: Obj) -> u64 {
+    if screen(s, o) {
+        return 0;
+    }
     (1..DEVICE_SLOTS)
         .filter(|&k| object_of(s, d, k) == Some(o))
         .map(|k| read(s, d, k).filled)
@@ -948,12 +980,19 @@ pub(crate) fn broken<S: VmStore>(s: &S, d: Dev) -> Option<&'static str> {
         if meets {
             return Some("overlap");
         }
-        let root = object::index_root(s, o);
+        let is_screen = screen(s, o);
+        if is_screen && r.write {
+            return Some("a device that writes on the screen");
+        }
+        let Some(rec) = object::read(s, o) else {
+            return Some("object");
+        };
         for i in 0..r.filled {
-            let Entry::Resident { frame, pins, .. } = index::lookup(s, &root, r.offset + i) else {
+            let held = object::held(s, &rec, r.offset + i);
+            let Held::Own(Entry::Resident { frame, pins, .. }) = held else {
                 return Some("page not the object's own");
             };
-            if pins == 0 {
+            if pins == 0 && !is_screen {
                 return Some("page not pinned");
             }
             if h.stream.is_none() {
@@ -965,6 +1004,14 @@ pub(crate) fn broken<S: VmStore>(s: &S, d: Dev) -> Option<&'static str> {
             };
             if leaf.pa != frame || leaf.size() != PAGE_SIZE {
                 return Some("entry of another frame");
+            }
+            let kind = if is_screen {
+                desc::MAIR_NC
+            } else {
+                desc::MAIR_NORMAL
+            };
+            if leaf.attr_index != kind {
+                return Some("entry's kind of memory");
             }
             if leaf.el0_write != r.write || !leaf.uxn || !leaf.pxn || !leaf.access_flag {
                 return Some("entry's rights");
