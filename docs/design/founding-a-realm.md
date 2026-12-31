@@ -3,11 +3,11 @@
 
 # Founding a realm
 
-*2026-12-26, updated 2026-12-30. For the person who founds a realm: how to do it, what to write down, where to keep it, and what is lost without it. It follows [0094](../decisions/0094-the-realm-ceremony-on-one-node.md), which is proposed.*
+*2026-12-26, updated 2026-12-31. For the person who founds a realm: how to do it, what to write down, where to keep it, and what is lost without it. It follows [0094](../decisions/0094-the-realm-ceremony-on-one-node.md), which is proposed.*
 
 **What you get is a trial realm.** It can never become a real one, because its certificates have a number that is kept for examples. The disk of such a test build isn't well protected against guessing either. Don't keep anything in it that you can't lose. Nobody outside ASPIS has reviewed how its secrets are protected.
 
-**Nobody can log in to it yet.** The programs for that are still being built. The realm is there, its node serves it, and the first administrator's code stays good until it is used.
+**Nobody can log in to a realm that was founded this way yet.** The programs for that are built, and run in test images alone. The realm is there, its node serves it, and the first administrator's code stays good until it is used. To try a login, take [the trial realm](../guide/using-aspis.md#try-it-first), which one command founds and starts.
 
 ## Before you begin
 

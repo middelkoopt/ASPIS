@@ -3,7 +3,7 @@
 
 # Key flows
 
-*2026-11-24, updated 2026-12-30. The dynamic views: thirteen flows that show how the parts in [Inside a realm](realm-containers.md), [Inside a node](node-components.md) and [Inside the kernel](kernel-components.md) work together. For M3 they also follow [0071](../decisions/0071-the-call-runtime.md) to [0082](../decisions/0082-supervision-of-system-servers.md), and for the disk's passphrase [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md).*
+*2026-11-24, updated 2026-12-31. The dynamic views: thirteen flows that show how the parts in [Inside a realm](realm-containers.md), [Inside a node](node-components.md) and [Inside the kernel](kernel-components.md) work together. For M3 they also follow [0071](../decisions/0071-the-call-runtime.md) to [0082](../decisions/0082-supervision-of-system-servers.md), and for the disk's passphrase [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md).*
 
 Each flow follows the accepted decisions it cites. Where a step depends on something not yet decided, the diagram says so in a note rather than guessing.
 
@@ -471,7 +471,7 @@ dm is the console, and login happens in a dm pad ([0011](../decisions/0011-dm-wi
 
 ### With a name and a passphrase
 
-This is built, in test images, but for the pad: in the boot test a program stands in for dm (C38a; [0099](../decisions/0099-the-token-profile-and-login.md), rules 15 to 23, proposed). dm's pad comes with C46a.
+This is built, in test images (C38a, C46a; [0099](../decisions/0099-the-token-profile-and-login.md), rules 15 to 23, proposed). dm's own pad does it in the boot tests named `login-window`. In those named `login` a program stands in for dm.
 
 ```mermaid
 ---
@@ -519,6 +519,7 @@ sequenceDiagram
 **Notes**
 
 - **Step 1.** The provider keeps a copy of the authorization tree, whose signed root it checks. If nobody has confirmed for the realm's `staleness_s`, 600 seconds unless it chose otherwise, that the tree is the newest, nobody logs in.
+- **Step 2.** The person presses F12 first, which leads to the real pad and hides every window. Nothing is a passphrase before that ([0103](../decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md), rules 9 and 10, proposed).
 - **Step 3.** dm binds `aspis.login/1` on a grant of the boot manifest alone, since nobody has a token yet ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 1). The interface is local to the node, so a passphrase never leaves it.
 - **Steps 4–5.** On a restored disk, or one in another machine, the realm's keys are locked. The provider then checks nothing and counts nothing, and the pad says why ([0087](../decisions/0087-restores-copies-and-a-nodes-new-authority.md), rule 6, proposed).
 - **Steps 6–7.** A try counts before it is checked, so no crash hides one. After five wrong tries each further one doubles a wait, from 5 seconds up to 5 minutes. During a wait nothing is checked ([0099](../decisions/0099-the-token-profile-and-login.md), rule 18).
@@ -528,6 +529,8 @@ sequenceDiagram
 - **Steps 14–18.** An access token names the person, dm and dm's key. It is refused if its scopes don't cover `aspis.catalog/1/discover`, since it would be good for no bind (rule 10). The provider signs with no key that the tree doesn't have (rule 22).
 - **Steps 19–22.** The workload identity token (WIT) says which program dm is, and which key it has. The root server attests that by the grant that it gave dm, until the process manager does ([0022](../decisions/0022-spiffe-and-wimse-workload-identity.md), rule 7). [Flow 4](#4-binding-to-an-object-on-the-same-node) goes on from here: dm shows both tokens, with a proof by its key, which the key service has.
 - **A person's first login** has a code in place of a passphrase, and brings the passphrase that they chose (`first_passphrase`). The code is used up in the commit of step 11 (rule 17).
+- **An unlock** is the same flow, for the person whose screen it is. The new login takes the place of the old one, which dm ends. If somebody else has this name by now, the pad says what a wrong passphrase gets.
+- **F12 during the check** stops it. dm waits for the answer all the same, and ends a login that it brings. Only an answer that opens a login, to the question that the pad still asks, opens the screen.
 - **On a node without a date** the login works, and there is no token. If the person is an administrator, the pad shows the hardware clock and asks. The provider hands their answer to the time service (`confirm_time`), and then there are tokens (rule 20).
 - **If the date goes back by more than two minutes,** or an administrator lets it go back by any amount, the provider signs nothing until the key service has given it another token key and the tree has that one in the old one's place (rule 6).
 

@@ -202,7 +202,7 @@ F12 doesn't protect you from a camera, a changed machine, or the computer that Q
 1. Press F12.
 2. Type your name, and press **Enter** or **Tab**. That leads to the passphrase.
 3. Type your passphrase. It shows a mark for each character, never the text. **Enter** sends both. **Check that the cursor is in the passphrase's field before you type it.** Escape clears everything, and you begin again with the name.
-4. Wait while it says "Checking. This can take some seconds." In QEMU it takes 3 to 10 seconds until your first pad is there, and longer right after a start. F12 stops it, and you begin again.
+4. Wait while it says "Checking. This can take some seconds." With Apple's hypervisor, which QEMU uses on a Mac with Apple's processors, your first pad is there after about 3 seconds. Without it that takes 5 to 8 seconds, and up to 16 on a busy machine. F12 stops it, and you begin again.
 
 Then you see your first pad, with the rights legend at the top and a line to type in. If somebody tried wrong passphrases on your name since your last login, it says how many.
 

@@ -82,7 +82,7 @@ The JWTs sit at the level of the native object APIs ([0014](../decisions/0014-ve
 2. The provider returns an ID token to dm and a refresh token for the session.
 3. dm and the programs it starts obtain access tokens for specific objects and interfaces as they need them.
 
-Proposed since, and built for one node, but for the pad (C38a; [0099](../decisions/0099-the-token-profile-and-login.md), rules 6, 10 and 15 to 23). It differs from the steps above, and [the key flows](key-flows.md#7-logging-in-at-dm) draw it:
+Proposed since, and built for one node, in test images (C38a, C46a; [0099](../decisions/0099-the-token-profile-and-login.md), rules 6, 10 and 15 to 23). It differs from the steps above, and [the key flows](key-flows.md#7-logging-in-at-dm) draw it:
 
 - There is no ID token and no refresh token. The provider keeps the login as a session in its memory, for 24 hours at most, and dm asks it for each token.
 - An access token names the realm and holds scopes, not an object. The proof that goes with a bind names the object and the interface.
