@@ -192,12 +192,22 @@ fn on_a_large_screen(p: &Ppm, size: (usize, usize)) -> Judged {
         [bar, 0, width - bar, top],
         look::GROUND,
     )?;
+    // The console's surface is as high as the screen below the kernel's title and
+    // logo, seven rows of the cells that a screen of this width has.
+    let console = height - 7 * 24;
     // The last row of cells may be cut short, and has no text then.
     has(
         p,
         "the end of the console",
-        [width - 8, top, 8, height - top],
+        [width - 8, top, 8, console],
         CONSOLE,
+    )?;
+    let below = top + console;
+    has(
+        p,
+        "below the console",
+        [0, below, width, height - below],
+        look::GROUND,
     )
 }
 
@@ -674,9 +684,9 @@ mod tests {
         let small = right().picture();
         let large = |ground: Rgb, console: Rgb| {
             let mut file = b"P6\n1920 1080\n255\n".to_vec();
-            let at = |x: usize, y: usize| match (x < WIDTH && y < 768, y < 112) {
+            let at = |x: usize, y: usize| match (x < WIDTH && y < 768, (112..1024).contains(&y)) {
                 (true, _) => small.row(y)[x],
-                (_, true) => ground,
+                (_, false) => ground,
                 _ => console,
             };
             let all = (0..1080).flat_map(|y| (0..1920).map(move |x| (x, y)));
