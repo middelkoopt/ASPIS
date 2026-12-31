@@ -266,8 +266,12 @@ pub fn mint(
         Err(e) => return failed("mint", number, &e),
     };
     if cfg!(aspis_test_build) {
-        let took = time::to_nanos(now().saturating_sub(began)).unwrap_or(0);
-        log!(INFO, "mint {number} took {} ms", took / 1_000_000);
+        let took = time::to_nanos(now().saturating_sub(began)).unwrap_or(0) / 1_000_000;
+        // Only those that took a while: all lines share one rate limit, and a
+        // table with many grants would use it up in a fast boot.
+        if took > 0 {
+            log!(INFO, "mint {number} took {took} ms");
+        }
     }
     match grant_cap {
         // The client has B's own already, which is the same.
