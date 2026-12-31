@@ -66,10 +66,10 @@ pub const PRIORITY: u8 = 150;
 /// driver moves no pixels, so a frame costs it the same at every size: some
 /// ten commands, and without an IOMMU a list of the buffer's pages.
 ///
-/// Measured under emulation (`cargo xtask boot-test gpu-times`): 0.6 to 1.4 ms
-/// for a frame and 0.5 ms for a place of the pointer. So one period's budget holds
-/// a whole frame, also on a machine 1.6 times slower, whose frame would else wait
-/// for the next period.
+/// Measured under emulation (`cargo xtask boot-test gpu-times`): 0.7 to 1.1 ms
+/// for a frame, 1.4 in the slowest run, and 0.4 ms for a place of the pointer. So
+/// one period's budget holds a usual frame also on a machine 1.6 times slower. One
+/// that it doesn't hold waits for the next period.
 pub const SHARE: Share = Share {
     core: 1,
     whole: Budget {
