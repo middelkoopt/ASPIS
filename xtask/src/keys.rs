@@ -112,6 +112,15 @@ impl Typed {
         })
     }
 
+    /// The same of a line that no log may have.
+    pub fn unsaid(text: &str) -> Result<Typed, String> {
+        let typed = Typed::line(text).map_err(|_| "a secret line has no such key")?;
+        Ok(Typed {
+            says: "a line that no log may have".into(),
+            ..typed
+        })
+    }
+
     /// A passphrase of small letters, digits and spaces, with the Enter key.
     pub fn phrase(phrase: &str) -> Typed {
         let name = |c: char| match c {
@@ -255,6 +264,13 @@ mod tests {
             name: name.into(),
             down,
         }
+    }
+
+    #[test]
+    fn a_secret_line_is_typed_and_not_said() {
+        let (line, unsaid) = (Typed::line("AB-1").unwrap(), Typed::unsaid("AB-1").unwrap());
+        assert_eq!((unsaid.acts, unsaid.pause), (line.acts, line.pause));
+        assert!(!format!("{} {:?}", unsaid.says, Typed::unsaid("\u{e4}AB")).contains("AB"));
     }
 
     /// By this the time after a key begins when it goes down, and not when it, or

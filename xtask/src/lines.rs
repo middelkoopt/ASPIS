@@ -243,8 +243,8 @@ impl Send {
     /// What a step says to send: a line, whose end is added, after [`QEMU`] a
     /// command for QEMU, after [`DISK`] the name of a file for the disk, after
     /// [`TYPE`] one of `phrases`, after [`PEER`] a scene's name, after
-    /// [`KEYS`], [`LINE`], [`TYPE_KEYS`] or [`TYPE_LETTERS`] what is typed on the
-    /// machine's keyboard, after [`ASKS`] what QEMU is asked, after [`TRACED`] what
+    /// [`KEYS`], [`LINE`], [`UNSAID`], [`TYPE_KEYS`] or [`TYPE_LETTERS`] what is typed
+    /// on the machine's keyboard, after [`ASKS`] what QEMU is asked, after [`TRACED`] what
     /// its trace must have, or after [`TOOK`] what is measured.
     fn of(what: &str, phrases: &[Phrase]) -> Send {
         if let Some(command) = what.strip_prefix(QEMU) {
@@ -261,6 +261,9 @@ impl Send {
         }
         if let Some(line) = what.strip_prefix(LINE) {
             return Send::Keys(Typed::line(line).unwrap_or_else(|e| panic!("{e}")));
+        }
+        if let Some(line) = what.strip_prefix(UNSAID) {
+            return Send::Keys(Typed::unsaid(line).unwrap_or_else(|e| panic!("{e}")));
         }
         if let Some(asks) = what.strip_prefix(ASKS) {
             let (for_text, command) = asks.split_once('|').expect("a text and a command");
@@ -313,6 +316,10 @@ pub const KEYS: &str = "keys:";
 /// and Enter: the text follows ([`Typed::line`]).
 pub const LINE: &str = "line:";
 
+/// The same for a line that xtask doesn't say either: what it says is in the row's
+/// log, and that is searched for secrets.
+pub const UNSAID: &str = "unsaid:";
+
 /// What a step begins with that asks QEMU until it gives an answer with a text:
 /// that text follows, and after a `|` the command. The line [`ANSWERED`] with
 /// the text says that it came.
@@ -359,8 +366,9 @@ pub const SHOWN: &str = "the screen shows: ";
 
 /// The same for the first picture that has the texts, whether or not something is
 /// still being drawn: beside a program that floods its window, something always
-/// is. [`AFTER`], the milliseconds since the last key of the step before went down, and
-/// the step's text come as a line of their own, before the other one.
+/// is. [`AFTER`], the milliseconds since the last key of the step before went down
+/// or the last console line was sent, and the step's text come as a line of their own,
+/// before the other one.
 pub const SOON: &str = "soon:";
 pub const AFTER: &str = "the screen shows after ";
 

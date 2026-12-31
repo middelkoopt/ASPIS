@@ -970,6 +970,34 @@ pub const LOGIN_WINDOW_TEST: &[Program] = &[
     SHELL,
 ];
 
+/// The same with a program that plays the login in its window.
+pub const LOGIN_HOSTILE_TEST: &[Program] = &[
+    ROOT_SERVER,
+    MEMORY_SERVER,
+    ENTROPY_SERVICE,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_BLK,
+    VIRTIO_NET,
+    VIRTIO_RNG,
+    BOOTFB,
+    DISPLAY_SVG,
+    VIRTIO_INPUT,
+    STORAGE_SERVER,
+    TIME_SERVICE,
+    PL031,
+    KEY_SERVICE,
+    AUTHZ_SERVER,
+    PDP,
+    PROVIDER,
+    NAME_SERVICE_PEOPLE,
+    IP_SERVER,
+    NODE_MANAGER,
+    DM,
+    SHELL,
+    TEST_DM,
+];
+
 /// The same with programs that no pad should have.
 pub const DM_CLIENTS_TEST: &[Program] = &[
     ROOT_SERVER,
@@ -1162,6 +1190,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(DM_TEST)
         .chain(DM_CLIENTS_TEST)
         .chain(LOGIN_WINDOW_TEST)
+        .chain(LOGIN_HOSTILE_TEST)
         .chain(SCREEN_INPUT_TEST)
         .chain(GPU_SCREEN_TEST)
         .chain(NAMES_TEST)

@@ -42,7 +42,7 @@
 //!                                           N side by side (`side_by_side`),
 //!                                           on a Mac mostly on Apple's
 //!                                           hypervisor (`accel`)
-//! cargo xtask matrix [--shard i/6]          the nightly QEMU matrix, with the
+//! cargo xtask matrix [--shard i/7]          the nightly QEMU matrix, with the
 //!                                           same two options
 //! cargo xtask lint                          no log line in a package that
 //!                                           holds secrets but `fixed!`'s
@@ -376,7 +376,7 @@ fn main() {
         "matrix" => match shard(&for_all(rest), boot_test::NIGHT_SHARDS) {
             Ok(shard) => matrix(shard),
             Err(e) => fail(format!(
-                "{e}\nusage: cargo xtask matrix [--shard i/6] [--accel hvf|tcg|auto] [--jobs N]"
+                "{e}\nusage: cargo xtask matrix [--shard i/7] [--accel hvf|tcg|auto] [--jobs N]"
             )),
         },
         "lint" => lint(),

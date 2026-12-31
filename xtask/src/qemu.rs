@@ -1695,6 +1695,7 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
                 Send::Line(line) => {
                     eprintln!("xtask: sending \"{}\"", line.trim_end());
                     q.send(&line);
+                    pressed = Some(Instant::now());
                 }
                 // Its text is in no log, not even in this one.
                 Send::Phrase(Phrase(phrase)) => {

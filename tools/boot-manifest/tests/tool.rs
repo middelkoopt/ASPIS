@@ -155,7 +155,8 @@ fn who_holds_secrets_is_never_debugged() {
                     "full-screen",
                     "dm",
                     "dm-clients",
-                    "login-window"
+                    "login-window",
+                    "login-hostile"
                 ]
             );
             continue;
@@ -172,16 +173,22 @@ fn who_holds_secrets_is_never_debugged() {
                     "full-screen",
                     "dm",
                     "dm-clients",
-                    "login-window"
+                    "login-window",
+                    "login-hostile"
                 ]
             );
             continue;
         }
         if *program == entries::shell::SHELL {
-            assert_eq!(
-                tables,
-                ["shell", "shell-node", "dm", "dm-clients", "login-window"]
-            );
+            let own = [
+                "shell",
+                "shell-node",
+                "dm",
+                "dm-clients",
+                "login-window",
+                "login-hostile",
+            ];
+            assert_eq!(tables, own);
             continue;
         }
         if *program == entries::ceremony::PROGRAM {
@@ -191,11 +198,14 @@ fn who_holds_secrets_is_never_debugged() {
         }
         if *program == entries::provider::PROVIDER {
             // The boot test's alone, until a realm that lasts can be founded.
-            assert_eq!(tables, ["login", "login-window"]);
+            assert_eq!(tables, ["login", "login-window", "login-hostile"]);
             continue;
         }
         if *program == entries::dm::DM {
-            assert_eq!(tables, ["dm", "dm-clients", "login-window"]);
+            assert_eq!(
+                tables,
+                ["dm", "dm-clients", "login-window", "login-hostile"]
+            );
             continue;
         }
         assert!(tables.len() > 1, "{program} is in no table");
@@ -1163,10 +1173,10 @@ fn the_storage_server_draws_from_the_entropy_service() {
     }
     // Production's, `store-start`, the four with stored names, `servers`,
     // `key`, `full`, `full-screen`, `nts-kept`, the key service's four, the
-    // authorization service's two, `chain`, `login`, dm's two, `login-window`, the
-    // two in which the name service checks people and the ceremony's three; and those that
-    // measure, with the time service's `time-kept`.
-    assert_eq!((with, without), (27, 5));
+    // authorization service's two, `chain`, `login`, dm's two, `login-window`,
+    // `login-hostile`, the two in which the name service checks people and the
+    // ceremony's three; and those that measure, with the time service's `time-kept`.
+    assert_eq!((with, without), (28, 5));
 }
 
 /// The key service's row (C25; ADR 0086): what a node with its keys can't do
@@ -1259,7 +1269,7 @@ fn the_key_services_row() {
         assert_eq!(is("SEQUENCE"), Some(&b"1"[..]));
         assert_eq!(is("NO_TEST_AUTHORITY"), Some(&b"1"[..]));
     }
-    assert_eq!(seen, 14);
+    assert_eq!(seen, 15);
 }
 
 /// The authorization service's row (C30a): that no production image has it,
@@ -1581,6 +1591,8 @@ fn a_grant_for_each_purpose() {
         ("login", "user".into(), session),
         ("login-window", "dm".into(), session),
         ("login-window", "provider".into(), token),
+        ("login-hostile", "dm".into(), session),
+        ("login-hostile", "provider".into(), token),
     ];
     assert_eq!(seen, want);
 }
@@ -2343,7 +2355,7 @@ fn only_a_login_window_clears_more_than_production_may() {
         let all: u64 = secret
             .map(|e| service_limit(&e) - (1u64 << e.jobs.service_piece_bits) / 4_096)
             .sum();
-        if table == Table::LoginWindow {
+        if matches!(table, Table::LoginWindow | Table::LoginHostile) {
             println!("{}: {all} pages, {} MiB", table.name(), all / 256);
             assert!(all > MAX_CLEARED_PAGES && all <= MAX_CLEARED_PAGES_OF_TESTS);
         } else {
@@ -3048,8 +3060,9 @@ fn the_chain_runs_on_three_cores_and_more() {
     }
     // That is this table's own choice, `login` needs one more, `node`,
     // `shell-node` and the two in which the name service checks people ask for
-    // two, and `dm`'s two and `login-window` for the four of their screen. The row
-    // says nothing of cores, and with the stand-in one is enough elsewhere.
+    // two, and `dm`, `login-window` and the two with programs beside those for the
+    // four of their screen. The row says nothing of cores, and with the stand-in one
+    // is enough elsewhere.
     let choose = [
         Table::Chain,
         Table::Login,
@@ -3060,6 +3073,7 @@ fn the_chain_runs_on_three_cores_and_more() {
         Table::Dm,
         Table::DmClients,
         Table::LoginWindow,
+        Table::LoginHostile,
     ];
     for t in Table::ALL.into_iter().filter(|t| !choose.contains(t)) {
         let m = t.manifest();

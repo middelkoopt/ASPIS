@@ -42,7 +42,7 @@ Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). Repor
 | `cargo xtask test` | Host tests, the production-image check, in-QEMU tests on two configurations, boots through GRUB, LLDB attached to QEMU's gdbstub, and a forced panic. `--host` runs only the first half, the host tests, and `--qemu` only the second, all the rest |
 | `cargo xtask test --no-iommu` | The in-QEMU tests on machines without the SMMUv3, where a device uses bus addresses. The nightly runs it on `max-v3`; run it when you change DMA or MSI code |
 | `cargo xtask lint` | `rustfmt` and `clippy` for every crate, each on the target it builds for |
-| `cargo xtask matrix` | The nightly matrix: four CPU and GIC configurations, 1, 4 and 8 cores, 1 and 3 GiB, and a boot with the firmware at EL2, then the nightly rows of the boot test. `--shard i/6` runs what one of CI's six jobs does |
+| `cargo xtask matrix` | The nightly matrix: four CPU and GIC configurations, 1, 4 and 8 cores, 1 and 3 GiB, and a boot with the firmware at EL2, then the nightly rows of the boot test. `--shard i/7` runs what one of CI's seven jobs does |
 | `cargo xtask check-production` | Fails if a production image holds test-only code, or a program with Rust's `std` that isn't on the list of those that may have it |
 | `cargo xtask std-programs [--test-build]` | Builds the programs that have Rust's `std` and Cedar, today the policy decision point, into `build/production/programs` or `build/test/programs`. The first run also builds that `std`, from the toolchain's own source ([`third_party/rust-std`](third_party/rust-std/PATCHES.md)) |
 | `cargo xtask fuzz <command>` | The fuzz targets: `install`, `build`, `replay`, `run`, `coverage` and more ([fuzz/README.md](fuzz/README.md)). Building them needs a C++ compiler, for libFuzzer |
@@ -170,6 +170,16 @@ cargo xtask run --window --dm
 Please report a letter that is missing or in the wrong window, a window that is drawn wrongly, a key that does nothing, and whatever feels slow. [0106](docs/decisions/0106-dm-pads-and-keys.md#consequences) has what was measured.
 
 `cargo xtask boot-test dm dm-look dm-shell-ends dm-hang dm-restart dm-hostile` runs the same programs without a window, types and clicks through QEMU's monitor, and reads the screen's pictures. These rows run at night in CI, so whoever changes `crates/dm`, `crates/shell`, `crates/display-svg` or their programs runs them by name, on a Mac with `--accel hvf` too. `dm-times` and `dm-times-small` measure how long a letter and a page take, and judge nothing.
+
+### Logging in at the screen
+
+```text
+cargo xtask run --window --login
+```
+
+This starts a node of a trial realm, with windows, shells and a login ([Using ASPIS](docs/guide/using-aspis.md#try-it-first)). It founds the realm the first time, keeps it in `build/login-realm/`, and says in the terminal what to type. **It is a test image, whose keys everybody has: use no passphrase that you use elsewhere.**
+
+`cargo xtask boot-test login-window-command` does the same without a window, and logs in through QEMU's monitor. `login-window` and the other rows that begin so test the login, the lock and the logout. They run at night in CI, so whoever changes `crates/login`, `crates/dm`, `crates/provider` or their programs runs them by name, with `--accel hvf` too on a Mac. Each founds a realm first, and all that are named in one command share it. After a change to a sentence of the pad, `cargo test -p aspis-login --test texts` compares the guide with it.
 
 ### Debugging
 

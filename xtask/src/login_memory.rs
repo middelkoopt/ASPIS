@@ -79,7 +79,11 @@ struct Wanted {
 
 /// The octets of the test's code.
 fn code() -> Vec<u8> {
-    let digits: String = CODE.chars().filter(|c| *c != '-').collect();
+    octets_of(CODE)
+}
+
+fn octets_of(code: &str) -> Vec<u8> {
+    let digits: String = code.chars().filter(|c| *c != '-').collect();
     let octet = |at| u8::from_str_radix(&digits[at..at + 2], 16).expect("digits");
     (0..digits.len()).step_by(2).map(octet).collect()
 }
@@ -93,7 +97,7 @@ fn text(secrets: &mut Secrets, what: &'static str, text: &str) {
 
 /// The stored hashes of the first person's passphrase and code. The first must
 /// be what the passphrase gives, or the search would be for something else.
-fn hashes(object: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
+fn hashes(object: &[u8], passphrase: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
     let row = object.get(ROW..ROW + SLOT).ok_or("no such row")?;
     let (len, rest) = row.split_first_chunk::<4>().ok_or("no length")?;
     let record = rest.get(..u32::from_be_bytes(*len) as usize);
@@ -110,7 +114,7 @@ fn hashes(object: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
     let salt: [u8; 16] = salt.try_into().map_err(|_| "no salt")?;
     let cost = Cost::new(stored.memory_kib, stored.passes).ok_or("no cost")?;
     let mut memory = Memory::new(cost).map_err(|e| format!("{e:?}"))?;
-    let is = derive(TYPED[0].as_bytes(), &salt, cost, &mut memory);
+    let is = derive(passphrase.as_bytes(), &salt, cost, &mut memory);
     if is.map_err(|e| format!("{e:?}"))?.as_bytes()[..] != hash {
         return Err("the stored hash isn't the passphrase's".into());
     }
@@ -126,7 +130,8 @@ impl Wanted {
         let token_key = stock.by_digest(digest)?;
         let id = well_known::provider_state(node.node).ok_or("no ID for the provider's object")?;
         let object = power::object(disk, &keys.key, id)?.ok_or("the provider has no object")?;
-        let (hash, codes_hash) = hashes(&object).map_err(|e| format!("the first person: {e}"))?;
+        let (hash, codes_hash) =
+            hashes(&object, TYPED[0]).map_err(|e| format!("the first person: {e}"))?;
         Ok(Wanted {
             stock,
             token_key,
@@ -158,6 +163,74 @@ impl Wanted {
             }
         }
         Ok((found, stock))
+    }
+}
+
+/// What is stored of the first person of a realm that was founded, for the row
+/// `login-window-memory`: the hashes of their passphrase and of their code.
+pub struct Stored {
+    hash: Vec<u8>,
+    codes_hash: Vec<u8>,
+}
+
+impl Stored {
+    /// Reads them on the node's disk. The passphrase must be this one.
+    pub fn of(
+        image: &Path,
+        keys: &Unlocked,
+        node: &Inside,
+        passphrase: &str,
+    ) -> Result<Stored, String> {
+        let disk = store_disk::partition(image)?;
+        let id = well_known::provider_state(node.node).ok_or("no ID for the provider's object")?;
+        let object = power::object(disk, &keys.key, id)?.ok_or("the provider has no object")?;
+        let of = |e| format!("the first person: {e}");
+        let (hash, codes_hash) = hashes(&object, passphrase).map_err(of)?;
+        Ok(Stored { hash, codes_hash })
+    }
+
+    /// Looks for the passphrase and the code in a file, whole and in parts. None may
+    /// be there. A machine's memory must have both hashes, or the search is no good,
+    /// and a disk may not.
+    pub fn judge(
+        &self,
+        file: &Path,
+        code: &str,
+        passphrase: &str,
+        is_memory: bool,
+    ) -> Result<(), String> {
+        let mut all = Secrets::new();
+        text(&mut all, PASSPHRASE, passphrase);
+        text(&mut all, CODES_TEXT, code);
+        all.octets(CODES_OCTETS, &octets_of(code));
+        all.octets(HASH, &self.hash);
+        all.octets(CODES_HASH, &self.codes_hash);
+        let found = find(&all, file)?;
+        let count = |of: &str| found.iter().filter(|(what, _)| *what == of).count();
+        let held = [HASH, CODES_HASH];
+        eprintln!(
+            "xtask: {}: {} halves of stored hashes, and {} of what was typed",
+            file.display(),
+            held.map(count).iter().sum::<usize>(),
+            [PASSPHRASE, CODES_TEXT, CODES_OCTETS]
+                .map(count)
+                .iter()
+                .sum::<usize>(),
+        );
+        let bad = found
+            .iter()
+            .filter(|(what, _)| !(is_memory && held.contains(what)));
+        let mut bad: Vec<_> = bad.map(|(what, at)| format!("{what} at {at:#x}")).collect();
+        bad.truncate(MOST);
+        for must in held {
+            if is_memory && count(must) == 0 {
+                bad.push(format!("not {must}, so the search is no good"));
+            }
+        }
+        match bad.is_empty() {
+            true => Ok(()),
+            false => Err(format!("{}: {}", file.display(), bad.join(", "))),
+        }
     }
 }
 
@@ -301,6 +374,36 @@ mod tests {
             .chunks(8)
             .for_each(|half| is_found(half, CODES_OCTETS));
         is_found(&wanted.stock.private(3)[..16], TOKEN_KEY);
+    }
+
+    /// A memory with a piece of what was typed is refused, and so is one without the
+    /// hashes. A disk has neither.
+    #[test]
+    fn what_a_login_window_leaves_is_judged() {
+        let stored = Stored {
+            hash: vec![0x31; 32],
+            codes_hash: vec![0x32; 32],
+        };
+        let phrase = "aspen4*aspen4*aspen4*";
+        let file = std::env::temp_dir().join(format!("aspis-left-{}", std::process::id()));
+        let judge = |parts: &[&[u8]], is_memory: bool| {
+            fs::write(&file, parts.join(&[0u8; 99][..])).unwrap();
+            stored.judge(&file, CODE, phrase, is_memory)
+        };
+        let (hash, codes_hash) = (&stored.hash[..], &stored.codes_hash[..]);
+        assert_eq!(judge(&[hash, codes_hash], true), Ok(()));
+        assert_eq!(judge(&[b"nothing"], false), Ok(()));
+        for (parts, is_memory) in [
+            (&[hash][..], true),
+            (&[hash, codes_hash, &phrase.as_bytes()[3..15]], true),
+            (&[hash, codes_hash, &CODE.as_bytes()[3..15]], true),
+            (&[hash, codes_hash, &code()], true),
+            (&[hash], false),
+            (&[phrase.as_bytes()], false),
+        ] {
+            assert!(judge(parts, is_memory).is_err(), "{parts:x?}");
+        }
+        fs::remove_file(&file).unwrap();
     }
 
     #[test]

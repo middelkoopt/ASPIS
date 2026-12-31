@@ -189,7 +189,7 @@ env:
 
 jobs:
   matrix:
-    name: QEMU matrix (shard ${{ matrix.shard }}/6)
+    name: QEMU matrix (shard ${{ matrix.shard }}/7)
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'matrix' }}
     runs-on: ubuntu-24.04-arm
     # Shard 1 is the kernel's tests on each machine, the boot test's nightly
@@ -226,11 +226,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
-      - run: cargo xtask matrix --shard ${{ matrix.shard }}/6
+      - run: cargo xtask matrix --shard ${{ matrix.shard }}/7
       # A boot's log is in the job's only once the boot has ended. This has
       # those that were under way if the job was stopped.
       - name: Logs of the boots

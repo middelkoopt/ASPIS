@@ -112,7 +112,8 @@
 //!   commands ask (`crate::test_dm`; C46a). [`Table::DmClients`] has programs too
 //!   that flood their pad, hang and try to get out of it.
 //! - [`Table::LoginWindow`]: a node of a founded realm, on whose screen people log
-//!   in (`crate::test_login_window`; C38, C46a).
+//!   in (`crate::test_login_window`; C38, C46a). [`Table::LoginHostile`] has a
+//!   program too that plays the login in its window.
 //! - [`Table::Net`]: the IP server and its clients (`crate::test_net`).
 //! - [`Table::Nts`]: a node whose date comes from time servers alone, and
 //!   [`Table::NtsKept`], one with a hardware clock and a disk too
@@ -258,6 +259,7 @@ pub enum Table {
     Dm,
     DmClients,
     LoginWindow,
+    LoginHostile,
 }
 
 /// The phases of a shutdown of 12 s: 3 s for the servers, 2 s for the
@@ -267,7 +269,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 84] = [
+    pub const ALL: [Table; 85] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -352,6 +354,7 @@ impl Table {
         Table::Dm,
         Table::DmClients,
         Table::LoginWindow,
+        Table::LoginHostile,
     ];
 
     pub fn name(self) -> &'static str {
@@ -440,6 +443,7 @@ impl Table {
             Table::FoundedAsked => "founded-asked",
             Table::Login => "login",
             Table::LoginWindow => "login-window",
+            Table::LoginHostile => "login-hostile",
         }
     }
 
@@ -508,9 +512,12 @@ impl Table {
             Table::KeysPurposes => test_keys::purposes(),
             Table::KeysWait => test_keys::waits(),
             Table::KeysRoot => test_keys::roots(),
-            Table::Full | Table::FullScreen | Table::Dm | Table::DmClients | Table::LoginWindow => {
-                Vec::new()
-            }
+            Table::Full
+            | Table::FullScreen
+            | Table::Dm
+            | Table::DmClients
+            | Table::LoginWindow
+            | Table::LoginHostile => Vec::new(),
             Table::Input => test_input::server(),
             Table::InputShow => test_input::shows(),
             Table::Authz | Table::AuthzMemory => test_authz::clients(),
@@ -682,6 +689,7 @@ impl Table {
             Table::Dm => test_dm::table(),
             Table::DmClients => test_dm::with_clients(),
             Table::LoginWindow => test_login_window::table(),
+            Table::LoginHostile => test_login_window::with_poser(),
             _ => self.whole().into_iter().map(|(_, e)| e).collect(),
         }
     }
@@ -767,7 +775,8 @@ impl Table {
             | Table::Dm
             | Table::DmClients
             | Table::Login
-            | Table::LoginWindow => table::phases_of(entries),
+            | Table::LoginWindow
+            | Table::LoginHostile => table::phases_of(entries),
             Table::Power => servers(4_500),
             Table::Hang => servers(LONG_FAULTY_MS + 3_000),
             Table::Press | Table::KeyTwice => servers(DEAF_MS),

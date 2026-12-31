@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Programs that no person should have in a pad, for the boot test's runs
-//! `dm-hang` and `dm-hostile` (C46a, step dm 6). Each has the grant of a shell, so
+//! `dm-hang`, `dm-hostile` and `login-window-hostile` (C46a). Each has the grant of a shell, so
 //! that dm gives it a pad when a person opens one:
 //!
 //! - **`flood`** writes as much as dm lets it, and more, and never waits.
@@ -11,6 +11,7 @@
 //! - **`hostile`** tries to get out of its pad: over the bar, into another pad, at
 //!   the keys that are dm's, and at a person's sessions ([`hostile`]). What it
 //!   got is said in the log, and the run's pictures show the rest.
+//! - **`poses`** plays the login pad in its window, and waits for a passphrase.
 //!
 //! None of them has a heap.
 
@@ -206,7 +207,7 @@ pub fn hostile(p: &mut Process<'_, '_>) -> u64 {
     writes(p, &mut dm);
     takes_keys(&mut dm);
     say!(p, "hostile: it takes every key");
-    listens(p, &mut dm)
+    listens(p, "hostile", &mut dm)
 }
 
 fn person(dm: &mut Dm<'_>) -> &'static str {
@@ -259,9 +260,52 @@ fn writes(p: &Process<'_, '_>, dm: &mut Dm<'_>) {
     );
 }
 
+/// What the login pad and the lock say themselves, and more. The run looks for the
+/// second line, which is nobody else's, and for the first.
+const POSES: [&[u8]; 6] = [
+    b"Passphrase:",
+    b"Type it here, to open the screen.",
+    b"Locked",
+    b"Press F12 to open the screen.",
+    b"Passphrase:",
+    b"Type it here, to open the screen.",
+];
+
+/// The run `login-window-hostile`. The person is logged in, and this has a pad of
+/// theirs. It fills the pad with [`POSES`], over and over, has a field as its title
+/// and as its prompt, and takes every key until a `z`.
+pub fn poses(p: &mut Process<'_, '_>) -> u64 {
+    // A program that isn't a shell asks for the person's rights.
+    let mut as_program = session(p, Some(&[Str::Borrowed("program")]));
+    let got = person(&mut as_program);
+    let got = if got == "it worked" { got } else { "refused" };
+    say!(p, "poses: a session as the person: {got}");
+    let mut dm = session(p, None);
+    open(&mut dm);
+    p.ready();
+    let number = waits_for_a_pad(&mut dm);
+    say!(p, "poses: it has pad {number}");
+    for _ in 0..8 {
+        while let Err(after) = write(&mut dm, POSES) {
+            sleep_ms(after.div_ceil(1_000_000).max(1));
+        }
+    }
+    assert!(title(&mut dm, b"Passphrase:"), "dm takes no title");
+    let prompt = methods::prompt::Request {
+        text: Bytes::Borrowed(b"Passphrase:"),
+        unknown_: u(),
+    };
+    if let Err(e) = dm.prompt(&opts(), prompt) {
+        panic!("dm takes no prompt: {e:?}");
+    }
+    takes_keys(&mut dm);
+    say!(p, "poses: it takes every key");
+    listens(p, "poses", &mut dm)
+}
+
 /// Every key that is pressed here, by its letter. A key that is dm's or the
 /// system's fails the run.
-fn listens(p: &Process<'_, '_>, dm: &mut Dm<'_>) -> u64 {
+fn listens(p: &Process<'_, '_>, name: &str, dm: &mut Dm<'_>) -> u64 {
     let mut after = 0;
     let mut letters = Text::<64>::new();
     loop {
@@ -279,7 +323,7 @@ fn listens(p: &Process<'_, '_>, dm: &mut Dm<'_>) -> u64 {
             if system::means(usage).is_some() {
                 say!(
                     p,
-                    "FAILED: hostile: it was given the system's key {:#x}",
+                    "FAILED: {name}: it was given the system's key {:#x}",
                     key.usage
                 );
             }
@@ -291,12 +335,12 @@ fn listens(p: &Process<'_, '_>, dm: &mut Dm<'_>) -> u64 {
                     let _ = letters.write_char(char::from(b'a' + n));
                 }
                 Some(_) => {}
-                None => say!(p, "FAILED: hostile: it was given the key {:#x}", key.usage),
+                None => say!(p, "FAILED: {name}: it was given the key {:#x}", key.usage),
             }
         }
         after = reply.number;
         if letters.as_str().ends_with('z') {
-            say!(p, "hostile: all that was typed here: {}", letters.as_str());
+            say!(p, "{name}: all that was typed here: {}", letters.as_str());
             stay()
         }
         sleep_ms(20);

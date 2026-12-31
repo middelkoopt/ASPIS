@@ -14,8 +14,8 @@
 //!
 //! - **`person`** is that dm with the real node manager, whom it shows tokens
 //!   ([`tokens`], [`person`]). The feature `tokens` has it.
-//! - **`flood`**, **`silent`** and **`hostile`** are programs with a pad of the real
-//!   dm's, in the table `dm-clients` ([`clients`]).
+//! - **`flood`**, **`silent`**, **`hostile`** and **`poses`** are programs with a pad
+//!   of the real dm's, in the tables `dm-clients` and `login-hostile` ([`clients`]).
 //!
 //! For the first three the name service is the real one.
 
@@ -128,6 +128,7 @@ fn main(start: &mut Start<'_>) -> u64 {
         Some(b"flood") => aspis_driver::with(start, "test-dm", clients::flood),
         Some(b"silent") => aspis_driver::with(start, "test-dm", clients::silent),
         Some(b"hostile") => aspis_driver::with(start, "test-dm", clients::hostile),
+        Some(b"poses") => aspis_driver::with(start, "test-dm", clients::poses),
         _ => panic!("no such behavior"),
     }
 }

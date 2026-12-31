@@ -119,28 +119,31 @@ pub const CLIENTS: [&str; 3] = ["flood", "silent", "hostile"];
 /// the entry before it, and after the first by a wait of its own.
 pub fn with_clients() -> Vec<Entry> {
     let mut all = node(2);
-    all.extend(CLIENTS.map(|name| {
-        // Below everybody else, on the core with the most room. The one that floods
-        // has more of it than dm's worker has of its own.
-        let budget = if name == "flood" { 25_000 } else { 2_000 };
-        let thread = Thread::on(0).priority(90).budget_us(budget, 100_000);
-        with_screen(
-            Entry::server(name, PROGRAM)
-                .waits_for(ready(shell::SHELL))
-                .thread(thread)
-                .grant(
-                    "pad",
-                    DM,
-                    PADS,
-                    None,
-                    vec![allows(pad::ID, pad::META.major, None)],
-                )
-                .route("log", Resource::LogWrite)
-                .env("BEHAVIOR", name)
-                .pages(3_072, 3_584)
-                .ready_within_ms(60_000)
-                .stops(StopPhase::Workload),
-        )
-    }));
+    // The one that floods has more of its core than dm's worker has of its own.
+    all.extend(CLIENTS.map(|name| client(name, if name == "flood" { 25_000 } else { 2_000 })));
     all
+}
+
+/// A program of `programs/test-dm/src/clients.rs` with the grant of a shell. It is
+/// below everybody else, on the core with the most room, of which it gets so many
+/// microseconds in 100 ms. It comes after the first shell.
+pub fn client(name: &'static str, budget_us: u32) -> Entry {
+    let thread = Thread::on(0).priority(90).budget_us(budget_us, 100_000);
+    with_screen(
+        Entry::server(name, PROGRAM)
+            .waits_for(ready(shell::SHELL))
+            .thread(thread)
+            .grant(
+                "pad",
+                DM,
+                PADS,
+                None,
+                vec![allows(pad::ID, pad::META.major, None)],
+            )
+            .route("log", Resource::LogWrite)
+            .env("BEHAVIOR", name)
+            .pages(3_072, 3_584)
+            .ready_within_ms(60_000)
+            .stops(StopPhase::Workload),
+    )
 }

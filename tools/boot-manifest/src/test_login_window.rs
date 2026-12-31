@@ -47,6 +47,7 @@ use crate::{
         shell, storage, time,
     },
     table::Entry,
+    test_dm::client,
     test_input::drivers,
     test_keys,
     test_node::SHARE,
@@ -69,6 +70,24 @@ fn on_four(e: Entry) -> Entry {
 
 /// The whole table. Whoever is asked comes before whoever asks.
 pub fn table() -> Vec<Entry> {
+    node(shell::SHELLS)
+}
+
+/// The program that plays the login in its window, in [`with_poser`].
+pub const POSER: &str = "poses";
+
+/// The same node with one shell and then a program that no node should have
+/// (`programs/test-dm/src/clients.rs`), with the grant of a shell. So the first pad
+/// that a person opens has a shell, and the second one that program. It is the table
+/// `login-hostile`, for the run `login-window-hostile` alone.
+pub fn with_poser() -> Vec<Entry> {
+    let mut all = node(1);
+    all.push(client(POSER, 2_000));
+    all
+}
+
+/// The node with this many shells.
+fn node(shells: usize) -> Vec<Entry> {
     let store = storage::server()
         .env(keys::SEQUENCE, "1")
         .env(test_keys::NO_TEST_AUTHORITY, "1");
@@ -98,10 +117,6 @@ pub fn table() -> Vec<Entry> {
         on_four(node_manager(SHARE.0, SHARE.1)),
     ]);
     // They need dm alone, so they come last.
-    all.extend(
-        shell::shells(shell::SHELLS, DM, PADS)
-            .into_iter()
-            .map(on_four),
-    );
+    all.extend(shell::shells(shells, DM, PADS).into_iter().map(on_four));
     all
 }

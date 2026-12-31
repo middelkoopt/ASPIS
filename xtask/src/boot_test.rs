@@ -39,6 +39,7 @@
 //! and runs the rows named, or all of them but those that only measure.
 
 mod ceremony;
+mod login_rows;
 
 use std::collections::HashMap;
 use std::io::Write as _;
@@ -284,15 +285,17 @@ enum Images {
     /// The everyday image of a node of a founded realm, on whose screen people
     /// log in (C38 and C46a, step L9).
     LoginWindow,
+    /// That with a program in a window that plays the login (C46a, step L9).
+    LoginHostile,
 }
 
 /// The jobs that CI gives the rows of a change, to run at the same time:
 /// `--shard i/4` of `cargo xtask test --qemu` runs the rows of shard i alone.
 pub const SHARDS: usize = 4;
 
-/// The jobs that it gives those of the night, `--shard i/6` of `cargo xtask
+/// The jobs that it gives those of the night, `--shard i/7` of `cargo xtask
 /// matrix`.
-pub const NIGHT_SHARDS: usize = 6;
+pub const NIGHT_SHARDS: usize = 7;
 
 /// The name of the copy in the tool's table.
 const FORGED: &str = "test-entry-forged";
@@ -317,11 +320,13 @@ impl Images {
     /// public servers, the policy decision point's, the root key's and the full
     /// tree. Its fifth has the founding of a realm by a person, the
     /// authorization service and the policy decision point together and, where
-    /// there was room, the longest shutdown. Its sixth
-    /// has people: the logins, and those at the node manager, with a shell too,
-    /// and at the name service. The name service's rows with images of their own for one
-    /// core, a full store and a late authority and the key service's client with
-    /// every purpose are in shard 1, for the balance.
+    /// there was room, the longest shutdown and dm's rows. Its sixth has people:
+    /// the logins over the serial line, and those at the node manager, with a
+    /// shell too, and at the name service. Its seventh has those who log in on the
+    /// screen, all in one realm that the first of them founds. The name service's
+    /// rows with images of their own for one core, a full store and a late
+    /// authority and the key service's client with every purpose are in shard 1,
+    /// for the balance.
     ///
     /// Rows of people, of their rights and of a realm's keys are the night's
     /// alone: the project owner decided so on 2026-12-26 (ADR 0036, rule 5).
@@ -392,8 +397,8 @@ impl Images {
             {
                 5
             }
+            Images::LoginWindow | Images::LoginHostile if when == When::Nightly => 7,
             Images::Login
-            | Images::LoginWindow
             | Images::Node
             | Images::NamesPeople
             | Images::NamesPeopleSlow
@@ -517,6 +522,7 @@ impl Images {
             Images::FoundedAsked => "founded-asked",
             Images::Login => "login",
             Images::LoginWindow => "login-window",
+            Images::LoginHostile => "login-hostile",
         }
     }
 
@@ -584,6 +590,7 @@ impl Images {
             Images::FoundedAsked => programs::FOUNDED_ASKED,
             Images::Login => programs::LOGIN_TEST,
             Images::LoginWindow => programs::LOGIN_WINDOW_TEST,
+            Images::LoginHostile => programs::LOGIN_HOSTILE_TEST,
             _ => programs::BOOT_TEST,
         }
     }
@@ -6543,9 +6550,18 @@ const RUNS: &[Run] = &[
     ceremony::STOPS,
     ceremony::POWER,
     ceremony::MEMORY,
-    ceremony::LOGIN_WINDOW,
-    ceremony::LOGIN_WINDOW_COMMAND,
-    ceremony::LOGIN_WINDOW_LONG,
+    login_rows::LOGIN_WINDOW,
+    login_rows::LOGIN_WINDOW_GUEST,
+    login_rows::LOGIN_WINDOW_WRONG,
+    login_rows::LOGIN_WINDOW_UNDATED,
+    login_rows::LOGIN_WINDOW_RESTORED,
+    login_rows::LOGIN_WINDOW_KILLED,
+    login_rows::LOGIN_WINDOW_HOSTILE,
+    login_rows::LOGIN_WINDOW_MEMORY,
+    login_rows::LOGIN_WINDOW_IDLE,
+    login_rows::LOGIN_WINDOW_TIMES,
+    login_rows::LOGIN_WINDOW_COMMAND,
+    login_rows::LOGIN_WINDOW_LONG,
     keys("authz-again-1-core", 1, AUTHZ_AGAIN),
     keys("authz-again-8-cores", 8, AUTHZ_AGAIN),
     AUTHZ_LOCKED,
@@ -11964,6 +11980,14 @@ fn rows(which: impl Fn(&Run) -> bool) -> Vec<Boot> {
         let mut tool = cargo();
         run_cmd(tool.args(["build", "--locked", "--quiet", "-p", "first-login"]));
     }
+    let at_a_screen = |r: &&Run| match r.store {
+        Some(Store::Founds(ceremony::Then::LogsIn(way))) => Some(way),
+        _ => None,
+    };
+    for way in runs.iter().filter_map(at_a_screen) {
+        images.extend(way.images());
+        login_rows::forget().unwrap_or_else(|e| fail(e));
+    }
     images.sort_unstable();
     images.dedup();
     for i in images {
@@ -12237,7 +12261,7 @@ fn make(images: Images, built: &[programs::Built]) {
             file,
         });
     }
-    if images == Images::LoginWindow {
+    if matches!(images, Images::LoginWindow | Images::LoginHostile) {
         without_debugging(&mut built, &dir.join("programs"));
     }
     let manifest = match images {
@@ -12326,7 +12350,8 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::Founded
         | Images::FoundedAsked
         | Images::Login
-        | Images::LoginWindow => tool_manifest(&dir, &["--table", images.name()], &built),
+        | Images::LoginWindow
+        | Images::LoginHostile => tool_manifest(&dir, &["--table", images.name()], &built),
     };
     let mut img = initfs(&dir, Flavor::Test, manifest, &built, None);
     let flipped = match images {
@@ -14295,7 +14320,7 @@ mod tests {
         }
         // The eleven that boot production's own table draw too, and the four in
         // which the name service checks people.
-        assert_eq!((draw, given, longest), (99, 10, 3));
+        assert_eq!((draw, given, longest), (108, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");

@@ -18,9 +18,9 @@ use aspis_ceremony::types;
 use idl_rt::view::Bytes;
 
 use super::*;
+use crate::accel;
 use crate::found::scripted::Scripted;
 use crate::found::{self, Founded, InQemu, Machine, Machines, Names, person};
-use crate::{accel, login_window, typed};
 
 /// What the person answers. The name is the one of the provider's own tests,
 /// whose world the code is tried in (`tools/first-login`).
@@ -44,14 +44,8 @@ pub(super) enum Then {
     /// Searches the machine's memory, twice while the ceremony runs and once
     /// after its end.
     Memory,
-    /// So does `cargo xtask run --window --login`, without the window
-    /// ([`LOGIN_WINDOW_COMMAND`]).
-    AsTheCommand,
-    /// Somebody stays logged in for longer than their tokens last
-    /// ([`LOGIN_WINDOW_LONG`]).
-    Stays,
-    /// People log in at its screen ([`LOGIN_WINDOW`]).
-    LogsIn,
+    /// People log in at the node's screen ([`super::login_rows`]).
+    LogsIn(login_rows::Way),
 }
 
 /// A realm from a person's answers, and the first start after it (C35).
@@ -114,41 +108,8 @@ pub(super) const MEMORY: Run = Run {
     ..FOUND
 };
 
-/// The everyday image, on whose screen people log in (C38 and C46a, step L9).
-/// The realm is founded once, as a person has it, and each boot gets a copy of
-/// its disk with the serial number of the first ([`logs_in`]).
-pub(super) const LOGIN_WINDOW: Run = Run {
-    name: "login-window",
-    images: Images::LoginWindow,
-    when: When::Nightly,
-    keyboards: true,
-    resolution: Some("1024x768"),
-    store: Some(Store::Founds(Then::LogsIn)),
-    ..FOUND
-};
-
-/// Somebody stays logged in for a quarter of an hour, and longer than the ten
-/// minutes that a token lasts: nobody does anything for two minutes, and then one
-/// command asks its server again and again.
-pub(super) const LOGIN_WINDOW_LONG: Run = Run {
-    name: "login-window-long",
-    when: When::ByHand,
-    store: Some(Store::Founds(Then::Stays)),
-    ..LOGIN_WINDOW
-};
-
-/// All that `cargo xtask run --window --login` does, but for the window: it founds
-/// the trial realm, and starts it twice. Keys come through QEMU's monitor. The
-/// second time the person has a passphrase.
-pub(super) const LOGIN_WINDOW_COMMAND: Run = Run {
-    name: "login-window-command",
-    when: When::ByHand,
-    store: Some(Store::Founds(Then::AsTheCommand)),
-    ..LOGIN_WINDOW
-};
-
 /// Any start after a founding.
-const LATER: Run = Run {
+pub(super) const LATER: Run = Run {
     // The founding has the first nine.
     args: "root.keys.test-key=9",
     types: LATER_START,
@@ -246,7 +207,7 @@ type Reached = fn(&str) -> bool;
 
 /// What is done to the machine, beside the person.
 #[derive(Clone, Copy, Default)]
-enum Meanwhile {
+pub(super) enum Meanwhile {
     #[default]
     Nothing,
     /// QEMU is ended once the log is like this, and both disks are kept.
@@ -454,23 +415,23 @@ fn exists(seen: &str) -> bool {
 }
 
 /// A founding that is done.
-struct Done {
-    founded: Founded,
+pub(super) struct Done {
+    pub(super) founded: Founded,
     /// The two secrets, as the person saw them.
-    secrets: [String; 2],
+    pub(super) secrets: [String; 2],
     kept: Rc<RefCell<Kept>>,
 }
 
 /// Where a row has its files, and the person's two among them.
-struct Place {
-    dir: PathBuf,
-    names: Names,
+pub(super) struct Place {
+    pub(super) dir: PathBuf,
+    pub(super) names: Names,
 }
 
 impl Place {
     /// The run's directory, with nothing of an earlier founding. The logs that
     /// lie there are this boot's own (`side_by_side`).
-    fn new(r: &Run) -> Result<Self, String> {
+    pub(super) fn new(r: &Run) -> Result<Self, String> {
         let dir = side_by_side::dir(r.name);
         let of = |e| format!("{}: {e}", dir.display());
         fs::create_dir_all(&dir).map_err(of)?;
@@ -484,7 +445,7 @@ impl Place {
         Ok(Self { dir, names })
     }
 
-    fn disk<'r>(&self, r: &'r Run) -> Disk<'r> {
+    pub(super) fn disk<'r>(&self, r: &'r Run) -> Disk<'r> {
         Disk {
             run: r,
             image: self.names.disk.clone(),
@@ -505,7 +466,7 @@ impl Place {
     }
 
     /// Founds a realm, as a person would.
-    fn founds(&self, r: &Run, does: Meanwhile, is_logged: bool) -> Result<Done, String> {
+    pub(super) fn founds(&self, r: &Run, does: Meanwhile, is_logged: bool) -> Result<Done, String> {
         let not_yet = self.names.disk.clone();
         let mut person = Scripted::new(DOMAIN, ADMINISTRATOR, FIXED, not_yet);
         let kept = Rc::new(RefCell::new(Kept::default()));
@@ -575,9 +536,7 @@ pub(super) fn founds(r: &Run, then: Then) -> Result<String, String> {
         Then::Stops => stops(r, &at),
         Then::Power => power(r, &at),
         Then::Memory => in_memory(r, &at),
-        Then::LogsIn => logs_in(r, &at, &FIRST_LOGIN),
-        Then::Stays => logs_in(r, &at, &LONG_LOGIN),
-        Then::AsTheCommand => as_the_command(r, &at),
+        Then::LogsIn(way) => login_rows::logs_in(r, &at, way),
     }
 }
 
@@ -724,222 +683,6 @@ fn in_memory(r: &Run, at: &Place) -> Result<String, String> {
     judged.map(|()| done.founded.log)
 }
 
-/// [`LOGIN_WINDOW`] and [`LOGIN_WINDOW_LONG`], whose person does what `then` says.
-fn logs_in(r: &Run, at: &Place, then: &Run) -> Result<String, String> {
-    let done = at.founds(r, Meanwhile::Nothing, false)?;
-    let [_, code] = &done.secrets;
-    let serial = qemu::serial_to_be(&at.names.disk).map_err(|e| e.to_string())?;
-    let args = login_window::arguments(done.founded.node.authority())?;
-    let copied = Disk {
-        image: at.dir.join("first.img"),
-        ..at.disk(r)
-    };
-    copy(&at.names.disk, &copied.image)?;
-    let seen = boot_as(&copied, &with_code(then, code), 2, None, |o| {
-        qemu::Options {
-            args: format!("{} {args}", o.args),
-            disk_serial: Some(serial),
-            ..o
-        }
-    })?;
-    copied.look(2, &seen)?;
-    says_no_secret(&seen)?;
-    nowhere(&done.secrets, &at.dir, &[&done.founded.log, &seen])?;
-    Ok(seen)
-}
-
-/// [`LOGIN_WINDOW_COMMAND`].
-fn as_the_command(r: &Run, at: &Place) -> Result<String, String> {
-    let options = || {
-        let asked = ["--window", "--login"].map(String::from);
-        qemu::Options::try_parse(&asked).map(|o| qemu::Options {
-            hvf: accel::now(),
-            ..o
-        })
-    };
-    let place = login_window::Place::new(&at.dir)?;
-    let realm = place.found(&format!("boot-test/run-{}", r.name), &options()?)?;
-    if place.realm()?.as_ref() != Some(&realm) {
-        return Err("the second start wouldn't find the realm".into());
-    }
-    let disk = Disk {
-        image: place.disk(),
-        ..at.disk(r)
-    };
-    let start = |r: &Run, n: u32| {
-        let mut o = options()?;
-        place.boots(&realm, &at.dir, &mut o)?;
-        // All that the command gives QEMU, but for the window.
-        disk.boot_with(&disk.on(r), n, |test| qemu::Options {
-            args: o.args,
-            images: o.images,
-            disk: o.disk,
-            resolution: o.resolution,
-            smp: o.smp,
-            memory: o.memory,
-            network: o.network,
-            hvf: o.hvf,
-            ..test
-        })
-    };
-    let first = start(&with_code(&FIRST_LOGIN, &realm.code), 2)?;
-    let second = start(&SECOND_LOGIN, 3)?;
-    [&first, &second]
-        .map(|seen| says_no_secret(seen))
-        .into_iter()
-        .collect::<Result<(), _>>()?;
-    Ok(second)
-}
-
-/// `r`, whose script types this one-time code.
-fn with_code(r: &Run, code: &str) -> Run {
-    // They live as long as this program, which makes each of these rows once.
-    let code: &'static str = format!("line:{code}").leak();
-    let steps = r.script.iter().map(|&(when, send)| match send {
-        CODE_HERE => (when, code),
-        _ => (when, send),
-    });
-    let steps: Vec<_> = steps.collect();
-    Run {
-        script: steps.leak(),
-        ..*r
-    }
-}
-
-fn says_no_secret(seen: &str) -> Result<(), String> {
-    typed::driver_says_little(seen)?;
-    typed::is_said_nowhere(seen, CHOSEN)
-}
-
-/// What the person chooses.
-const CHOSEN: &str = "maple orbit cinnamon lake";
-const TYPES_CHOSEN: &str = "line:maple orbit cinnamon lake";
-/// Where [`with_code`] puts the one-time code.
-const CODE_HERE: &str = "the code";
-/// The second of the three choices.
-const LOCKS: &str = "keys:20 down ret";
-
-/// A new person at a new realm: they choose a passphrase, use the shell, lock the
-/// screen and open it again, log out, and log in once more.
-const FIRST_LOGIN: Run = Run {
-    images: Images::LoginWindow,
-    keyboards: true,
-    resolution: Some("1024x768"),
-    script: &[
-        BOTH_DRIVERS,
-        BOTH_DRIVERS,
-        ("ever:ready dm run 1", ""),
-        ("screen:Press F12 to log in.", "keys:20 f12"),
-        ("screen:Name:", "line:alice"),
-        ("screen:Passphrase or one-time code:", CODE_HERE),
-        ("screen:New passphrase:", TYPES_CHOSEN),
-        ("screen:Once more:", TYPES_CHOSEN),
-        (
-            "screen:$ && RIGHTS LEGEND && made your one-time code",
-            "line:ld /",
-        ),
-        ("screen:$ ld / && 1 entry", "line:crd /lab"),
-        ("screen:$ crd /lab", "line:ld /"),
-        ("screen:lab && 2 entries", "line:obty /lab"),
-        ("screen:$ obty /lab && aspis.directory", "line:date"),
-        ("screen:$ date", "line:date -a"),
-        ("screen:$ date -a && It isn't before", "keys:20 f12"),
-        ("screen:Lock the screen", LOCKS),
-        (
-            "screen:Press F12 to open the screen. && !$ date && !lab",
-            "keys:20 f12",
-        ),
-        ("screen:Passphrase", TYPES_CHOSEN),
-        ("screen:$ date -a && It isn't before", "line:lo"),
-        ("screen:Press F12 to log in. && !$ date", "keys:20 f12"),
-        ("screen:Name:", "line:alice"),
-        ("screen:Passphrase or one-time code:", TYPES_CHOSEN),
-        (
-            "screen:$ && !made your one-time code && !$ date",
-            "line:ld /",
-        ),
-        ("screen:lab && 2 entries", ""),
-        // How much of its stacks and its heap dm has used, once a minute.
-        ("dm: measured: heaps at their fullest: ", "poweroff"),
-    ],
-    reject: LOGIN_NEVER,
-    ..LATER
-};
-
-/// [`LOGIN_WINDOW_LONG`]. dm's measures come once a minute.
-const LONG_LOGIN: Run = Run {
-    script: &[
-        BOTH_DRIVERS,
-        BOTH_DRIVERS,
-        ("ever:ready dm run 1", ""),
-        ("screen:Press F12 to log in.", "keys:20 f12"),
-        ("screen:Name:", "line:alice"),
-        ("screen:Passphrase or one-time code:", CODE_HERE),
-        ("screen:New passphrase:", TYPES_CHOSEN),
-        ("screen:Once more:", TYPES_CHOSEN),
-        ("screen:$ && made your one-time code", ""),
-        A_MINUTE,
-        A_MINUTE,
-        A_MINUTE,
-        // Nothing was locked meanwhile.
-        ("screen:$ && made your one-time code", "line:pst -r 20"),
-        ("screen:$ pst -r 20 && processes", ""),
-        A_MINUTE,
-        A_MINUTE,
-        A_MINUTE,
-        A_MINUTE,
-        A_MINUTE,
-        A_MINUTE,
-        A_MINUTE,
-        A_MINUTE,
-        A_MINUTE,
-        A_MINUTE,
-        A_MINUTE,
-        ("screen:processes && !? (", "keys:20 +shift f8 -shift"),
-        ("screen:Stopped.", "line:ld /"),
-        ("screen:$ ld / && 1 entry", "poweroff"),
-    ],
-    limit_s: 2 * LONGER,
-    ..FIRST_LOGIN
-};
-const A_MINUTE: (&str, &str) = ("dm: measured: in the last minute: ", "");
-
-/// Every program starts once, but for the shell of a login that is over.
-const LOGIN_NEVER: &[&str] = &[
-    "FAILED: ",
-    " panicked: ",
-    ": fault ",
-    "started dm run 2",
-    "started display-svg run 2",
-    "started provider run 2",
-    "started names run 2",
-    "started authz run 2",
-    "started keys run 2",
-    "display-svg: the thread that takes keys is held up",
-    "storage: the volume has stopped",
-    "authz: the tree is damaged",
-    "it didn't answer in time",
-    "not started ",
-    "resource_limit",
-    "no answer from ",
-];
-
-/// The same person after a new start of the node.
-const SECOND_LOGIN: Run = Run {
-    script: &[
-        BOTH_DRIVERS,
-        BOTH_DRIVERS,
-        ("ever:ready dm run 1", ""),
-        ("screen:Press F12 to log in.", "keys:20 f12"),
-        ("screen:Name:", "line:alice"),
-        ("screen:Passphrase or one-time code:", TYPES_CHOSEN),
-        ("screen:$ && !made your one-time code", "line:ld /"),
-        ("screen:lab && 2 entries", "line:shut"),
-        ("screen:$ shut && Shut down?", "line:y"),
-    ],
-    ..FIRST_LOGIN
-};
-
 /// What [`MEMORY`] finds in the files of the machine's memory.
 fn left_in(at: &Place, done: &Done) -> Result<(), String> {
     let [recovery, code] = &done.secrets;
@@ -1008,7 +751,7 @@ fn boot(disk: &Disk<'_>, r: &Run, n: u32, root_key: Option<&Path>) -> Result<Str
 }
 
 /// The same with other options for QEMU.
-fn boot_as(
+pub(super) fn boot_as(
     disk: &Disk<'_>,
     r: &Run,
     n: u32,
@@ -1087,7 +830,7 @@ fn is_the_same(founded: &Founded, seen: &str) -> Result<(), String> {
 
 /// Looks for both secrets in every file of the run and in what the boots
 /// showed: as octets, as digits in either case, and as they were shown.
-fn nowhere(secrets: &[String; 2], dir: &Path, logs: &[&str]) -> Result<(), String> {
+pub(super) fn nowhere(secrets: &[String; 2], dir: &Path, logs: &[&str]) -> Result<(), String> {
     let [recovery, code] = secrets;
     let wanted = wanted(recovery, code)?;
     let of = |e: std::io::Error| format!("{}: {e}", dir.display());
