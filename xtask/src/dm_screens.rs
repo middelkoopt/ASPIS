@@ -424,7 +424,7 @@ pub fn the_windows(run: &Path) -> Judged {
 const ANSWERS: u64 = 1_000;
 
 /// What the script has waited for with [`lines::SOON`], and how many milliseconds
-/// each took after the last key.
+/// each took after the last key went down.
 fn took(seen: &str) -> Result<Vec<(u64, &str)>, String> {
     let all = lines_of(seen, lines::AFTER).map(|line| {
         let (ms, what) = line.split_once(" ms: ")?;
@@ -481,15 +481,50 @@ pub fn the_waits_get_longer(run: &Path, nth: usize) -> Judged {
     }
 }
 
-/// The run `dm-restart`: the servers that dm uses have as much memory in use with
-/// its next run, one login and one pad, as they had with the first.
+/// How many more pages a server that dm uses may have in use with the next run of
+/// dm's, after the same login and the same command. What is in use stays, since a
+/// server never gives its heap back.
+///
+/// - **The name service and the node manager** each keep the token of dm's new run,
+///   which they have checked, with its key ready, some 45 KB, and that of the
+///   person. That is 11 to 14 pages. They keep 16 such at most, and none longer
+///   than it is good, 10 minutes (`aspis_enforce::limits`).
+/// - **Display SVG's** heap is cut up in another way each time. When its first run
+///   ended, dm had a window more than at the first look, whose picture is 126 pages.
+/// - The others keep nothing.
+const MORE: [(&str, [u64; 2]); 5] = [
+    ("names", [16, 16]),
+    ("node", [16, 16]),
+    ("display-svg", [160, 16]),
+    ("pdp", [2, 2]),
+    ("bootfb", [2, 2]),
+];
+
+/// The pages that a server's run has in use, by the end of the line that `jobs`
+/// writes of it.
+fn in_use(line: &str) -> Option<u64> {
+    let mut parts = line.split_once("its run's: ")?.1.split(", ");
+    let mut next = |unit: &str| parts.next()?.strip_suffix(unit)?.parse::<u64>().ok();
+    let [free, reserved, borrowed] = [next(" pages free")?, next(" reserved")?, next(" borrowed")?];
+    (reserved + borrowed).checked_sub(free)
+}
+
+/// The run `dm-restart`: the servers that dm uses have hardly more memory in use
+/// with each next run of dm's, after one login and one command ([`MORE`]). It
+/// doesn't count their sessions: those of a run end with its grants.
 pub fn nothing_is_left(seen: &str) -> Judged {
-    for server in ["display-svg", "names", "node", "pdp", "bootfb"] {
+    for (server, more) in MORE {
         let start = format!("jobs of {server}: ");
-        let all: Vec<&str> = lines_of(seen, &start).collect();
-        eprintln!("xtask: {server}: {all:#?}");
-        if all.len() != 2 {
+        let all: Option<Vec<u64>> = lines_of(seen, &start).map(in_use).collect();
+        let all = all.ok_or(format!("the jobs of {server} can't be read"))?;
+        eprintln!("xtask: {server}: {all:?} pages in use");
+        let [first, second, third] = all[..] else {
             return Err(format!("the jobs of {server} came {} times", all.len()));
+        };
+        if second > first + more[0] || third > second + more[1] {
+            return Err(format!(
+                "{server} has {all:?} pages in use, and may have {more:?} more each time"
+            ));
         }
     }
     Ok(())
@@ -558,6 +593,53 @@ fn hollow(shown: &Shown, [x, y, w, h]: Area) -> Judged {
 mod tests {
     use super::*;
     use aspis_dm::look;
+
+    /// What the servers had in use after three runs of dm's in emulation, and one page
+    /// too many of each.
+    #[test]
+    fn a_server_that_keeps_more_is_seen() {
+        let log = |changed: &str, pages: u64| -> String {
+            let line = |name: &str, free: u64, reserved: u64, borrowed: u64| {
+                format!(
+                    "user:2: jobs of {name}: 0 pages free, 64 reserved, 0 borrowed, limit 1152; \
+                     its run's: {free} pages free, {reserved} reserved, {borrowed} borrowed, \
+                     limit 1088\n"
+                )
+            };
+            let mut all = String::new();
+            for (name, reserved, runs) in [
+                ("bootfb", 320, [(101, 0); 3]),
+                ("display-svg", 2_112, [(5, 5_056), (7, 5_184), (0, 5_184)]),
+                ("pdp", 1_088, [(45, 192); 3]),
+                ("names", 576, [(93, 0), (79, 0), (68, 0)]),
+                ("node", 576, [(168, 0), (156, 0), (144, 0)]),
+            ] {
+                for (run, (free, borrowed)) in runs.into_iter().enumerate() {
+                    let more = if name == changed && run == 2 {
+                        pages
+                    } else {
+                        0
+                    };
+                    all += &line(name, free, reserved + more, borrowed);
+                }
+            }
+            all
+        };
+        assert_eq!(nothing_is_left(&log("", 0)), Ok(()));
+        for (name, more) in [
+            ("bootfb", 3),
+            ("display-svg", 10),
+            ("pdp", 3),
+            ("names", 6),
+            ("node", 5),
+        ] {
+            assert_eq!(nothing_is_left(&log(name, more - 1)), Ok(()), "{name}");
+            assert!(nothing_is_left(&log(name, more)).is_err(), "{name}");
+        }
+        // A look that is missing, and a line that says something else.
+        assert!(nothing_is_left("").is_err());
+        assert!(nothing_is_left("jobs of names: none").is_err());
+    }
 
     #[test]
     fn dms_places_are_dms() {

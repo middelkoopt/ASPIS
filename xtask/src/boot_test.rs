@@ -5579,6 +5579,8 @@ const DUMP_HELD: &str =
     r#"qemu:pmemsave {"val": 1073741824, "size": 1073741824, "filename": "held.mem"}"#;
 const DUMP_ENDED: &str =
     r#"qemu:pmemsave {"val": 1073741824, "size": 1073741824, "filename": "ended.mem"}"#;
+const DUMP_CLOSED: &str =
+    r#"qemu:pmemsave {"val": 1073741824, "size": 1073741824, "filename": "closed.mem"}"#;
 
 /// The root server's line at the end of a boot with no entries.
 const BOOTED: &str = "boot complete: 0 entries";
@@ -9322,8 +9324,9 @@ const DM_HANG: Run = Run {
 
 /// dm crashes twice, with two pads open, with half a line typed in one of them and
 /// with a change under way in the other. Its next run says what is gone, takes F12,
-/// and everything works in it. What was typed is in no memory by then
-/// ([`dm_screens::nothing_is_left`]).
+/// and everything works in it. What was typed is in no memory by then, and neither
+/// is what is typed later in a pad that is closed while dm goes on. The servers that
+/// dm uses keep hardly anything of a run ([`dm_screens::nothing_is_left`]).
 const DM_RESTART: Run = Run {
     name: "dm-restart",
     require: &["ready dm run 3", "ready shell-4 run 3"],
@@ -9380,12 +9383,34 @@ const DM_RESTART: Run = Run {
         ("ready dm run 3", ""),
         ("screen:Press F12. && dm has started again", "keys:20 f12"),
         ("screen:Press Enter.", "keys:20 ret"),
-        ("screen:$ && Test image", "line:pst"),
+        (
+            "screen:$ && Test image: nobody is logged in && !started again",
+            "line:ld /services",
+        ),
+        ("screen:2 entries", "jobs"),
+        ("jobs of shell-4: ", "keys:20 +shift f1 -shift"),
+        (
+            "screen:pad0001 && $ && !Test image",
+            "keys:20 a s p e n 4 kp_multiply",
+        ),
+        // As large as the screen, so that the whole pad is drawn anew, in a change
+        // too long for the registers. Then the pad is closed, and dm lives on.
+        // No step names what was typed, since each is in the log.
+        (IS_UP, "keys:1500 rest*2"),
+        (IS_UP, "keys:20 f11"),
+        ("screen:pad0001 && !Console", "keys:20 +shift f10 -shift"),
+        ("screen:A program runs in pad0001.", "keys:20 ret"),
+        ("screen:Test image && !pad0001", "keys:1500 rest*2"),
+        (IS_UP, "qemu:stop"),
+        (IS_UP, DUMP_CLOSED),
+        (IS_UP, "qemu:cont"),
+        (IS_UP, "line:pst"),
         ("screen:$ pst && 23 processes", "poweroff"),
     ],
     look: Some(|seen| {
         let run = out().join("run-dm-restart");
-        typed::not_in_memory(&run.join("before.mem"), &[run.join("ended.mem")])?;
+        let after = ["ended.mem", "closed.mem"].map(|name| run.join(name));
+        typed::not_in_memory(&run.join("before.mem"), &after)?;
         typed::driver_says_little(seen)?;
         typed::is_said_nowhere(seen, "aspen")?;
         dm_screens::nothing_is_left(seen)
