@@ -7,7 +7,7 @@ mod common;
 
 use aspis_interfaces::aspis::{
     node::v1::{self as node, types::State},
-    pad::v1::methods as pad,
+    pad::v1::{consts::MAX_ENTRIES, methods as pad},
 };
 use aspis_pad::{taste::Action, transcript::Who};
 use aspis_session::testing::Fault;
@@ -52,6 +52,22 @@ fn the_working_directory_is_where_the_path_leads() {
     // Every other command starts there.
     desk.line("crd here");
     assert_eq!(desk.line("ld -tab -col name /lab/a"), ["here"]);
+}
+
+/// A page comes in one call, or in as few as it takes. With a call for each line
+/// dm drew one line after the other, and `help` took five seconds in emulation.
+#[test]
+fn a_page_is_written_at_once() {
+    let mut desk = Desk::new();
+    let writes = |desk: &Desk| {
+        let (pads, pad) = (desk.shared.pads.borrow(), desk.pad);
+        pads.pads.get(pad).unwrap().writes()
+    };
+    let before = writes(&desk);
+    let page = desk.line("help");
+    let most = page.len().div_ceil(MAX_ENTRIES as usize) as u64;
+    assert!(page.len() > 30, "{page:?}");
+    assert_eq!(writes(&desk) - before, most);
 }
 
 #[test]

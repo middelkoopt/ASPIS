@@ -21,7 +21,10 @@
 use alloc::vec::Vec;
 
 use aspis_commands::world::{Ask, Gone, World};
-use aspis_interfaces::aspis::node::v1::{self as node, types::State};
+use aspis_interfaces::aspis::{
+    node::v1::{self as node, types::State},
+    pad::v1::consts::MAX_ENTRIES,
+};
 use aspis_names::resolve::Variables;
 use aspis_rt::slots::CSlot;
 use aspis_session::{Caller, Kernel, Session, Shelf, Until};
@@ -202,17 +205,26 @@ impl<'a, K: Kernel + 'a> Hands<'a, K> {
         self.time_until(self.kernel().now().saturating_add(long));
     }
 
-    /// Writes lines below all others.
+    /// Writes lines below all others, as many as a call takes at a time: with a
+    /// call for each, dm may draw the pad between any two.
     pub fn write(&mut self, lines: &[Line]) -> Result<(), Gone> {
+        let mut flat: Vec<Flat> = Vec::new();
         for line in lines {
-            // Without memory for it a line is missing, and this says so.
-            let Ok(flat) = Flat::of(line) else {
-                self.write_flat(&[Flat::plain(NO_MEMORY)])?;
-                continue;
-            };
-            self.write_flat(&flat)?;
+            match Flat::of(line) {
+                Ok(mut parts) if flat.try_reserve(parts.len()).is_ok() => flat.append(&mut parts),
+                // Without memory for it a line is missing, and this says so.
+                _ => {
+                    self.write_flat(&flat)?;
+                    flat.clear();
+                    self.write_flat(&[Flat::plain(NO_MEMORY)])?;
+                }
+            }
+            if flat.len() >= MAX_ENTRIES as usize {
+                self.write_flat(&flat)?;
+                flat.clear();
+            }
         }
-        Ok(())
+        self.write_flat(&flat)
     }
 
     fn write_flat(&mut self, mut lines: &[Flat]) -> Result<(), Gone> {
