@@ -10086,10 +10086,10 @@ const NAMES_PEOPLE: Run = Run {
             "restart pdp",
         ),
         ("p-names: a new decision point knows", ""),
-        (
-            "p-names: waits for the name service to start again",
-            "restart names",
-        ),
+        ("p-names: waits for the name service to start again", ""),
+        // On a fast machine all of the above is over before the root server
+        // first asks whether the name service still answers.
+        ("ever:names run 1 answered after ", "restart names"),
     ],
     // The storage server writes its second root record 10 s after the last
     // change. Neither may be half written when the machine is cut off.

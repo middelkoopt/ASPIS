@@ -432,6 +432,13 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
         assert!(!by.is_over(), "it doesn't end");
         sleep_ms(100);
     }
+    // The root server gives the new run its grants again one by one (ADR 0082,
+    // rule 4). Until it has this one, a bind is told that the old is over.
+    let by = By::ms(WAIT_MS);
+    while people.names(&mut administrator, LOOK).err() == Some("session_ended") {
+        assert!(!by.is_over(), "it never has this grant again");
+        sleep_ms(100);
+    }
     still(p, &mut people, &mut administrator, &mut guest, ann);
     assert_eq!(people.crd(p, &mut administrator, DEEP, "box"), Ok(()));
     assert_eq!(people.ld(p, &mut administrator, "/services"), Ok(2));
