@@ -269,9 +269,11 @@ pub fn the_first_commands(run: &Path, seen: &str, count: usize) -> Judged {
 }
 
 /// What `netstat` may say of the node's address, by what the IP server logged last
-/// before the command and while it ran. The cable of this run leads nowhere, and
-/// the network's driver starts the card again every few seconds because of that: an
-/// address isn't its own again until nobody has objected for a second.
+/// before the command and while it ran, and by the first line after it: a server's
+/// line comes a moment after what it tells of, and so can be behind the picture. The
+/// cable of this run leads nowhere, and the network's driver starts the card again
+/// every few seconds because of that: an address isn't its own again until nobody
+/// has objected for a second.
 fn address_states(seen: &str) -> Vec<&'static str> {
     let shown = |command: &str| seen.find(&format!("{}{command}", lines::SHOWN));
     let ended = shown("$ netstat").unwrap_or(seen.len());
@@ -284,7 +286,8 @@ fn address_states(seen: &str) -> Vec<&'static str> {
     };
     let before = seen[..began].lines().rev().find_map(state);
     let meanwhile = seen[began..ended].lines().filter_map(state);
-    before.into_iter().chain(meanwhile).collect()
+    let next = seen[ended..].lines().find_map(state);
+    before.into_iter().chain(meanwhile).chain(next).collect()
 }
 
 /// How long all of dm's threads together may run in a minute in which nobody does
@@ -665,10 +668,14 @@ mod tests {
         let up = "user:91: ip-server: the link is up, with the card\n";
         let has = "user:91: ip-server: has the address fe80::1\n";
         let states = |log: &[&str]| address_states(&log.concat());
-        assert_eq!(states(&[up, has, &obty, &netstat, up]), ["preferred"]);
-        assert_eq!(states(&[has, up, &obty, &netstat, has]), ["tentative"]);
+        assert_eq!(states(&[up, has, &obty, &netstat]), ["preferred"]);
+        assert_eq!(states(&[has, up, &obty, &netstat]), ["tentative"]);
         let both = states(&[up, has, &obty, up, &netstat]);
         assert_eq!(both, ["preferred", "tentative"]);
+        // The line of what was there already comes after the picture, and those
+        // after it are of later.
+        let late = states(&[has, up, &obty, &netstat, has, up]);
+        assert_eq!(late, ["tentative", "preferred"]);
         assert!(states(&[&obty, &netstat]).is_empty());
     }
 
