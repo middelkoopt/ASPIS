@@ -51,7 +51,7 @@ Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). Repor
 
 Useful `run` options:
 
-- `--window` shows the screen in a window. `--resolution 1024x768` has GRUB set that video mode first; QEMU's `ramfb` offers 1024×768 at most. The machine then has a USB keyboard, which the firmware reads for the disk's passphrase, and a virtio keyboard and tablet, for ASPIS's own driver. Only test images start that driver so far. With `--show-keys` too, such an image shows [which keys reach ASPIS](#which-keys-reach-aspis-on-a-mac), and with `--show-screen` [what the display server draws](#what-the-display-server-draws).
+- `--window` shows the screen in a window. `--resolution 1024x768` has GRUB set that video mode first; QEMU's `ramfb` offers 1024×768 at most, and `--show-screen` has a virtio GPU with larger ones. The machine then has a USB keyboard, which the firmware reads for the disk's passphrase, and a virtio keyboard and tablet, for ASPIS's own driver. Only test images start that driver so far. With `--show-keys` too, such an image shows [which keys reach ASPIS](#which-keys-reach-aspis-on-a-mac), and with `--show-screen` [what the display server draws](#what-the-display-server-draws).
 - `--accel auto|hvf|tcg` says who runs ASPIS's instructions, for `test`, `boot-test` and `matrix` too. `hvf` is Apple's Hypervisor framework, on which ASPIS runs at the speed of the Mac's own processor. `tcg` is QEMU's emulator, which works everywhere and is many times slower. `auto`, the default, takes the hypervisor if it can, and says which it took. [The section below](#where-aspis-runs-on-a-mac) says what a Mac does by itself.
 - `--args "<kernel arguments>"` passes kernel arguments through GRUB, for example `--args "console.cell=32"` for the 32-pixel console. The grammar is in [grammars/kernel-args.abnf](grammars/kernel-args.abnf).
 - `--config a72-v2|a72-v3|max-v2|max-v3` picks the CPU and GIC version. `--smp`, `--memory` and `--virtualization` set the cores, the memory and EL2 firmware.
@@ -127,20 +127,29 @@ Display SVG, the server that has the screen, is in test images only so far ([010
 cargo xtask run --window --show-screen
 ```
 
+The machine has a virtio GPU, whose driver is in this image alone and in those of the boot test ([0108](docs/decisions/0108-virtio-gpu-and-the-screen-that-a-person-sees.md), proposed). Two more options are for it:
+
+- `--resolution 1920x1080` gives it that size. Without this option it has 1024x768. The others are 1920x1200, 1680x1050, 1600x900, 1440x900, 1280x1024 and 1280x800. Pulling the window larger doesn't change the size.
+- `--no-gpu` leaves the device out, so that you can compare. Everything is then drawn on the firmware's framebuffer, `ramfb`, of 1024x768.
+
 **This is a test image: type no real passphrase, in the pad neither.** It asks for none at the start. A program of the tests draws all but the kernel's text, and stands in for the window manager.
 
-1. The kernel's console comes first, as at every start. After some seconds one picture takes its place. At the top is a teal bar that says "Press F12 to begin." Under it a purple strip is where the kernel's title and logo were. Below, the kernel's text goes on on its dark ground, and a green and a red window in orange frames lie over it at the right.
+1. The firmware's screen comes first. Then the window may say "Display output is not active." until the GPU's driver runs. After that it shows the kernel's console. After some seconds one picture takes its place. At the top is a teal bar that says "Press F12 to begin." Under it a purple strip is where the kernel's title and logo were. Below, the kernel's text goes on on its dark ground, and a green and a red window in orange frames lie over it at the right.
 2. **Click into QEMU's window, so that it catches the mouse.** ASPIS gets every key only while it has it. On a Mac the terminal program also needs the Accessibility permission for this ([which keys reach ASPIS](#which-keys-reach-aspis-on-a-mac)). **Control-Option-G lets the mouse go.**
 3. **Press F12.** On a laptop, hold fn for this and for every function key, unless the Mac's settings say otherwise. Both windows and the kernel's text vanish, and a pad comes. Wait until it says "Ready: type, then press Enter." Letters before that are dropped. After it each letter is a dot. **Enter** leads back to the windows, whatever was typed, and the bar says how many letters there were.
-4. Move the mouse. The pointer is a red arrow with a white outline. It goes after a second without a movement, or when you type.
+4. Move the mouse. The pointer is a red arrow with a white outline. The GPU has a layer for it, so a movement draws nothing. It goes after a second without a movement, or when you type.
 5. Click the green or the red window, and type. Only the window that you clicked last shows the red block, which is the text cursor, and gets the letters. Backspace and Enter work. A small yellow mark is beside what you clicked.
 6. Press F1 to F11, alone and with Shift. The bar names each, and no window gets it.
 7. Press F12 in the middle of a line. The pad comes again, and after Enter the line is as you left it.
 8. Close QEMU's window to end it.
 
-Please report a letter in the wrong window, a missing dot, an arrow that stays, a key that does nothing, and a picture that doesn't come or has a black part. Send the terminal's lines with it. They have counts and function keys, and nothing that you typed.
+**The machine has two screens, and the window shows one.** The GPU's is the first. `ramfb`'s is the second: on a Mac, press Control-Option-2 for it, or take it from QEMU's View menu, and Control-Option-1 for the first again. On Linux it is Control-Alt-2, or a tab, which nobody has tried. The second screen has the kernel's console as it was when Display SVG took over.
 
-`cargo xtask boot-test screen-typing` runs the same image without a window, types and clicks through QEMU's monitor, and checks what comes of it. So it shows that ASPIS does the right thing with the keys, and says nothing about the Mac.
+**If the kernel panics,** the machine halts and the window stays. The report is in the terminal, on the second screen, and on the GPU's too if its driver had started before. `cargo xtask` says so in one line.
+
+Please report a letter in the wrong window, a missing dot, an arrow that stays, a key that does nothing, a picture that doesn't come or has a black part, and one that is seen half drawn: a line across the screen with the old picture on one side of it. Send the terminal's lines with it. They have counts and function keys, and nothing that you typed.
+
+`cargo xtask boot-test screen-typing gpu-pointer` runs the same image without a window, types, clicks and points through QEMU's monitor, and checks what comes of it. The first run has no GPU, and the second has one. So they show that ASPIS does the right thing with the keys, and says nothing about the Mac.
 
 ### Debugging
 
