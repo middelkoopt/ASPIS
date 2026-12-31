@@ -7,6 +7,8 @@
 //! by a route of its own, which no client has in production, and maps it to
 //! read. So no check here depends on when QEMU takes a picture.
 
+use core::ops::Range;
+
 use aspis_driver::Process;
 use aspis_rt::interfaces::boot_framebuffer::v1 as boot_framebuffer;
 use aspis_rt::kernel::{BootFramebuffer, Memory};
@@ -77,6 +79,19 @@ impl Size {
             stride: u64::from(i.stride) * u64::from(PIXEL),
             offset: i.offset,
             pages: i.octets.div_ceil(PAGE),
+        }
+    }
+
+    /// An output of this size, whose framebuffer no client sees.
+    pub fn plain(width: u32, height: u32) -> Size {
+        let stride = u64::from(width) * u64::from(PIXEL);
+        Size {
+            width,
+            height,
+            format: PixelFormat::BGRX8888,
+            stride,
+            offset: 0,
+            pages: (stride * u64::from(height)).div_ceil(PAGE),
         }
     }
 
@@ -184,6 +199,15 @@ impl Canvas {
         }
     }
 
+    /// Has the kernel make its pages in an order that puts no two neighbors
+    /// beside each other in memory.
+    pub fn scatter(&self) {
+        let pages = Canvas::pages(&self.size);
+        for page in (0..pages).step_by(2).chain((1..pages).step_by(2)) {
+            assert!(self.pixels.write(page * PAGE, &[0]), "page {page}");
+        }
+    }
+
     /// A buffer's pages. Its rows have nothing between them.
     pub fn pages(size: &Size) -> u64 {
         let octets = u64::from(size.width) * u64::from(PIXEL) * u64::from(size.height);
@@ -208,9 +232,14 @@ impl Canvas {
 
     /// Draws the first `rows` rows.
     pub fn draw(&self, rows: u32, color: impl Fn(u32, u32) -> [u8; 4]) {
+        self.draw_rows(0..rows, color);
+    }
+
+    /// Draws these rows.
+    pub fn draw_rows(&self, rows: Range<u32>, color: impl Fn(u32, u32) -> [u8; 4]) {
         let mut row: Row = [[0; 4]; WIDEST];
         let row = &mut row[..self.size.width as usize];
-        for y in 0..rows {
+        for y in rows {
             for (x, to) in (0..).zip(row.iter_mut()) {
                 *to = color(x, y);
             }
@@ -225,7 +254,7 @@ impl Canvas {
     }
 
     /// Has the driver take it, through the capability in `memory`.
-    pub fn import(&self, display: &mut Display<'_>, memory: &CSlot) -> u32 {
+    pub fn import<const BUF: usize>(&self, display: &mut Display<'_, BUF>, memory: &CSlot) -> u32 {
         match display.import(memory, self.size.format, self.shape()) {
             Ok(buffer) => buffer,
             Err(e) => panic!("output {OUTPUT} takes no buffer: {e:?}"),

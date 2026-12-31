@@ -30,7 +30,8 @@ bench = false
 aspis-boot.workspace = true
 # The process, as the drivers have it.
 aspis-driver.workspace = true
-# The calls to the driver.
+# The calls to the driver, one of which is longer than a message.
+aspis-call.workspace = true
 aspis-session.workspace = true
 aspis-interfaces.workspace = true
 idl-rt = { workspace = true, features = ["rpc"] }

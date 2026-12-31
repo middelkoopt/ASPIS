@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The clients of the display driver `bootfb` in the boot test's display runs
-//! (C24): one program, which the root server starts under many names. The
-//! tables that say how are in `tools/boot-manifest/src/test_display.rs`, and
+//! (C24), and of the driver of a virtio GPU in its own (C48, [`gpu`]): one
+//! program, which the root server starts under many names. The tables that say
+//! how are in `tools/boot-manifest/src/test_display.rs` and `test_gpu.rs`, and
 //! the runs in `xtask/src/boot_test.rs`.
 //!
 //! **The environment says what the process does:** `BEHAVIOR` names one of
@@ -24,7 +25,10 @@ mod busy;
 mod display;
 mod draw;
 mod end;
+mod gpu;
+mod gpu_revoke;
 mod hold;
+mod look;
 mod missing;
 mod none;
 mod revoke;
@@ -44,6 +48,7 @@ fn main(start: &mut Start<'_>) -> u64 {
         b"busy" => with(start, "busy", busy::run),
         b"draw" => with(start, "draw", draw::run),
         b"end" => with(start, "end", end::run),
+        b"gpu" => with(start, "gpu", gpu::run),
         b"hold" => with(start, "hold", hold::run),
         b"none" => with(start, "none", none::run),
         b"revoke" => with(start, "revoke", revoke::run),

@@ -32,7 +32,7 @@ fn count(of: &Eventcount) -> u64 {
 }
 
 /// Both of the output's counts stand at the frame `n`.
-fn stand_at(points: &Points, n: u64) {
+pub fn stand_at(points: &Points, n: u64) {
     assert_eq!((count(&points.released), count(&points.presented)), (n, n));
     let forged = eventcount::Calls::advance(&points.presented);
     assert!(forged.is_err(), "a client advances the driver's count");
