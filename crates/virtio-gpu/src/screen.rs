@@ -534,8 +534,13 @@ impl<D: Device<2>, O: Outside> Screen<D, O> {
         Ok(true)
     }
 
-    /// Copies the kernel's console once more, if it is on the screen: after a
-    /// claim nobody draws there any more, and this is the last of it.
+    /// Whether a picture of the kernel's console is on the screen.
+    pub fn has_mirror(&self) -> bool {
+        self.mirror.is_some()
+    }
+
+    /// Copies the kernel's console once more, if it is on the screen. For the claim
+    /// that ended the kernel's drawing: nobody has drawn there since.
     pub fn refresh(&mut self) -> Result<(), Down> {
         let Some((resource, mode)) = self.mirror else {
             return Ok(());

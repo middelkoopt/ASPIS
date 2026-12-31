@@ -32,6 +32,7 @@ Claude chose what follows. None of it is the project owner's decision yet.
    - The device reads the boot framebuffer's memory by itself, through a mapping that lets it only read ([0075](0075-the-device-manager-the-smmuv3-and-dma.md), rule 4). It copies all of it every 100 ms, while the kernel draws. The CPU copies no pixel.
    - That needs a framebuffer in the driver's format (blue first), with nothing between its rows, of at most 3.7 MiB. Any other isn't shown, and the log says so.
    - After the claim the last copy stays until the client's first frame. A run of the driver that starts after a claim shows black, since the kernel's text is old then.
+   - If somebody claims the kernel's framebuffer through `bootfb` instead, this screen goes black, and that memory is never copied again. Another client's pixels are there then.
    - Between the firmware's end and the driver's start the window says "Display output is not active." The serial line has everything.
    - **Only a machine whose image has the driver gets the device:** that of `cargo xtask run --window --show-screen`, and of the boot test's rows that ask for it. Any other window shows `ramfb` as before.
 3. **The boot framebuffer is claimed through this driver, and never retired on QEMU.** `ramfb` is another screen, not the same memory scanned out in another way. So the kernel can still draw a panic's report there, and `bootfb` keeps its mapping.

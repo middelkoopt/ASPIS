@@ -286,19 +286,28 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
         given?;
         self.gone = self.gone.filter(|gone| gone.badge != by.badge);
         let console = self.screen.outside.claim();
-        self.quietly(|g| g.screen.refresh()).map_err(Fail::Over)?;
+        if console.is_some() {
+            // The kernel drew until now, so this is the last of its text. If somebody
+            // claimed that framebuffer before, through the driver that draws on it,
+            // another client's pixels may be there.
+            self.quietly(|g| g.screen.refresh()).map_err(Fail::Over)?;
+        }
         Ok(console)
     }
 
     /// Shows the kernel's console as it is now, while nobody has claimed the
     /// output and the kernel draws. Whether it did. The program calls it every
-    /// [`screen::MIRROR_MS`] until it says no.
+    /// [`screen::MIRROR_MS`] until it says no. If somebody claimed the kernel's
+    /// framebuffer through another driver, the old text goes from this screen.
     pub fn mirror(&mut self) -> Result<bool, Ended> {
         self.screen.link().begins();
         let mut shown = true;
         self.quietly(|g| {
             shown = g.screen.mirror()?;
-            Ok(())
+            match shown || g.claims.owner().is_some() || !g.screen.has_mirror() {
+                true => Ok(()),
+                false => g.blacken(),
+            }
         })?;
         Ok(shown)
     }

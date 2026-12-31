@@ -184,6 +184,34 @@ fn no_console_after_a_claim() {
     assert_eq!(b.gpu.mirror(), Ok(false));
 }
 
+/// Somebody claims the kernel's console through the other driver, and draws where the
+/// kernel drew. None of that is ever seen here, neither by the next look nor by a
+/// claim, and the kernel's old text goes.
+#[test]
+fn a_console_that_is_claimed_elsewhere() {
+    for looks in [false, true] {
+        let mut b = Bench::small();
+        let console = Picture::new(80, 31, 0x55);
+        let memory = b.kernels(&console);
+        assert_eq!(b.gpu.mirror(), Ok(true));
+        assert!(b.screen().as_ref() == Some(&console));
+        b.world.borrow_mut().console = None;
+        b.write(memory, &Picture::new(80, 31, 0xbad));
+        let black = Picture::of(SMALL, 0);
+        b.back(|d| d.allowed = Some(vec![console.clone(), black.clone()]));
+        if looks {
+            assert_eq!(b.gpu.mirror(), Ok(false));
+            assert!(b.screen().as_ref() == Some(&black));
+            assert_eq!(b.back(|d| d.resources()), 1);
+        }
+        assert_eq!(b.gpu.claim(owner(1, 1), 0), Ok(None));
+        let left = if looks { &black } else { &console };
+        assert!(b.screen().as_ref() == Some(left));
+        assert_eq!(b.gpu.mirror(), Ok(false));
+        assert!(b.screen().as_ref() == Some(left));
+    }
+}
+
 /// Another mode while the kernel's console is there, and a claim that ends before
 /// its first frame.
 #[test]
