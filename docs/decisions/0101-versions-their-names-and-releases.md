@@ -58,9 +58,9 @@ Facts:
    |---|---|
    | The kernel: the console's title, and its first log record, on the serial port and the screen | Built |
    | The kernel: the name again, with the copyright line and the rights legend ([0023](0023-copyright-notices.md), rule 5), on the serial port and the screen, after its own first lines and before any server's | Built |
-   | dm: at the left of the bar at the top | Built, in test images alone |
+   | dm: at the left of the bar at the top | Built, in test images |
    | dm: the first line of each pad, when it is opened | The same |
-   | The login's first pad: the whole notice, before the first prompt, in place of the plain first line | Planned, with the login |
+   | The login's first pad: the whole notice, before the first prompt, in place of the plain first line | Built, in test images (C46a, step L9) |
 
    - The kernel's log and the serial port carry UTF-8 ([0042](0042-log-ring-and-panic-path.md), rule 2), and the console's fonts have the β.
    - The ASCII form is for places that can't show a β, such as the firmware's console, kernel arguments and file names. Nothing uses it yet: the boot stub doesn't print ASPIS's version.
