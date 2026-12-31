@@ -28,7 +28,8 @@ const LIMIT: u32 = 1_024;
 /// A run that ends by itself, after `lo` or a line that couldn't be stopped, is
 /// started again, and counts. So this many logouts and such lines may come within
 /// a minute. **One more, and the shell stays stopped** until the node starts again
-/// (ADR 0082, rule 1). When dm runs, somebody has to look at that again.
+/// (ADR 0082, rule 1). That is to change: the project owner decided on 2026-12-30
+/// that the shell waits longer then, and never gives up (rule 2 there).
 const RESTARTS: u32 = 8;
 const WINDOW_MS: u32 = 60_000;
 /// Before the first of them in a row, and twice as long before each more.
