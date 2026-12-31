@@ -268,9 +268,9 @@ enum Images {
 /// `--shard i/4` of `cargo xtask test --qemu` runs the rows of shard i alone.
 pub const SHARDS: usize = 4;
 
-/// The jobs that it gives those of the night, `--shard i/5` of `cargo xtask
+/// The jobs that it gives those of the night, `--shard i/6` of `cargo xtask
 /// matrix`.
-pub const NIGHT_SHARDS: usize = 5;
+pub const NIGHT_SHARDS: usize = 6;
 
 /// The name of the copy in the tool's table.
 const FORGED: &str = "test-entry-forged";
@@ -292,11 +292,11 @@ impl Images {
     /// **The night's** third has the IP server's rows, the calls between two
     /// nodes, the authorization service's and the rows with every server, with
     /// the display server or without. Its fourth has those of the time from
-    /// public servers, the policy decision point's, the logins', the root key's
-    /// and the full tree. Its fifth has the founding of a realm by a person, and
-    /// people at the managers that check them: the authorization service and the
-    /// policy decision point together, the node manager, with a shell too, and
-    /// the name service. The name service's rows with images of their own for one
+    /// public servers, the policy decision point's, the root key's and the full
+    /// tree. Its fifth has the founding of a realm by a person, and the
+    /// authorization service and the policy decision point together. Its sixth
+    /// has people: the logins, and those at the node manager, with a shell too,
+    /// and at the name service. The name service's rows with images of their own for one
     /// core, a full store and a late authority and the key service's client with
     /// every purpose are in shard 1, for the balance.
     ///
@@ -352,22 +352,23 @@ impl Images {
             | Images::Enforce
             | Images::AuthzMemory
             | Images::KeysRoot
-            | Images::Login
                 if when == When::Nightly =>
             {
                 4
             }
-            Images::Founding
-            | Images::Founded
-            | Images::FoundedAsked
-            | Images::Chain
+            Images::Founding | Images::Founded | Images::FoundedAsked | Images::Chain
+                if when == When::Nightly =>
+            {
+                5
+            }
+            Images::Login
             | Images::Node
             | Images::NamesPeople
             | Images::NamesPeopleSlow
             | Images::ShellNode
                 if when == When::Nightly =>
             {
-                5
+                6
             }
             Images::Devices
             | Images::Faults

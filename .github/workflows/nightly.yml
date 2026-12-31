@@ -109,8 +109,9 @@
 # login, without a date and with one that goes back, with the realm's disk in
 # another machine, with a search of the machine's memory for what was typed,
 # and on 3 cores, where nobody can log in, eight rows of 70 to 303 s and 18 to
-# 23 minutes together. Five jobs share all of it. The boots of people, of their rights and of a realm's keys run here alone: the project owner
-# decided so on 2026-12-26 (ADR 0036, rule 5).
+# 23 minutes together. Six jobs share all of it. The boots of people, of their
+# rights and of a realm's keys run here alone: the project owner decided so on
+# 2026-12-26 (ADR 0036, rule 5).
 #
 # Beside it, the nightly fuzzing (C71; ADR 0068, rule 8): every fuzz target
 # for 10 minutes, or its share of its shard's budget, on the merged, cached
@@ -172,7 +173,7 @@ env:
 
 jobs:
   matrix:
-    name: QEMU matrix (shard ${{ matrix.shard }}/5)
+    name: QEMU matrix (shard ${{ matrix.shard }}/6)
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'matrix' }}
     runs-on: ubuntu-24.04-arm
     # Shard 1 is the kernel's tests on each machine, the boot test's nightly
@@ -184,31 +185,30 @@ jobs:
     # server's, the calls between two nodes, the authorization service's but
     # one, and the rows of production's own table. Shard 4 is those of the
     # time from servers, the policy decision point's, with the manager that
-    # checks tokens, the four of a realm's root key, the full tree of the
-    # authorization service's, and those in which people log in. Shard 5 is the founding of a realm by a person,
-    # the authorization service and the policy decision point together, and
-    # people at the node manager and at the name service
-    # (`Images::shard` in `xtask/src/boot_test.rs`).
+    # checks tokens, the four of a realm's root key, and the full tree of the
+    # authorization service's. Shard 5 is the founding of a realm by a person,
+    # and the authorization service and the policy decision point together.
+    # Shard 6 is people: those who log in, and those at the node manager and at
+    # the name service (`Images::shard` in `xtask/src/boot_test.rs`).
     #
-    # Estimated at 108, 100, 102, 110 to 119 and 95 min: 34 of shard 1's
-    # for the 26 runs of the kernel's tests, two of which took 76 and 81 s here on
+    # Estimated at 108, 100, 102, 78, 69 and 64 to 73 min: 34 of shard 1's for
+    # the 26 runs of the kernel's tests, two of which took 76 and 81 s here on
     # 2026-12-24, 6 to 7 of each for the builds, and the rest for the rows.
-    # Those take 46, 57, 53, 58 to 63 and 49 on the development Mac, the boots of
-    # production images in shard 1's among them, and 1.4, 1.65, 1.8, 1.8 and 1.8
-    # times that here, by the rows that a run has shown. By the older
-    # estimates, 1.6 for all of them, it is 114, 98, 94, 99 to 107 and 85. A
-    # runner of the slower kind would take about 122, and up to 127 for shard 4.
-    # Shard 4 grew by the logins, 18 to 23 minutes on the Mac, and none of them
-    # has run here yet.
-    timeout-minutes: 150
+    # Those take 46, 57, 53, 40, 35 and 32 to 37 on the development Mac, the
+    # boots of production images in shard 1's among them, and 1.4, 1.65, 1.8,
+    # 1.8, 1.8 and 1.8 times that here, by the rows that a run has shown. By the
+    # older estimates, 1.6 for all of them, it is 114, 98, 94, 70, 62 and 58 to
+    # 66. A runner of the slower kind would take about 122, which leaves a
+    # fifteenth of the limit free. No run has had the last two yet.
+    timeout-minutes: 130
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
-      - run: cargo xtask matrix --shard ${{ matrix.shard }}/5
+      - run: cargo xtask matrix --shard ${{ matrix.shard }}/6
 
   # Every fuzz target for 10 minutes of fuzzing, on the corpus the last
   # night saved (docs/design/call-language.md, "Nightly"), in a matrix of
