@@ -262,6 +262,13 @@ impl<O: Outside> Provider<O> {
         &self.rows
     }
 
+    /// How many logins are open, whosever they are: for tests of the programs
+    /// that have them.
+    pub fn open_logins(&mut self) -> usize {
+        let now = self.outside.now();
+        self.logins.all().filter(|login| login.ends() > now).count()
+    }
+
     /// Whether it has read all that it needs.
     pub fn serves(&self) -> bool {
         self.start.is_none()

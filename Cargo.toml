@@ -47,6 +47,7 @@ members = [
     "crates/svg",
     "crates/display-svg",
     "crates/dm",
+    "crates/login",
     "crates/input",
     "crates/pad",
     "crates/words",
@@ -255,6 +256,8 @@ aspis-session = { path = "crates/session" }
 # The text in a window of the display manager's (C46).
 aspis-pad = { path = "crates/pad" }
 aspis-dm = { path = "crates/dm" }
+# The login pad, and what the window manager asks of the realm's provider.
+aspis-login = { path = "crates/login" }
 # The language of the lines that a person types (ADR 0105; C46).
 aspis-words = { path = "crates/words" }
 aspis-commands = { path = "crates/commands" }

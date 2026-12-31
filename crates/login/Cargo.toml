@@ -1,0 +1,78 @@
+# SPDX-FileCopyrightText: 2026 Nicole Roy
+# SPDX-License-Identifier: MPL-2.0
+
+[package]
+name = "aspis-login"
+description = "The login pad's logic, its client of the realm's provider, and the tokens of a login (C46a, C38; ADR 0099)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+# Tests are declared below, not discovered: iCloud's conflict copies, such
+# as "tests/pad 2.rs", would otherwise be built as test targets. Declare
+# each new file in tests/ here. `tests/common` has modules of theirs, and no
+# test.
+autotests = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The line that a passphrase is typed into, and texts that wipe themselves.
+aspis-pad.workspace = true
+# What a new passphrase is refused for: the same rules as the disk's.
+aspis-seal = { workspace = true, features = ["passphrase"] }
+# The form of a one-time code. Nothing of the ceremony itself.
+aspis-ceremony = { path = "../ceremony", default-features = false }
+# Dates as people read and type them.
+aspis-words.workspace = true
+# The keys that lead through the pad.
+aspis-input.workspace = true
+# `aspis.login/1`, and `aspis.keys/1` for the program's key.
+aspis-interfaces.workspace = true
+idl-rt = { workspace = true, features = ["alloc", "rpc"] }
+# Sessions with both, and what a bind shows.
+aspis-session.workspace = true
+aspis-rt.workspace = true
+# The proofs that go with a bind, and what is signed of them.
+aspis-token = { path = "../token" }
+aspis-crypto = { workspace = true, features = ["composite", "sha3"] }
+aspis-object-id.workspace = true
+zeroize = { workspace = true, features = ["alloc"] }
+
+[dev-dependencies]
+# The real provider and its server, on the fake kernel, as the tests of
+# aspis-provider-sessions have them, and all that their world needs.
+aspis-provider = { path = "../provider" }
+aspis-provider-sessions = { path = "../provider-sessions" }
+aspis-seal = { workspace = true, features = ["passphrase", "testing"] }
+aspis-ceremony = { path = "../ceremony" }
+aspis-policy = { path = "../policy" }
+aspis-tree = { path = "../tree" }
+aspis-tree-replica = { path = "../tree-replica", features = ["client"] }
+aspis-authz = { path = "../authz" }
+aspis-authz-sessions = { path = "../authz-sessions" }
+aspis-authzen = { path = "../authzen" }
+aspis-enforce = { path = "../enforce", features = ["client"] }
+aspis-random.workspace = true
+aspis-time.workspace = true
+aspis-session = { workspace = true, features = ["testing"] }
+aspis-call = { workspace = true, features = ["testing"] }
+aspis-storage.workspace = true
+# The enterprise number for documentation, with which the tests found a realm.
+# xtask has the list of who may turn it on.
+aspis-x509 = { path = "../x509", features = ["example-number"] }
+
+[[test]]
+name = "pad"
+path = "tests/pad.rs"
+
+[[test]]
+name = "provider"
+path = "tests/provider.rs"
+
+[[test]]
+name = "texts"
+path = "tests/texts.rs"

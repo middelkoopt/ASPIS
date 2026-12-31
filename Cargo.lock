@@ -751,6 +751,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "aspis-login"
+version = "1.0.0-beta.1"
+dependencies = [
+ "aspis-authz",
+ "aspis-authz-sessions",
+ "aspis-authzen",
+ "aspis-call",
+ "aspis-ceremony",
+ "aspis-crypto",
+ "aspis-enforce",
+ "aspis-input",
+ "aspis-interfaces",
+ "aspis-object-id",
+ "aspis-pad",
+ "aspis-policy",
+ "aspis-provider",
+ "aspis-provider-sessions",
+ "aspis-random",
+ "aspis-rt",
+ "aspis-seal",
+ "aspis-session",
+ "aspis-storage",
+ "aspis-time",
+ "aspis-token",
+ "aspis-tree",
+ "aspis-tree-replica",
+ "aspis-words",
+ "aspis-x509",
+ "idl-rt",
+ "zeroize",
+]
+
+[[package]]
 name = "aspis-manager"
 version = "1.0.0-beta.1"
 dependencies = [

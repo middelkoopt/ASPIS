@@ -1,0 +1,330 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+
+//! The sentences: that each fits, that the guide and the pad say the same, and
+//! that every error of the interface has its place.
+
+mod common;
+
+use aspis_interfaces::aspis::login::v1::{
+    errors::{Error, detail as own},
+    types::{Clock, Ending, WaitsFor, Weakness, u1::Date},
+};
+use aspis_login::{
+    client::no,
+    said::{Maker, NewCode, No, Opened, Over, Said},
+    taste::COLUMNS,
+    texts,
+};
+use common::*;
+use idl_rt::{
+    error::{CallError, Disposition, ErrorKind, Outcome},
+    view::Unknown,
+};
+
+const IDL: &str = include_str!("../../../interfaces/aspis/login/v1.idl");
+
+/// Every string of `texts.rs` is printable ASCII and fits a row.
+#[test]
+fn each_sentence_fits_a_row() {
+    let source = include_str!("../src/texts.rs");
+    let mut seen = 0;
+    for line in source.lines() {
+        let line = line.trim();
+        if line.starts_with("//") {
+            continue;
+        }
+        for text in line.split('"').skip(1).step_by(2) {
+            seen += 1;
+            assert!(text.chars().all(|c| (' '..='~').contains(&c)), "{text:?}");
+            // `{name}` and such are held to it below.
+            assert!(text.len() <= COLUMNS, "{} is {}", text, text.len());
+        }
+    }
+    assert!(seen > 90, "{seen}");
+}
+
+/// Those with something in them, with the longest that there can be.
+#[test]
+fn what_is_filled_in_fits_too() {
+    let name = "n".repeat(48);
+    let opened = Opened {
+        wrong_tries: u32::MAX,
+        new_code: Some(NewCode {
+            by: Some(Maker {
+                name: Some(name.clone()),
+            }),
+            made: Some(253_402_300_799),
+        }),
+        ..opened(1, 1)
+    };
+    let whose = texts::whose(&name, texts::Why::Over(Over::Gone));
+    let alone = [
+        texts::next_try(u64::from(u32::MAX)),
+        whose,
+        texts::before_build(253_402_300_799),
+        format!("  {} UTC", texts::date(i64::MAX)),
+    ];
+    for text in alone {
+        assert!(text.len() <= COLUMNS, "{text}");
+    }
+    // These are in a pad, which breaks its lines.
+    let notices = texts::notices(&opened);
+    assert_eq!(notices.len(), 3);
+    assert_eq!(texts::date(253_402_300_799), "9999-12-31 23:59");
+}
+
+/// The person hears of wrong tries and of whoever made a code.
+#[test]
+fn notices_say_what_happened() {
+    let of = |wrong_tries, new_code| {
+        texts::notices(&Opened {
+            wrong_tries,
+            new_code,
+            ..opened(1, 1)
+        })
+        .join("|")
+    };
+    assert_eq!(of(0, None), "");
+    assert!(of(1, None).starts_with("There was 1 wrong try with"));
+    assert!(of(7, None).starts_with("There were 7 wrong tries with"));
+    let code = |by, made| Some(NewCode { by, made });
+    assert!(of(0, code(None, None)).starts_with("The realm's setup made your one-time code."));
+    let eve = Maker {
+        name: Some("eve".into()),
+    };
+    assert!(
+        of(0, code(Some(eve), Some(DATE)))
+            .starts_with("eve made your one-time code on 2026-12-24 12:00 UTC.")
+    );
+    assert!(of(0, code(Some(Maker { name: None }), None)).starts_with("Somebody who is gone"));
+}
+
+/// What the guide says that the pad says.
+#[test]
+fn the_guide_quotes_the_pad() {
+    let guide = include_str!("../../../docs/guide/using-aspis.md");
+    assert!(guide.contains(&format!("| {} |", texts::RESTORED)));
+    assert!(guide.contains("If the pad says that your code was already used"));
+    assert!(texts::CODE_USED[0].contains("code was already used"));
+    assert!(guide.contains("a line to type in"));
+    assert!(guide.contains("twice as long each time, up to 5 minutes"));
+    let minutes = aspis_login::taste::LOCKS_AFTER / 60_000_000_000;
+    assert!(guide.contains(&format!("By itself after {minutes} minutes")));
+    assert!(
+        texts::why(texts::Why::Idle)
+            .concat()
+            .contains(&format!("{minutes} minutes"))
+    );
+}
+
+fn u() -> Unknown<'static> {
+    Unknown::default()
+}
+
+const AT: Date = Date {
+    seconds: 5,
+    nanos: 0,
+};
+
+/// One value for each error of the interface, and what the pad takes it for.
+fn each() -> Vec<(Error<'static>, No)> {
+    let clock = Clock {
+        time: Some(AT),
+        at: 3,
+    };
+    let seen = aspis_login::said::Clock {
+        time: Some(5),
+        at: 3,
+    };
+    vec![
+        (
+            Error::NotNow(own::NotNow {
+                waits_for: WaitsFor::TREE,
+                unknown_: u(),
+            }),
+            No::NotNow(WaitsFor::TREE),
+        ),
+        (
+            Error::Wrong(own::Wrong {
+                wait_s: 4,
+                unknown_: u(),
+            }),
+            No::Wrong(4),
+        ),
+        (
+            Error::Wait(own::Wait {
+                wait_s: 6,
+                unknown_: u(),
+            }),
+            No::Wait(6),
+        ),
+        (
+            Error::Suspended(own::Suspended { unknown_: u() }),
+            No::Suspended,
+        ),
+        (
+            Error::Restored(own::Restored { unknown_: u() }),
+            No::Restored,
+        ),
+        (
+            Error::BadPassphrase(own::BadPassphrase {
+                why: Weakness::LISTED,
+                unknown_: u(),
+            }),
+            No::BadPassphrase(Weakness::LISTED),
+        ),
+        (
+            Error::CodeUsed(own::CodeUsed { unknown_: u() }),
+            No::CodeUsed,
+        ),
+        (
+            Error::CodeEnded(own::CodeEnded { unknown_: u() }),
+            No::CodeEnded,
+        ),
+        (
+            Error::Ended(own::Ended {
+                why: Ending::PERSON,
+                unknown_: u(),
+            }),
+            No::Ended(Ending::PERSON),
+        ),
+        (Error::NoDate(own::NoDate { unknown_: u() }), No::NoDate),
+        (
+            Error::NotAdministrator(own::NotAdministrator { unknown_: u() }),
+            No::NotAdministrator,
+        ),
+        (
+            Error::BeforeBuild(own::BeforeBuild {
+                build: AT,
+                unknown_: u(),
+            }),
+            No::BeforeBuild(5),
+        ),
+        (
+            Error::BeforeFloor(own::BeforeFloor {
+                floor: AT,
+                unknown_: u(),
+            }),
+            No::BeforeFloor(5),
+        ),
+        (
+            Error::ClockMoved(own::ClockMoved {
+                clock,
+                unknown_: u(),
+            }),
+            No::ClockMoved(seen),
+        ),
+        (
+            Error::BadScopes(own::BadScopes { unknown_: u() }),
+            No::BadScopes,
+        ),
+        (Error::BadKey(own::BadKey { unknown_: u() }), No::BadKey),
+        (
+            Error::NotAProgram(own::NotAProgram { unknown_: u() }),
+            No::NotAProgram,
+        ),
+        (
+            Error::Unfinished(own::Unfinished { unknown_: u() }),
+            No::Unfinished,
+        ),
+    ]
+}
+
+/// The name of a value, as the interface writes it.
+fn name_of(value: &impl std::fmt::Debug) -> String {
+    let text = format!("{value:?}");
+    let word = text.split(['(', ' ', '{']).next().unwrap();
+    let mut name = String::new();
+    for c in word.chars() {
+        if c.is_uppercase() && !name.is_empty() {
+            name.push('_');
+        }
+        name.extend(c.to_lowercase());
+    }
+    name
+}
+
+/// **An error that the interface gets has to come here too,** or this fails. By
+/// itself it would be one that nobody knows, which opens nothing either.
+#[test]
+fn every_error_of_the_interface_has_its_own_place() {
+    let declared: Vec<_> = IDL
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("error "))
+        .map(|rest| rest.split_once(" = ").unwrap().0.to_owned())
+        .collect();
+    let here: Vec<_> = each().iter().map(|(error, _)| name_of(error)).collect();
+    assert_eq!(declared, here);
+    for (error, want) in each() {
+        let name = name_of(&error);
+        assert_eq!(name_of(&want), name);
+        for outcome in [Outcome::Refused, Outcome::Failed, Outcome::Indeterminate] {
+            let e = CallError {
+                outcome,
+                disposition: Disposition::default(),
+                kind: ErrorKind::App(error.clone()),
+                raw: None,
+                sent: None,
+            };
+            assert_eq!(no(&e), want);
+        }
+    }
+}
+
+/// The errors that a method declares.
+fn declared(method: &str) -> Vec<String> {
+    let (_, rest) = IDL.split_once(&format!(" {method}(")).unwrap();
+    let (text, _) = rest.split_once(';').unwrap();
+    let (_, errors) = text.split_once("error(").unwrap();
+    let names = errors.trim_end_matches(')').split(',').map(str::trim);
+    names.filter(|n| !n.is_empty()).map(String::from).collect()
+}
+
+/// Each error that a method declares gets a sentence of its own, and not that of
+/// an answer that makes no sense.
+#[test]
+fn each_method_s_errors_are_told_apart() {
+    let calls = [
+        ("log_in", State::Checking),
+        ("first_passphrase", State::CheckingNew),
+        ("confirm_time", State::Setting),
+    ];
+    for (method, state) in calls {
+        let says = |no: No| {
+            let mut rig = Rig::at(state);
+            let asked = rig.asked();
+            assert_eq!(rig.answer(asked, Said::No(no)), None);
+            text_of(&rig.pad.picture())
+        };
+        let odd = says(No::Odd);
+        let names = declared(method);
+        assert!(names.len() > 5, "{names:?}");
+        for name in &names {
+            // The login itself is over, and there is nothing more to say of it.
+            if (method, &**name) == ("confirm_time", "ended") {
+                continue;
+            }
+            let all = each();
+            let (_, no) = all.iter().find(|(e, _)| name_of(e) == *name).unwrap();
+            assert_ne!(says(*no), odd, "{method}: {name}");
+        }
+        // And one that it doesn't declare opens nothing: `only_the_answer_...`
+        // in `pad.rs` has them all.
+    }
+}
+
+/// Why a login is over, by what an answer says.
+#[test]
+fn what_ends_a_login() {
+    let of = |no| Over::of(&no);
+    assert_eq!(of(No::Ended(Ending::UNKNOWN)), Some(Over::Gone));
+    assert_eq!(of(No::Ended(Ending::TOO_OLD)), Some(Over::TooOld));
+    assert_eq!(of(No::Ended(Ending::PERSON)), Some(Over::Person));
+    assert_eq!(of(No::Ended(Ending::REPLACED)), Some(Over::Replaced));
+    assert_eq!(of(No::Ended(Ending(200))), Some(Over::Gone));
+    for no in all_no() {
+        let ends = matches!(no, No::Ended(_) | No::Gone | No::Restored);
+        assert_eq!(of(no).is_some(), ends, "{no:?}");
+    }
+}

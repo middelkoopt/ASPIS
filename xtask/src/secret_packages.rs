@@ -21,7 +21,8 @@
 /// The ceremony has a new realm's recovery key and the first administrator's
 /// code.
 /// `aspis-provider` checks people's passphrases and codes, and
-/// `aspis-provider-sessions` has them in its messages.
+/// `aspis-provider-sessions` has them in its messages. `aspis-login` has the pad
+/// that they are typed into, and logs nothing at all.
 pub const PACKAGES: &[&str] = &[
     "crates/ceremony",
     "crates/commands",
@@ -32,6 +33,7 @@ pub const PACKAGES: &[&str] = &[
     "crates/input",
     "crates/key-sessions",
     "crates/keys",
+    "crates/login",
     "crates/network-server",
     "crates/pad",
     "crates/provider",
