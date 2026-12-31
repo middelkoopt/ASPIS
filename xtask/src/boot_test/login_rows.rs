@@ -707,6 +707,9 @@ const KILLED: Run = Run {
         (UNLOCKS, TYPES_CHOSEN),
         (WILLOW, "restart display-svg"),
         ("ready display-svg run 2", ""),
+        // A key before that is lost.
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
         (
             "screen:Press F12 to open the screen. && The screen's server started again. && !willow",
             F12,
