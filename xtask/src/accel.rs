@@ -59,7 +59,7 @@ impl Accel {
         Accel::named(name).ok_or(format!("bad --accel {name}; use auto, hvf or tcg"))
     }
 
-    fn named(name: &str) -> Option<Accel> {
+    pub fn named(name: &str) -> Option<Accel> {
         match name {
             "auto" => Some(Accel::Auto),
             "tcg" => Some(Accel::Tcg),

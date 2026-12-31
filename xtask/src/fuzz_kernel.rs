@@ -32,6 +32,7 @@
 //! | `--self-check` | Check the fuzzer's sandbox first, and that a worker's panic is heard |
 //! | `--coverage` | Fail, status 2, unless the seeds' clean boots together made every method, had each return ok, and met every kind of fault, but for `aspis_kfuzz::coverage`'s exceptions |
 //! | `--smp N`, `--config C` | The cores and the machine; 4 and `max-v3` |
+//! | `--accel hvf\|tcg\|auto` | Who runs the machine; `tcg`, emulation, which alone has a seed mean what it does in the nightly. `ASPIS_ACCEL` says nothing here |
 //! | `--plant NAME` | Arm a planted bug (`kernel/src/testing/plant.rs`), to try the oracle |
 //! | `--silence S` | How long the UART may say nothing before the kernel counts as hung; [`SILENCE_S`] |
 //! | `--no-build` | Use the programs and the kernel as they are |
@@ -94,7 +95,7 @@ use aspis_kfuzz::program::{MAX_BYTES, Program};
 use aspis_kfuzz::rng::sub_seed;
 
 use crate::{
-    Flavor, build, build_dir, initfs, ksyms, programs, qemu, read_boot_manifest, root,
+    Flavor, accel, build, build_dir, initfs, ksyms, programs, qemu, read_boot_manifest, root,
     side_by_side, symbolize,
 };
 
@@ -678,6 +679,8 @@ fn options(
     mut other: impl FnMut(&str, &mut dyn FnMut() -> String) -> bool,
 ) -> Vec<String> {
     let mut rest = Vec::new();
+    let mut accel = None;
+    let mut config = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut value = || {
@@ -692,7 +695,11 @@ fn options(
         };
         match a.as_str() {
             "--smp" => c.machine.smp = n(value()) as u32,
-            "--config" => c.machine.config = value(),
+            "--config" => (config, c.machine.config) = (true, value()),
+            "--accel" => {
+                let named = accel::Accel::named(&value());
+                accel = Some(named.unwrap_or_else(|| fail("--accel is hvf, tcg or auto")));
+            }
             "--no-build" => c.no_build = true,
             "--plant" => c.plant = Some(value()),
             "--silence" => c.silence = Some(n(value())),
@@ -708,6 +715,17 @@ fn options(
             }
             _ => rest.push(a.clone()),
         }
+    }
+    // Without the option nothing is asked, and every boot is emulated.
+    if accel.is_some() {
+        accel::only(accel::decide(&accel::Asked {
+            accel,
+            window: false,
+            config,
+            virtualization: false,
+            gdb: false,
+            extra: &std::env::var("ASPIS_QEMU_EXTRA").unwrap_or_default(),
+        }));
     }
     rest
 }

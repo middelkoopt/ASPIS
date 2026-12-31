@@ -159,6 +159,8 @@ The in-QEMU fuzzer of the kernel's calls isn't a libFuzzer target and doesn't us
 | `cargo xtask fuzz kernel regressions` | Runs every committed regression; `cargo xtask test` does this on every change, with three golden programs |
 | `cargo xtask fuzz kernel self-test [--seed s] [--budget s]` | Arms each planted kernel bug in turn, and fails unless the fuzzer finds each, replays it and shrinks one |
 
+**The fuzzer's machine is emulated,** on a Mac too, so that a seed means what it does in the nightly. `--accel hvf` runs any of these commands but `show` on Apple's hypervisor, which ran 17.6 programs a second in place of 5.2 (one seed for 60 s each, on 2026-12-30). A finding there counts like any other, and may need the same machine to come back.
+
 `--plant <name>` arms one planted bug (`kernel/src/testing/plant.rs`), to try the oracle; `--audit n` audits every n-th call; `--no-build` skips the build. The nightly's `kernel-calls` job runs the self-test, then `--seeds 4 --time 600 --shrink-budget 1200 --coverage`, with the run number as the seed; the seeds run even if the self-test failed.
 
 **Under `build/fuzz-kernel/`:** `findings/<title>-<seed>-<index>/`, each with the program (`program`, `program.txt`), the raw UART log, the symbolized report and a summary (`<title>-<seed>-outside/` for one in the supervisor's self-checks or warm-up program, which has no program); `seed-<seed>/`, each seed's images and UART log; `self-test/<plant>/`, each plant's find, and the self-test's other boots beside it, each a directory with its UART log; `methods.txt`, the last clean seed's counts of each method and fault kind; and `summary.txt`.
