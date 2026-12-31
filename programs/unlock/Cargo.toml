@@ -3,7 +3,7 @@
 
 [package]
 name = "aspis-unlock-service"
-description = "The unlock service: asks a person at the console for the disk's passphrase, and hands the storage server its key (ADR 0106)"
+description = "The unlock service: asks a person at the console for the disk's passphrase, and hands the storage server its key (ADR 0110)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

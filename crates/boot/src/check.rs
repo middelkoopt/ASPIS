@@ -178,7 +178,7 @@ pub const MAX_MANAGER_GRANTS: usize = 16;
 pub const NETWORK_ROLE: u32 = 1;
 
 /// The role of a grant on a disk's driver for the systems that the machine starts
-/// from (ADR 0107, rule 1). `aspis_driver::blk` has it from here.
+/// from (ADR 0111, rule 1). `aspis_driver::blk` has it from here.
 pub const BOOT_ROLE: u32 = 2;
 /// The program that may have such a grant.
 pub const UPDATE_PROGRAM: &str = "update";

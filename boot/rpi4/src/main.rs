@@ -19,7 +19,7 @@
 //!
 //! What goes wrong is said on the serial port, and stays there until somebody presses Enter. Then the
 //! board starts again. **A start that was asked for one time waits for nobody:** the board starts again at once,
-//! with the system that is the normal one (ADR 0107).
+//! with the system that is the normal one (ADR 0111).
 
 #![no_std]
 #![no_main]

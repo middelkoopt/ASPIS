@@ -36,7 +36,7 @@ GRUB's `chainloader` loads any EFI image. ([Research §4.1](../research/aegis-do
 6. **A Raspberry Pi 4 can also start without UEFI.** Its own firmware starts Trusted Firmware-A, which starts a loader of ASPIS's (`boot/rpi4`) in the boot stub's place. Rules 1, 3 and 4 are for UEFI, which stays the way for every other machine and stays possible on this one.
    - The loader carries the kernel and the initial image's digest, and refuses any other image, in a test build too ([0040](0040-the-stub-checks-the-initial-image.md)). It enters the kernel in the same state and with the same boot information as the stub ([0041](0041-boot-abi.md)), and shares the stub's code for that.
    - The kernel arguments are fixed when it is built, and a production build has none.
-   - It asks for no passphrase. The unlock service does, once the node runs ([0106](0106-a-console-on-a-serial-line-and-the-unlock-service.md), proposed).
+   - It asks for no passphrase. The unlock service does, once the node runs ([0110](0110-a-console-on-a-serial-line-and-the-unlock-service.md), proposed).
 
 ## Consequences
 

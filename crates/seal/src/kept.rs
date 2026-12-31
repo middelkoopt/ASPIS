@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! A passphrase that the machine keeps, so that a node starts without a person
-//! (ADR 0106, rule 5). The boot finds it in the settings of the board's own
+//! (ADR 0110, rule 5). The boot finds it in the settings of the board's own
 //! bootloader and hands it on in the page for the disk's key, behind what the
 //! storage server uses. The unlock service tries it, and clears it once the page is
 //! as it stays.

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Timothy Middelkoop
 // SPDX-License-Identifier: MPL-2.0
 
-//! The entry of the unlock service (ADR 0106), which asks for the disk's
+//! The entry of the unlock service (ADR 0110), which asks for the disk's
 //! passphrase once the node runs, in place of the boot stub. Only the Raspberry Pi
 //! 4's table has it so far: the console that it asks at is on that board's USB-C
 //! port.

@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Timothy Middelkoop -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 0106. A console on a serial line, and the unlock service
+# 0110. A console on a serial line, and the unlock service
 
 - **Status:** Proposed
 - **Date:** 2026-12-30
@@ -19,7 +19,7 @@ A console for programs has a danger of its own. Any program that can write there
 
 ## Decision
 
-1. **A serial line can have a console for programs,** `aspis.console/1` (`0x0235`). The line's driver serves it. So far that is the driver of the Raspberry Pi 4's USB-C port, in every build.
+1. **A serial line can have a console for programs,** `aspis.console/1` (`0x0239`). The line's driver serves it. So far that is the driver of the Raspberry Pi 4's USB-C port, in every build.
    - **One program at a time has the focus.** It alone gets what is typed, and its text alone goes out.
    - **Only the person moves the focus.** Control-] takes it from any program, and no program ever sees that key. The console then lists the programs, and a digit chooses one. A program gets the focus by itself only if nobody else is at the console.
    - **The console says who a program is,** by the role of its grant, which the boot manifest gives. The program doesn't say it.

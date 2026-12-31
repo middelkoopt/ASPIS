@@ -237,7 +237,7 @@ pub fn press(ms: u32) {
 /// Whether the next boot asks somebody for the disk's passphrase: whether the
 /// boot stub did in this one, and handed over a page for it. A disk that it
 /// asked nobody for, or a node without one, is the same after a reset. A node with
-/// the unlock service starts by itself, and only its storage waits (ADR 0106).
+/// the unlock service starts by itself, and only its storage waits (ADR 0110).
 static ASKS_SOMEBODY: AtomicBool = AtomicBool::new(false);
 
 /// The last line before the node resets, if the next boot waits for somebody.

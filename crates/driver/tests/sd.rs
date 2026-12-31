@@ -188,7 +188,7 @@ fn a_card_that_cant_be_written() {
     d.flush(ME).expect("a flush of nothing");
 }
 
-/// A card as a Raspberry Pi 4 starts from (ADR 0107): the systems are in front of the
+/// A card as a Raspberry Pi 4 starts from (ADR 0111): the systems are in front of the
 /// store. A failure at one client's request leaves the other one's write in doubt.
 #[test]
 fn a_card_with_two_places() {

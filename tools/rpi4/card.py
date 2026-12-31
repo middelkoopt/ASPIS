@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Timothy Middelkoop
 # SPDX-License-Identifier: MPL-2.0
-"""Makes what goes on an SD card that a Raspberry Pi 4 starts ASPIS from (ADR 0107). For a Mac.
+"""Makes what goes on an SD card that a Raspberry Pi 4 starts ASPIS from (ADR 0111). For a Mac.
 
   tools/rpi4/card.py disk5 recovery=build/rpi4/bench a=build/rpi4/aspis-test normal=a
 

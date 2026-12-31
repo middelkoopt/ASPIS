@@ -47,7 +47,7 @@ fn node(page: bool) -> Boot {
 }
 
 /// The same node with the unlock service before the storage server, which waits for
-/// its condition (ADR 0106).
+/// its condition (ADR 0110).
 fn with_unlock() -> Boot {
     let mut driver = on_request(critical(after("driver", &[])));
     driver.serves = seq(vec![served("main", 100)]);

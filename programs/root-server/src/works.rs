@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Timothy Middelkoop
 // SPDX-License-Identifier: MPL-2.0
 
-//! The eventcount that says that the node works (ADR 0107, rule 7). When that is,
+//! The eventcount that says that the node works (ADR 0111, rule 7). When that is,
 //! is `aspis_boot::works`'s. **A table that gives it to nobody has none of this.**
 
 use aspis_boot::manifest::types::{Manifest, Resource};

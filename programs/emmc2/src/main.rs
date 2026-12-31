@@ -3,7 +3,7 @@
 
 //! The driver of the Raspberry Pi 4's SD card (ADR 0075), which serves
 //! `aspis.block` to two clients: whoever has the store, and whoever has the systems
-//! that the board starts from (ADR 0107). How it serves is
+//! that the board starts from (ADR 0111). How it serves is
 //! [`aspis_driver::block`]'s, how a card is a disk [`aspis_driver::sd`]'s, and
 //! how the card is run `aspis_sdcard`'s.
 //!

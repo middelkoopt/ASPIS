@@ -3,7 +3,7 @@
 
 [package]
 name = "aspis-usb-console"
-description = "The driver of the Raspberry Pi 4's USB-C port, with a console for programs, and in test builds the log and the boot monitor's commands (ADR 0106)"
+description = "The driver of the Raspberry Pi 4's USB-C port, with a console for programs, and in test builds the log and the boot monitor's commands (ADR 0110)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

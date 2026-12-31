@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 Timothy Middelkoop -->
 <!-- SPDX-License-Identifier: CC-BY-4.0 -->
 
-# 0107. A shared card, and keeping a system that works
+# 0111. A shared card, and keeping a system that works
 
 - **Status:** Proposed
 - **Date:** 2026-12-30
@@ -25,7 +25,7 @@ For a node to do this itself, a program has to write to the card that storage us
 
 - An `open` puts the last client out and resets the disk. Storage would lose its session, with its unflushed writes in doubt. `open` is in the group `read`, so even a grant to read does that.
 - Whoever may write may write anywhere.
-- The unlock service has a grant to read the card already ([0106](0106-a-console-on-a-serial-line-and-the-unlock-service.md), rule 2). It and storage don't meet, since storage waits until the unlock service is done.
+- The unlock service has a grant to read the card already ([0110](0110-a-console-on-a-serial-line-and-the-unlock-service.md), rule 2). It and storage don't meet, since storage waits until the unlock service is done.
 
 ## Decision
 
@@ -104,7 +104,7 @@ This is for the Raspberry Pi 4's table alone. It answers the part of D146 that t
 
 ## References
 
-- [0035](0035-toolchain-image-linkage-and-esp-layout.md), [0037](0037-initial-image-format-and-contents.md), [0039](0039-no-uefi-runtime-services.md), [0040](0040-the-stub-checks-the-initial-image.md), [0041](0041-boot-abi.md), [0073](0073-the-root-server-and-the-boot-manifest.md), [0075](0075-the-device-manager-the-smmuv3-and-dma.md), [0077](0077-the-object-store-and-the-storage-servers.md), [0081](0081-shutdown-reboot-and-power.md), [0082](0082-supervision-of-system-servers.md), [0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), [0098](0098-encrypted-copies-of-crashed-servers.md), [0106](0106-a-console-on-a-serial-line-and-the-unlock-service.md)
+- [0035](0035-toolchain-image-linkage-and-esp-layout.md), [0037](0037-initial-image-format-and-contents.md), [0039](0039-no-uefi-runtime-services.md), [0040](0040-the-stub-checks-the-initial-image.md), [0041](0041-boot-abi.md), [0073](0073-the-root-server-and-the-boot-manifest.md), [0075](0075-the-device-manager-the-smmuv3-and-dma.md), [0077](0077-the-object-store-and-the-storage-servers.md), [0081](0081-shutdown-reboot-and-power.md), [0082](0082-supervision-of-system-servers.md), [0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), [0098](0098-encrypted-copies-of-crashed-servers.md), [0110](0110-a-console-on-a-serial-line-and-the-unlock-service.md)
 - [Design backlog](../design/design-backlog.md#mh-hardware-and-hardening): D146; [build plan](../design/build-plan.md): C78, C79; [the object store](../design/object-store.md#2-the-disk), §2
 - [Raspberry Pi documentation, `autoboot.txt`](https://www.raspberrypi.com/documentation/computers/config_txt.html): `boot_partition`, `tryboot_a_b` and the `[tryboot]` section
 - [UEFI Specification 2.11](https://uefi.org/specs/UEFI/2.11/05_GUID_Partition_Table_Format.html), December 2024: chapter 5, the GUID Partition Table

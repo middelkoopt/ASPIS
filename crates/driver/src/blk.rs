@@ -14,7 +14,7 @@
 //! - *doubt*: the disk was reset while dirty, by a request that says nothing
 //!   of writes. The next write or flush says it, and doesn't reach the disk.
 //!
-//! **A disk may have two places** ([`Disk::start_shared`]; ADR 0107), one for each
+//! **A disk may have two places** ([`Disk::start_shared`]; ADR 0111), one for each
 //! role that a client's grant can have: [`STORE`] and [`BOOT`]. A place has a client
 //! at a time, with a buffer, both flags and an area of the disk of its own. The
 //! areas come from the partition table, which nobody may write, so they hold for

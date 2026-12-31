@@ -247,7 +247,13 @@ fn rows_are_consistent() {
     assert_eq!(well_known::name_of(0x0224), Some("aspis.tree.record"));
     assert_eq!(well_known::name_of(0x0228), Some("aspis.time.control"));
     assert_eq!(well_known::name_of(0x0229), Some("aspis.time.date"));
-    for (first, last) in [(0x0223, 0x0223), (0x0230, 0x0230), (0x0238, 0x0fff)] {
+    for (first, last) in [
+        (0x0223, 0x0223),
+        (0x0230, 0x0230),
+        (0x0235, 0x0235),
+        (0x0238, 0x0238),
+        (0x023a, 0x0fff),
+    ] {
         assert_eq!(well_known::lookup(first).usage, Use::Spare, "{first:#06x}");
         assert_eq!(well_known::lookup(first).last, last);
     }

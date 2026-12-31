@@ -99,7 +99,7 @@ pub const STORAGE_SERVER_NAME: &str = "storage-server";
 /// a second page, with the key of the genesis slot, so the name is reserved for
 /// that kind. No production image has it yet.
 pub const KEY_SERVICE_NAME: &str = "key-service";
-/// The unlock service's entry (ADR 0106). For an image with this executable the
+/// The unlock service's entry (ADR 0110). For an image with this executable the
 /// boot asks nobody for the disk's passphrase and hands over the page empty, so
 /// the name is reserved for that kind.
 pub const UNLOCK_NAME: &str = "unlock";

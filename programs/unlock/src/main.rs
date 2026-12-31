@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Timothy Middelkoop
 // SPDX-License-Identifier: MPL-2.0
 
-//! The unlock service (ADR 0106): it asks a person at the console for the disk's
+//! The unlock service (ADR 0110): it asks a person at the console for the disk's
 //! passphrase once the node runs, and hands the storage server the disk's key.
 //! Which disk has the store, what is asked and what goes into the page is
 //! `aspis_unlock`'s, as in the boot stub, which asks before the kernel runs where

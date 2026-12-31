@@ -3,7 +3,7 @@
 
 [package]
 name = "aspis-update-service"
-description = "The update program: makes the system that runs the normal one, if it was started for one time and the node works (ADR 0107)"
+description = "The update program: makes the system that runs the normal one, if it was started for one time and the node works (ADR 0111)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

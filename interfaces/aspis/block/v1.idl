@@ -7,7 +7,7 @@ edition 2026;
 //!
 //! **A place has one client at a time.** Most disks have one place. A driver
 //! may be made for more, each with an area of the disk, and then the role of
-//! the client's grant says which place it has (ADR 0107). The session that
+//! the client's grant says which place it has (ADR 0111). The session that
 //! opened the place last has it. A later `open` takes it over, and every
 //! session before it then gets `not_open`. So a client that starts again needs
 //! nothing from its last run. For the same reason, only one manifest entry at a

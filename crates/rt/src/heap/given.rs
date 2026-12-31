@@ -3,7 +3,7 @@
 
 //! A heap that a program opens over memory of its own and gives back, for work
 //! that takes much memory for a short time: Argon2id for a passphrase takes 256
-//! MiB (ADR 0097, rule 5; ADR 0106).
+//! MiB (ADR 0097, rule 5; ADR 0110).
 //!
 //! It is one thread's, the one that opens it. Before that, after [`Given::close`],
 //! and for any other thread there is no memory, and an allocation fails. A block

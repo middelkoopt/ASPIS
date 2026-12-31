@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Timothy Middelkoop
 // SPDX-License-Identifier: MPL-2.0
 
-//! When a node works (ADR 0107, rule 7), beside a plan that runs.
+//! When a node works (ADR 0111, rule 7), beside a plan that runs.
 
 mod common;
 

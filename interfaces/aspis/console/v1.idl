@@ -3,7 +3,7 @@
 edition 2026;
 
 //! A console on a serial line, by which a person talks to one program at a
-//! time (ADR 0106). The driver of the line serves it: the Raspberry Pi 4's
+//! time (ADR 0110). The driver of the line serves it: the Raspberry Pi 4's
 //! USB-C port has one.
 //!
 //! **The focus** is the program that gets what is typed, and whose text goes
@@ -28,10 +28,10 @@ edition 2026;
 //!
 //! It isn't published: it has one client so far.
 //!
-//! Its object ID is `reserved(0x0235)`, its number in ADR 0070's well-known
+//! Its object ID is `reserved(0x0239)`, its number in ADR 0070's well-known
 //! table (rule 5).
 
-[id(aspis.console), object_id(reserved(0x0235)), version(1.0), local, groups(talk)]
+[id(aspis.console), object_id(reserved(0x0239)), version(1.0), local, groups(talk)]
 interface console {
     /// The longest text of one call, in octets.
     const max_text: u32 = 512;

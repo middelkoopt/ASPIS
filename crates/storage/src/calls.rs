@@ -170,7 +170,7 @@ impl<'a, K: Kernel, B: Buffers> Driver<'a, K, B> {
     }
 
     /// The same to read alone, over a grant that allows no more: for the unlock
-    /// service (ADR 0106).
+    /// service (ADR 0110).
     pub fn reading(caller: &Caller<'a, K>, grant: CSlot, buffers: B) -> Self {
         let mut driver = Self::new(caller, grant, buffers);
         (driver.writes, driver.label) = (false, "unlock");

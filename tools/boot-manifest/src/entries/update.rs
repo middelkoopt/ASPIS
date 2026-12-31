@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Timothy Middelkoop
 // SPDX-License-Identifier: MPL-2.0
 
-//! The entry of the update program (ADR 0107), which makes the system that runs the
+//! The entry of the update program (ADR 0111), which makes the system that runs the
 //! normal one, if that was started for one time and the node works. Only the
 //! Raspberry Pi 4's table has it: there the board's own bootloader chooses between
 //! two systems on the disk.

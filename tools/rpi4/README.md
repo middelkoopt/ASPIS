@@ -43,7 +43,7 @@ brew install aarch64-elf-gcc make mtools
    | Port | What it is |
    |---|---|
    | `/dev/cu.usbmodemaspis1` | The log, from the kernel's first line, and the boot monitor: type `help` |
-   | `/dev/cu.usbmodemaspis3` | The console, where programs ask a person ([0106](../../docs/decisions/0106-a-console-on-a-serial-line-and-the-unlock-service.md), proposed) |
+   | `/dev/cu.usbmodemaspis3` | The console, where programs ask a person ([0110](../../docs/decisions/0110-a-console-on-a-serial-line-and-the-unlock-service.md), proposed) |
 
    A production build has the console alone, as `/dev/cu.usbmodemaspis1`. `screen` opens a port, and so does `tio`.
 3. **At the console, type a new passphrase, twice.** Then ASPIS formats its store on the card, and the log says "boot complete". Later starts ask once.

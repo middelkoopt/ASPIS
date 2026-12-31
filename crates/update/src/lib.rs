@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Timothy Middelkoop
 // SPDX-License-Identifier: MPL-2.0
 
-//! What the update program does (ADR 0107, rule 6): it keeps the system that runs,
+//! What the update program does (ADR 0111, rule 6): it keeps the system that runs,
 //! if that is on trial and works.
 //!
 //! - [`on_trial`] says whether it is on trial, from what the loader left.
@@ -26,7 +26,7 @@ use aspis_storage::disk::{BlockSession, Failed};
 use bootinfo::StartedSystem;
 
 /// The sector of `autoboot.txt`: the first file of the first partition, on a card as
-/// ADR 0107 has it.
+/// ADR 0111 has it.
 pub const CHOICE: u64 = 4_099;
 
 /// A sector, in octets.

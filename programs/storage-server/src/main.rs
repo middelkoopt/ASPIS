@@ -321,7 +321,7 @@ fn key_page(p: &Process<'_, '_>) -> Option<u64> {
 }
 
 /// Whether that page has something for this server. The unlock service leaves it
-/// without if there is nothing to unlock (ADR 0106).
+/// without if there is nothing to unlock (ADR 0110).
 fn has_key(p: &mut Process<'_, '_>) -> bool {
     let Some(page) = key_page(p) else {
         return false;

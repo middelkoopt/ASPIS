@@ -25,7 +25,7 @@ pub const INFO_AT: u64 = 0x400_0000;
 pub const INFO_LEN: u64 = 64 << 10;
 pub const TREE_AT: u64 = INFO_AT + INFO_LEN;
 pub const TREE_LEN: u64 = 4096;
-/// Then the page for the disk's key, which the unlock service fills (ADR 0106).
+/// Then the page for the disk's key, which the unlock service fills (ADR 0110).
 pub const DISK_KEY_AT: u64 = TREE_AT + TREE_LEN;
 /// Where it puts the root server, and the most it may take. The initial image comes above, where
 /// `config.txt` has the firmware put it.
@@ -61,7 +61,7 @@ pub fn initrd(start: &[u8], end: &[u8]) -> Option<(u64, u64)> {
 
 /// Which system the board's bootloader started, from `partition` and `tryboot` in `/chosen/bootloader` of the
 /// firmware's device tree, each of one cell. `None` if they don't say, and then nobody keeps this system
-/// (ADR 0107, rule 8).
+/// (ADR 0111, rule 8).
 pub fn started(partition: Option<&[u8]>, tryboot: Option<&[u8]>) -> Option<StartedSystem> {
     let cell = |b: Option<&[u8]>| Some(u32::from_be_bytes(b?.try_into().ok()?));
     Some(StartedSystem {

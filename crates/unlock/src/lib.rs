@@ -292,7 +292,7 @@ pub fn asks(image: &initfs::Image<'_>) -> bool {
     image.has_executable(initfs::STORAGE_SERVER_NAME) && !asks_later(image)
 }
 
-/// Whether the image has the unlock service (ADR 0106), which asks once the node
+/// Whether the image has the unlock service (ADR 0110), which asks once the node
 /// runs. **The boot then hands over the storage server's page all the same,** of
 /// zeros.
 pub fn asks_later(image: &initfs::Image<'_>) -> bool {

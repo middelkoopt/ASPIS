@@ -5,7 +5,7 @@
 //! ports of the computer that powers it. How they work is
 //! [`aspis_driver::usb_serial`]'s.
 //!
-//! **The console** (`aspis.console`; ADR 0106) is there in every build: programs
+//! **The console** (`aspis.console`; ADR 0110) is there in every build: programs
 //! talk to a person, one at a time ([`aspis_driver::console`]).
 //!
 //! **The log** has a port before it, in test builds alone. This driver sends it

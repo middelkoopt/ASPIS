@@ -30,8 +30,8 @@ pub fn production() -> Vec<Entry> {
 
 /// The same for a Raspberry Pi 4, whose disk is its SD card, and whose USB-C port
 /// has a console. There the unlock service asks for the disk's passphrase (ADR
-/// 0106), and storage comes last, so that only it waits for the person. The update
-/// program comes right before it, and storage doesn't wait for that one (ADR 0107).
+/// 0110), and storage comes last, so that only it waits for the person. The update
+/// program comes right before it, and storage doesn't wait for that one (ADR 0111).
 ///
 /// **It is for the time being.** Every node of a release is to start the same
 /// image (ADR 0037, rule 6), so production's table has to serve this board too.

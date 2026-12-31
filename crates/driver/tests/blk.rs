@@ -917,7 +917,7 @@ fn the_storage_adapter() {
     });
 }
 
-// A disk with two places (ADR 0107).
+// A disk with two places (ADR 0111).
 
 /// The table's sectors at the disk's start, and at its end.
 const FRONT: u64 = aspis_gpt::FRONT_SECTORS as u64;

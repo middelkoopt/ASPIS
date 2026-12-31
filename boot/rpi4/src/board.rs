@@ -4,7 +4,7 @@
 //! What the loader finds out about the board and leaves it with: whether there is an SD card, an empty page
 //! for the disk's key, the watchdog, and a person who presses Enter.
 //!
-//! **It asks for no passphrase.** The unlock service does that once the node runs (ADR 0106). If the settings
+//! **It asks for no passphrase.** The unlock service does that once the node runs (ADR 0110). If the settings
 //! of the board's bootloader have one, this hands it on, and clears its own copy.
 
 use aspis_driver::Registers;

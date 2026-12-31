@@ -217,7 +217,7 @@ pub fn virtio_blk(name: &str, role: u32) -> Entry {
 }
 
 /// The driver of the Raspberry Pi 4's SD card, which serves `aspis.block` as
-/// [`virtio_blk`] does, but to two clients (ADR 0107). It calls no other driver, and
+/// [`virtio_blk`] does, but to two clients (ADR 0111). It calls no other driver, and
 /// its device reaches no memory. The second client's buffer is on top of what every
 /// server has.
 pub fn emmc2() -> Entry {

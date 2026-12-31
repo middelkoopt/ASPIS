@@ -374,7 +374,7 @@ impl BootKeys {
 }
 
 /// Which of the installed systems this is, on a machine whose own bootloader
-/// chooses one (ADR 0107, rule 8): 8 bytes.
+/// chooses one (ADR 0111, rule 8): 8 bytes.
 ///
 /// | Offset | Size | Field |
 /// |---:|---:|---|

@@ -1704,7 +1704,7 @@ fn the_raspberry_pi_4s_table() {
     let grants: Vec<_> = store.grants.iter().map(on).collect();
     assert!(grants.contains(&("disk".into(), "emmc2".into())));
     assert!(!grants.iter().any(|(_, manager)| manager == "virtio-blk"));
-    // Who has the card, in which place, and who of them may write (ADR 0107).
+    // Who has the card, in which place, and who of them may write (ADR 0111).
     let role = Some(aspis_driver::blk::STORE);
     let mut on_the_card = Vec::new();
     for e in pis.entries.iter() {

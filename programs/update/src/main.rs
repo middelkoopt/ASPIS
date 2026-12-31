@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Timothy Middelkoop
 // SPDX-License-Identifier: MPL-2.0
 
-//! The update program (ADR 0107): on a machine whose own bootloader chooses between
+//! The update program (ADR 0111): on a machine whose own bootloader chooses between
 //! two systems, it makes the one that runs the normal one, if that was started for
 //! one time and the node works. What it decides and what it writes is
 //! `aspis_update`'s.

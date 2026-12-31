@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! When a node works, so that somebody may keep the system that it runs (ADR
-//! 0107, rule 7). All of these hold:
+//! 0111, rule 7). All of these hold:
 //!
 //! - the start is complete;
 //! - nothing has ended since, but for a task that ran to its end;

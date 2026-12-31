@@ -4292,7 +4292,7 @@ fn lint() {
     // aspis-seal, how a node's keys are sealed, without its `testing` feature
     // (C25), aspis-unlock, what
     // the stub does with the disk's passphrase (C22), aspis-update, what keeps a
-    // system that works (ADR 0107), aspis-panic-record, what
+    // system that works (ADR 0111), aspis-panic-record, what
     // the kernel's panic path writes with (C73), aspis-x509, the X.509
     // library, without its `testing` feature (C28), aspis-tree, the
     // authorization tree, which the authorization service and every node's

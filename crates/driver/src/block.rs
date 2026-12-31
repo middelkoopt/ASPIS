@@ -4,7 +4,7 @@
 
 //! The program of a disk's driver, which serves `aspis.block` (ADR 0075, rule 6),
 //! whatever the disk is: to one client at a time, or to one in each of the disk's
-//! two places (ADR 0107).
+//! two places (ADR 0111).
 //!
 //! It has one thread, and does one request at a time: while the disk works
 //! on one, other calls wait. The longest takes [`crate::blk::LONGEST_MS`]. What
