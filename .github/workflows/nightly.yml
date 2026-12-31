@@ -112,6 +112,9 @@
 # 23 minutes together. Six jobs share all of it. The boots of people, of their
 # rights and of a realm's keys run here alone: the project owner decided so on
 # 2026-12-26 (ADR 0036, rule 5).
+# The times are from before 2026-12-30, when each boot still had 5 s in which
+# the firmware waited for a key. Every boot is emulated here, and two of one core
+# each run side by side (`xtask/src/side_by_side.rs`).
 #
 # Beside it, the nightly fuzzing (C71; ADR 0068, rule 8): every fuzz target
 # for 10 minutes, or its share of its shard's budget, on the merged, cached

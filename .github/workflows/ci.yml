@@ -245,7 +245,12 @@ jobs:
   # 7 and 10 of all else, as pull request 68's took, with fuzz/nts-peer in
   # shard 3 and Rust's `std` and Cedar in shard 4 alone. By the older factors,
   # the rows at 1.6 times the Mac's time, 13 to 18 of builds, and 3 of setup,
-  # it is 45, 42, 36 and 38. No run has had these four yet.
+  # it is 45, 42, 36 and 38. No run has had these four yet. All
+  # of these times are from before 2026-12-30, when each boot still had 5 s in
+  # which the firmware waited for a key.
+  #
+  # Every boot is emulated here, and a boot of 4 cores has the runner for
+  # itself (`xtask/src/side_by_side.rs`).
   qemu-tests:
     name: Tests in QEMU (shard ${{ matrix.shard }}/4)
     needs: changes
@@ -266,6 +271,8 @@ jobs:
         run: sudo apt-get install -y -qq --no-install-recommends lldb
       - run: mkdir -p build && cargo xtask test --qemu --shard ${{ matrix.shard }}/4 2>&1 | tee build/test.log
         shell: bash -o pipefail {0}
+      # A boot's log is in the job's only once the boot has ended. The last
+      # path has those that were under way if the job was stopped.
       - name: Screens and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -274,6 +281,7 @@ jobs:
           path: |
             build/screen-*.png
             build/test.log
+            build/boot-test/run-*/log
           if-no-files-found: ignore
 
   # The required check of the main branch for both halves, by this name. It

@@ -52,12 +52,29 @@ Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). Repor
 Useful `run` options:
 
 - `--window` shows the screen in a window. `--resolution 1024x768` has GRUB set that video mode first; QEMU's `ramfb` offers 1024×768 at most. The machine then has a USB keyboard, which the firmware reads for the disk's passphrase, and a virtio keyboard and tablet, for ASPIS's own driver. Only test images start that driver so far. With `--show-keys` too, such an image shows [which keys reach ASPIS](#which-keys-reach-aspis-on-a-mac), and with `--show-screen` [what the display server draws](#what-the-display-server-draws).
+- `--accel auto|hvf|tcg` says who runs ASPIS's instructions, for `test`, `boot-test` and `matrix` too. [The section below](#where-aspis-runs-on-a-mac) says what a Mac does by itself.
 - `--args "<kernel arguments>"` passes kernel arguments through GRUB, for example `--args "console.cell=32"` for the 32-pixel console. The grammar is in [grammars/kernel-args.abnf](grammars/kernel-args.abnf).
 - `--config a72-v2|a72-v3|max-v2|max-v3` picks the CPU and GIC version. `--smp`, `--memory` and `--virtualization` set the cores, the memory and EL2 firmware.
 - `--test-build` boots a test build, which runs the in-QEMU tests and exits. `--direct` boots `aspis.efi` straight from the firmware, without GRUB.
 - `--gpt` boots a new disk image with a store partition, and `--disk <file>` one that exists, whose store stays between runs. **A production image on such a disk asks for the disk's passphrase at every start,** so it needs a terminal or `--window`. In a terminal you type it on the node's serial line. A test build's fixed passphrase is typed by `xtask`, unless you give `--ask-passphrase` to type yourself. Nobody can reset a forgotten one: everything on that disk is lost ([A forgotten passphrase](docs/design/a-forgotten-passphrase.md)).
 - `--expect "<text>"`, `--screenshot <file>` and `--timeout <seconds>` script a run: it succeeds once the UART shows the text, and saves the screen as it does.
 - `--gdb` starts QEMU stopped, waiting for a debugger, and `--gdb-port <port>` picks its port. The next section says how to use them.
+
+No boot waits for the firmware's setup. If you want it, `ASPIS_QEMU_EXTRA="-boot splash-time=5000"` gives you 5 seconds to press Escape in the window.
+
+### Where ASPIS runs on a Mac
+
+On a Mac with an Apple processor, `run`, `test`, `boot-test` and `matrix` let ASPIS run on the Mac's own processor, through Apple's hypervisor, wherever a boot doesn't need another machine. Each boot says in one line where it runs, and the last lines count them. If QEMU can't use the hypervisor, the first line says so, and why.
+
+- **GitHub emulates every boot,** and a change must pass there. To do the same on a Mac, for one command, use `--accel tcg`, and for all, set `ASPIS_ACCEL=tcg`. Do that when a test fails on GitHub and not on your Mac. On Linux, and wherever `CI` is set, everything is emulated anyway.
+- **What stays emulated on a Mac:** the kernel's own tests on both of GitHub's configurations, the boots that are there for the GICv2 of the Raspberry Pi 4, the matrix's grid of processors and interrupt controllers but for the one that is like a Mac, the attach of LLDB, and the rows that need something the hypervisor's machine lacks, or the time that emulation takes (`NOT_THERE` in [`xtask/src/accel.rs`](xtask/src/accel.rs)).
+- **`--accel hvf`** wants the hypervisor for everything. What can't run there is then NOT RUN, and the last line says how many that were.
+
+**Boots run side by side** in `test`, `boot-test` and `matrix`, as many as two thirds of the machine's cores and half of its memory take, and none starts beside another while the machine is busy. `--jobs N` or `ASPIS_JOBS=N` sets the number, and `--jobs 1` makes one after the other.
+
+- The log of a boot is shown whole once it has ended. Until then it is `build/boot-test/run-<name>/log`.
+- A row that measures times runs alone, after the others.
+- **A boot that misses a time limit beside others is made again, alone.** Both results are reported, and the first log is kept as `log.beside`. Any other failure counts at once, and on GitHub a missed limit does too.
 
 ### Which keys reach ASPIS on a Mac
 
@@ -150,7 +167,7 @@ CI runs eight jobs on every pull request, the host tests as four shards in paral
 | rustfmt and clippy | `cargo xtask lint` |
 | Host tests (shard i/4) | `cargo xtask test --host --shard i/4`, or all four with `cargo xtask test --host` |
 | Tests in QEMU (shard i/4) | `cargo xtask test --qemu --shard i/4`, or all four with `cargo xtask test --qemu` |
-| Host and QEMU tests | `cargo xtask test`, which runs both |
+| Host and QEMU tests | `cargo xtask test`, which runs both. On a Mac, with `--accel tcg` for GitHub's machines |
 | Fuzz targets | `cargo xtask fuzz install && cargo xtask fuzz build && cargo xtask fuzz replay`, then `cargo xtask fuzz smoke --base main` and, with a Python that has `abnf==2.9.1` in `ASPIS_PYTHON`, `cargo xtask fuzz differential --self-test` and `cargo xtask fuzz differential --seed 0 --cases 300` |
 | Model checking (shard i/3) | `cargo xtask tlc --shard i/3`, or all three with `cargo xtask tlc`, with Java 11 or later |
 | Licenses (REUSE) | `pipx run --spec 'reuse[charset-normalizer]==6.3.0' reuse lint` |

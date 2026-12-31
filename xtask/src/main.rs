@@ -32,15 +32,18 @@
 //!                                           --keep-core: the in-QEMU
 //!                                           tests once, keeping the test
 //!                                           root program's crash dump in
-//!                                           build/test/core-1.elf)
+//!                                           build/test/core-1.elf).
+//!                                           --accel and --jobs as below
 //! cargo xtask check-production              no test code in production images,
 //!                                           and the test images hold what
 //!                                           that check looks for
 //! cargo xtask boot-test [<run>...]          the root server's boot test: the
-//!     [--accel hvf|tcg|auto]                runs named, or all (`boot_test`),
-//!                                           in emulation unless --accel says
-//!                                           otherwise, as `test --qemu` does
-//! cargo xtask matrix [--shard i/6]          the nightly QEMU matrix
+//!     [--accel hvf|tcg|auto] [--jobs N]     runs named, or all (`boot_test`);
+//!                                           N side by side (`side_by_side`),
+//!                                           on a Mac mostly on Apple's
+//!                                           hypervisor (`accel`)
+//! cargo xtask matrix [--shard i/6]          the nightly QEMU matrix, with the
+//!                                           same two options
 //! cargo xtask lint                          no log line in a package that
 //!                                           holds secrets but `fixed!`'s
 //!                                           (`log_lint`), rustfmt and clippy,
@@ -96,9 +99,8 @@
 //! --config a72-v2|max-v3  the QEMU configuration (ADR 0036, rule 3)
 //! --accel auto|hvf|tcg    Apple's hypervisor, which runs ASPIS at the speed of
 //!                         the Mac's own processor, or emulation (`accel`).
-//!                         auto takes the hypervisor if it can, says which it
-//!                         took, and is what --window does by itself. Without a
-//!                         window the default is tcg
+//!                         auto, the default, takes the hypervisor if it can,
+//!                         and says which it took. ASPIS_ACCEL has another
 //! --args "<args>"         kernel arguments, through GRUB
 //! --expect "<text>"       stop with success once the UART shows <text>
 //! --require "<text>"      fail if --expect matches before <text> showed
