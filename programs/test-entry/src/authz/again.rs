@@ -28,6 +28,8 @@ use aspis_interfaces::aspis::authz::v1::{
 };
 use aspis_object_id::ObjectId;
 use aspis_tree::root::SignedRoot;
+#[cfg(feature = "login")]
+use aspis_tree::{Key, key::TokenSlot};
 use aspis_tree_replica::tree::Held;
 use idl_rt::view::{Bytes, Seq};
 
@@ -70,6 +72,9 @@ pub struct New {
     /// The first administrator's record.
     #[cfg(feature = "login")]
     pub administrator: Vec<u8>,
+    /// The record of the realm's key for tokens.
+    #[cfg(feature = "login")]
+    pub token_key: Vec<u8>,
 }
 
 /// Founds it.
@@ -93,7 +98,9 @@ pub fn found_undated(p: &mut Process<'_, '_>) -> (New, aspis_time::Date) {
         ids,
         today,
         #[cfg(feature = "login")]
-        administrator: founding::record(&genesis, &ids.administrator),
+        administrator: founding::record(&genesis, &Key::Principal(ids.administrator)),
+        #[cfg(feature = "login")]
+        token_key: founding::record(&genesis, &Key::TokenKey(TokenSlot::FIRST)),
     };
     (new, day)
 }

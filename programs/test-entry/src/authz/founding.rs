@@ -187,10 +187,12 @@ pub fn genesis(papers: &Papers, ids: &Ids, keys: &mut Keys<'_>, now: i64) -> Gen
     // needs the secret of this one.
     let emergency_key = [0xe5; 1_216];
     // Where nobody signs a token, any key will do.
-    #[cfg(any(not(feature = "chain"), feature = "login"))]
+    #[cfg(not(feature = "chain"))]
     let token_key = genesis_key.to_bytes();
     #[cfg(all(feature = "chain", not(feature = "login")))]
     let token_key = super::founder::token_key();
+    #[cfg(feature = "login")]
+    let token_key = crate::login::founding::token_key(keys);
     let material = Material {
         domain: &papers.domain,
         ids,
@@ -210,10 +212,10 @@ pub fn genesis(papers: &Papers, ids: &Ids, keys: &mut Keys<'_>, now: i64) -> Gen
     need("the genesis", genesis::build(&material))
 }
 
-/// The record of this principal in the first change.
+/// What the first change has under this key.
 #[cfg(feature = "login")]
-pub fn record(genesis: &Genesis, id: &aspis_object_id::ObjectId) -> Vec<u8> {
-    let path = aspis_tree::Key::Principal(*id).path();
+pub fn record(genesis: &Genesis, key: &aspis_tree::Key) -> Vec<u8> {
+    let path = key.path();
     let mut records = &genesis.records[..];
     for change in &genesis.changes {
         let Some((record, rest)) = records.split_at_checked(change.length as usize) else {
@@ -224,7 +226,7 @@ pub fn record(genesis: &Genesis, id: &aspis_object_id::ObjectId) -> Vec<u8> {
         }
         records = rest;
     }
-    panic!("the genesis has no record of {id}");
+    panic!("the genesis has no record of {key:?}");
 }
 
 /// Sends it, and returns the epoch, which is signed by then. The session goes

@@ -10,10 +10,11 @@
 //! their own rows have them, and three clients, which are
 //! `programs/test-entry`:
 //!
-//! - `founder` is the realm's ceremony, whose program no image has yet: it
-//!   founds the realm, has the key service make the provider's key and the
-//!   client's, and stores the provider's first contents with a fixed code. Then
-//!   it changes the tree when `user` asks for it.
+//! - `founder` stands in for the realm's ceremony, whose program needs a second
+//!   disk and a person: it founds the realm with the ceremony's library, has the
+//!   key service make the provider's key and the client's, and stores the
+//!   provider's first contents with a fixed code. Then it changes the tree when
+//!   `user` asks for it.
 //! - `c-shop` is an object's manager, the one of [`crate::test_chain`]. It
 //!   checks the tokens that the provider gives.
 //! - `user` is a program that logs people in, and binds things for them. The

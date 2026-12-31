@@ -2,18 +2,19 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! What the founder of `login` does besides (`crate::authz::founder`). The
-//! ceremony does the first two on a real node.
+//! ceremony does the first two on a real node, and its first tree, which the
+//! founder makes with the ceremony's own library, has the people's policies.
 //!
 //! - The key service makes the realm's key for tokens and the one for the
-//!   sessions of the program that logs people in. The first goes into the tree.
+//!   sessions of the program that logs people in. The first is in the first
+//!   tree.
 //! - The provider's object gets its first contents: the administrator with
 //!   their code.
-//! - The realm gets the policies for its people that ship and that the first
-//!   tree of this version doesn't have yet.
+//! - The realm gets a policy by which its people can be found.
 //! - Later it suspends the administrator, as a person with the provider's role
 //!   could.
 
-use super::alloc::{string::ToString, vec::Vec};
+use super::alloc::vec::Vec;
 
 use aspis_crypto::hash::sha3_256;
 use aspis_interfaces::aspis::keys::manage::v1::types::Purpose;
@@ -32,7 +33,7 @@ use crate::{
         founding::Keys,
         hex,
         papers::need,
-        sets::{self, Change, encoded},
+        sets::{Change, encoded},
     },
     stored::Stored,
 };
@@ -44,46 +45,38 @@ fn u() -> Unknown<'static> {
 /// The secret of the row for all tries together. The ceremony draws it.
 const PAD_KEY: [u8; 32] = [0x5e; 32];
 
-/// The policies, by their names. The last is this test's: **the two that ship
-/// let nobody find the realm's people,** and a bind asks for that first.
-const POLICIES: [(&str, &str); 3] = [
-    (
-        "people-me",
-        include_str!("../../../../crates/ceremony/policies/people-me.cedar"),
-    ),
-    (
-        "administrators-people",
-        include_str!("../../../../crates/ceremony/policies/administrators-people.cedar"),
-    ),
-    (
-        "test-people-are-found",
-        "permit (principal, action == aspis::Action::\"aspis.catalog/1/discover\", resource is \
-         aspis::people) when { principal.kind == \"person\" };",
-    ),
-];
+/// This test's policy: **the two that ship for the realm's people let nobody
+/// find them,** and a bind asks for that first.
+const FOUND: (&str, &str) = (
+    "test-people-are-found",
+    "permit (principal, action == aspis::Action::\"aspis.catalog/1/discover\", resource is \
+     aspis::people) when { principal.kind == \"person\" };",
+);
 
-pub fn policies(realm: &ObjectId) -> impl Iterator<Item = Change> {
-    let administrators = of(realm).administrators.to_string();
-    POLICIES.into_iter().map(move |(name, text)| {
-        let text = text.replace("{{administrators}}", &administrators);
-        let record = encoded(&Entry::Policy(StaticPolicy {
-            name: name.into(),
-            text: text.as_str().into(),
-            unknown_: u(),
-        }));
-        Change::Put(Key::policy(name).path(), record)
-    })
+pub fn policy() -> Change {
+    let (name, text) = FOUND;
+    let record = encoded(&Entry::Policy(StaticPolicy {
+        name: name.into(),
+        text: text.into(),
+        unknown_: u(),
+    }));
+    Change::Put(Key::policy(name).path(), record)
 }
 
-/// Has the key service make both keys, and gives the record of the first.
-pub fn token_key(p: &mut Process<'_, '_>) -> Change {
-    let mut keys = Keys::new(p);
+/// Has the key service make both keys, and gives the public half of the first.
+pub fn token_key(keys: &mut Keys<'_>) -> Vec<u8> {
     keys.make(Purpose::SESSION);
     let token = keys.make(Purpose::TOKEN);
-    let key = keys.public(Some(token)).to_bytes();
-    // `login-memory` looks for its private half.
-    say!(p, "the token key is {}", hex(&sha3_256(&key[..])));
-    sets::token_key(&key[..])
+    keys.public(Some(token)).to_bytes().into()
+}
+
+/// Says which key it is, by its record in the tree: `login-memory` looks for its
+/// private half.
+pub fn says_the_key(p: &Process<'_, '_>, record: &[u8]) {
+    let Ok(Entry::TokenKey(is)) = record::decode(record) else {
+        panic!("no record of a key for tokens");
+    };
+    say!(p, "the token key is {}", hex(&sha3_256(&is.key[..])));
 }
 
 /// Stores the provider's first contents. Nobody opens the object at the same

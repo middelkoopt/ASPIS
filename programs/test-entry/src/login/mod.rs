@@ -3,8 +3,8 @@
 
 //! What only the boot test `login` has (C38; ADR 0099, proposed): a program
 //! that logs people in at the real provider, and what its realm needs besides
-//! that of the boot test `chain`. No program holds a realm's ceremony in an image
-//! yet, so the founder does here what that is to do.
+//! that of the boot test `chain`. The founder stands in for the realm's ceremony, whose
+//! program these images don't have.
 //!
 //! - [`founding`]: the provider's key, its first contents, and a few records.
 //! - [`user`]: the program, and all that happens.
@@ -27,17 +27,12 @@ pub mod user;
 extern crate alloc;
 
 use aspis_ceremony::{code::Code, ids::Ids};
-use aspis_object_id::{Class, ObjectId, Random};
+use aspis_object_id::ObjectId;
 
 use crate::{authz::founding::ids, chain::Cast};
 
 /// The first administrator, whose name the test's genesis has.
 pub const NAME: &str = "test-administrator";
-
-/// Where the program's principal is among the realm's objects: right after
-/// those that a founding makes, as the window manager's is to be. The
-/// provider's row has the same place (`tools/boot-manifest/src/test_login.rs`).
-const PLACE: u64 = 7;
 
 /// The administrator's code.
 pub fn code() -> Code {
@@ -53,21 +48,14 @@ pub fn of(realm: &ObjectId) -> Ids {
 }
 
 /// Who and what is in the realm. Ann is the administrator, the one person who
-/// can log in.
+/// can log in. The program that logs her in is the window manager's principal,
+/// which the first tree has. The provider's row says its place among the realm's
+/// objects (`tools/boot-manifest/src/test_login.rs`).
 pub fn cast(realm: &ObjectId, chains: Cast) -> Cast {
-    let random = Random::from_octets([7; Random::LEN]);
-    let sequence = realm.sequence() + PLACE;
-    let version = ObjectId::VERSION_1;
-    let program = ObjectId::from_parts(
-        realm.authority(),
-        sequence,
-        version,
-        Class::PRINCIPAL,
-        random,
-    );
+    let ids = of(realm);
     Cast {
-        ann: of(realm).administrator,
-        program,
+        ann: ids.administrator,
+        program: ids.dm,
         ..chains
     }
 }

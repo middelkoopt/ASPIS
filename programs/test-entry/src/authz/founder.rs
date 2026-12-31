@@ -19,7 +19,7 @@
 //!
 //! In the boot test `login` it does what a realm where people log in needs
 //! besides (`crate::login::founding`): the key for tokens is the key service's,
-//! and Ann is the administrator, whom the genesis has.
+//! and Ann is the administrator. The genesis has her, and the program too.
 //!
 //! Then it is ready, and serves. It holds no grant on the decision point or on
 //! its clients, so that it starts on a node that is too small for them.
@@ -83,10 +83,7 @@ use crate::{
     until_ms,
 };
 #[cfg(feature = "login")]
-use crate::{
-    chain::SUSPEND,
-    login::founding::{self, token_key},
-};
+use crate::{chain::SUSPEND, login::founding};
 
 /// The schema of the manager's things, the IDL compiler's fixture.
 const SHELF: &str =
@@ -411,7 +408,7 @@ fn founds(p: &mut Process<'_, '_>, registry: &mut Client<'_, SET>) -> again::New
     let (template, _) = right();
     let new = schema().into_iter().chain([template]);
     #[cfg(feature = "login")]
-    let new = new.chain(founding::policies(&realm));
+    let new = new.chain([founding::policy()]);
     let new = new.collect();
     let mut policy = client::<SET>(p, "policy");
     assert_eq!(submit(&mut policy, new, None), Ok(2));
@@ -420,14 +417,18 @@ fn founds(p: &mut Process<'_, '_>, registry: &mut Client<'_, SET>) -> again::New
     // The genesis has Ann there.
     let is_new = |id: &ObjectId| *id != made.ids.administrator;
     let people = people.into_iter().filter(is_new);
-    let new = people.map(|id| sets::principal(&id, None));
-    #[cfg(feature = "login")]
-    let new = new.chain([token_key(p)]);
-    assert_eq!(submit(&mut provider, new.collect(), None), Ok(3));
-    assert_eq!(submit(registry, vec![program(&cast.program)], None), Ok(4));
+    let people = people.map(|id| sets::principal(&id, None)).collect();
+    assert_eq!(submit(&mut provider, people, None), Ok(3));
+    // And the program that people log in through.
+    if !cfg!(feature = "login") {
+        assert_eq!(submit(registry, vec![program(&cast.program)], None), Ok(4));
+    }
     say!(p, "each writer added its part of the realm");
     #[cfg(feature = "login")]
-    founding::store_first_contents(p, &realm);
+    {
+        founding::says_the_key(p, &made.token_key);
+        founding::store_first_contents(p, &realm);
+    }
     made
 }
 

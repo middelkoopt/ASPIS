@@ -4452,6 +4452,8 @@ const WAS_COMPLETE: &str = "ever:boot complete: ";
 const NO_REALM_YET: &str = "authz: there is no realm yet";
 /// What `founder` says once the realm of a new disk has all that the test needs.
 const FOUNDED: &str = "founder: the realm is new, and has epoch 4";
+/// The same where people log in: the first tree has the program already.
+const LOGIN_FOUNDED: &str = "founder: the realm is new, and has epoch 3";
 /// What `c-buys` says each time that somebody got in, and somebody else didn't,
 /// while the authorization service is away.
 const NOT_MISSED: &str = "c-buys: nobody misses the authorization service yet ";
@@ -4655,7 +4657,7 @@ const LOGIN: Run = Run {
         "shutdown: storage: finished, after ",
     ],
     order: &[
-        (FOUNDED, "ready founder run 1"),
+        (LOGIN_FOUNDED, "ready founder run 1"),
         (
             "shutdown: provider: finished",
             "shutdown: storage: finished",
@@ -4665,7 +4667,7 @@ const LOGIN: Run = Run {
     script_step: LONG,
     script: &[
         // Steps on the way, so that none has the whole boot in its time.
-        (FOUNDED, ""),
+        (LOGIN_FOUNDED, ""),
         ("user: the code and a new passphrase", ""),
         ("user: the first bind took ", ""),
         (LOGIN_IS_WELL, "poweroff"),
@@ -4717,7 +4719,10 @@ const LOGIN_AGAIN: Run = Run {
     args: "root.keys.test-key=0 root.user.part=waits",
     require: &["user: the code and a new passphrase opened a login after "],
     order: &[],
-    script: &[(FOUNDED, ""), ("user: the code and a new passphrase", "")],
+    script: &[
+        (LOGIN_FOUNDED, ""),
+        ("user: the code and a new passphrase", ""),
+    ],
     end: End::Line("user: after 8 wrong tries the pad waits for 20 s"),
     off_within_s: 0,
     linger_ms: 0,
@@ -4791,7 +4796,7 @@ const LOGIN_KILLED: Run = Run {
         "authz: the tree is damaged",
     ],
     script: &[
-        (FOUNDED, ""),
+        (LOGIN_FOUNDED, ""),
         ("provider: a test ends this run at its point 2", ""),
         ("provider: a test ends this run at its point 4", ""),
         ("user: the decision point may be killed", "restart pdp"),
@@ -4824,7 +4829,7 @@ const LOGIN_TIME: Run = Run {
         "provider: the realm has another key for tokens",
     )],
     script: &[
-        (FOUNDED, ""),
+        (LOGIN_FOUNDED, ""),
         ("user: without a date there is a login", ""),
         ("user: a token is over after its ten minutes", ""),
         (LOGIN_IS_WELL, "poweroff"),
@@ -4840,7 +4845,10 @@ const LOGIN_OTHER_DISK: Run = Run {
     args: "root.keys.test-key=0 root.user.part=short",
     require: &["user: the code and a new passphrase opened a login after "],
     order: &[],
-    script: &[(FOUNDED, ""), ("user: the code and a new passphrase", "")],
+    script: &[
+        (LOGIN_FOUNDED, ""),
+        ("user: the code and a new passphrase", ""),
+    ],
     end: End::Line(LOGIN_IS_WELL),
     off_within_s: 0,
     linger_ms: 0,
@@ -4880,7 +4888,7 @@ const LOGIN_MEMORY: Run = Run {
     require: &["shutdown: provider's memory is cleared, after "],
     order: &[],
     script: &[
-        (FOUNDED, ""),
+        (LOGIN_FOUNDED, ""),
         ("user: the code and a new passphrase", ""),
         (LOGIN_IS_OPEN, "qemu:stop"),
         (IS_OPEN, DUMP_OPEN),
@@ -4931,7 +4939,7 @@ const LOGIN_ON_THREE: Run = Run {
         "shutdown: storage: finished, after ",
     ],
     order: &[
-        (FOUNDED, "ready founder run 1"),
+        (LOGIN_FOUNDED, "ready founder run 1"),
         ("ready founder run 1", COMPLETE),
     ],
     reject: &[
@@ -4948,7 +4956,7 @@ const LOGIN_ON_THREE: Run = Run {
         "storage: the volume has stopped",
         "authz: the tree is damaged",
     ],
-    script: &[(FOUNDED, ""), (COMPLETE, "poweroff")],
+    script: &[(LOGIN_FOUNDED, ""), (COMPLETE, "poweroff")],
     ..LOGIN
 };
 
