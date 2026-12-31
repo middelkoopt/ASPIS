@@ -419,7 +419,9 @@ fn output_gone_during_a_copy() {
         let rows = (bands * BAND).min(all);
         let mut w = World::of(TALL);
         w.claim(A).unwrap();
-        let m = w.port.memory(3, 1);
+        let m = w
+            .port
+            .memory((80 * all as usize).div_ceil(PAGE as usize), 1);
         let b = w.import(A, m).unwrap();
         w.port.faults.retire = Some(row);
         let got = w.present(A, b, &[rect(0, 0, 20, all)]);

@@ -67,9 +67,11 @@ pub const MAX_BUFFER: u64 = 128 * 1024 * 1024;
 /// The octets of a pixel, in every format there is.
 pub const PIXEL: u32 = 4;
 /// Most rows of one copy, between two questions whether the framebuffer is
-/// retired. The question is a call to the kernel, which takes as long as a few
-/// rows' pixels do.
-pub const BAND: u32 = 64;
+/// retired. A question is a call to the kernel, and an order to the copier two
+/// changes from thread to thread. In QEMU's emulation all of that takes longer
+/// than the pixels of a band 1024 wide, which are some 0.08 ms. Bands of 64 rows
+/// had a frame wait for its driver twice as long there or more.
+pub const BAND: u32 = 128;
 /// The octets of a page.
 pub const PAGE: u64 = 4096;
 
