@@ -115,7 +115,7 @@
 # (C38a, C46a): one who logs in, locks it, opens it and logs out, one without an
 # administrator's rights, wrong tries, no date, a disk in another machine, each
 # server's end at each point of a login, a program that plays the login, a search
-# of the machine's memory, and the lock by itself, nine rows of 60 to 270 s and
+# of the machine's memory, and the lock by itself, nine rows of 60 to 290 s and
 # about 26 minutes together, which CI hasn't had yet, and with a virtio GPU
 # (C48): the driver by itself, five
 # boots of 15 to 31 s, and the display server on it, with larger screens, the
