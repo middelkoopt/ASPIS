@@ -172,6 +172,7 @@ mod fuzz;
 mod fuzz_dict;
 mod fuzz_kernel;
 mod gdb;
+mod gpu;
 mod grammars;
 mod idl;
 mod image;

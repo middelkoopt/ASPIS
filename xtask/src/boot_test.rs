@@ -76,9 +76,9 @@ use crate::side_by_side::{self, Boot};
 use crate::slot::{self, Inside, Other};
 use crate::store_disk::{Change, Numbers, Unlocked, Volume};
 use crate::{
-    Flavor, KEY_ENDS, KEY_ENDS_DISKLESS, KEY_ENDS_STORELESS, build, build_dir, esp, fail, image,
-    initfs, names_kept, notice, power, programs, qemu, read_boot_manifest, root, rpc_peer, run_cmd,
-    screens, store_disk, symbolize, typed, untouched_screen, whole_screen_report,
+    Flavor, KEY_ENDS, KEY_ENDS_DISKLESS, KEY_ENDS_STORELESS, build, build_dir, esp, fail, gpu,
+    image, initfs, names_kept, notice, power, programs, qemu, read_boot_manifest, root, rpc_peer,
+    run_cmd, screens, store_disk, symbolize, typed, untouched_screen, whole_screen_report,
 };
 
 /// The images of a run, by what their boot manifest is.
@@ -143,6 +143,8 @@ enum Images {
     DisplayTree,
     /// The same with one that measures the driver's copy.
     DisplaySpeed,
+    /// The driver of a virtio GPU, what it needs, and its client (C48).
+    Gpu,
     Supervise,
     /// The name service and its clients (C23).
     Names,
@@ -361,6 +363,7 @@ impl Images {
             | Images::Enforce
             | Images::AuthzMemory
             | Images::KeysRoot
+            | Images::Gpu
                 if when == When::Nightly =>
             {
                 4
@@ -438,6 +441,7 @@ impl Images {
             Images::DisplayBusy => "display-busy",
             Images::DisplayTree => "display-tree",
             Images::DisplaySpeed => "display-speed",
+            Images::Gpu => "gpu",
             Images::Supervise => "supervise",
             Images::Names => "names",
             Images::NamesSlow => "names-slow",
@@ -512,6 +516,7 @@ impl Images {
             | Images::DisplayBusy
             | Images::DisplaySpeed => programs::DISPLAY_TEST,
             Images::DisplayTree => programs::PICTURE_TEST,
+            Images::Gpu => programs::GPU_TEST,
             Images::Names | Images::NamesSlow => programs::NAMES_TEST,
             Images::NamesKept | Images::NamesKeptSlow | Images::NamesFull | Images::NamesLate => {
                 programs::NAMES_KEPT_TEST
@@ -886,6 +891,11 @@ struct Run {
     disk_serial: Option<&'static str>,
     /// Whether the machine has a screen (`qemu::Options`).
     framebuffer: bool,
+    /// Whether it has a virtio GPU too, whose screen is the one that `picture` is
+    /// of (`qemu::Options`).
+    gpu: bool,
+    /// Whether it has an SMMUv3 (`qemu::Options`).
+    iommu: bool,
     /// The screen's size, if it isn't the firmware's own (`qemu::Options`).
     resolution: Option<&'static str>,
     /// What the screen must show at the end.
@@ -1009,6 +1019,8 @@ const EMPTY: Run = Run {
     pictures: None,
     disk_serial: None,
     framebuffer: true,
+    gpu: false,
+    iommu: true,
     resolution: None,
     picture: None,
     keyboards: false,
@@ -6073,6 +6085,11 @@ const RUNS: &[Run] = &[
     DISPLAY_BUSY,
     DISPLAY_TREE,
     DISPLAY_SPEED,
+    GPU_DRAW,
+    GPU_NONE,
+    GPU_REVOKE,
+    GPU_RESTART,
+    GPU_NO_IOMMU,
     SCREEN,
     SCREEN_NOBODY,
     SCREEN_LARGE,
@@ -7373,6 +7390,177 @@ const DISPLAY_SPEED: Run = Run {
     ..EMPTY
 };
 
+/// Writes QEMU's picture of the screen into the run's directory.
+macro_rules! dump {
+    ($name:literal) => {
+        concat!(
+            r#"qemu:screendump {"filename": ""#,
+            $name,
+            r#".ppm", "format": "ppm"}"#
+        )
+    };
+    // That of the virtio GPU's (`qemu::GPU_ID`).
+    ($name:literal, "gpu") => {
+        concat!(
+            r#"qemu:screendump {"filename": ""#,
+            $name,
+            r#".ppm", "device": "gpu", "format": "ppm"}"#
+        )
+    };
+}
+
+/// A client of a virtio GPU's driver (C48; `programs/test-display/src/gpu.rs`),
+/// in three runs. The first presents frames and moves the pointer, the second
+/// sets another mode, and the third draws in that. The device's own screen has
+/// each picture. Its trace has one flip for a frame, no copy of more than the
+/// damage of the frame and of the last one, and none for the pointer
+/// ([`gpu::the_frames`]).
+const GPU_DRAW: Run = Run {
+    name: "gpu-draw",
+    images: Images::Gpu,
+    when: When::Nightly,
+    gpu: true,
+    resolution: Some("1024x768"),
+    require: &[
+        "virtio-gpu: ready: output 0 is 1024x768, of ",
+        " modes, behind an IOMMU",
+        "gpu: its 8 frames are on the screen",
+    ],
+    reject: GPUS_REJECT,
+    script: &[
+        (
+            "gpu: the pointer has moved 202 times",
+            dump!("frames", "gpu"),
+        ),
+        ("ever:boot complete: 4 entries", "restart gpu"),
+        (
+            "gpu: the screen has another size, and is black",
+            dump!("black", "gpu"),
+        ),
+        ("ever:ready gpu run 2", "restart gpu"),
+        (
+            "gpu: the large frame is on the screen",
+            dump!("large", "gpu"),
+        ),
+        ("ever:ready gpu run 3", "entries"),
+    ],
+    look: Some(|seen| gpu::the_frames(&out().join("run-gpu-draw"), seen)),
+    end: End::Line("entry gpu: run 3, "),
+    ..EMPTY
+};
+
+/// No run may lose the GPU's driver, see it start its device anew, or see a check
+/// fail.
+const GPUS_REJECT: &[&str] = &[
+    " panicked: ",
+    ": fault ",
+    "late ",
+    "ended virtio-gpu ",
+    "ended bootfb ",
+    "virtio-gpu: the device failed",
+    "virtio-gpu: a buffer can't be unmapped",
+];
+
+/// The same table on a machine without the device. The driver is ready and has no
+/// output, so nothing holds the boot, and the client draws on the firmware's
+/// framebuffer by the other driver.
+const GPU_NONE: Run = Run {
+    name: "gpu-none",
+    gpu: false,
+    require: &[
+        "virtio-gpu: ready: no output: there is no virtio GPU",
+        "gpu: the GPU's driver has no output, and refuses each",
+        "gpu: the other driver's frame is on the screen",
+    ],
+    script: &[],
+    look: None,
+    picture: Some(gpu::the_other_drivers),
+    end: End::Line("boot complete: 4 entries"),
+    ..GPU_DRAW
+};
+
+/// The client takes its buffer's memory away before a frame and during one, from
+/// a second thread, and overwrites it. The screen shows the last frame that was
+/// whole. Then it is stopped while it presents without a pause, and the screen has
+/// one of its two frames, whole. Its next run draws.
+const GPU_REVOKE: Run = Run {
+    name: "gpu-revoke",
+    args: "root.gpu.does=revoke",
+    require: &[
+        "gpu: frames of memory that is gone are lost",
+        "gpu: 64 rounds: ",
+    ],
+    script: &[
+        (
+            "gpu: the screen shows the frame of round ",
+            dump!("lost", "gpu"),
+        ),
+        ("ever:boot complete: 4 entries", "restart gpu"),
+        ("gpu: presents whole frames without a pause", "stop gpu"),
+        ("ended gpu run 2: stopped", dump!("stopped", "gpu")),
+        ("ever:ended gpu run 2: stopped", "restart gpu"),
+        (
+            "gpu: the next run's frame is on the screen",
+            dump!("next", "gpu"),
+        ),
+        ("ever:ready gpu run 3", "entries"),
+    ],
+    look: Some(|seen| gpu::the_lost(&out().join("run-gpu-revoke"), seen)),
+    ..GPU_DRAW
+};
+
+/// The driver is ended and started twice while the client draws, which claims the
+/// output again. Its picture is back each time, and the pointer of the first
+/// session stays hidden. The driver's job uses as much after it as before.
+const GPU_RESTART: Run = Run {
+    name: "gpu-restart",
+    args: "root.gpu.does=hold",
+    require: &[
+        "ended virtio-gpu run 1: stopped",
+        "ended virtio-gpu run 2: stopped",
+        "ready virtio-gpu run 3",
+    ],
+    reject: &[
+        " panicked: ",
+        ": fault ",
+        "late ",
+        "ended bootfb ",
+        "ended gpu ",
+        "virtio-gpu: the device failed",
+        "virtio-gpu: a buffer can't be unmapped",
+    ],
+    script: &[
+        ("gpu: draws", dump!("first", "gpu")),
+        ("ever:boot complete: 4 entries", "jobs"),
+        ("jobs of virtio-gpu: ", "restart virtio-gpu"),
+        ("gpu: lost the driver", ""),
+        ("gpu: draws", dump!("second", "gpu")),
+        ("ever:ready virtio-gpu run 2", "restart virtio-gpu"),
+        ("gpu: lost the driver", ""),
+        ("gpu: draws", dump!("third", "gpu")),
+        ("ever:ready virtio-gpu run 3", "jobs"),
+        ("jobs of virtio-gpu: ", "entries"),
+    ],
+    steady: &["jobs of virtio-gpu: "],
+    look: Some(|_| gpu::the_restarts(&out().join("run-gpu-restart"))),
+    end: End::Line("entry gpu: run 1, "),
+    ..GPU_DRAW
+};
+
+/// The same as [`GPU_DRAW`] without an IOMMU. The device gets the address of each
+/// piece of a buffer then, and the client's are in hundreds of them.
+const GPU_NO_IOMMU: Run = Run {
+    name: "gpu-no-iommu",
+    iommu: false,
+    require: &[
+        "virtio-gpu: ready: output 0 is 1024x768, of ",
+        " modes, not behind an IOMMU",
+        "gpu: its 8 frames are on the screen",
+    ],
+    look: Some(|seen| gpu::in_pieces(&out().join("run-gpu-no-iommu"), seen)),
+    ..GPU_DRAW
+};
+
 /// A client draws an SVG document with the console's letters, and then what
 /// each of five changes changes (C44a; `programs/test-picture`). It finds each
 /// pixel on the screen, and its pictures have the checksums of the host's tests.
@@ -7451,16 +7639,6 @@ const SCREEN: Run = Run {
 /// most of a step's time on a slow machine. The stand-in says it before all else.
 const HAS_THE_SCREEN: (&str, &str) = ("test-screen: it has the screen, ", "");
 
-/// Writes QEMU's picture of the screen into the run's directory.
-macro_rules! dump {
-    ($name:literal) => {
-        concat!(
-            r#"qemu:screendump {"filename": ""#,
-            $name,
-            r#".ppm", "format": "ppm"}"#
-        )
-    };
-}
 const DUMP_CONSOLE: &str = dump!("console");
 const DUMP_PICTURE: &str = dump!("picture");
 const DUMP_LOGGED: &str = dump!("logged");
@@ -11007,6 +11185,7 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::DisplayBusy
         | Images::DisplayTree
         | Images::DisplaySpeed
+        | Images::Gpu
         | Images::Supervise
         | Images::Names
         | Images::NamesSlow
@@ -11151,10 +11330,12 @@ fn options(r: &Run) -> qemu::Options {
         scratch: r.scratch,
         disk_serial: r.disk_serial.map(String::from),
         framebuffer: r.framebuffer,
+        gpu: r.gpu,
+        iommu: r.iommu,
         resolution: r.resolution.map(String::from),
         picture: r.picture.map(|check| qemu::Picture {
             path: side_by_side::dir(r.name).join("screen.ppm"),
-            device: None,
+            device: r.gpu.then_some(qemu::GPU_ID),
             check,
         }),
         keyboards: r.keyboards,
@@ -13763,6 +13944,43 @@ mod tests {
             file.extend([0x20, 0xd0, 0x60]);
             let untouched = Ppm::parse(&file).expect("a picture");
             assert_eq!(check(&untouched).is_ok(), with == Some("retire"));
+        }
+    }
+
+    /// The rows with a virtio GPU are the night's. Each has the same table, and all
+    /// but one the device, whose screen its pictures are of. One has no IOMMU, and
+    /// no other row of all has none.
+    #[test]
+    fn the_gpus_rows() {
+        let rows: Vec<&Run> = RUNS.iter().filter(|r| r.images == Images::Gpu).collect();
+        let names: Vec<&str> = rows.iter().map(|r| r.name).collect();
+        assert_eq!(
+            names,
+            [
+                "gpu-draw",
+                "gpu-none",
+                "gpu-revoke",
+                "gpu-restart",
+                "gpu-no-iommu"
+            ]
+        );
+        for r in RUNS {
+            let o = options(r);
+            let is_one = r.images == Images::Gpu;
+            assert_eq!(o.gpu, is_one && r.name != "gpu-none", "{}", r.name);
+            assert_eq!(o.iommu, r.name != "gpu-no-iommu", "{}", r.name);
+        }
+        for r in rows {
+            assert_eq!(r.when, When::Nightly, "{}", r.name);
+            assert!(r.reject.contains(&" panicked: "), "{}", r.name);
+            let o = options(r);
+            // A picture at the end, or some on the way, which name the device.
+            let dumps = r.script.iter().filter(|(_, s)| s.contains("screendump"));
+            let dumps: Vec<_> = dumps.map(|(_, s)| *s).collect();
+            assert_eq!(o.picture.is_none(), o.gpu, "{}", r.name);
+            assert_eq!(dumps.len(), if o.gpu { 3 } else { 0 }, "{}", r.name);
+            let of_it = format!("\"device\": \"{}\"", qemu::GPU_ID);
+            assert!(dumps.iter().all(|s| s.contains(&of_it)), "{}", r.name);
         }
     }
 

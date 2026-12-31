@@ -148,7 +148,8 @@
 # crates/store's at 5 times, crates/rpc's runs of two network servers at 20
 # times and those of their calls at 10 times (C29), and crates/authz's and
 # crates/tree-replica's lives at 10 times (C30a), crates/node-identity's lives
-# of a node at 6 times (C36), and the fourth, at 10 times, crates/svg's
+# of a node at 6 times (C36), crates/virtio-gpu's screens at 20 times (C48),
+# and the fourth, at 10 times, crates/svg's
 # documents (C44a), crates/display-svg's surfaces, focus and attention key
 # (C45a), crates/input's keyboards and pointers (C86), crates/pad's windows,
 # crates/words's lines and filters (C46), and crates/enforce's sessions of a
@@ -190,20 +191,21 @@ jobs:
     # server's, the calls between two nodes, the authorization service's but
     # one, and the rows of production's own table. Shard 4 is those of the
     # time from servers, the policy decision point's, with the manager that
-    # checks tokens, the four of a realm's root key, and the full tree of the
-    # authorization service's. Shard 5 is the founding of a realm by a person,
-    # the authorization service and the policy decision point together, and a
-    # shutdown that takes longer than the watchdog waits.
+    # checks tokens, the four of a realm's root key, the full tree of the
+    # authorization service's, and those with a virtio GPU. Shard 5 is the
+    # founding of a realm by a person, the authorization service and the policy
+    # decision point together, and a shutdown that takes longer than the
+    # watchdog waits.
     # Shard 6 is people: those who log in, and those at the node manager and at
     # the name service (`Images::shard` in `xtask/src/boot_test.rs`).
     #
-    # Estimated at 108, 100, 102, 78, 73 and 64 to 73 min: 34 of shard 1's for
+    # Estimated at 108, 100, 102, 82, 73 and 64 to 73 min: 34 of shard 1's for
     # the 26 runs of the kernel's tests, two of which took 76 and 81 s here on
     # 2026-12-24, 6 to 7 of each for the builds, and the rest for the rows.
-    # Those take 46, 57, 53, 40, 38 and 32 to 37 on the development Mac, the
+    # Those take 46, 57, 53, 42, 38 and 32 to 37 on the development Mac, the
     # boots of production images in shard 1's among them, and 1.4, 1.65, 1.8,
     # 1.8, 1.8 and 1.8 times that here, by the rows that a run has shown. By the
-    # older estimates, 1.6 for all of them, it is 114, 98, 94, 70, 66 and 58 to
+    # older estimates, 1.6 for all of them, it is 114, 98, 94, 73, 66 and 58 to
     # 66. A runner of the slower kind would take about 122, which leaves a
     # fifteenth of the limit free. No run has had the last two yet.
     timeout-minutes: 130
@@ -556,7 +558,7 @@ jobs:
   # with many more runs than a change has, in a matrix of four shards. Each
   # step says what it has and where its number comes from. They ran before
   # TLC, in its job, until M4's made that job too long. The steps' limits
-  # come to 51, 51, 49 and 55 of the job's 60 minutes. Shard 4 has the
+  # come to 51, 51, 54 and 55 of the job's 60 minutes. Shard 4 has the
   # screen's, the managers' check, the display manager's logic, the shell's
   # and the provider's sessions, for which the others have no room.
   seeded:
@@ -817,6 +819,16 @@ jobs:
         run: cargo test --locked --release -p aspis-authz -p aspis-tree-replica
         env:
           KSCHED_RUNS_SCALE: "10"
+      # A virtio GPU's driver against a plain picture and against a device that
+      # lies (C48). 20 times took 6 seconds on a developer's machine, and the
+      # build is of a few small crates. So the whole is under 2 minutes on
+      # cores that are 4 times slower. Unmeasured on CI.
+      - name: Seeded runs of the virtio GPU's driver, 20 times the per-change count
+        if: matrix.shard == 3
+        timeout-minutes: 5
+        run: cargo test --locked --release -p aspis-virtio-gpu
+        env:
+          KSCHED_RUNS_SCALE: "20"
       # The login service against a simple reference (C38): people, groups,
       # codes, wrong tries and tokens, with a crash or a failure at any call to
       # the outside. In a release build on a developer's machine 8,000 seeds
