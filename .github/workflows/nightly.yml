@@ -111,9 +111,12 @@
 # login, without a date and with one that goes back, with the realm's disk in
 # another machine, with a search of the machine's memory for what was typed,
 # and on 3 cores, where nobody can log in, eight rows of 70 to 303 s and 18 to
-# 23 minutes together. Six jobs share all of it. The boots of people, of their
-# rights and of a realm's keys run here alone: the project owner decided so on
-# 2026-12-26 (ADR 0036, rule 5).
+# 23 minutes together, and with a virtio GPU (C48): the driver by itself, five
+# boots of 15 to 31 s, and the display server on it, with larger screens, the
+# pointer on a layer of its own, a panic and a shutdown, eight boots of 27 to
+# 59 s and about 5 minutes together. Six jobs share all of it. The boots of
+# people, of their rights and of a realm's keys run here alone: the project
+# owner decided so on 2026-12-26 (ADR 0036, rule 5).
 # The times are from before 2026-12-30, when each boot still had 5 s in which
 # the firmware waited for a key. Every boot is emulated here, and two of one core
 # each run side by side (`xtask/src/side_by_side.rs`).
@@ -192,22 +195,22 @@ jobs:
     # one, and the rows of production's own table. Shard 4 is those of the
     # time from servers, the policy decision point's, with the manager that
     # checks tokens, the four of a realm's root key, the full tree of the
-    # authorization service's, and those with a virtio GPU. Shard 5 is the
-    # founding of a realm by a person, the authorization service and the policy
-    # decision point together, and a shutdown that takes longer than the
-    # watchdog waits.
+    # authorization service's, and those with a virtio GPU, but the one with a
+    # tablet too, which is in shard 1. Shard 5 is the founding of a realm by a
+    # person, the authorization service and the policy decision point together,
+    # and a shutdown that takes longer than the watchdog waits.
     # Shard 6 is people: those who log in, and those at the node manager and at
     # the name service (`Images::shard` in `xtask/src/boot_test.rs`).
     #
-    # Estimated at 108, 100, 102, 82, 73 and 64 to 73 min: 34 of shard 1's for
+    # Estimated at 109, 100, 102, 90, 73 and 64 to 73 min: 34 of shard 1's for
     # the 26 runs of the kernel's tests, two of which took 76 and 81 s here on
     # 2026-12-24, 6 to 7 of each for the builds, and the rest for the rows.
-    # Those take 46, 57, 53, 42, 38 and 32 to 37 on the development Mac, the
+    # Those take 47, 57, 53, 47, 38 and 32 to 37 on the development Mac, the
     # boots of production images in shard 1's among them, and 1.4, 1.65, 1.8,
     # 1.8, 1.8 and 1.8 times that here, by the rows that a run has shown. By the
-    # older estimates, 1.6 for all of them, it is 114, 98, 94, 73, 66 and 58 to
-    # 66. A runner of the slower kind would take about 122, which leaves a
-    # fifteenth of the limit free. No run has had the last two yet.
+    # older estimates, 1.6 for all of them, it is 115, 98, 94, 81, 66 and 58 to
+    # 66. A runner of the slower kind would take about 123, which leaves an
+    # eighteenth of the limit free. No run has had the last two yet.
     timeout-minutes: 130
     strategy:
       fail-fast: false
