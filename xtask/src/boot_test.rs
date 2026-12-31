@@ -7444,7 +7444,7 @@ const GPU_DRAW: Run = Run {
         " modes, behind an IOMMU",
         "gpu: its 8 frames are on the screen",
     ],
-    reject: GPUS_REJECT,
+    reject: GPUS_REJECT_AND_THE_LIST,
     script: &[
         (
             "gpu: the pointer has moved 202 times",
@@ -7477,6 +7477,18 @@ const GPUS_REJECT: &[&str] = &[
     "ended bootfb ",
     "virtio-gpu: the device failed",
     "virtio-gpu: a buffer can't be unmapped",
+];
+
+/// [`GPUS_REJECT`], where the driver can leave what shows a panic's report.
+const GPUS_REJECT_AND_THE_LIST: &[&str] = &[
+    " panicked: ",
+    ": fault ",
+    "late ",
+    "ended virtio-gpu ",
+    "ended bootfb ",
+    "virtio-gpu: the device failed",
+    "virtio-gpu: a buffer can't be unmapped",
+    "virtio-gpu: a panic's report",
 ];
 
 /// The same table on a machine without the device. The driver is ready and has no
@@ -7573,8 +7585,10 @@ const GPU_NO_IOMMU: Run = Run {
     require: &[
         "virtio-gpu: ready: output 0 is 1024x768, of ",
         " modes, not behind an IOMMU",
+        "virtio-gpu: a panic's report will not be on this device's screen",
         "gpu: its 8 frames are on the screen",
     ],
+    reject: GPUS_REJECT,
     look: Some(|seen| gpu::in_pieces(&out().join("run-gpu-no-iommu"), seen)),
     ..GPU_DRAW
 };
@@ -7632,6 +7646,7 @@ const GPU_SCREENS_REJECT: &[&str] = &[
     "display-svg: a batch of the console's text was refused",
     "virtio-gpu: the device failed",
     "virtio-gpu: a buffer can't be unmapped",
+    "virtio-gpu: a panic's report",
 ];
 
 /// The same picture on the second configuration, with 8 cores.
@@ -7769,20 +7784,39 @@ const GPU_POINTER: Run = Run {
     ..SCREEN_POINTER
 };
 
+/// The kernel says that it made the steps that the driver left it.
+macro_rules! told {
+    () => {
+        "panic: the display's device was told to show it"
+    };
+}
+const TOLD: &str = told!();
+
 /// [`SCREEN_PANIC`] on a virtio GPU: the kernel panics among whole frames, while the
-/// pointer moves. The firmware's screen has the report whole.
+/// pointer moves. The firmware's screen has the report whole, and so has the
+/// device's, by the steps that its driver left the kernel.
 const GPU_PANIC: Run = Run {
     name: "gpu-panic",
     images: Images::GpuScreen,
     when: When::Nightly,
     gpu: true,
-    script: &[("panic: on the screen", dump!("firmware", "firmware"))],
+    require: &[
+        "test-screen: the root document is on the screen, and it is locked",
+        " changes the kernel panics",
+        "KERNEL PANIC: forced by the test trap",
+        "panic: on the screen",
+        TOLD,
+    ],
+    script: &[
+        (TOLD, dump!("firmware", "firmware")),
+        (concat!("ever:", told!()), dump!("device", "gpu")),
+    ],
     picture: None,
     look: Some(|_| the_panics_screens(&out().join("run-gpu-panic"))),
     ..SCREEN_PANIC
 };
 
-/// The pictures of [`GPU_PANIC`].
+/// The pictures of [`GPU_PANIC`], and no arrow on them.
 fn the_panics_screens(run: &Path) -> Result<(), String> {
     let of = |name: &str| {
         let file = run.join(name).with_extension("ppm");
@@ -7792,7 +7826,9 @@ fn the_panics_screens(run: &Path) -> Result<(), String> {
             .and_then(|()| screens::is_gone(&p))
             .map_err(|e| format!("{name}: {e}"))
     };
-    of("firmware")
+    of("firmware")?;
+    of("device")?;
+    gpu::no_arrow_in_the_end(run)
 }
 
 /// The machine is turned off while a client shows whole frames without a pause,

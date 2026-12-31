@@ -196,6 +196,10 @@ impl Outside for Port {
         w.kernels.filter(|_| w.console.is_some()).map(|(m, _)| m)
     }
 
+    fn framebuffer(&mut self) -> Option<Mode> {
+        self.0.borrow().kernels.map(|(m, _)| m)
+    }
+
     fn find_kernels(&mut self, at: u64) -> Option<(u64, u64)> {
         let w = self.0.borrow();
         let (mode, memory) = w.kernels?;

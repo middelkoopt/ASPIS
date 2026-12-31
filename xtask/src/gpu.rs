@@ -376,6 +376,24 @@ fn judge_arrow(told: &[Told]) -> Judged {
     }
 }
 
+/// The run `gpu-panic`: an arrow was there, and is hidden in the end.
+pub fn no_arrow_in_the_end(run: &Path) -> Judged {
+    judge_the_end(&read_trace(run)?)
+}
+
+fn judge_the_end(told: &[Told]) -> Judged {
+    let points = told.iter().filter_map(|t| match t {
+        Told::Point { resource, .. } => Some(*resource != 0),
+        _ => None,
+    });
+    let shown: Vec<bool> = points.collect();
+    match (shown.contains(&true), shown.last()) {
+        (true, Some(false)) => Ok(()),
+        (true, _) => Err("an arrow is on the report".into()),
+        (false, _) => Err("no arrow was ever shown".into()),
+    }
+}
+
 /// The pointer was shown, and hidden for good when its driver's run had ended.
 fn hidden_for_good(told: &[Told]) -> Judged {
     let shown = |t: &Told| matches!(t, Told::Point { resource, .. } if *resource != 0);
@@ -560,6 +578,10 @@ mod tests {
             &[edid, off],
         ] {
             assert!(hidden_for_good(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(judge_the_end(&[edid, on, off]), Ok(()));
+        for bad in [&[edid, on, off, on][..], &[edid, off]] {
+            assert!(judge_the_end(bad).is_err(), "{bad:?}");
         }
     }
 

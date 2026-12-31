@@ -31,6 +31,8 @@ aspis-virtio-gpu.workspace = true
 aspis-display.workspace = true
 # The process, the function, the device, and the server.
 aspis-driver.workspace = true
+# The accesses that start the device after a panic.
+aspis-virtio.workspace = true
 # Its environment.
 aspis-boot.workspace = true
 # What it serves.

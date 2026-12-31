@@ -13,6 +13,7 @@
 //! | [`damage`] | What a picture lacks |
 //! | [`pointer`] | The pointer's own layer |
 //! | [`modes`] | The sizes that the output can have |
+//! | [`mod@panic`] | What shows the kernel's report after a panic, when the driver no longer runs |
 //!
 //! [`Gpu`] is all of it, as the methods of `aspis.display` need it. The rules of
 //! claims, buffers and damage are those of every display driver
@@ -41,6 +42,7 @@
 pub mod damage;
 pub mod link;
 pub mod modes;
+pub mod panic;
 pub mod pointer;
 pub mod screen;
 pub mod wire;
@@ -50,6 +52,7 @@ use aspis_display::{OUTPUT, Owner, PixelFormat, Rect, Refusal};
 use aspis_driver::Device;
 use aspis_driver::worker::{Budget, Share};
 use aspis_interfaces::aspis::display::v1::consts::MAX_POINTER;
+use aspis_virtio::restart::Restart;
 
 use modes::{Mode, Modes, Set};
 use pointer::Pointer;
@@ -144,6 +147,13 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
     /// The last frame's number, 0 before the first.
     pub fn frame(&self) -> u64 {
         self.claims.frame()
+    }
+
+    /// The register accesses that show a panic's report on the device, for the
+    /// kernel to keep. None if the device can't read the framebuffer that the
+    /// report is drawn on, or the accesses are more than the kernel makes.
+    pub fn for_panic(&self) -> Option<&Restart> {
+        self.screen.for_panic()
     }
 
     /// What the device copied for it.

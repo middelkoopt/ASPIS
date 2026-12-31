@@ -403,6 +403,14 @@ fn open<'c>(p: &mut Process<'c, '_>, bell: CSlot) -> Option<Output<'c>> {
         Ok(o) => o,
         Err(why) => ended(why),
     };
+    // The kernel's report after a panic comes on the screen without this driver.
+    let is_left = output.for_panic().copied().is_some_and(|list| {
+        let registers = output.device().registers(list.bar);
+        registers.is_some_and(|r| output.outside().leaves_for_panic(&r, &list))
+    });
+    if !is_left {
+        say!(p, "a panic's report will not be on this device's screen");
+    }
     // The kernel's console, or black.
     let shown = match output.mirror() {
         Ok(false) => output.darken(),

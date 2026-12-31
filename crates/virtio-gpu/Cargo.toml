@@ -46,3 +46,7 @@ path = "tests/lies.rs"
 [[test]]
 name = "pointer"
 path = "tests/pointer.rs"
+
+[[test]]
+name = "panic"
+path = "tests/panic.rs"

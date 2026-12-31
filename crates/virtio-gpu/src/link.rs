@@ -18,9 +18,12 @@ use core::fmt;
 use aspis_driver::device::watch;
 use aspis_driver::virtio::Shape;
 use aspis_driver::{Device, Held};
+use aspis_virtio::restart::Restart;
 use aspis_virtio::transport::RESET_MS;
 use aspis_virtio::{Broken, Fault, Features, Queue, Refused, Segment, Shared};
 
+use crate::modes::Mode;
+use crate::panic;
 use crate::wire::{self, Command, Cursor, EDID, ENTRIES, ENTRY, HEADER, Wrong, feature};
 
 const PAGE: usize = 4096;
@@ -56,8 +59,11 @@ pub const IMAGE: usize = 64 * 64 * 4;
 /// How many of them there are.
 pub const PICTURES: usize = 2;
 
+/// What is left for a panic ([`crate::panic`]).
+const PANIC: usize = IMAGES + PICTURES * IMAGE;
+
 /// All that the driver and the device share, but for the clients' buffers.
-pub const PAGES: u64 = (IMAGES / PAGE + PICTURES * IMAGE_PAGES) as u64;
+pub const PAGES: u64 = (PANIC / PAGE + 1) as u64;
 
 /// What the driver wants of its device. It asks for no interrupt when the
 /// displays change: an emulator's change whenever a person drags the window's
@@ -288,6 +294,27 @@ impl<D: Device<2>> Link<D> {
             let address = memory.address(image(n) + page * PAGE);
             self.list(address, PAGE as u32)
         })
+    }
+
+    /// Adds an entry to the list of where the framebuffer is that a panic's report
+    /// is drawn on. Whether there was room.
+    pub fn list_for_panic(&mut self, n: usize, address: u64, octets: u32) -> bool {
+        let memory = self.device.held().memory;
+        panic::list(memory, PANIC, n, (address, octets))
+    }
+
+    /// Leaves what shows that framebuffer after a panic, with so many entries in
+    /// its list. Returns the accesses that have the device do it, if the kernel
+    /// can make them.
+    pub fn leave_for_panic(&mut self, mode: Mode, entries: usize) -> Option<Restart> {
+        let held = self.device.held();
+        let [control, cursor] = held.queues;
+        let [first, second] = panic::rings(held.memory.address(PANIC));
+        let restart = held
+            .transport
+            .restart([(control, first), (cursor, second)])?;
+        panic::write(held.memory, PANIC, mode, entries);
+        Some(restart)
     }
 
     /// Writes picture `n` of the pointer: `pixels` in rows of `width`, in the

@@ -19,8 +19,9 @@ use aspis_rt::interfaces::memory::v1 as memory;
 use aspis_rt::interfaces::sched_context::v1 as sched_context;
 #[cfg(aspis_test_build)]
 use aspis_rt::kernel::SchedContext;
-use aspis_rt::kernel::{BootFramebuffer, Device, Memory};
+use aspis_rt::kernel::{BootFramebuffer, Device, DeviceMemory, Memory};
 use aspis_rt::slots::CSlot;
+use aspis_virtio::restart::{Access, MOST, Restart};
 use aspis_virtio_gpu::link::PAGES;
 use aspis_virtio_gpu::modes::Mode;
 use aspis_virtio_gpu::screen::Outside;
@@ -28,6 +29,7 @@ use idl_rt::kernel::Slot;
 
 use boot_framebuffer::errors::Error as Refused;
 use boot_framebuffer::plain::Console;
+use boot_framebuffer::types::Action;
 use device::errors::Error;
 
 /// `memory/info`'s flags word (`aspis.kernel.memory`): the kind, and what a
@@ -145,6 +147,42 @@ impl<'c> Port<'c> {
         log.say(format_args!("a buffer of {pages} pages in {pieces} pieces"));
     }
 
+    /// Leaves the kernel what shows a panic's report on the device, whose registers
+    /// these are. Whether it took it: it doesn't for a device that no IOMMU stands
+    /// before, since that could then write anywhere.
+    pub fn leaves_for_panic(&self, registers: &DeviceMemory, steps: &Restart) -> bool {
+        let Some(console) = &self.console else {
+            return false;
+        };
+        let mut all = [boot_framebuffer::plain::Step {
+            offset: 0,
+            value: 0,
+            action: Action::WRITE8,
+        }; MOST];
+        let mut count = 0;
+        for (to, s) in all.iter_mut().zip(steps.steps()) {
+            *to = boot_framebuffer::plain::Step {
+                offset: s.at,
+                value: s.value,
+                action: match s.access {
+                    Access::Write8 => Action::WRITE8,
+                    Access::Write16 => Action::WRITE16,
+                    Access::Write32 => Action::WRITE32,
+                    Access::Await8 => Action::AWAIT8,
+                },
+            };
+            count += 1;
+        }
+        let steps = all.get(..count).unwrap_or_default();
+        let r = boot_framebuffer::Calls::on_panic(
+            console,
+            registers.slot(),
+            self.device().slot(),
+            steps,
+        );
+        r.is_ok()
+    }
+
     /// The mode that the firmware's framebuffer has, if this driver has it too.
     pub fn firmwares(&self) -> Option<Mode> {
         let i = boot_framebuffer::Calls::info(self.console.as_ref()?).ok()?;
@@ -215,6 +253,10 @@ impl Outside for Port<'_> {
         let (mode, _) = self.kernels?;
         let r = boot_framebuffer::Calls::state(self.console.as_ref()?).ok()?;
         (r == boot_framebuffer::types::State::KERNEL).then_some(mode)
+    }
+
+    fn framebuffer(&mut self) -> Option<Mode> {
+        self.kernels.map(|(mode, _)| mode)
     }
 
     fn find_kernels(&mut self, at: u64) -> Option<(u64, u64)> {

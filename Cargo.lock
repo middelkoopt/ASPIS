@@ -1811,6 +1811,7 @@ dependencies = [
  "aspis-interfaces",
  "aspis-rt",
  "aspis-session",
+ "aspis-virtio",
  "aspis-virtio-gpu",
  "idl-rt",
 ]

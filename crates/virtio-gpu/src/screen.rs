@@ -32,6 +32,7 @@ use aspis_display::claims::{Damage, Mapper};
 use aspis_display::{BUFFERS, NotMapped, PAGE, StillMapped};
 use aspis_driver::Device;
 use aspis_virtio::Fault;
+use aspis_virtio::restart::Restart;
 
 use crate::damage::{Parts, Rect, whole};
 use crate::link::{Batch, Failed, Link};
@@ -69,6 +70,10 @@ pub trait Outside {
     /// device can read that: row after row without a gap, in this driver's
     /// format. None once anybody has claimed the display.
     fn kernels(&mut self) -> Option<Mode>;
+
+    /// The size of that framebuffer whoever draws there, since a panic's report is
+    /// drawn on it after a claim too.
+    fn framebuffer(&mut self) -> Option<Mode>;
 
     /// Where the device finds the octet `at` of that framebuffer, as
     /// [`Outside::find`].
@@ -208,6 +213,7 @@ pub struct Screen<D, O> {
     /// The picture of the kernel's console, and its size. It is there until
     /// another one is on the screen.
     mirror: Option<(Resource, Mode)>,
+    for_panic: Option<Restart>,
     /// The number of the last resource.
     last: Resource,
     health: Health,
@@ -226,6 +232,7 @@ impl<D: Device<2>, O: Outside> Screen<D, O> {
             pictures: [None; RESOURCES],
             front: None,
             mirror: None,
+            for_panic: None,
             last: 0,
             health: Health::Works,
             failed: None,
@@ -236,8 +243,35 @@ impl<D: Device<2>, O: Outside> Screen<D, O> {
         let hidden = screen.link.point(&Cursor::NONE);
         match screen.did(hidden) {
             Err(Down) => screen.works().map(|()| screen),
-            Ok(()) => Ok(screen),
+            Ok(()) => {
+                screen.leave_for_panic();
+                Ok(screen)
+            }
         }
+    }
+
+    /// Leaves what shows a panic's report, after each start of the device: a start
+    /// clears the driver's memory.
+    fn leave_for_panic(&mut self) {
+        let (link, outside) = (&mut self.link, &mut self.outside);
+        self.for_panic = outside.framebuffer().and_then(|mode| {
+            let mut n = 0;
+            let is_listed = pieces(
+                mode,
+                |at| outside.find_kernels(at),
+                |address, octets| {
+                    n += 1;
+                    link.list_for_panic(n - 1, address, octets)
+                },
+            );
+            is_listed.then(|| link.leave_for_panic(mode, n)).flatten()
+        });
+    }
+
+    /// The register accesses that show a panic's report on the device, if they
+    /// can. They are the same after each start of the device.
+    pub fn for_panic(&self) -> Option<&Restart> {
+        self.for_panic.as_ref()
     }
 
     pub fn link(&mut self) -> &mut Link<D> {
@@ -296,6 +330,7 @@ impl<D: Device<2>, O: Outside> Screen<D, O> {
 
     fn restart(&mut self) -> Result<(), Failed> {
         self.link.reset()?;
+        self.leave_for_panic();
         self.link.point(&Cursor::NONE)?;
         self.link.pointed()
     }
@@ -518,21 +553,13 @@ impl<D: Device<2>, O: Outside> Screen<D, O> {
 
     /// Makes the list of where the device finds a picture of this size.
     fn list(&mut self, mode: Mode, find: impl Fn(&mut O, u64) -> Option<(u64, u64)>) -> bool {
-        /// The longest entry, of whole pages.
-        const LONGEST: u64 = u32::MAX as u64 / PAGE * PAGE;
-        let (mut at, all) = (0, mode.octets());
         self.link.clear_list();
-        while at < all {
-            let Some((address, octets)) = find(&mut self.outside, at) else {
-                return false;
-            };
-            let part = octets.min(all - at).min(LONGEST);
-            if !self.link.list(address, part as u32) {
-                return false;
-            }
-            at += part;
-        }
-        true
+        let (link, outside) = (&mut self.link, &mut self.outside);
+        pieces(
+            mode,
+            |at| find(outside, at),
+            |address, octets| link.list(address, octets),
+        )
     }
 
     /// The buffer's memory is gone. What was copied from it may be somebody
@@ -611,6 +638,29 @@ impl<D: Device<2>, O: Outside> Screen<D, O> {
             rect: Rect::default(),
         }]))
     }
+}
+
+/// Finds a picture of this size piece by piece, and puts each piece into a list.
+/// Whether the device can read all of it, and the list had room.
+fn pieces(
+    mode: Mode,
+    mut find: impl FnMut(u64) -> Option<(u64, u64)>,
+    mut put: impl FnMut(u64, u32) -> bool,
+) -> bool {
+    /// The longest entry, of whole pages.
+    const LONGEST: u64 = u32::MAX as u64 / PAGE * PAGE;
+    let (mut at, all) = (0, mode.octets());
+    while at < all {
+        let Some((address, octets)) = find(at) else {
+            return false;
+        };
+        let part = octets.min(all - at).min(LONGEST);
+        if !put(address, part as u32) {
+            return false;
+        }
+        at += part;
+    }
+    true
 }
 
 impl<D: Device<2>, O: Outside> Mapper for Screen<D, O> {

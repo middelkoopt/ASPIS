@@ -556,17 +556,20 @@ fn screens_size(size: &str, no_gpu: bool) -> Result<(), String> {
 }
 
 /// Where the report of a kernel panic is, for a person at a window. With the GPU
-/// the window shows that one, and the kernel draws on the other screen.
+/// the window shows that one, and the kernel draws on the other screen. The GPU
+/// shows the same if its driver ran before the panic.
 fn reports_place(o: &Options, seen: &str) -> Option<&'static str> {
     if !o.window || !seen.contains(PANIC) {
         return None;
     }
     Some(match (o.gpu, cfg!(target_os = "macos")) {
         (true, true) => {
-            "the kernel's report is above, and on the window's second console: Control-Option-2"
+            "the kernel's report is above, and in the window. If it isn't there, the GPU had no \
+             driver yet: press Control-Option-2 for the window's second console"
         }
         (true, false) => {
-            "the kernel's report is above, and on the window's second console: Control-Alt-2"
+            "the kernel's report is above, and in the window. If it isn't there, the GPU had no \
+             driver yet: press Control-Alt-2 for the window's second console"
         }
         (false, _) => "the kernel's report is above, and in the window",
     })
