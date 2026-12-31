@@ -979,6 +979,9 @@ const PROVIDER_MARKER: &[u8] = b"ASPIS-REALM-PROVIDER";
 /// That of a provider that ends at a point that a boot test asks for
 /// (`programs/provider/src/dies.rs`).
 const PROVIDER_DIES_MARKER: &[u8] = b"ASPIS-PROVIDER-DIES";
+/// That of a provider that makes a second person with a code that everybody can
+/// read (`programs/provider/src/guest.rs`).
+const PROVIDER_GUEST_MARKER: &[u8] = b"ASPIS-PROVIDER-GUEST!";
 
 /// The marker in ASPIS's build of Rust's `std` itself (C26a; ADR 0090, rule 3;
 /// `third_party/rust-std/aspis/pal.rs`): in what each of
@@ -988,7 +991,7 @@ pub const STD_MARKER: &[u8] = b"ASPIS-STD-1";
 
 /// The markers of the programs, which are in an `initfs.img` and in no
 /// kernel image.
-const PROGRAM_MARKERS: [&[u8]; 25] = [
+const PROGRAM_MARKERS: [&[u8]; 26] = [
     RT_TEST_MARKER,
     MONITOR_MARKER,
     PANIC_MARKER,
@@ -1012,6 +1015,7 @@ const PROGRAM_MARKERS: [&[u8]; 25] = [
     TEST_INPUT_MARKER,
     TEST_SEAM_MARKER,
     PROVIDER_DIES_MARKER,
+    PROVIDER_GUEST_MARKER,
     TEST_PERSON_MARKER,
     TEST_DM_NODE_MARKER,
 ];
@@ -1037,11 +1041,12 @@ const STUB_MARKERS: [&[u8]; 1] = [WEAK_COST_MARKER];
 /// ([`TEST_TREE_MARKER`]), that of the server that logs what is typed
 /// ([`TEST_INPUT_MARKER`]), that of a display server that takes keys from a
 /// test, and of a shell with a test's lines ([`TEST_SEAM_MARKER`]), that of a
-/// provider that ends where a test asks for it ([`PROVIDER_DIES_MARKER`]), that
-/// of a dm whose windows anybody may open ([`TEST_PERSON_MARKER`]), and that of
-/// one which an argument tells its node ([`TEST_DM_NODE_MARKER`]): production
-/// images hold none of them.
-const TEST_MARKERS: [&[u8]; 32] = [
+/// provider that ends where a test asks for it ([`PROVIDER_DIES_MARKER`]), and
+/// of one that makes a person for a test ([`PROVIDER_GUEST_MARKER`]), that of a
+/// dm whose windows anybody may open ([`TEST_PERSON_MARKER`]), and that of one
+/// which an argument tells its node ([`TEST_DM_NODE_MARKER`]): production images
+/// hold none of them.
+const TEST_MARKERS: [&[u8]; 33] = [
     b"ASPIS-TEST-BUILD",
     b"ASPIS-TEST-TRAP!",
     b"ASPIS-USER-TESTS",
@@ -1072,6 +1077,7 @@ const TEST_MARKERS: [&[u8]; 32] = [
     TEST_INPUT_MARKER,
     TEST_SEAM_MARKER,
     PROVIDER_DIES_MARKER,
+    PROVIDER_GUEST_MARKER,
     TEST_PERSON_MARKER,
     TEST_DM_NODE_MARKER,
 ];
@@ -1558,6 +1564,7 @@ fn check_test_markers() {
     for (name, marker) in [
         (provider, PROVIDER_MARKER),
         (provider, PROVIDER_DIES_MARKER),
+        (provider, PROVIDER_GUEST_MARKER),
         (provider, &EXAMPLE_NUMBER),
         ("test-entry", TEST_TREE_MARKER),
     ] {
@@ -5538,6 +5545,8 @@ mod tests {
         assert!(e.contains("ASPIS-PROVIDER-DIES"), "{e}");
         let text = include_str!("../../programs/provider/src/main.rs");
         assert!(text.contains("b\"ASPIS-REALM-PROVIDER\""));
+        let text = include_str!("../../programs/provider/src/guest.rs");
+        assert!(text.contains("b\"ASPIS-PROVIDER-GUEST!\""));
         let text = include_str!("../../programs/provider/src/dies.rs");
         assert!(text.contains("b\"ASPIS-PROVIDER-DIES\""));
 

@@ -45,6 +45,8 @@ extern crate alloc;
 #[cfg(aspis_test_build)]
 mod dies;
 #[cfg(aspis_test_build)]
+mod guest;
+#[cfg(aspis_test_build)]
 mod measure;
 mod record;
 mod serve;

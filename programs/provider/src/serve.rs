@@ -329,11 +329,15 @@ fn run<'b, U: aspis_call::authorize::Authorizer>(
     let mut said = None;
     #[cfg(aspis_test_build)]
     let mut turns = crate::measure::Turns::new();
+    #[cfg(aspis_test_build)]
+    let mut guest = crate::guest::Guest::of(p);
     let mut buf = [0; ANSWER];
     loop {
         #[cfg(aspis_test_build)]
         turns.begins();
         let next = service.work();
+        #[cfg(aspis_test_build)]
+        guest.turn(service.provider());
         let own = p.caller.timing.counts(next.0);
         let own = match HEAP.inner().warm(WARM) {
             true => own.min(p.caller.kernel.now() + p.caller.timing.counts(WARM_NS)),

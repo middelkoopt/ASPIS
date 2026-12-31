@@ -48,6 +48,12 @@ const ARGUMENTS: [&str; 3] = [
 /// The trial realm's name, and its first administrator's.
 pub const DOMAIN: &str = "trial.test";
 pub const ADMINISTRATOR: &str = "alice";
+/// Somebody else in it, whom a test build of the provider makes at its first start,
+/// with a one-time code that everybody can read
+/// (`programs/provider/src/guest.rs`), and the argument that asks for them.
+pub const GUEST: &str = "bob";
+pub const GUEST_CODE: &str = "6775-6573-7420-6f66-2061-2074-7269-616c";
+pub const WITH_GUEST: &str = "root.provider.guest=1";
 /// The key service's test keys: a founding has the first nine, and what comes
 /// later the others.
 pub const FOUNDS_WITH: &str = "root.keys.test-key=0";
@@ -202,7 +208,8 @@ impl Place {
             &esp::Boot::default(),
         )?;
         let node = arguments(realm.node)?;
-        o.args = format!("{} {GOES_ON_WITH} {node} {}", found::ARGS, o.args);
+        let own = [found::ARGS, GOES_ON_WITH, WITH_GUEST, &node, &o.args];
+        o.args = own.join(" ");
         o.args.truncate(o.args.trim_end().len());
         o.images = Some(images);
         o.disk = Some(self.disk());
@@ -250,6 +257,8 @@ xtask:                       {code}
 xtask:                       Then choose a passphrase of 15 characters or more, typed twice.
 xtask:                       Remember it: the code is good once.
 xtask:      after that:      {ADMINISTRATOR}, Enter, your passphrase, Enter.
+xtask:    {ADMINISTRATOR} is the realm's administrator. For somebody who isn't one, log out and type
+xtask:    {GUEST}, Enter, and the first time this code: {GUEST_CODE}
 xtask: 4. The first pad opens. Type help, ld /, crd /lab, obty /lab, pst or date, each with
 xtask:    Enter. Shift-F9 shows the function keys, and help the commands.
 xtask: 5. To lock the screen: F12, the arrow down, Enter. To open it again: F12 and your
@@ -291,6 +300,8 @@ pub fn show(o: &mut qemu::Options) -> Lock {
 
 #[cfg(test)]
 mod tests {
+    use aspis_ceremony::code::Code;
+
     use super::*;
 
     const NODE: &str = "61737069-732d-8074-8065-73742d617574";
@@ -330,6 +341,8 @@ mod tests {
         let words = [
             ADMINISTRATOR,
             "ABCD-EFGH-JKLM-NPQR",
+            GUEST,
+            GUEST_CODE,
             aspis_login::texts::PRESS_TO_LOG_IN,
             "To lock the screen: F12, the arrow down, Enter.",
             "To log out: type lo.",
@@ -347,6 +360,20 @@ mod tests {
         for line in text.lines().chain(BUILDS.lines()).chain(FOUNDS.lines()) {
             assert!(line.starts_with("xtask:") && line.len() <= 96, "{line}");
         }
+    }
+
+    /// The provider makes the person whom this names, with this code.
+    #[test]
+    fn the_guest_is_the_providers() {
+        let source = include_str!("../../programs/provider/src/guest.rs");
+        assert!(source.contains(&format!("const NAME: &str = \"{GUEST}\";")));
+        let code = Code::read(GUEST_CODE.as_bytes()).unwrap();
+        assert_eq!(code.text().as_str(), GUEST_CODE);
+        let octets = str::from_utf8(code.octets()).unwrap();
+        assert!(source.contains(&format!("[u8; 16] = *b\"{octets}\";")));
+        assert!(source.contains(GUEST_CODE));
+        let asked = "p.text(\"guest\") == \"1\"";
+        assert!(source.contains(asked) && WITH_GUEST == "root.provider.guest=1");
     }
 
     /// The commands that they are told are there, and work in every directory.

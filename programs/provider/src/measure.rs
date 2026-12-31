@@ -5,7 +5,7 @@
 //! its memory, a commit, a signature and the provider's own work, and the most
 //! that the stack and the heap had. [`Measured`] stands between the provider and the
 //! rest of the node. A run of the boot test can also end there
-//! ([`crate::dies`]).
+//! ([`crate::dies`]), and a second person is made there ([`crate::guest`]).
 //!
 //! The lines begin with `measured`. No test holds the program to them: the
 //! numbers behind its constants were read there, at the entry's own share of a
@@ -35,7 +35,7 @@ use aspis_rt::testing::stack_used;
 use aspis_seal::SealCost;
 use aspis_tree_replica::Time;
 
-use crate::{HEAP, dies::Point, record::LOG};
+use crate::{HEAP, dies::Point, guest, record::LOG};
 
 /// A shorter turn isn't worth a line.
 const LONG_MS: u64 = 200;
@@ -91,6 +91,10 @@ impl<W: Outside> Outside for Measured<W> {
     }
 
     fn may(&mut self, question: &Question, until: Time) -> Result<bool, NoAnswer> {
+        // The policies that ship allow nobody to make a person.
+        if guest::is_made_now() {
+            return Ok(true);
+        }
         self.world.may(question, until)
     }
 
@@ -157,6 +161,10 @@ impl<W: Outside> Outside for Measured<W> {
     }
 
     fn random(&mut self, out: &mut [u8]) -> Result<(), NoAnswer> {
+        if guest::is_made_now() && out.len() == guest::CODE.len() {
+            out.copy_from_slice(&guest::CODE);
+            return Ok(());
+        }
         self.world.random(out)
     }
 
