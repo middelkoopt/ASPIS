@@ -51,6 +51,8 @@ mod person;
 #[cfg(feature = "test-person")]
 #[path = "test_person.rs"]
 mod person;
+#[cfg(aspis_test_build)]
+mod planted;
 mod served;
 mod shared;
 mod waker;

@@ -713,6 +713,28 @@ fn the_screen_locks_by_itself() {
     assert_eq!(w.input(), "half");
 }
 
+/// With another time it locks after that one, each time. The boot test's run
+/// `login-window-idle` has it so.
+#[test]
+fn a_test_can_have_another_time() {
+    let mut w = new();
+    w.dm.set_locks_after(40 * SECOND);
+    w.log_in();
+    for _ in 0..2 {
+        let since = moves(&mut w);
+        w.stage.now = since + 40 * SECOND - 1;
+        w.turn();
+        assert_eq!(w.dm.person().up(), Up::Windows);
+        w.stage.now += 1;
+        w.turn();
+        assert_eq!(w.dm.person().up(), Up::Locked);
+        w.f12();
+        w.types(PHRASE);
+        w.tap(ENTER, 0);
+        assert!(w.answer(true));
+    }
+}
+
 /// If dm is late, whatever is typed after the time is nobody's.
 #[test]
 fn a_key_after_the_time_opens_nothing() {

@@ -11,12 +11,17 @@
 //!
 //! **The pad is there before the provider is,** and says what it waits for.
 
+#[cfg(aspis_test_build)]
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
 use aspis_dm::dm::Dm;
 use aspis_dm::screen::Display;
 use aspis_driver::{Calls, Log, Process};
 use aspis_interfaces::aspis::{directory::v1 as directory, node::v1 as node, people::v1 as people};
 use aspis_login::client::{ANSWER, REQUEST};
 use aspis_login::pad::Call;
+#[cfg(aspis_test_build)]
+use aspis_login::pad::What;
 use aspis_login::said::{Over, Said};
 use aspis_login::tokens::ROOM;
 use aspis_login::work::{self, Work};
@@ -43,12 +48,27 @@ static SIGNED: InPlace<[u8; ROOM]> = InPlace::new([0; ROOM]);
 #[used]
 static MARKER: [u8; 19] = *b"ASPIS-TEST-DM-NODE!";
 
-pub fn begins(_: &Log) {}
+pub fn begins(_: &Log) {
+    #[cfg(aspis_test_build)]
+    crate::planted::keep();
+}
 
 #[inline(never)]
 pub fn dm(display: &mut impl Display, screen: (i32, i32), console: Option<u64>) -> Dm {
-    Dm::new(display, screen, console)
+    #[cfg_attr(not(aspis_test_build), expect(unused_mut))]
+    let mut dm = Dm::new(display, screen, console);
+    #[cfg(aspis_test_build)]
+    match LOCKS_AFTER_S.load(Relaxed) {
+        0 => {}
+        seconds => dm.set_locks_after(seconds.saturating_mul(1_000_000_000)),
+    }
+    dm
 }
+
+/// After how many seconds without anybody the screen locks, if the kernel's
+/// argument `root.dm.locks-after-s` says so. A production build doesn't read it.
+#[cfg(aspis_test_build)]
+static LOCKS_AFTER_S: AtomicU64 = AtomicU64::new(0);
 
 /// What the binder's thread gets for this, which the process's first thread
 /// makes.
@@ -63,6 +83,8 @@ pub struct Given {
 
 impl Given {
     pub fn new(p: &mut Process<'_, '_>) -> Given {
+        #[cfg(aspis_test_build)]
+        LOCKS_AFTER_S.store(p.text("locks-after-s").parse().unwrap_or(0), Relaxed);
         let pages = |octets: usize| (octets as u64).div_ceil(PAGE) + 1;
         Given {
             login: p.named("login"),
@@ -145,6 +167,10 @@ impl<'s> Person<'s> {
 
     /// Makes a call of the pad's. What was typed is gone after it.
     pub fn does(&mut self, call: Call) -> Option<(u64, Said)> {
+        #[cfg(aspis_test_build)]
+        if crate::planted::leaves() {
+            keeps(&call.what);
+        }
         self.work.does(call)
     }
 
@@ -168,5 +194,16 @@ impl<'s> Person<'s> {
     /// object isn't there.
     pub fn date_is_new(&self) -> bool {
         self.work.date_is_new()
+    }
+}
+
+/// Leaves a copy of what was typed in memory for good, as a dm would that doesn't
+/// wipe it: for the run that shows that the search finds it.
+#[cfg(aspis_test_build)]
+fn keeps(what: &What) {
+    if let What::LogIn { phrase, .. } | What::First { phrase, .. } = what
+        && let Some(typed) = phrase.as_bytes()
+    {
+        alloc::vec::Vec::leak(typed.to_vec());
     }
 }

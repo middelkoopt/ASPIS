@@ -41,6 +41,7 @@ use aspis_login::{
     idle::Idle,
     pad::{Call, Opens},
     said::{Over, Said},
+    taste::LOCKS_AFTER,
     texts::Why,
 };
 use aspis_pad::{
@@ -168,6 +169,8 @@ pub struct Dm {
     person: Person,
     /// Since when nobody has done anything.
     idle: Idle,
+    /// After how long without anybody the screen locks, in nanoseconds.
+    locks_after: u64,
     windows: Windows,
     views: Vec<View>,
     keys: Keys,
@@ -299,6 +302,14 @@ impl Dm {
         self.resize(screen);
     }
 
+    /// Has the screen lock after another time than [`LOCKS_AFTER`]. It is called
+    /// before anybody logs in. **It is for tests alone,** which don't wait a
+    /// quarter of an hour.
+    pub const fn set_locks_after(&mut self, nanoseconds: u64) {
+        self.locks_after = nanoseconds;
+        self.idle = Idle::after(0, nanoseconds);
+    }
+
     fn of(
         display: &mut impl Display,
         screen: (i32, i32),
@@ -312,6 +323,7 @@ impl Dm {
             console_size: (0, 0),
             person,
             idle: Idle::new(0),
+            locks_after: LOCKS_AFTER,
             windows: Windows::new(screen.0, screen.1),
             views: Vec::new(),
             keys: Keys::new(),
@@ -480,7 +492,7 @@ impl Dm {
         match self.person.answer(cx.now, number, said) {
             Some(Opens::Begins(notices)) => {
                 self.root.hurry(cx.now);
-                self.idle = Idle::new(cx.now);
+                self.idle = Idle::after(cx.now, self.locks_after);
                 if let Some(pad) = self.opens(cx) {
                     let columns = cx.pads.get(pad).map(|p| p.text().view().size().columns);
                     let all = notice_below_name(columns.unwrap_or(0)).chain(notices);
@@ -489,7 +501,7 @@ impl Dm {
             }
             Some(Opens::Unlocks(notices)) => {
                 self.root.hurry(cx.now);
-                self.idle = Idle::new(cx.now);
+                self.idle = Idle::after(cx.now, self.locks_after);
                 if !notices.is_empty() {
                     self.say_so(&notices.join(" "));
                 }

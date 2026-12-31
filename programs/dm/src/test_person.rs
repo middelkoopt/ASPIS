@@ -36,28 +36,12 @@ pub const STACK: u64 = 1 << 20;
 /// half of that is over.
 const LIFE: u64 = 600;
 
-/// The press of a key that no run types, in each form that an event has on its
-/// way, and letters that no run types. The run that searches the memory must find
-/// them, or its search is no good (`xtask/src/typed.rs`).
-#[rustfmt::skip]
-static PLANTED: [&[u8]; 9] = [
-    &[0x01, 0x00, 0xbf, 0x00, 0x01, 0x00, 0x00, 0x00],
-    &[0x00, 0x07, 0x00, 0x70, 0x00, 0x00, 0x00, 0x01],
-    &[0x01, 0x00, 0x00, 0x00, 0x07, 0x00, 0x70, 0x00],
-    &[0x07, 0x00, 0x70, 0x00, 0x01, 0x00, 0x00, 0x00],
-    &[0x07, 0x00, 0x70, 0x00, 0x00, 0x20],
-    &[0x70, 0x00, 0x07, 0x00, 0x20, 0x01, 0x00],
-    &[0x70, 0x00, 0x07, 0x00, 0x01, 0x20],
-    &[0x00, 0x07, 0x00, 0x70, 0x01, 0x20, 0x00, 0x00, 0x00, 0x01],
-    b"7@planted",
-];
-static PLANTED_CHARS: [char; 9] = ['7', '@', 'p', 'l', 'a', 'n', 't', 'e', 'd'];
-
 /// `cargo xtask check-production` looks for these words in what ships.
 pub fn begins(log: &Log) {
     // It reads them, so that they stay in the program. The first says that it
     // has the keys that everybody has.
-    core::hint::black_box((&aspis_test_tree::MARKER, &PLANTED, &PLANTED_CHARS));
+    core::hint::black_box(&aspis_test_tree::MARKER);
+    crate::planted::keep();
     fixed!(
         log,
         NOTICE,

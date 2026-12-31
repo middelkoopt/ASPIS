@@ -89,6 +89,8 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
     assert!(HEAP.inner().claim(WORKS), "no heap for windows");
     let log = p.log();
     person::begins(&log);
+    #[cfg(aspis_test_build)]
+    crate::planted::asked(p);
     let caller = p.caller;
     let set = p.make(Object::WaitSet(SET_BITS));
     let long = Long {
@@ -144,8 +146,10 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
         let until = worker.pass();
         // Before the wait, which can be long: what was typed, and what of it was
         // sent to be drawn.
-        worker.glass.forgets();
-        wipe(&mut []);
+        if wipes() {
+            worker.glass.forgets();
+            wipe(&mut []);
+        }
         #[cfg(aspis_test_build)]
         measures.turn();
         let until = until.map(|ns| caller.timing.counts(ns));
@@ -153,8 +157,19 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
         if let Turn::Stop(why) = turn {
             panic!("the server stopped: {why:?}");
         }
-        wipe(&mut buf);
+        if wipes() {
+            wipe(&mut buf);
+        }
     }
+}
+
+/// False if a test wants to find what was typed in this program's memory.
+fn wipes() -> bool {
+    #[cfg(aspis_test_build)]
+    let leaves = crate::planted::leaves();
+    #[cfg(not(aspis_test_build))]
+    let leaves = false;
+    !leaves
 }
 
 /// Overwrites what a key or a line was in.
