@@ -6,6 +6,9 @@
 //! How much it covers of each pixel of its field is worked out once. Then it is
 //! laid over what lies below it in a strip as large as the field, with
 //! `aspis-raster`'s formula, so its edges are smooth on every ground.
+//!
+//! A display with a layer of its own for a pointer lays it over the picture
+//! itself, and gets it as an image with alpha ([`ArrowImage`]).
 
 use aspis_raster::{
     Canvas, Color, Error, FillRule, Format, Mask, Num, Paint, Path, PixelRect, Point, Renderer,
@@ -104,6 +107,60 @@ impl Arrow {
             }
         }
         strip
+    }
+}
+
+/// The arrow for a display that lays it over the picture itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArrowImage {
+    pub width: u32,
+    pub height: u32,
+    /// The pixel of it that points.
+    pub points: (u32, u32),
+    pixels: [u8; PIXELS * 4],
+}
+
+impl ArrowImage {
+    /// Row after row, four octets for each pixel: its color as the format has it,
+    /// not multiplied by the alpha, and then the alpha.
+    pub fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+}
+
+impl Arrow {
+    /// What is over any ground as [`Arrow::over`] would draw it there, but for
+    /// what is rounded.
+    pub(crate) fn image(&self, format: Format) -> ArrowImage {
+        /// All of a pixel.
+        const ALL: u32 = 255;
+        let mut pixels = [0; PIXELS * 4];
+        let covers = self.outline.iter().zip(&self.arrow);
+        for (to, (outline, arrow)) in pixels.as_chunks_mut::<4>().0.iter_mut().zip(covers) {
+            // How much is seen of the arrow, and of the outline beside it, in
+            // 1/255 of 1/255.
+            let above = u32::from(*arrow) * ALL;
+            let below = u32::from(*outline) * (ALL - u32::from(*arrow));
+            let seen = above + below;
+            if seen == 0 {
+                continue;
+            }
+            let mix = |arrow: u8, outline: u8| {
+                let sum = u32::from(arrow) * above + u32::from(outline) * below;
+                ((sum + seen / 2) / seen) as u8
+            };
+            let (a, o) = (ARROW_COLOR, ARROW_OUTLINE_COLOR);
+            let color = Color::rgb(mix(a.r, o.r), mix(a.g, o.g), mix(a.b, o.b));
+            *to = format.pixel(color);
+            to[3] = ((seen + ALL / 2) / ALL) as u8;
+        }
+        let (right, down) = ARROW_POINTS;
+        ArrowImage {
+            width: ARROW_WIDTH,
+            height: ARROW_HEIGHT,
+            points: (right.unsigned_abs(), down.unsigned_abs()),
+            pixels,
+        }
     }
 }
 

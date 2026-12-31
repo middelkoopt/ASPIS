@@ -83,6 +83,7 @@ mod document;
 mod events;
 mod key;
 mod kind;
+pub mod layer;
 pub mod limits;
 pub mod look;
 mod message;
@@ -105,6 +106,7 @@ mod svg;
 pub mod testing;
 mod watch;
 
+pub use arrow::ArrowImage;
 pub use console::{Cell, ConsoleText, Next, cell_height};
 pub use desk::{Bell, Described, Desk, Listening, Mode, Owner, Point, Whose};
 pub use document::{

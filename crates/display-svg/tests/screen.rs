@@ -18,7 +18,9 @@
 //!
 //! What reaches the glass is what the hand-over writes, which must be the whole
 //! front with the arrow over it, whatever the glass had before. The display's
-//! driver often takes its time, and nothing is written until it is done.
+//! driver often takes its time, and nothing is written until it is done. In
+//! every second run the display has a layer of its own for the pointer. Then
+//! the glass never has the arrow, and the layer has it where it must be.
 //!
 //! **When the arrow and the text cursor are there** is worked out here from what
 //! the person did. They are never in one picture, and the text cursor is
@@ -33,7 +35,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use aspis_display_svg::{
     Action, Block, By, Cursor, Document, Fixed, Font, Key, Kind, MANAGER, Mode, NotDone, PIXEL,
-    Point, Refusal, Size, ToDesk, ToStudio, Turn, Unchanged, limits::SECOND,
+    Point, Refusal, Size, ToDesk, ToStudio, Turn, Unchanged,
+    layer::{Layer, Pointer},
+    limits::SECOND,
 };
 use aspis_interfaces::aspis::surface::v1::types::{Modifiers, PointerAction};
 use aspis_raster::{Color, PixelRect};
@@ -124,6 +128,11 @@ struct Run {
     in_frame: (u64, BTreeMap<u64, (usize, Size)>),
     pad_epochs: BTreeSet<u64>,
     seen: BTreeMap<&'static str, u64>,
+    /// Whether the display has a layer for the pointer, what the program knows of
+    /// it, and where the display has the pointer.
+    has_layer: bool,
+    layer: Layer,
+    pointer: Option<(u32, u32)>,
 }
 
 /// What the person did, and what is to be seen of it.
@@ -210,6 +219,9 @@ impl Run {
     fn new(seed: u64) -> Self {
         let mut s = Stage::new(Wall::new(), SCREEN);
         s.listens = true;
+        let has_layer = seed % 2 == 1;
+        let mut layer = Layer::default();
+        layer.begins(has_layer);
         Self {
             s,
             r: Random(seed),
@@ -232,6 +244,9 @@ impl Run {
             in_frame: (0, BTreeMap::new()),
             pad_epochs: BTreeSet::new(),
             seen: BTreeMap::new(),
+            has_layer,
+            layer,
+            pointer: None,
         }
     }
 
@@ -947,11 +962,25 @@ impl Run {
             return true;
         }
         let arrow = self.s.studio.arrow();
-        let wants = self.s.whole || self.s.easel.real.wants_put(arrow);
-        if self.busy.is_some() || !wants {
+        let drawn = self.layer.drawn(arrow);
+        let wants = self.s.whole || self.s.easel.real.wants_put(drawn);
+        if self.busy.is_some() || !(wants || self.layer.wants(arrow)) {
             return false;
         }
-        self.s.easel.put(arrow, &mut self.glass);
+        let hides = self.layer.before(arrow);
+        self.points(hides);
+        self.s.easel.put(drawn, &mut self.glass);
+        // Between the two the screen is as somebody may see it.
+        let both = self.pointer.is_some() && self.s.easel.blocked.contains(&true);
+        assert!(!both, "a pointer beside the block");
+        let shows = self.layer.after(arrow);
+        self.points(shows);
+        self.layer.told(arrow);
+        if self.has_layer {
+            let on_it = self.pointer.map(|(x, y)| (x as i32, y as i32));
+            assert_eq!(on_it, arrow, "the layer");
+            assert_eq!(drawn, None);
+        }
         if !self.open {
             self.nobodys_but_the_managers();
         }
@@ -961,6 +990,20 @@ impl Run {
         }
         self.busy = Some(self.s.whole);
         true
+    }
+
+    /// The driver hears of the pointer.
+    fn points(&mut self, told: Option<Pointer>) {
+        let Some(Pointer { x, y, shown }) = told else {
+            return;
+        };
+        assert!(self.has_layer, "without a layer nothing is said");
+        self.pointer = shown.then_some((x, y));
+        self.saw(if shown {
+            "a pointer"
+        } else {
+            "a pointer that goes"
+        });
     }
 
     /// The driver has taken it.
@@ -989,8 +1032,12 @@ impl Run {
         }
         let rounds = self.s.studio.rounds();
         self.put();
-        let real = self.s.easel.with_arrow(self.person.at);
+        let real = self.s.easel.with_arrow(self.layer.drawn(self.person.at));
         assert!(self.glass.pixels == real, "it is there without a turn");
+        if self.has_layer {
+            let at = self.person.at.map(|(x, y)| (x as u32, y as u32));
+            assert_eq!(self.pointer, at, "on the layer too");
+        }
         assert_eq!(self.s.studio.rounds(), rounds);
         self.saw("a movement at once");
     }
@@ -1055,7 +1102,11 @@ impl Run {
         // The front has what is to be there now.
         assert_eq!(self.s.easel.block, self.block());
         let arrow = self.person.moved.and(self.person.at);
-        assert!(self.glass.pixels == self.s.easel.with_arrow(arrow));
+        let drawn = self.layer.drawn(arrow);
+        assert!(self.glass.pixels == self.s.easel.with_arrow(drawn));
+        if self.has_layer {
+            assert_eq!(self.pointer.is_some(), arrow.is_some());
+        }
         let root = self.root;
         for s in self.all() {
             let d = self.s.desk.describe(s).unwrap();
@@ -1121,6 +1172,8 @@ fn every_pixel_is_whose_it_should_be() {
         "a movement at once",
         "a pad",
         "a press",
+        "a pointer",
+        "a pointer that goes",
         "an arrow on the glass",
         "an arrow that waits for the block to go",
         "an end",

@@ -89,6 +89,40 @@ fn the_arrow_is_this_picture() {
     assert!(right, "{told:#x?}");
 }
 
+/// A display that lays the arrow over the picture by itself shows the same one,
+/// on every ground: no color is off by more than what the two ways round.
+#[test]
+fn the_arrows_image_is_the_same_picture() {
+    let field_size = size(10, 18);
+    let mut seen = [0; 3];
+    for ground in [0, 1, 0x33, 0x7f, 0x80, 0xcc, 0xfe, 255] {
+        let mut s = plain(field_size, Color::rgb(ground, 255 - ground, ground / 2));
+        let mut paper = Paper::new(field_size);
+        s.easel.put(Some((8, 1)), &mut paper);
+        let image = s.easel.real.arrow().expect("an arrow");
+        assert_eq!((image.width, image.height, image.points), (10, 18, (8, 1)));
+        let pixels = image.pixels().as_chunks::<4>().0;
+        let below = [ground / 2, 255 - ground, ground];
+        for (n, [b, g, r, alpha]) in pixels.iter().enumerate() {
+            let (x, y) = (n as i32 % 10, n as i32 / 10);
+            let drawn = paper.pixels.at(x, y).unwrap();
+            for ((over, below), drawn) in [b, g, r].into_iter().zip(below).zip(drawn) {
+                let alpha = f64::from(*alpha) / 255.0;
+                let is = f64::from(*over) * alpha + f64::from(below) * (1.0 - alpha);
+                let off = (is - f64::from(drawn)).abs();
+                assert!(off <= 2.0, "{x}, {y} on {ground}: {is}, and not {drawn}");
+            }
+            let kind = match alpha {
+                0 => 0,
+                255 => 1,
+                _ => 2,
+            };
+            seen[kind] += 1;
+        }
+    }
+    assert!(seen.iter().all(|n| *n > 0), "{seen:?}");
+}
+
 /// The arrow points at each pixel of the screen, and at no other. What lies
 /// off the screen is cut off, and the glass is right each time.
 #[test]

@@ -35,7 +35,7 @@ use aspis_raster::{Canvas, Format, MAX_SIDE, PixelRect};
 use aspis_svg::{Damage, GROUND, Glyphs, Placed, Scroll, Size, Surfaces, Tools, work::copied};
 
 use crate::{
-    arrow::{Arrow, Strip, field},
+    arrow::{Arrow, ArrowImage, Strip, field},
     document::{Block, Easel},
     limits::SURFACES,
     look::BLOCK,
@@ -287,6 +287,12 @@ impl<L> Pictures<L> {
 
     const fn front_picture(&self) -> &Picture {
         &self.screen.whole
+    }
+
+    /// The arrow for a display that has a layer of its own for a pointer. There
+    /// it never comes into [`Pictures::put`].
+    pub fn arrow(&self) -> Option<ArrowImage> {
+        Some(self.arrow?.image(self.format))
     }
 
     /// Whether the glass is another picture than the front with the arrow there
