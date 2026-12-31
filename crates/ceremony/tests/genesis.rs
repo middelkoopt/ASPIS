@@ -492,7 +492,7 @@ fn the_ceiling_is_adr_0085s() {
     );
 }
 
-/// The policies, word for word. The realm's first signed root grants what four
+/// The policies, word for word. The realm's first signed root grants what five
 /// of them say to every administrator, so a change of one must be made here
 /// too, by hand.
 #[test]
