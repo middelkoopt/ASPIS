@@ -138,6 +138,59 @@ fn a_manager_that_hangs_once_costs_its_client_a_run() {
     }
 }
 
+/// The same of dm and the shell, which is never given up (ADR 0082, rule 1). dm
+/// misses one answer, whichever of those that a shell's end or start needs, and
+/// answers all else at once, also whether it is alive. It is ended for a grant that
+/// it doesn't give, so its next run comes, and the shell with it. So no shell stays
+/// stopped, however often that happens, as long as dm is within its own bound.
+#[test]
+fn one_answer_that_dm_misses_leaves_no_shell_stopped() {
+    type Is = fn(&Step) -> bool;
+    let calls: [(Is, bool); 3] = [
+        (|s| matches!(s, Step::Mint { .. }), true),
+        (|s| matches!(s, Step::Allow { .. }), true),
+        (|s| matches!(s, Step::EndSessionsAt { .. }), false),
+    ];
+    for (nth, (is_it, ends_dm)) in calls.into_iter().enumerate() {
+        let mut dm = after("dm", &[]);
+        dm.serves = seq(vec![served("main", 100)]);
+        let mut shell = after("shell", &["dm"]);
+        shell.executable = s(aspis_boot::check::SHELL_PROGRAM);
+        shell.never_given_up = true;
+        let mut pad = grant("pad", "dm", "main");
+        pad.restart_with = true;
+        shell.grants = seq(vec![pad]);
+        for e in [&mut dm, &mut shell] {
+            e.lifecycle = true;
+            e.liveness_ms = Some(20_000);
+            e.stop_within_ms = 200;
+            e.serves = seq(vec![served("main", 100)]);
+        }
+        let mut b = Boot::new(vec![dm, shell]);
+        // Each run of dm's has to give the shell's grant once, and keeps it when the
+        // shell alone ends.
+        let ends = if ends_dm { "dm" } else { "shell" };
+        for n in 0..50 {
+            let missed = std::rc::Rc::new(std::cell::Cell::new(false));
+            let told = missed.clone();
+            b.answer = Box::new(move |s| match is_it(s) && !told.replace(true) {
+                true => Outcome::NoAnswer,
+                false => well(s),
+            });
+            if b.runs(ends) {
+                b.fault(ends);
+            }
+            b.live(5_000);
+            assert!(b.runs("dm") && b.runs("shell"), "{nth} {n}: {:?}", b.log);
+            // Nothing had to end a session before the first shell had ended.
+            assert!(missed.get() || n == 0, "{nth} {n}");
+            b.live(70_000);
+        }
+        let line = "no answer from dm run ";
+        assert_eq!(b.times(line) >= 50, ends_dm, "{nth}: {}", b.times(line));
+    }
+}
+
 #[test]
 fn a_manager_that_hangs_each_time_ends_at_the_bound() {
     for (call, critical) in cases() {

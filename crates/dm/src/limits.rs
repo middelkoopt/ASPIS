@@ -6,6 +6,7 @@
 //!
 //! Times are in nanoseconds.
 
+use aspis_call::limits::Timing;
 use aspis_interfaces::aspis::{pad::v1::consts, surface::v1::consts as surface};
 use aspis_pad::limits as text;
 
@@ -146,6 +147,9 @@ const _: () = {
     // Any call may be made at once by a program that has waited.
     let longest = consts::MAX_ENTRIES * (consts::MAX_TEXT + consts::MAX_NAMES);
     assert!(longest <= WRITES.burst);
+    // Even if a read comes late by as much again, no stream of dm's was left alone for
+    // as long as its server allows.
+    assert!(2 * READ_EVERY <= Timing::at(SECOND).stream_idle);
     // A full queue can be reached: each program has one question.
     assert!(QUESTIONS < PROGRAMS);
     assert!(PROGRAMS >= PADS);

@@ -77,9 +77,11 @@
 //! screen. A run that exits with status 0 was done, since a shell does that when
 //! its pad is closed. A run that hung counts like any other, and one that somebody
 //! ended, or that ends with dm, begins the row anew. If dm doesn't answer when the
-//! shell is started, the shell waits for dm's next run. **Only its last run number
-//! leaves it stopped** ([`MAX_RUN`]): with a minute between two runs, that is after
-//! nearly three days.
+//! shell is started, the shell waits for dm's next run. That one comes: the plan ends
+//! a manager for a single answer that it misses then, however well it goes on.
+//! **Only its last run number leaves it stopped** ([`MAX_RUN`]): with a minute
+//! between two runs, that is after nearly three days. If dm itself is past its
+//! bound, there is no screen for a shell.
 
 use crate::again::Again;
 use crate::check::NOTHING_TO_DO;

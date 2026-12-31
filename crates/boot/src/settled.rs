@@ -37,6 +37,8 @@ pub const SETTLES_MS: u64 = 5 * 60_000;
 pub const TIMES: u64 = 5;
 
 const _: () = assert!(TIMES > GIVE_UP_TIMES);
+// So an entry that is never given up needs no longer than any other.
+const _: () = assert!(TIMES * LONGEST_MS <= SETTLES_MS);
 
 /// The rule (module docs). Whoever runs the plan tells it each line.
 #[derive(Clone, Copy, Debug)]
@@ -53,7 +55,8 @@ impl Settling {
     pub fn new(m: &Manifest<'_>, scale: u32, now: u64) -> Settling {
         let of = |e: Entry<'_>| {
             let wait = match e.class {
-                Class::Restart if e.never_given_up => LONGEST_MS,
+                // Its waits are never longer than a minute, which changes nothing here.
+                Class::Restart if e.never_given_up => 0,
                 Class::Restart => {
                     longest_wait_ms(e.restart_bound.as_ref().unwrap_or(&DEFAULT_BOUND))
                 }

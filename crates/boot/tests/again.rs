@@ -164,8 +164,9 @@ fn a_new_dm_begins_a_new_row() {
     assert_eq!(policy().on_end(NOW, &stop), Verdict::GoOn);
 }
 
-/// A dm that never answers is ended by its own bound, and the shell isn't given up
-/// for it: it waits for the next dm.
+/// The plan ends a dm that misses an answer, and the shell isn't given up for it:
+/// it waits for the next dm (`one_answer_that_dm_misses_leaves_no_shell_stopped` in
+/// `recovery.rs`).
 #[test]
 fn it_waits_for_a_dm_that_doesnt_answer() {
     let mut p = policy();
