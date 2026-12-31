@@ -326,8 +326,11 @@ fn no_program_writes_a_line_that_looks_like_dms() {
         .filter(|p| !p.text.is_empty())
         .partition(|p| is_dms(&all, p));
     let words = |all: &[&Piece]| all.iter().map(|p| p.text.clone()).collect::<Vec<_>>();
-    // The first shell ended as this one began.
-    let own = [aspis_version::NAME, "The shell has ended."];
+    // The notice of the version, as wide as the pad. And the first shell ended as
+    // this one began.
+    let mut own: Vec<String> = aspis_version::lines(102).map(|l| l.to_string()).collect();
+    assert_eq!(own[0], aspis_version::NAME);
+    own.push("The shell has ended.".into());
     assert_eq!(words(&dms), own);
     let count = words(&others)
         .iter()
@@ -339,7 +342,7 @@ fn no_program_writes_a_line_that_looks_like_dms() {
     w.rest();
     let all = pad(&w, 1);
     let dms = all.iter().filter(|p| !p.text.is_empty() && is_dms(&all, p));
-    let ended = dms.filter(|p| p.text == own[1]).count();
+    let ended = dms.filter(|p| p.text == own[own.len() - 1]).count();
     assert_eq!(ended, 2);
 }
 

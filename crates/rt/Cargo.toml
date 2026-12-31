@@ -91,6 +91,7 @@ aspis-tree-replica = { path = "../tree-replica" }
 # The window manager, whose freed memory `dm_secrets` searches, and what its
 # tests' model of the screen takes.
 aspis-dm = { path = "../dm" }
+aspis-login = { path = "../login" }
 aspis-display-svg = { path = "../display-svg" }
 aspis-call.workspace = true
 aspis-pad.workspace = true

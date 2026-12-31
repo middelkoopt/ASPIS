@@ -19,11 +19,18 @@ use aspis_dm::{
     person::Up,
     windows::Holds,
 };
+use aspis_interfaces::aspis::surface::v1::types::PointerAction;
+use aspis_login::{
+    pad::{Call, What},
+    said::{No, Over, Said},
+    taste::LOCKS_AFTER,
+};
 use aspis_pad::transcript::Who;
 use stage::Stage;
-use world::{DOWN, ENTER, ESCAPE, NAME, PHRASE, RIGHT, TAB, UP, World, f};
+use world::{ADA, DOWN, ENTER, ESCAPE, NAME, PHRASE, RIGHT, TAB, UP, World, f};
 
 const SHIFT: u8 = 1;
+const SECOND: u64 = 1_000_000_000;
 
 fn new() -> World {
     let mut world = World::new(Stage::real(640, 400));
@@ -42,6 +49,14 @@ fn logged_in() -> World {
 fn up(w: &World) -> Up {
     w.check();
     w.dm.person().up()
+}
+
+/// What was typed for a login.
+fn typed(call: &Call) -> (&str, &str) {
+    let What::LogIn { name, phrase } = &call.what else {
+        panic!("{call:?}");
+    };
+    (name, str::from_utf8(phrase.as_bytes().unwrap()).unwrap())
 }
 
 /// The choices of the pad after F12, by how often Down is pressed.
@@ -223,7 +238,7 @@ fn letters_do_nothing_after_f12_in_a_login() {
         w.tap(f(n), 0);
     }
     assert_eq!(up(&w), Up::Choices);
-    assert!(w.dm.next_ask().is_none());
+    assert!(w.next_ask().is_none());
     assert!(picture == w.stage.pixels());
     w.tap(ESCAPE, 0);
     assert_eq!(w.input(), "");
@@ -261,16 +276,15 @@ fn the_second_choice_locks() {
     // Without F12 no letter arrives.
     w.types(PHRASE);
     w.tap(ENTER, 0);
-    assert!(w.dm.next_ask().is_none());
+    assert!(w.next_ask().is_none());
     // Only the passphrase leads back, and not Escape.
     w.f12();
     w.tap(ESCAPE, 0);
     assert_eq!(up(&w), Up::Locked);
     w.types(PHRASE);
     w.tap(ENTER, 0);
-    let ask = w.dm.next_ask().unwrap();
-    assert!(!ask.begins);
-    assert_eq!((&*ask.name, ask.phrase.dots()), (NAME, PHRASE.len()));
+    let ask = w.next_ask().unwrap();
+    assert_eq!(typed(&ask), (NAME, PHRASE));
     // Nobody answers: F12 begins again, and the pad is still a lock.
     w.f12();
     w.types(PHRASE);
@@ -332,7 +346,7 @@ fn f12_clears_half_a_passphrase() {
     w.tap(ENTER, 0);
     w.types(PHRASE);
     w.tap(ENTER, 0);
-    assert_eq!(w.dm.next_ask().unwrap().phrase.dots(), PHRASE.len());
+    assert_eq!(typed(&w.next_ask().unwrap()), (NAME, PHRASE));
 }
 
 /// A wrong one needs another press, and an answer that comes after that press
@@ -355,17 +369,21 @@ fn one_press_is_good_for_one_passphrase() {
     assert!(w.seen().contains("That isn't right."));
     w.types(PHRASE);
     w.tap(ENTER, 0);
-    assert!(w.dm.next_ask().is_none());
+    assert!(w.next_ask().is_none());
 
     ask(&mut w);
-    let late = w.dm.next_ask().unwrap();
+    let late = w.next_ask().unwrap();
     w.f12();
-    w.with(|dm, cx| {
-        dm.is_wrong(cx, late.number);
-        assert!(!dm.is_right(cx, late.number, NAME, true));
-    });
-    w.rest();
-    assert_eq!(up(&w), Up::LogIn);
+    let wrong = |_: &mut World| Said::No(No::Wrong(9));
+    let right = |w: &mut World| w.opened(ADA, NAME);
+    for said in [wrong, right] {
+        let said = said(&mut w);
+        w.with(|dm, cx| dm.answered(cx, late.number, said));
+        w.rest();
+        assert_eq!(up(&w), Up::LogIn);
+    }
+    // The login that it had is ended.
+    assert_eq!(w.open, [0; 0]);
     assert!(!w.errands.is_logged_in());
     // The pad waits for what is typed all the same.
     w.types(NAME);
@@ -497,7 +515,7 @@ fn a_trial_says_what_it_is_and_opens_with_enter() {
     w.tap(TAB, 0);
     w.tap(f(1), SHIFT);
     assert_eq!((up(&w), w.seen()), (Up::Trial, open));
-    assert!(w.dm.next_ask().is_none());
+    assert!(w.next_ask().is_none());
     // Escape is as before F12.
     w.tap(ESCAPE, 0);
     assert_eq!(up(&w), Up::Trial);
@@ -505,7 +523,7 @@ fn a_trial_says_what_it_is_and_opens_with_enter() {
     w.f12();
     w.tap(ENTER, 0);
     assert_eq!(up(&w), Up::Windows);
-    assert!(w.dm.next_ask().is_none());
+    assert!(w.next_ask().is_none());
     // One pad, with the console behind it, and its first lines are dm's.
     let windows: Vec<_> = w.dm.windows().iter().map(|w| w.holds).collect();
     assert_eq!(windows, [Holds::Console, Holds::Pad(1)]);
@@ -592,6 +610,9 @@ fn a_login_is_never_a_trial() {
     w.tap(ENTER, 0);
     w.tap(ENTER, 0);
     never(&w);
+    assert!(w.next_ask().is_none(), "nothing was typed");
+    w.types(PHRASE);
+    w.tap(ENTER, 0);
     assert!(w.answer(false));
     never(&w);
     assert!(w.errands.sessions() == 0 && !w.errands.is_logged_in());
@@ -607,6 +628,8 @@ fn a_login_is_never_a_trial() {
     w.f12();
     w.tap(ENTER, 0);
     assert_eq!(up(&w), Up::Locked);
+    w.types(PHRASE);
+    w.tap(ENTER, 0);
     assert!(w.answer(true));
     // A shell's logout ends this one.
     w.with(|dm, cx| dm.shell_logs_out(cx, 1));
@@ -629,8 +652,124 @@ fn a_build_without_a_login_opens_nothing() {
         w.tap(f(1), SHIFT);
         w.tap(ESCAPE, 0);
         assert_eq!((w.dm.person().up(), w.seen()), (Up::Closed, seen.clone()));
-        assert!(w.dm.next_ask().is_none());
+        assert!(w.next_ask().is_none());
         assert!(!w.errands.is_logged_in());
         assert_eq!(w.dm.windows().iter().len(), 0);
     }
+}
+
+/// A person who moves the pointer over their pad, without a button.
+fn moves(w: &mut World) -> u64 {
+    let at = world::middle(&w.area(w.pad()));
+    w.stage.point(PointerAction::MOVED, at, 0);
+    w.stage.work();
+    w.turn();
+    w.turn();
+    w.stage.now
+}
+
+/// One tick before the time is over nothing happens, and then the screen is
+/// locked, whatever programs write and whatever the date does.
+#[test]
+fn the_screen_locks_by_itself() {
+    let mut w = logged_in();
+    let by = w.shell(1);
+    w.types("half");
+    // Without the pointer it would be over by now.
+    w.stage.now = moves(&mut w) + LOCKS_AFTER - 1;
+    let since = moves(&mut w);
+    assert_eq!(w.dm.person().up(), Up::Windows);
+    // Each time the date is 10 years later or earlier.
+    let mut years = 0;
+    while w.stage.now < since + LOCKS_AFTER - 70 * SECOND {
+        years = 10 - years;
+        w.stage.now += 30 * SECOND;
+        for nth in 0..50 {
+            w.write(by, &format!("{nth} of many"));
+        }
+        w.with(|dm, _| dm.set_date(Some(1_800_000_000 + years * 31_536_000)));
+        w.rest();
+        assert_eq!(up(&w), Up::Windows);
+    }
+    w.stage.now = since + LOCKS_AFTER - 1;
+    let next = w.turn();
+    assert_eq!(
+        (w.dm.person().up(), next),
+        (Up::Windows, Some(since + LOCKS_AFTER))
+    );
+    w.stage.now += 1;
+    w.turn();
+    assert_eq!(w.dm.person().up(), Up::Locked);
+    w.rest();
+    assert_eq!(up(&w), Up::Locked);
+    assert_eq!(w.stage.mode(), Mode::Locked);
+    assert!(w.seen().contains("It locked itself"));
+    assert!(!w.seen().contains("of many"));
+    // The windows are as they were.
+    w.f12();
+    w.types(PHRASE);
+    w.tap(ENTER, 0);
+    assert!(w.answer(true));
+    assert_eq!(w.input(), "half");
+}
+
+/// If dm is late, whatever is typed after the time is nobody's.
+#[test]
+fn a_key_after_the_time_opens_nothing() {
+    let mut w = logged_in();
+    let since = moves(&mut w);
+    w.stage.now = since + LOCKS_AFTER;
+    w.types("x");
+    assert_eq!(up(&w), Up::Locked);
+    w.f12();
+    w.types(PHRASE);
+    w.tap(ENTER, 0);
+    assert!(w.answer(true));
+    assert_eq!(w.input(), "");
+}
+
+/// The choices after F12 are locked too, and what is half typed on a pad goes.
+#[test]
+fn a_pad_that_nobody_uses_is_shut() {
+    let mut w = logged_in();
+    w.f12();
+    w.stage.now += LOCKS_AFTER;
+    w.rest();
+    assert_eq!(up(&w), Up::Locked);
+
+    let mut w = new();
+    w.f12();
+    w.types(NAME);
+    w.tap(TAB, 0);
+    w.types("half");
+    assert!(w.dm.person().pad().has_typed());
+    w.stage.now += LOCKS_AFTER;
+    w.rest();
+    assert_eq!((up(&w), w.stage.mode()), (Up::LogIn, Mode::Locked));
+    assert!(!w.dm.person().pad().has_typed());
+    assert!(!w.seen().contains(NAME) && !w.seen().contains("****"));
+    // Nothing is due any more.
+    assert_eq!(w.turn(), None);
+
+    // A trial has no lock.
+    let mut w = trial();
+    w.f12();
+    w.tap(ENTER, 0);
+    w.stage.now += 4 * LOCKS_AFTER;
+    w.rest();
+    assert_eq!(up(&w), Up::Windows);
+}
+
+/// Whoever is suspended is logged out, and an old login's end is nobody's.
+#[test]
+fn what_ends_another_login_changes_nothing() {
+    let mut w = logged_in();
+    let login = w.dm.person().pad().who().unwrap().login;
+    for over in [Over::Gone, Over::Person] {
+        w.with(|dm, cx| dm.is_over(cx, login + 7, over));
+        assert_eq!(up(&w), Up::Windows);
+    }
+    w.with(|dm, cx| dm.is_over(cx, login, Over::Person));
+    w.rest();
+    assert_eq!(up(&w), Up::LogIn);
 }

@@ -13,39 +13,35 @@
 //! | [`Up::Closed`] | For good, in a build that has no login ([`Person::closed`]) | Nothing |
 //!
 //! **No pad takes a letter before F12 was pressed,** and one press is good for
-//! one passphrase. F12 while one is typed clears it, and the pad begins again.
-//! An answer to a passphrase from before that is nobody's.
+//! one entry. F12 while one is typed clears it, and the pad begins again. An
+//! answer to an entry from before that is nobody's. What the pads of
+//! [`Up::LogIn`] and [`Up::Locked`] say, ask and take is [`aspis_login::pad`]'s,
+//! and here it is only drawn.
 //!
 //! **After F12 in a login nothing is locked and nothing is asked.** Letters do
 //! nothing there, so a passphrase that is typed from habit goes nowhere.
-//!
-//! **Everything that is marked `L9` here is a stand-in,** small enough to try
-//! the attention key with. L9 puts the real login and lock pads in its place:
-//! what they show, what they ask, and of whom.
 //!
 //! **A trial is no login, and says so.** A test image has a realm whose keys
 //! everybody knows, so there is nothing that a passphrase could guard. Its pad
 //! takes none, and shows no letter. Nothing leads from a login to a trial or back:
 //! which one it is, dm was made with.
 
-use alloc::{format, string::String};
+use alloc::format;
 
 use aspis_input::usage::keys as usages;
-use aspis_pad::{
-    clean::one_line,
-    secret::SecretLine,
-    taste::{ALT, CONTROL, META},
-    wiped::Wiped,
+use aspis_login::{
+    pad::{self, Look, Opens, Pad},
+    said::{Over, Said},
+    taste::{COLUMNS, ROWS},
+    texts::{self, Why},
 };
 use aspis_svg::ROOT;
-use zeroize::Zeroizing;
 
 use crate::{
     keys::number,
-    limits::PERSON,
     look::{
-        CURSOR_HIGH, ENTRY_COLUMNS, ENTRY_ROOM, INK, LETTERS, MARK_ABOVE, MARK_HIGH, OF_BAR,
-        TITLE_INK,
+        CURSOR_HIGH, ENTRY_COLUMNS, ENTRY_LINES, ENTRY_ROOM, INK, LETTERS, MARK_ABOVE, MARK_HIGH,
+        OF_BAR, TITLE_INK,
     },
     paint::cut,
     scene::Scene,
@@ -53,11 +49,12 @@ use crate::{
     windows::Area,
 };
 
+// The pad's texts are laid out for as many cells as it has.
+const _: () = assert!(COLUMNS == ENTRY_COLUMNS as usize && ROWS == ENTRY_LINES as usize);
+
 const ENTER: u32 = number(usages::ENTER);
 const KEYPAD_ENTER: u32 = number(usages::KEYPAD_ENTER);
 const ESCAPE: u32 = number(usages::ESCAPE);
-const BACKSPACE: u32 = number(usages::BACKSPACE);
-const TAB: u32 = number(usages::TAB);
 const UP: u32 = number(usages::UP);
 const DOWN: u32 = number(usages::DOWN);
 
@@ -113,68 +110,20 @@ impl Way {
     }
 }
 
-/// L9: a passphrase to be looked at by whoever knows it. It is wiped when it is
-/// dropped.
-pub struct Ask {
-    /// The answer comes with this.
-    pub number: u64,
-    /// Whether it is to begin a login, or to open one that is locked.
-    pub begins: bool,
-    pub name: Wiped,
-    pub phrase: SecretLine,
-}
-
-/// What a pad has: L9's, what is typed on the login or the lock pad.
-struct Form {
-    /// F12 was pressed for it.
-    is_open: bool,
-    /// On the lock pad nobody types the name.
-    name: Zeroizing<String>,
-    in_name: bool,
-    phrase: SecretLine,
-    /// The number of what was asked.
-    asked: Option<u64>,
-    says: &'static str,
-}
-
-impl Form {
-    fn new() -> Self {
-        Self {
-            is_open: false,
-            // It never moves, so a passphrase that is typed here by mistake
-            // leaves nothing behind.
-            name: Zeroizing::new(String::with_capacity(PERSON)),
-            in_name: false,
-            phrase: SecretLine::new(),
-            asked: None,
-            says: "",
-        }
-    }
-}
-
 /// See the [module](self).
 pub struct Person {
     way: Way,
     up: Up,
-    form: Form,
+    /// The one for a login and for a lock. It knows who is logged in.
+    pad: Pad,
+    /// F12 was pressed for one of the others.
+    is_open: bool,
     chosen: usize,
-    /// Who is logged in.
-    name: String,
-    /// dm ended, and whoever was there has to hear what is gone.
+    /// dm ended, and in a trial whoever was there has to hear what is gone. The pad
+    /// for a login says so itself.
     lost: bool,
-    asks: u64,
-    ask: Option<Ask>,
 }
 
-/// What a dm says that isn't the first one, in two lines: nobody else can. The
-/// shells ended with the last one, in the middle of whatever they did.
-const LOST: [&str; 2] = [
-    "dm has started again, and all windows are gone. If a command was",
-    "changing something, that may or may not have happened.",
-];
-const NOT_SO: &str = "That isn't right. Press F12 and try again.";
-const NOT_TYPED: &str = "A passphrase has no such character.";
-const LOOKING: &str = "One moment.";
 /// Instead of a name, in the bar.
 const NOBODY: &str = "Nobody is logged in";
 /// In a trial, whoever asks for one of the two.
@@ -207,22 +156,35 @@ impl Person {
         Self {
             way,
             up: way.first(),
-            form: Form::new(),
+            pad: Pad::new(),
+            is_open: false,
             chosen: 0,
-            name: String::new(),
             lost: false,
-            asks: 0,
-            ask: None,
         }
     }
 
     /// This dm isn't the node's first. The pad says so until somebody is there.
     pub fn has_started_again(&mut self) {
-        self.lost = true;
+        self.lost = self.is_trial();
+        self.pad.has_started_again();
     }
 
     pub fn up(&self) -> Up {
         self.up
+    }
+
+    /// The pad for a login and for a lock.
+    pub fn pad(&self) -> &Pad {
+        &self.pad
+    }
+
+    pub(crate) fn pad_mut(&mut self) -> &mut Pad {
+        &mut self.pad
+    }
+
+    /// Whether that pad is up.
+    fn is_for_pad(&self) -> bool {
+        matches!(self.up, Up::LogIn | Up::Locked)
     }
 
     /// Whether somebody is logged in, also while the screen is locked. In a
@@ -236,32 +198,38 @@ impl Person {
         self.way == Way::Trial
     }
 
+    /// Of whoever is logged in.
     pub fn name(&self) -> &str {
-        &self.name
+        self.pad.who().map_or("", |who| who.name())
     }
 
     /// What the bar says of who is there. Where nobody can log in, it says that.
     pub fn who(&self) -> &str {
         match self.way {
-            Way::LogIn => &self.name,
+            Way::LogIn => self.name(),
             Way::Trial | Way::Closed => NOBODY,
         }
     }
 
     /// The attention key was pressed.
-    pub fn press(&mut self) {
-        self.shut();
-        self.form.is_open = self.up != Up::Closed;
-        self.form.in_name = self.up == Up::LogIn;
+    pub fn press(&mut self, now: u64) {
+        self.shut(now);
+        if self.is_for_pad() {
+            self.pad.press(now);
+        } else {
+            self.is_open = self.up != Up::Closed;
+        }
     }
 
     /// Display SVG wants the attention key before it gives anybody the keys. So
     /// either somebody has just pressed it and dm hears of it next, or the
     /// screen was locked without dm.
-    pub fn shut(&mut self) {
-        // Whatever was typed is wiped with the form.
-        self.form = Form::new();
-        self.ask = None;
+    pub fn shut(&mut self, now: u64) {
+        // Whatever was typed is wiped with this.
+        if self.is_for_pad() {
+            self.pad.shut(now);
+        }
+        self.is_open = false;
         self.chosen = 0;
         if self.up == Up::Windows {
             self.up = Up::Choices;
@@ -273,82 +241,94 @@ impl Person {
         let begins = self.up == Up::Trial;
         if begins {
             self.lost = false;
-            self.up = Up::Windows;
-            self.form = Form::new();
+            self.windows();
         }
         begins
     }
 
+    fn windows(&mut self) {
+        self.up = Up::Windows;
+        self.is_open = false;
+        self.chosen = 0;
+    }
+
     /// The screen is locked, whatever was there. Only in a login: a trial has no
     /// passphrase to open it with, so there it is as if F12 were to be pressed.
-    pub fn lock(&mut self) {
-        if self.is_trial() {
-            self.shut();
-        } else if self.is_logged_in() {
+    pub fn lock(&mut self, now: u64, why: Why) {
+        self.shut(now);
+        if self.way == Way::LogIn && self.is_logged_in() {
             self.up = Up::Locked;
-            self.form = Form::new();
-            self.ask = None;
+            self.pad.lock(now, why);
         }
     }
 
     /// Back to the windows, which were never locked.
     pub fn go_back(&mut self) {
         if self.up == Up::Choices {
-            self.up = Up::Windows;
-            self.form = Form::new();
+            self.windows();
         }
     }
 
-    pub fn log_out(&mut self) {
-        let asks = self.asks;
-        *self = Self::of(self.way);
-        self.asks = asks;
+    pub fn log_out(&mut self, now: u64) {
+        self.shut(now);
+        self.up = self.way.first();
+        self.pad.log_out(now);
     }
 
-    /// L9: the passphrase was right. False if nobody waits for that any more:
-    /// whoever asked has to give back what the answer brought.
-    pub fn is_right(&mut self, number: u64, name: &str) -> bool {
-        if self.form.asked != Some(number) {
-            return false;
-        }
-        if self.up == Up::LogIn {
-            // Without memory the bar has no name.
-            self.name = one_line(name.as_bytes(), PERSON).map_or(String::new(), |l| l.text);
-            self.lost = false;
-        }
-        self.up = Up::Windows;
-        self.form = Form::new();
-        true
+    /// The answer to a call of the pad's. Something is given back if the screen
+    /// opens now: nothing else opens it.
+    pub fn answer(&mut self, now: u64, number: u64, said: Said) -> Option<Opens> {
+        let opens = self.pad.answer(now, number, said)?;
+        self.windows();
+        Some(opens)
     }
 
-    /// L9: it wasn't, or nobody could say. False if nobody waits for that.
-    pub fn is_wrong(&mut self, number: u64) -> bool {
-        let waits = self.form.asked == Some(number);
-        if waits {
-            self.form = Form::new();
-            self.form.says = NOT_SO;
-        }
-        waits
+    /// Whether this is about the login that the screen has.
+    pub fn is_over(&mut self, login: u64, over: Over) -> bool {
+        self.pad.is_over(login, over)
     }
 
-    /// L9: what is to be looked at.
-    pub fn next_ask(&mut self) -> Option<Ask> {
-        self.ask.take()
+    /// Time has gone by.
+    pub fn turn(&mut self, now: u64) {
+        if self.is_for_pad() {
+            self.pad.turn(now);
+        }
+    }
+
+    /// When [`turn`](Self::turn) has something to do, or the pad looks different.
+    pub fn next(&self) -> Option<u64> {
+        self.is_for_pad().then(|| self.pad.next())?
     }
 
     /// Whether a pad waits for keys: F12 was pressed for it.
     pub fn is_open(&self) -> bool {
-        self.up != Up::Windows && self.form.is_open
+        match self.up {
+            Up::LogIn | Up::Locked => self.pad.is_open(),
+            Up::Trial | Up::Choices => self.is_open,
+            Up::Closed | Up::Windows => false,
+        }
     }
 
     /// A key on the pad.
-    pub fn key(&mut self, key: &Key) -> Option<Choice> {
+    pub fn key(&mut self, now: u64, key: &Key) -> Option<Choice> {
         if !self.is_open() {
             return None;
         }
         match self.up {
             Up::Choices => return self.choose(key),
-            Up::LogIn | Up::Locked => self.fill(key),
+            Up::LogIn | Up::Locked => {
+                let key = pad::Key {
+                    usage: key.usage,
+                    action: match key.action {
+                        Action::Down => pad::Action::Down,
+                        Action::Repeat => pad::Action::Repeat,
+                        Action::Up => pad::Action::Up,
+                    },
+                    modifiers: key.modifiers,
+                    text: key.text(),
+                };
+                self.pad.key(now, &key);
+            }
             // Whatever else is typed there is shown nowhere and goes nowhere.
             Up::Trial if key.action == Action::Down => {
                 return match key.usage {
@@ -387,60 +367,6 @@ impl Person {
         None
     }
 
-    /// L9: a key on the login or the lock pad.
-    fn fill(&mut self, key: &Key) {
-        let form = &mut self.form;
-        if key.action == Action::Up || !form.is_open || form.asked.is_some() {
-            return;
-        }
-        form.says = "";
-        match key.usage {
-            ENTER | KEYPAD_ENTER | TAB if key.action != Action::Down => {}
-            ENTER | KEYPAD_ENTER | TAB if form.in_name => form.in_name = form.name.is_empty(),
-            ENTER | KEYPAD_ENTER => {
-                let name = match self.up {
-                    Up::LogIn => Wiped::of(&form.name),
-                    _ => Wiped::of(&self.name),
-                };
-                let Ok(name) = name else {
-                    form.says = crate::commands::NO_MEMORY;
-                    return;
-                };
-                self.asks += 1;
-                form.asked = Some(self.asks);
-                form.says = LOOKING;
-                self.ask = Some(Ask {
-                    number: self.asks,
-                    begins: self.up == Up::LogIn,
-                    name,
-                    phrase: core::mem::replace(&mut form.phrase, SecretLine::new()),
-                });
-            }
-            BACKSPACE if form.in_name => {
-                form.name.pop();
-            }
-            BACKSPACE => {
-                form.phrase.back();
-            }
-            ESCAPE => {
-                form.phrase.clear();
-                form.in_name = self.up == Up::LogIn;
-            }
-            _ if key.modifiers & (CONTROL | META) != 0 && key.modifiers & ALT == 0 => {}
-            _ if form.in_name => {
-                let fits = form.name.len() + key.text().len() <= PERSON;
-                if fits && !key.text().chars().any(char::is_control) {
-                    form.name.push_str(key.text());
-                }
-            }
-            _ => {
-                if !form.phrase.type_text(key.text()) {
-                    form.says = NOT_TYPED;
-                }
-            }
-        }
-    }
-
     /// What the pad shows, and where its cursor is. Nothing here is a program's
     /// word.
     pub fn scene(&self, size: (i32, i32)) -> (Scene, Option<Area>) {
@@ -454,7 +380,7 @@ impl Person {
                     2,
                     "This is a test image. Nobody is logged in, and nothing here is",
                 );
-                let rest = match self.form.is_open {
+                let rest = match self.is_open {
                     true => "checked by a passphrase. Do not type one. Press Enter.",
                     false => "checked by a passphrase. Do not type one. Press F12.",
                 };
@@ -478,65 +404,45 @@ impl Person {
                     pad.line(3, "There is no lock and no logout here.");
                 } else {
                     pad.title("You are logged in");
-                    pad.line(2, &format!("{} is logged in.", self.name));
+                    pad.line(2, &format!("{} is logged in.", self.name()));
                     pad.line(3, "Nothing here needs a passphrase, and nothing is locked.");
                 }
                 for (nth, (_, what)) in self.choices().iter().enumerate() {
-                    let row = 5 + nth as i32;
-                    if nth == self.chosen {
-                        pad.mark(row);
-                        pad.write(row, what, TITLE_INK);
-                    } else {
-                        pad.line(row, what);
-                    }
+                    pad.choice(5 + nth as i32, what, nth == self.chosen);
                 }
                 pad.line(
                     9,
-                    match self.form.is_open {
+                    match self.is_open {
                         true if self.is_trial() => "Enter or Escape goes back.",
                         true => "The arrows choose, and Enter takes. Escape goes back.",
                         false => "Press F12 to choose.",
                     },
                 );
             }
-            // L9.
             Up::LogIn | Up::Locked => {
-                let begins = self.up == Up::LogIn;
-                pad.title(if begins { "Log in" } else { "Locked" });
-                if !self.form.is_open {
-                    let to = if begins { "log in" } else { "open the screen" };
-                    pad.line(2, &format!("Press F12 to {to}."));
-                    pad.line(
-                        5,
-                        "Press it each time before you type a passphrase. Nothing true",
-                    );
-                    pad.line(6, "asks for one before that.");
-                } else {
-                    let name: &str = if begins { &self.form.name } else { &self.name };
-                    let dots = "*".repeat(self.form.phrase.dots().min(PERSON));
-                    pad.pair(2, "Name:", name);
-                    pad.pair(4, "Passphrase:", &dots);
-                    let (row, long) = match self.form.in_name {
-                        true => (2, name.chars().count()),
-                        false => (4, dots.len()),
-                    };
-                    let before = BEHIND + long;
-                    cursor = self.form.asked.is_none().then(|| pad.cell(row, before));
+                let picture = self.pad.picture();
+                for text in &picture.rows {
+                    let row = text.row as i32;
+                    match text.look {
+                        Look::Title => pad.title(&text.text),
+                        Look::Plain if text.column > 0 => pad.typed(row, text.column, &text.text),
+                        Look::Plain => pad.line(row, &text.text),
+                        Look::Chosen => pad.choice(row, &text.text, true),
+                    }
                 }
-                pad.line(9, self.form.says);
+                cursor = picture
+                    .cursor
+                    .map(|(row, column)| pad.cell(row as i32, column));
             }
         }
-        if self.lost && matches!(self.up, Up::Trial | Up::LogIn) {
-            for (row, text) in (7..).zip(LOST) {
+        if self.lost && self.up == Up::Trial {
+            for (row, text) in (7..).zip(texts::LOST.iter()) {
                 pad.line(row, text);
             }
         }
         (pad.scene, cursor)
     }
 }
-
-/// The column where what is typed begins.
-const BEHIND: usize = 13;
 
 /// Lines of text in a frame.
 struct Lines {
@@ -581,12 +487,21 @@ impl Lines {
         self.write(row, text, INK);
     }
 
-    /// A word and what is typed behind it.
-    fn pair(&mut self, row: i32, word: &str, typed: &str) {
-        self.line(row, word);
-        let at = self.cell(row, BEHIND);
+    /// What is typed behind a word. The end of it is shown, so it fits.
+    fn typed(&mut self, row: i32, column: usize, typed: &str) {
+        let at = self.cell(row, column);
         let place = (at.x, at.y + LETTERS.stand);
         self.scene.letters(40 + row as u32, ROOT, place, INK, typed);
+    }
+
+    /// One of several things to choose from.
+    fn choice(&mut self, row: i32, text: &str, is_chosen: bool) {
+        if is_chosen {
+            self.mark(row);
+            self.write(row, text, TITLE_INK);
+        } else {
+            self.line(row, text);
+        }
     }
 
     fn title(&mut self, text: &str) {

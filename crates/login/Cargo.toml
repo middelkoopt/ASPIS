@@ -65,6 +65,18 @@ aspis-storage.workspace = true
 # xtask has the list of who may turn it on.
 aspis-x509 = { path = "../x509", features = ["example-number"] }
 
+# The window manager and the real Display SVG, for the whole of it.
+aspis-dm = { path = "../dm" }
+aspis-version.workspace = true
+aspis-display-svg = { path = "../display-svg" }
+aspis-raster.workspace = true
+aspis-svg.workspace = true
+glyph-atlas.workspace = true
+
+[[test]]
+name = "whole"
+path = "tests/whole.rs"
+
 [[test]]
 name = "pad"
 path = "tests/pad.rs"

@@ -5,6 +5,8 @@
 //! one-time code to the end of a login, with every message lost in every way.
 
 mod common;
+#[path = "common/half.rs"]
+mod half;
 #[path = "../../provider-sessions/tests/common/mod.rs"]
 mod node;
 #[path = "common/real.rs"]
@@ -18,7 +20,7 @@ use aspis_login::{
     texts::{self, Why},
 };
 use aspis_provider::outside::Note;
-use aspis_session::testing::Op;
+use aspis_session::{Kernel as _, testing::Op};
 use common::{DOWN, ENTER, SECOND, TAB, text_of};
 use node::{
     outside::{ADAS, BAD, BENS, ada, first_code},
@@ -265,6 +267,63 @@ fn a_renewal_with_every_message_lost() {
         assert_eq!(real.pad.is_locked(), !real.over.is_empty());
         sent
     });
+}
+
+/// **A shell that hangs keeps its copies of sessions after the logout, and they
+/// end with their token:** in 10 minutes at the latest, since nobody renews one
+/// then. The window manager can end neither the shell nor a copy.
+#[test]
+fn a_copy_that_a_shell_keeps_ends_with_its_token() {
+    let mut real = Real::logged_in();
+    // Tokens as fresh as they can be.
+    while real.work.next().is_none_or(|at| at > real.now() + SECOND) {
+        real.wait(1);
+    }
+    real.wait(2);
+    let mut kept = real.people().unwrap();
+    assert_eq!(real.who(&mut kept), Some(ada().octets()));
+    let now = real.now();
+    real.pad.log_out(now);
+    real.goes_on();
+    assert_eq!((real.open(), real.work.has_tokens()), (0, false));
+    let mut lasts = 0;
+    while real.who(&mut kept).is_some() {
+        lasts = (real.now() - now) / SECOND;
+        assert!(lasts <= 10 * MINUTE, "{lasts} s");
+        real.wait(5);
+    }
+    println!("the copy lasted {lasts} s after the logout");
+    // Nobody gets a new one.
+    assert!(real.people().is_err());
+}
+
+/// Nothing that was typed is left where requests lie that are too long for a
+/// message, and the search finds what somebody puts there.
+#[test]
+fn the_memory_for_requests_has_nothing_typed() {
+    let mut real = Real::logged_in();
+    assert_eq!(real.log_in("", BAD), None);
+    let now = real.now();
+    real.pad.lock(now, Why::ByHand);
+    assert_eq!(real.log_in("", BAD), None);
+    assert!(real.log_in("", ADAS).is_some());
+    let code = first_code().text().as_str().to_owned();
+    let has = |real: &Real, typed: &str| {
+        let k = &real.of.k;
+        let window = k.map(k.slot(half::REQUESTS), 0, 1, false).unwrap();
+        let mut page = vec![0; 4_096];
+        assert!(window.read(0, &mut page));
+        k.unmap(&window);
+        page.windows(typed.len()).any(|w| w == typed.as_bytes())
+    };
+    for typed in [ADAS, BAD, &code] {
+        assert!(!has(&real, typed));
+    }
+    let k = &real.of.k;
+    let window = k.map(k.slot(half::REQUESTS), 0, 1, true).unwrap();
+    assert!(k.write(&window, 9, ADAS.as_bytes()));
+    k.unmap(&window);
+    assert!(has(&real, ADAS));
 }
 
 /// The window manager ends and starts again: nobody is logged in, here or at the

@@ -27,6 +27,8 @@ aspis-words.workspace = true
 # What Display SVG is told of a picture, and its numbers and colors.
 aspis-svg.workspace = true
 aspis-raster.workspace = true
+# The pad on which people log in, and when the screen locks by itself.
+aspis-login.workspace = true
 # Which keys are the system's.
 aspis-input.workspace = true
 # The types, the bounds and the errors of `aspis.pad`.

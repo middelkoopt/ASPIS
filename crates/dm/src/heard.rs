@@ -140,7 +140,7 @@ impl Dm {
             } => self.reserved_key(cx, key, modifiers, down, from),
             Heard::Lost => self.lost(),
             Heard::Screen(wide, high) => self.resize((wide, high)),
-            Heard::Clicked(surface) => self.clicked(surface),
+            Heard::Clicked(surface) => self.clicked(cx, surface),
             Heard::Focus(surface, has) => self.focus(surface, has),
             Heard::Ended(surface) => self.ended(surface),
             Heard::Key(surface, key) => self.key(cx, surface, &key),

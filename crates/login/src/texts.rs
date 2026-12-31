@@ -43,6 +43,13 @@ pub const DISKS: Rows = &[
 ];
 pub const TRIAL: &str = "This realm is for trying out, and may be erased later.";
 
+/// Instead of the last two, after an end of dm: nobody else can say it. The
+/// shells ended with it, in the middle of whatever they did.
+pub const LOST: Rows = &[
+    "dm has started again, and all windows are gone. If a command was",
+    "changing something, that may or may not have happened.",
+];
+
 // ---- The fields -----------------------------------------------------------
 
 pub const NAME: &str = "Name:";

@@ -18,7 +18,7 @@ use std::{
 
 use aspis_dm::{pads::Mode, person::Up, shares::HEAP};
 use stage::{INSIDE, Stage};
-use world::{ENTER, ESCAPE, NAME, PHRASE, World, f};
+use world::{ENTER, ESCAPE, NAME, PHRASE, TAB, World, f};
 
 #[path = "../../dm/tests/common/stage.rs"]
 mod stage;
@@ -33,8 +33,20 @@ const COMMAND: &str = "entered-on-dms-line";
 const WRITTEN: &str = "written-by-a-program";
 const TITLE: &str = "a-programs-title";
 const PROMPT: &str = "a-programs-prompt";
-const SECRETS: [&str; 8] = [
-    TYPED, ENTERED, IN_LINE, WRITTEN, TITLE, PROMPT, PHRASE, COMMAND,
+/// These are typed on the login pad: a name that isn't the person's, a wrong
+/// passphrase, a new one twice, one with a mistake in it, a code, and one that is
+/// left there.
+const OTHER_NAME: &str = "somebody-elses-name";
+const WRONG: &str = "a wrong passphrase of mine";
+const NEW: &str = "my very own new passphrase";
+const NOT_SAME: &str = "my very own nev passphrase";
+const CODE: &str = "0123-4567-89ab-cdef-0123-4567-89ab-cdef";
+const LEFT_THERE: &str = "typed, and then I went away";
+/// The place of the first of these.
+const ON_PAD: usize = 8;
+const SECRETS: [&str; 14] = [
+    TYPED, ENTERED, IN_LINE, WRITTEN, TITLE, PROMPT, PHRASE, COMMAND, OTHER_NAME, WRONG, NEW,
+    NOT_SAME, CODE, LEFT_THERE,
 ];
 
 thread_local! {
@@ -210,13 +222,73 @@ fn a_logout_leaves_nothing() {
     assert_eq!(w.dm.person().up(), Up::LogIn);
     let (held, left) = (held(), LEFT.get());
     println!("held after it: {held:?}, freed with it: {left:?}");
-    assert_eq!(held, [0; 8], "{SECRETS:?}");
+    assert_eq!(held, [0; SECRETS.len()], "{SECRETS:?}");
     // A command that was entered is read by `aspis-words`, which every shell
     // shares and which wipes nothing. So the blocks that this frees have it,
     // and only an allocator that clears them helps (`aspis-rt`'s `heap`).
     assert_eq!(left[..7], [0; 7], "{SECRETS:?}");
     // The person's name goes from the screen as well.
     assert!(!w.seen().contains(NAME));
+    drop(BLOCKS.take());
+}
+
+/// Every way out of an entry: Escape, F12, a wrong passphrase, a new one that
+/// isn't the same twice, a lost answer, a lock, and the time that passes. The
+/// calls are dropped as whoever makes them drops them.
+#[test]
+fn the_login_pad_leaves_nothing() {
+    BLOCKS.set(Some(HashMap::new()));
+    let mut w = World::new(Stage::small(1024, 768));
+    let entry = |w: &mut World, name: &str, phrase: &str| {
+        w.f12();
+        w.types(name);
+        w.tap(TAB, 0);
+        w.types(phrase);
+    };
+    let nothing = |w: &mut World, when: &str| {
+        w.asked.clear();
+        let (held, left) = (held(), LEFT.get());
+        assert_eq!(held[ON_PAD..], [0; 6], "held after {when}: {SECRETS:?}");
+        assert_eq!(left[ON_PAD..], [0; 6], "freed by {when}: {SECRETS:?}");
+        assert_eq!((held[6], left[6]), (0, 0), "{when}");
+    };
+    entry(&mut w, OTHER_NAME, WRONG);
+    // The name is on the screen, and the passphrase in its line.
+    let there = held();
+    println!("held on the pad: {there:?}");
+    assert!(there[ON_PAD] > 0 && there[ON_PAD + 1] > 0);
+    w.tap(ESCAPE, 0);
+    nothing(&mut w, "Escape");
+    entry(&mut w, OTHER_NAME, WRONG);
+    w.f12();
+    nothing(&mut w, "F12");
+    entry(&mut w, OTHER_NAME, WRONG);
+    w.tap(ENTER, 0);
+    assert!(w.answer(false));
+    nothing(&mut w, "a wrong passphrase");
+    // The code, and a new passphrase.
+    entry(&mut w, OTHER_NAME, CODE);
+    for new in ["", NEW, NOT_SAME, NEW, NEW] {
+        w.types(new);
+        w.tap(ENTER, 0);
+    }
+    assert!(w.next_ask().is_some(), "the new one was sent");
+    nothing(&mut w, "a call that nobody answers");
+    w.f12();
+    entry(&mut w, NAME, PHRASE);
+    w.tap(ENTER, 0);
+    assert!(w.answer(true));
+    w.lock();
+    w.f12();
+    w.types(WRONG);
+    w.lock();
+    nothing(&mut w, "a lock");
+    w.f12();
+    w.types(LEFT_THERE);
+    assert!(held()[ON_PAD + 5] > 0);
+    w.stage.now += aspis_login::taste::LOCKS_AFTER;
+    w.rest();
+    nothing(&mut w, "15 minutes");
     drop(BLOCKS.take());
 }
 

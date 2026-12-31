@@ -27,10 +27,22 @@
 //! and dm's own pad, and nothing else.** The attention key works at Display SVG
 //! before dm hears of it. dm then only draws, and asks for the focus once both
 //! documents are there as they are to be.
+//!
+//! **A login** is the pad's to ask for ([`person`](crate::person)). dm hands out
+//! its calls ([`Dm::next_call`]), another thread makes them, and what it hears
+//! comes back ([`Dm::answered`], [`Dm::is_over`]). Nothing here waits for that
+//! thread. The screen locks by itself when nobody has touched a key or the
+//! pointer for a while. What programs write counts for nothing there.
 
 use alloc::{format, string::String, vec::Vec};
 
 use aspis_input::usage::keys as usages;
+use aspis_login::{
+    idle::Idle,
+    pad::{Call, Opens},
+    said::{Over, Said},
+    texts::Why,
+};
 use aspis_pad::{
     NoMemory, Refused,
     copied::Copied,
@@ -55,7 +67,7 @@ use crate::{
     look::{LETTERS, columns, lines},
     pads::{For, NotMade, Pads},
     paint,
-    person::{Ask, Choice, NO_LOCK, Person, Up},
+    person::{Choice, NO_LOCK, Person, Up},
     root,
     scene::Scene,
     screen::{Canvas, Display, Kind, No},
@@ -154,6 +166,8 @@ pub struct Dm {
     /// The console's size as Display SVG has it.
     console_size: (i32, i32),
     person: Person,
+    /// Since when nobody has done anything.
+    idle: Idle,
     windows: Windows,
     views: Vec<View>,
     keys: Keys,
@@ -281,7 +295,7 @@ impl Dm {
         self.left = None;
         self.held = None;
         self.leave_windows(cx);
-        self.person.lock();
+        self.person.lock(cx.now, Why::Display);
         self.resize(screen);
     }
 
@@ -297,6 +311,7 @@ impl Dm {
             console,
             console_size: (0, 0),
             person,
+            idle: Idle::new(0),
             windows: Windows::new(screen.0, screen.1),
             views: Vec::new(),
             keys: Keys::new(),
@@ -438,40 +453,87 @@ impl Dm {
         u64::try_from(MINUTE - seconds.rem_euclid(MINUTE)).ok()
     }
 
-    /// L9: the next passphrase that somebody has to look at.
-    pub fn next_ask(&mut self) -> Option<Ask> {
-        self.person.next_ask()
+    // What the provider says.
+
+    /// The next thing to ask of the provider. Another thread does it, since a
+    /// passphrase takes seconds to check. It is wiped with the call.
+    pub fn next_call(&mut self) -> Option<Call> {
+        self.person.pad_mut().next_call()
     }
 
-    /// L9: the passphrase was right, and the login begins or goes on. `logs`
-    /// says whether the person may see the node's log. False if nobody waits
-    /// for that any more: then what the answer brought is to be given back.
-    pub fn is_right<D: Display, S: Sessions>(
+    /// Whether anybody waits for the answer to this call. If not, it may be
+    /// canceled.
+    pub fn waits_for(&self, number: u64) -> bool {
+        self.person.pad().waits_for(number)
+    }
+
+    /// The answer to a call. **Nothing else opens the screen of a login.** An
+    /// answer that nobody waits for opens nothing, and the login that it may
+    /// have is ended by the next call.
+    pub fn answered<D: Display, S: Sessions>(
         &mut self,
         cx: &mut Cx<'_, D, S>,
         number: u64,
-        name: &str,
-        logs: bool,
-    ) -> bool {
-        let begins = !self.person.is_logged_in();
-        if !self.person.is_right(number, name) {
-            return false;
+        said: Said,
+    ) {
+        let was_open = self.person.is_open();
+        match self.person.answer(cx.now, number, said) {
+            Some(Opens::Begins(notices)) => {
+                self.root.hurry(cx.now);
+                self.idle = Idle::new(cx.now);
+                if let Some(pad) = self.opens(cx) {
+                    let columns = cx.pads.get(pad).map(|p| p.text().view().size().columns);
+                    let all = notice_below_name(columns.unwrap_or(0)).chain(notices);
+                    all.for_each(|line| cx.pads.tell(pad, &line));
+                }
+            }
+            Some(Opens::Unlocks(notices)) => {
+                self.root.hurry(cx.now);
+                self.idle = Idle::new(cx.now);
+                if !notices.is_empty() {
+                    self.say_so(&notices.join(" "));
+                }
+            }
+            // The next entry needs another press of F12.
+            None if was_open && !self.person.is_open() => {
+                cx.display.lock();
+                self.focused = None;
+            }
+            None => {}
         }
-        self.root.hurry(cx.now);
-        if begins {
-            self.opens(cx, logs, "");
-        }
-        true
     }
 
-    /// The first windows of a login or of a trial. dm says this in the pad.
-    fn opens<D: Display, S: Sessions>(&mut self, cx: &mut Cx<'_, D, S>, logs: bool, says: &str) {
-        cx.sessions.log_in();
-        self.make_line();
-        self.new_pad(cx, says);
-        if logs && self.console.is_some() {
+    /// Somebody found out that this login is over. If it is the screen's, that is
+    /// locked. A person who was suspended or removed is logged out.
+    pub fn is_over<D: Display, S: Sessions>(
+        &mut self,
+        cx: &mut Cx<'_, D, S>,
+        login: u64,
+        over: Over,
+    ) {
+        match over {
+            _ if !self.person.is_over(login, over) => {}
+            Over::Person => self.log_out(cx),
+            Over::Gone | Over::TooOld | Over::Replaced | Over::Restored | Over::NoToken => {
+                self.lock(cx, Why::Over(over));
+            }
+        }
+    }
+
+    /// Whoever is logged in may see the node's log, so its window is there, behind
+    /// the others.
+    pub fn opens_log(&mut self) {
+        let is_there = self.windows.of(Holds::Console).is_some();
+        if self.person.is_logged_in() && self.console.is_some() && !is_there {
             self.windows.open_behind(Holds::Console);
         }
+    }
+
+    /// The first window of a login or of a trial, and which pad it has.
+    fn opens<D: Display, S: Sessions>(&mut self, cx: &mut Cx<'_, D, S>) -> Option<u32> {
+        cx.sessions.log_in();
+        self.make_line();
+        self.new_pad(cx)
     }
 
     /// dm's line, once somebody is there to type on it.
@@ -487,7 +549,10 @@ impl Dm {
         if self.person.begin() {
             self.root.hurry(cx.now);
             // A test image has nothing in its log that somebody may not see.
-            self.opens(cx, true, OF_TRIAL);
+            if let Some(pad) = self.opens(cx) {
+                cx.pads.tell(pad, OF_TRIAL);
+            }
+            self.opens_log();
         }
     }
 
@@ -504,20 +569,36 @@ impl Dm {
         self.say_so(NO_LOCK);
     }
 
-    /// L9: it wasn't right. The next one needs another press of F12.
-    pub fn is_wrong<D: Display, S>(&mut self, cx: &mut Cx<'_, D, S>, number: u64) {
-        if self.person.is_wrong(number) {
-            cx.display.lock();
-            self.focused = None;
+    /// Locks the screen: a person has been away, or the provider has ended.
+    /// Without a login nothing is open.
+    pub fn lock<D: Display, S>(&mut self, cx: &mut Cx<'_, D, S>, why: Why) {
+        cx.display.lock();
+        self.leave_windows(cx);
+        self.person.lock(cx.now, why);
+    }
+
+    /// A person did something. **If they come too late, the screen is locked
+    /// before anything else,** also if dm was slow.
+    fn touched<D: Display, S>(&mut self, cx: &mut Cx<'_, D, S>) {
+        self.lock_by_itself(cx);
+        self.idle.touched(cx.now);
+    }
+
+    /// Whether the screen would lock by itself, or a pad would be shut. A trial
+    /// has no lock.
+    fn may_be_idle(&self) -> bool {
+        match self.person.up() {
+            Up::Windows | Up::Choices => !self.person.is_trial(),
+            Up::LogIn | Up::Locked => self.person.is_open(),
+            Up::Trial | Up::Closed => false,
         }
     }
 
-    /// Locks the screen: a person has been away, or the provider has ended.
-    /// Without a login nothing is open.
-    pub fn lock<D: Display, S>(&mut self, cx: &mut Cx<'_, D, S>) {
-        cx.display.lock();
-        self.leave_windows(cx);
-        self.person.lock();
+    fn lock_by_itself<D: Display, S>(&mut self, cx: &mut Cx<'_, D, S>) {
+        if self.may_be_idle() && self.idle.is_over(cx.now) {
+            // What is half typed on a pad goes too.
+            self.lock(cx, Why::Idle);
+        }
     }
 
     /// Ends the login. All windows, all that is in them and all that was typed
@@ -531,7 +612,7 @@ impl Dm {
         }
         self.windows.close_all();
         self.keys.log_out();
-        self.person.log_out();
+        self.person.log_out(cx.now);
         self.copied.clear();
         self.line = None;
         self.in_line = false;
@@ -580,8 +661,9 @@ impl Dm {
     /// The attention key was pressed. Display SVG has hidden all windows and
     /// taken the keys from them already.
     pub fn attention<D: Display, S>(&mut self, cx: &mut Cx<'_, D, S>) {
+        self.touched(cx);
         self.leave_windows(cx);
-        self.person.press();
+        self.person.press(cx.now);
     }
 
     /// Events were lost, or the stream ended. No key is known to be held.
@@ -623,7 +705,8 @@ impl Dm {
     }
 
     /// A button went down in this window, which doesn't have the focus.
-    pub fn clicked(&mut self, surface: u64) {
+    pub fn clicked<D: Display, S>(&mut self, cx: &mut Cx<'_, D, S>, surface: u64) {
+        self.touched(cx);
         if !self.is_open() {
             return;
         }
@@ -692,6 +775,7 @@ impl Dm {
         down: bool,
         from: Option<u64>,
     ) {
+        self.touched(cx);
         if !down {
             self.keys.up(key);
             return;
@@ -728,16 +812,17 @@ impl Dm {
 
     /// A key from a surface of dm's.
     pub fn key<D: Display, S: Sessions>(&mut self, cx: &mut Cx<'_, D, S>, surface: u64, key: &Key) {
+        self.touched(cx);
         if self.entry.is(surface) {
-            match self.person.key(key) {
+            match self.person.key(cx.now, key) {
                 None => {}
                 Some(Choice::Begin) => self.begin(cx),
-                Some(Choice::Back) if self.person.up() == Up::Trial => self.lock(cx),
+                Some(Choice::Back) if self.person.up() == Up::Trial => self.lock(cx, Why::ByHand),
                 Some(Choice::Back) => {
                     self.person.go_back();
                     self.root.hurry(cx.now);
                 }
-                Some(Choice::Lock) => self.lock(cx),
+                Some(Choice::Lock) => self.lock(cx, Why::ByHand),
                 Some(Choice::LogOut) => self.log_out(cx),
             }
             return;
@@ -917,6 +1002,7 @@ impl Dm {
         press: Press,
         at: (i32, i32),
     ) {
+        self.touched(cx);
         if !self.is_open() {
             return;
         }
@@ -1053,7 +1139,9 @@ impl Dm {
         match does {
             Does::Nothing => {}
             Does::ToLine => self.go_to_line(),
-            Does::NewPad => self.new_pad(cx, ""),
+            Does::NewPad => {
+                self.new_pad(cx);
+            }
             Does::Next { back } => {
                 if self.window().is_some() {
                     self.windows.go_on(back);
@@ -1200,21 +1288,17 @@ impl Dm {
 
     // Windows.
 
-    /// A pad with a shell. dm says there what is in `says`. If no shell waits for
-    /// a pad, dm's output window says so.
-    fn new_pad<D, S>(&mut self, cx: &mut Cx<'_, D, S>, says: &str) {
-        let Some(pad) = self.open(cx, For::Shell) else {
-            return;
-        };
-        if !says.is_empty() {
-            cx.pads.tell(pad, says);
-        }
+    /// A pad with a shell. If no shell waits for a pad, dm's output window says
+    /// so.
+    fn new_pad<D, S>(&mut self, cx: &mut Cx<'_, D, S>) -> Option<u32> {
+        let pad = self.open(cx, For::Shell)?;
         if cx.pads.get(pad).is_some_and(|p| !p.has_program()) {
             self.say_so(NO_SHELL);
             if let Some(says) = cx.pads.next_shell(cx.now, pad) {
                 self.say_so(&says);
             }
         }
+        Some(pad)
     }
 
     /// A new pad in a new window.
@@ -1411,6 +1495,8 @@ impl Dm {
     /// Brings Display SVG to what is so now, as far as that can be done at once.
     /// Returns when to call it again, if nothing happens before.
     pub fn turn<D: Display, S>(&mut self, cx: &mut Cx<'_, D, S>) -> Option<u64> {
+        self.lock_by_itself(cx);
+        self.person.turn(cx.now);
         self.make_line();
         self.search_on(cx);
         self.fit(cx);
@@ -1707,7 +1793,7 @@ impl Dm {
                     }
                     Err(No::AttentionFirst) => {
                         self.leave_windows(cx);
-                        self.person.shut();
+                        self.person.shut(cx.now);
                         return;
                     }
                     Err(No::Gone | No::Full) => {
@@ -1754,9 +1840,22 @@ impl Dm {
         let target = self.target();
         let waits = target.is_some() && target != self.focused && self.is_open();
         let focus = waits.then_some(self.focus_not_before);
+        let idle = self.may_be_idle().then(|| self.idle.ends());
+        let person = self.person.next().into_iter().chain(idle);
         let all = views.chain(root).chain(entry.flatten()).chain(focus);
+        let all = all.chain(person);
         all.chain(cx.pads.next_draw()).min()
     }
+}
+
+/// The notice of the version for a pad of this width, without the version's name:
+/// each pad has that already.
+fn notice_below_name(columns: usize) -> impl Iterator<Item = String> {
+    // Then the name is one line.
+    let width = columns.max(aspis_version::NAME.chars().count());
+    aspis_version::lines(width)
+        .skip(1)
+        .map(|line| format!("{line}"))
 }
 
 /// dm's own name for a window, for the bar: never a program's words.

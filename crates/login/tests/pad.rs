@@ -502,6 +502,35 @@ fn a_lock_says_why() {
     assert!(text_of(&rig.pad.picture()).contains("ada was logged in."));
 }
 
+/// A dm that isn't the first one says what is gone, before and after F12 and a
+/// wrong try, until somebody has logged in. Then nobody has to know any more.
+#[test]
+fn a_new_dm_says_what_is_gone() {
+    let says = |rig: &Rig| text_of(&rig.pad.picture()).contains(texts::LOST[0]);
+    let mut rig = Rig::new();
+    assert!(!says(&rig));
+    rig.pad.has_started_again();
+    assert!(says(&rig));
+    let text = text_of(&rig.pad.picture());
+    assert!(text.contains(texts::LOST[1]) && text.contains(texts::PRESS_TO_LOG_IN));
+    // Nothing is written over something else.
+    let mut rows: Vec<_> = rig.pad.picture().rows.iter().map(|r| r.row).collect();
+    rows.dedup();
+    assert!(rows.is_sorted_by(|a, b| a < b), "{rows:?}");
+    // A wrong try leaves it there, and a login doesn't.
+    let mut rig = Rig::at(State::Checking);
+    rig.pad.has_started_again();
+    let asked = rig.asked();
+    assert_eq!(rig.answer(asked, Said::No(No::Wrong(0))), None);
+    assert!(says(&rig));
+    let mut rig = Rig::at(State::Checking);
+    rig.pad.has_started_again();
+    let asked = rig.asked();
+    assert!(rig.answer(asked, crate::says(opened(7, 1))).is_some());
+    rig.pad.log_out(rig.now);
+    assert!(!says(&rig));
+}
+
 #[test]
 fn a_logout_ends_the_login_and_leaves_nobody() {
     for state in [State::Windows, State::Locked, State::LockedSecret] {

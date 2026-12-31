@@ -286,6 +286,8 @@ pub struct Pad {
     goes_back: bool,
     number: u64,
     calls: Vec<Call>,
+    /// dm ended, and whoever was there has to hear what is gone.
+    lost: bool,
 }
 
 impl Default for Pad {
@@ -352,7 +354,13 @@ impl Pad {
             goes_back: false,
             number: 0,
             calls: Vec::new(),
+            lost: false,
         }
+    }
+
+    /// This dm isn't the node's first. The pad says so until somebody logs in.
+    pub fn has_started_again(&mut self) {
+        self.lost = true;
     }
 
     // ---- For whoever looks ------------------------------------------------
@@ -761,6 +769,7 @@ impl Pad {
         self.says.clear();
         self.at = At::Closed;
         self.is_up = false;
+        self.lost = false;
         self.known = Known::Ready;
         let notices = texts::notices(&opened);
         match old {
@@ -1002,7 +1011,9 @@ impl Pad {
             self.status(page, 4);
         }
         page.rows(7, texts::PRESS_EACH_TIME);
-        if self.who.is_none() {
+        if self.who.is_none() && self.lost {
+            page.rows(9, texts::LOST);
+        } else if self.who.is_none() {
             page.rows(9, texts::DISKS);
             if TRIAL_REALM {
                 page.line(11, texts::TRIAL);

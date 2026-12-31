@@ -19,7 +19,12 @@ use aspis_dm::{
     scene::{Drawn, Scene},
     windows::{Area, Holds},
 };
-use aspis_interfaces::aspis::surface::v1::types::PointerAction;
+use aspis_interfaces::aspis::{login::v1::types::Ending, surface::v1::types::PointerAction};
+use aspis_login::{
+    pad::{Call, What},
+    said::{No, Opened, Said},
+    texts::Why,
+};
 use aspis_pad::transcript::Span;
 use aspis_svg::{Document, Handle, ROOT, Size};
 
@@ -38,7 +43,13 @@ pub const fn f(n: u32) -> u32 {
     0x7_0039 + n
 }
 
+/// Nothing that dm does by itself waits so long, but what a time without a person
+/// does.
+const LONG: u64 = 30_000_000_000;
+
 pub const NAME: &str = "ada";
+/// Her object ID.
+pub const ADA: [u8; 32] = [7; 32];
 pub const PHRASE: &str = "correct horse battery";
 
 pub struct World {
@@ -50,6 +61,15 @@ pub struct World {
     pub late: Vec<Heard>,
     /// Whether the person who logs in may see the log.
     pub logs: bool,
+    /// Whoever has this world has a real provider beside it, and takes dm's calls
+    /// itself. Else it is this one.
+    pub provided: bool,
+    /// The provider: what dm asked and has no answer to. None of it is a look,
+    /// which is answered at once.
+    pub asked: Vec<Call>,
+    /// How many logins it has begun, and those that are open.
+    logins: u64,
+    pub open: Vec<u64>,
     /// Every key that a program has read.
     pub read: Vec<u32>,
     sessions: u64,
@@ -62,24 +82,40 @@ impl World {
 
     /// The same with a dm that is made in this way.
     pub fn of(stage: Stage, make: fn(&mut Stage, (i32, i32), Option<u64>) -> Dm) -> Self {
+        let mut world = Self::build(stage, make);
+        world.rest();
+        world
+    }
+
+    /// The same for a test that has a real provider ([`provided`](Self::provided)).
+    pub fn beside_a_provider(stage: Stage) -> Self {
+        let mut world = Self::build(stage, Dm::new);
+        world.provided = true;
+        world.rest();
+        world
+    }
+
+    fn build(stage: Stage, make: fn(&mut Stage, (i32, i32), Option<u64>) -> Dm) -> Self {
         let mut stage = stage;
         let screen = stage.desk.screen();
         let screen = (screen.width as i32, screen.height as i32);
         let console = stage.desk.console();
         let mut dm = make(&mut stage, screen, console);
         dm.set_place("realm lab.example   node first");
-        let mut world = Self {
+        Self {
             stage,
             dm,
             pads: Pads::new(),
             errands: Errands::new().unwrap(),
             late: Vec::new(),
             logs: false,
+            provided: false,
+            asked: Vec::new(),
+            logins: 0,
+            open: Vec::new(),
             read: Vec::new(),
             sessions: 0,
-        };
-        world.rest();
-        world
+        }
     }
 
     pub fn small() -> Self {
@@ -120,6 +156,7 @@ impl World {
             self.hear(heard);
         }
         let next = self.with(|dm, cx| dm.turn(cx));
+        self.takes_calls();
         // Nobody can type a passphrase while anything else is up.
         let takes_keys = matches!(self.stage.mode(), Mode::Waiting { .. } | Mode::Entry { .. });
         // A new root document begins with nothing.
@@ -143,6 +180,8 @@ impl World {
             }
             match next {
                 None if idle => return,
+                // Nor is what dm does when nobody is there.
+                Some(at) if idle && at > self.stage.now + LONG => return,
                 // What a lost answer would need isn't waited for.
                 Some(at) if idle => self.stage.now = self.stage.now.max(at),
                 _ => {}
@@ -208,26 +247,71 @@ impl World {
         self.shell(1);
     }
 
+    /// The provider takes what dm asks. A look is answered at once: it is ready.
+    pub fn takes_calls(&mut self) {
+        if self.provided {
+            return;
+        }
+        while let Some(call) = self.with(|dm, _| dm.next_call()) {
+            match call.what {
+                What::Look => {
+                    let ready = Said::No(No::Ended(Ending::UNKNOWN));
+                    self.with(|dm, cx| dm.answered(cx, call.number, ready));
+                }
+                What::End { login } => self.open.retain(|open| *open != login),
+                What::Keep { login } => assert!(self.open.contains(&login)),
+                What::LogIn { .. } | What::First { .. } | What::Confirm { .. } => {
+                    self.asked.push(call);
+                }
+            }
+        }
+    }
+
+    /// What dm has asked with a passphrase, if anybody waits for the answer.
+    pub fn next_ask(&mut self) -> Option<Call> {
+        self.takes_calls();
+        let dm = &self.dm;
+        self.asked.retain(|call| dm.waits_for(call.number));
+        self.asked.pop()
+    }
+
+    /// A login of this person begins.
+    pub fn opened(&mut self, person: [u8; 32], name: &str) -> Said {
+        self.logins += 1;
+        self.open.push(self.logins);
+        Said::Opened(Box::new(Opened {
+            login: self.logins,
+            person,
+            name: name.into(),
+            wrong_tries: 0,
+            new_code: None,
+            no_date: false,
+            ask: None,
+        }))
+    }
+
     /// Whoever knows the passphrase answers. False if nobody asked.
     pub fn answer(&mut self, right: bool) -> bool {
-        let Some(ask) = self.dm.next_ask() else {
+        let Some(ask) = self.next_ask() else {
             return false;
         };
+        let said = match &ask.what {
+            What::LogIn { name, .. } if right => self.opened(ADA, name),
+            _ => Said::No(No::Wrong(0)),
+        };
         let logs = self.logs;
-        let done = self.with(|dm, cx| {
-            if right {
-                dm.is_right(cx, ask.number, &ask.name, logs)
-            } else {
-                dm.is_wrong(cx, ask.number);
-                true
+        self.with(|dm, cx| {
+            dm.answered(cx, ask.number, said);
+            if logs {
+                dm.opens_log();
             }
         });
         self.rest();
-        done
+        true
     }
 
     pub fn lock(&mut self) {
-        self.with(|dm, cx| dm.lock(cx));
+        self.with(|dm, cx| dm.lock(cx, Why::ByHand));
         self.rest();
     }
 
@@ -375,6 +459,12 @@ impl World {
         }
         assert!(windows.iter().len() <= aspis_dm::limits::WINDOWS);
         assert_eq!(self.dm.person().is_logged_in(), self.errands.is_logged_in());
+        // At the provider there is the login of this person, and no other.
+        let person = self.dm.person();
+        if !self.provided && !person.is_trial() && self.asked.is_empty() {
+            let login = person.pad().who().map(|who| who.login);
+            assert_eq!(self.open, Vec::from_iter(login));
+        }
         self.check_focus();
         self.check_root();
         self.check_pads();

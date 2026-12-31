@@ -87,8 +87,6 @@ pub const KEYS_WAIT: usize = consts::MAX_WAITING_KEYS as usize;
 /// Keys in one answer. An answer with more wouldn't fit into a message.
 pub const KEYS_AT_ONCE: usize = consts::MAX_KEYS as usize;
 
-/// Octets of the name that somebody logs in with.
-pub const PERSON: usize = 48;
 /// What a page of help may have, in octets and in lines.
 pub const PAGE: text::Transcript = text::Transcript {
     octets: 64 << 10,
