@@ -101,10 +101,10 @@
 //!   [`Table::InputShow`] shows a person which keys arrive.
 //! - [`Table::Screen`]: Display SVG with a stand-in for the window manager and
 //!   its clients (`crate::test_screen`; C45a), [`Table::ScreenMemory`], the
-//!   its clients (`crate::test_screen`; C45a), [`Table::ScreenMemory`], the
 //!   same with the memory server, [`Table::ScreenInput`], that with the
-//!   drivers of a keyboard and of a tablet, and [`Table::FullScreen`], every
-//!   server of a node with all of that.
+//!   drivers of a keyboard and of a tablet and with a virtio GPU's,
+//!   [`Table::GpuScreen`], Display SVG with that last driver alone (C48), and
+//!   [`Table::FullScreen`], every server of a node with all of that.
 //! - [`Table::Shell`]: the shell with stand-ins for dm and for the node manager,
 //!   and the name service, and [`Table::ShellNode`], the same with the real node
 //!   manager (`crate::test_shell`; C87).
@@ -244,6 +244,7 @@ pub enum Table {
     Shell,
     ShellNode,
     ScreenInput,
+    GpuScreen,
     FullScreen,
     Founding,
     Founded,
@@ -258,7 +259,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 80] = [
+    pub const ALL: [Table; 81] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -334,6 +335,7 @@ impl Table {
         Table::Shell,
         Table::ShellNode,
         Table::ScreenInput,
+        Table::GpuScreen,
         Table::FullScreen,
         Table::Founding,
         Table::Founded,
@@ -418,6 +420,7 @@ impl Table {
             Table::Shell => "shell",
             Table::ShellNode => "shell-node",
             Table::ScreenInput => "screen-input",
+            Table::GpuScreen => "gpu-screen",
             Table::FullScreen => "full-screen",
             Table::Founding => "founding",
             Table::Founded => "founded",
@@ -495,7 +498,7 @@ impl Table {
             Table::Input => test_input::server(),
             Table::InputShow => test_input::shows(),
             Table::Authz | Table::AuthzMemory => test_authz::clients(),
-            Table::Screen | Table::ScreenMemory => test_screen::stand_in(),
+            Table::Screen | Table::ScreenMemory | Table::GpuScreen => test_screen::stand_in(),
             Table::Chain => test_chain::clients(),
             Table::Shell => test_shell::clients(),
             Table::ShellNode => test_shell::clients_with_node(),
@@ -654,6 +657,7 @@ impl Table {
             Table::Shell => test_shell::table(),
             Table::ShellNode => test_shell::table_with_node(),
             Table::ScreenInput => test_screen::with_input(),
+            Table::GpuScreen => test_screen::with_gpu_and_keys(),
             Table::FullScreen => test_screen::full(),
             Table::Founding => test_ceremony::founding(),
             Table::Founded => test_ceremony::founded(),
@@ -736,6 +740,7 @@ impl Table {
             | Table::Shell
             | Table::ShellNode
             | Table::ScreenInput
+            | Table::GpuScreen
             | Table::Founding
             | Table::Founded
             | Table::FoundedAsked

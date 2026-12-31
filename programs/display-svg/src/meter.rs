@@ -86,8 +86,10 @@ static LONG_PASSES: Count = Count::new();
 /// All its passes together, and how many there were.
 static KEYS_PASSES: Count = Count::new();
 static KEYS_TIMES: Count = Count::new();
-/// The frames on the screen.
+/// The frames on the screen, and how often the arrow moved on a layer of the
+/// display's.
 static FRAMES: Count = Count::new();
+static LAYERED: Count = Count::new();
 
 /// What the thread that draws is at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -231,6 +233,11 @@ pub fn presented(units: u64) {
     FRAMES.add(1);
     step(2, units);
     step(4, units);
+}
+
+/// The arrow has another place on the display's own layer.
+pub fn layered() {
+    LAYERED.add(1);
 }
 
 /// The thread that draws goes on to this part. Which one it was at.
@@ -394,9 +401,10 @@ impl Meter {
         fixed!(
             log,
             INFO,
-            "measured: {} frames, {} turns with {} units in {} us; the longest {} us, the \
-             most {} units; the longest pass {} us",
+            "measured: {} frames, {} moves of a pointer's layer, {} turns with {} units in {} us; \
+             the longest {} us, the most {} units; the longest pass {} us",
             FRAMES.take(),
+            LAYERED.take(),
             TURNS.take(),
             UNITS.take(),
             us(TURNING.take()),

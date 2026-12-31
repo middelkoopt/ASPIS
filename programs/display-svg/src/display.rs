@@ -3,8 +3,10 @@
 
 //! The display's driver as this program has it (`aspis.display`): one session,
 //! one output, one buffer. Only the thread that draws has one, but for the one
-//! question at the start.
+//! question at the start, which also decides which of two drivers it is
+//! (`keys`).
 
+use aspis_call::MAX_INLINE;
 use aspis_driver::Calls;
 use aspis_interfaces::aspis::display::v1 as display;
 use aspis_rt::slots::CSlot;
@@ -13,11 +15,13 @@ use aspis_session::{Binder, Kernel, NotBound, Rt, Session, Until, Want};
 use idl_rt::cap::CapArg;
 use idl_rt::channel::{CallOptions, WithCaps};
 use idl_rt::error::CallError;
-use idl_rt::view::{Seq, Str, Unknown};
+use idl_rt::view::{Bytes, Seq, Str, Unknown};
 use klog::Level;
 use klog::screen::OnScreen;
 
-use aspis_display_svg::Size;
+use aspis_display_svg::layer::Pointer;
+use aspis_display_svg::look::{ARROW_HEIGHT, ARROW_WIDTH};
+use aspis_display_svg::{ArrowImage, Size};
 use aspis_raster::{Format, PixelRect};
 
 use crate::shared::Kernels;
@@ -43,6 +47,10 @@ const NO_PART: Rect = Rect {
 /// A pixel's octets.
 pub const PIXEL: u32 = 4;
 
+/// The arrow's image goes into a message, with room for what is around it. A
+/// larger one would need a request in memory of its own.
+const _: () = assert!((ARROW_WIDTH * ARROW_HEIGHT * PIXEL) as usize + 200 <= MAX_INLINE);
+
 /// Why a call did nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
@@ -53,6 +61,10 @@ pub enum Why {
     /// The buffer's memory couldn't be read.
     BufferLost,
 }
+
+const NOT_SUPPORTED: u32 = 8;
+const NO_MEMORY: u32 = 11;
+const BAD_POINTER: u32 = 12;
 
 impl Why {
     fn of(e: CallError<'_, Error<'_>>) -> Why {
@@ -65,9 +77,10 @@ impl Why {
             Some(Error::TooManyBuffers(_)) => Why::Gone(5),
             Some(Error::NoSuchBuffer(_)) => Why::Gone(6),
             Some(Error::BadDamage(_)) => Why::Gone(7),
-            Some(Error::NotSupported(_)) => Why::Gone(8),
+            Some(Error::NotSupported(_)) => Why::Gone(NOT_SUPPORTED),
             Some(Error::OutputGone(_)) => Why::Gone(9),
-            Some(Error::NoMemory(_)) => Why::Gone(11),
+            Some(Error::NoMemory(_)) => Why::Gone(NO_MEMORY),
+            Some(Error::BadPointer(_)) => Why::Gone(BAD_POINTER),
             _ => Why::Gone(0),
         }
     }
@@ -79,6 +92,8 @@ pub struct Output {
     number: u32,
     pub size: Size,
     pub format: Format,
+    /// The side of the layer that it has for a pointer, or 0.
+    pointer_side: u32,
 }
 
 fn unknown() -> Unknown<'static> {
@@ -144,6 +159,7 @@ impl<'c> Display<'c> {
                 number: o.number,
                 size,
                 format,
+                pointer_side: o.pointer_side,
             })
         }))
     }
@@ -259,9 +275,10 @@ impl Screen<'_> {
     }
 
     /// Shows what changed in the buffer. Once it is done, the buffer may be
-    /// written again. The driver of the firmware's framebuffer has copied it by
-    /// then, so nothing waits here. One that scans the buffer out would be asked
-    /// after the next frame instead (C48).
+    /// written again. Both drivers have it copied by then, the one of the
+    /// firmware's framebuffer by itself and that of a virtio GPU by its device,
+    /// so nothing waits here. One that scans the buffer itself out would have to
+    /// be asked after the next frame instead, and there is none.
     pub fn present(&mut self, parts: &[PixelRect]) -> Result<(), Why> {
         let mut damage = [NO_PART; PARTS];
         let mut count = 0;
@@ -287,6 +304,44 @@ impl Screen<'_> {
             Ok(_) => Ok(()),
             Err(_) => Err(Why::Gone(0)),
         }
+    }
+
+    /// Gives the pointer's layer the arrow, which isn't shown before it has a
+    /// place. False if the output has no layer that takes it. Then it is drawn
+    /// into the picture.
+    pub fn takes_arrow(&mut self, arrow: &ArrowImage) -> Result<bool, Why> {
+        if arrow.width.max(arrow.height) > self.output.pointer_side {
+            return Ok(false);
+        }
+        let (hot_x, hot_y) = arrow.points;
+        let request = methods::set_pointer::Request {
+            output: self.output.number,
+            pixels: Some(Bytes::Borrowed(arrow.pixels())),
+            width: arrow.width,
+            height: arrow.height,
+            hot_x,
+            hot_y,
+            unknown_: unknown(),
+        };
+        let r = self.display.client.set_pointer(&opts(), request);
+        match r.map(drop).map_err(Why::of) {
+            Ok(()) => Ok(true),
+            Err(Why::Gone(NOT_SUPPORTED | NO_MEMORY | BAD_POINTER)) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Moves the arrow on its layer, or hides it. No frame is drawn for that.
+    pub fn points(&mut self, to: Pointer) -> Result<(), Why> {
+        let request = methods::move_pointer::Request {
+            output: self.output.number,
+            x: to.x,
+            y: to.y,
+            shown: to.shown,
+            unknown_: unknown(),
+        };
+        let r = self.display.client.move_pointer(&opts(), request);
+        r.map(drop).map_err(Why::of)
     }
 
     /// Whether the output is still this session's. Only a call says that the

@@ -16,8 +16,8 @@
 use aspis_display_svg::shares::{self, CORE, ENDPOINT, FEWEST_CORES, KEYS, LIVENESS_MS};
 use aspis_interfaces::aspis::display::v1 as display;
 
-use crate::entries::bootfb::{BOOTFB, DISPLAY};
-use crate::table::{Entry, Resource, StopPhase, Thread, allows};
+use crate::entries::{bootfb, virtio_gpu};
+use crate::table::{Allowed, Entry, Resource, StopPhase, Thread, allows};
 
 /// The entry, and its executable's name.
 pub const DISPLAY_SVG: &str = "display-svg";
@@ -32,11 +32,39 @@ const PAGES: u32 = 2_048;
 /// `screen-full` reaches every limit: the run has 21,000 pages then, 82 MiB, and
 /// a shutdown clears them in 2.2 to 4.0 s.
 const LIMIT: u32 = 24_576;
+/// The same where the screen may be as large as a virtio GPU's driver has it, up
+/// to 1920x1200: 138 MiB. The heap needs up to 111 MiB there, 34 more than at
+/// 1024x768 for the pictures of the root, the pad and the console, and the
+/// screen's own buffer 6 more. **No table of a whole node has it:** what a
+/// shutdown may have to clear is full there (`MAX_CLEARED_PAGES`).
+const LARGE_LIMIT: u32 = 35_328;
 
 /// How long it may take over the `stop` of a shutdown: at most 2 s for the
 /// frame that is on its way. It has nothing to save.
 const STOPS_MS: u32 = 3_000;
 const READY_WITHIN_MS: u32 = 20_000;
+
+/// What it may do at a display's driver.
+fn draws() -> Vec<Allowed<'static>> {
+    vec![allows(
+        display::ID,
+        display::META.major,
+        Some(&["read", "draw"]),
+    )]
+}
+
+/// The same entry in a table that has the driver of a virtio GPU too. It takes
+/// that one where the machine has the device, and the firmware's framebuffer
+/// elsewhere (`programs/display-svg/src/keys.rs`).
+pub fn with_gpu(display_svg: Entry) -> Entry {
+    let (driver, endpoint) = (virtio_gpu::VIRTIO_GPU, virtio_gpu::DISPLAY);
+    display_svg.grant("display", driver, endpoint, None, draws())
+}
+
+/// The same with memory for a screen of up to 1920x1200.
+pub fn with_large_screen(display_svg: Entry) -> Entry {
+    display_svg.pages(PAGES, LARGE_LIMIT)
+}
 
 /// Display SVG. When it ends it is started again, and every surface is gone,
 /// but the node goes on.
@@ -53,15 +81,11 @@ pub fn display_svg() -> Entry {
         .thread(thread.budget_us(shares::WHOLE_US, shares::PERIOD_US))
         .serves_on_another_thread(ENDPOINT, KEYS.priority)
         .grant(
-            "display",
-            BOOTFB,
-            DISPLAY,
+            "display_boot",
+            bootfb::BOOTFB,
+            bootfb::DISPLAY,
             None,
-            vec![allows(
-                display::ID,
-                display::META.major,
-                Some(&["read", "draw"]),
-            )],
+            draws(),
         )
         .route("log", Resource::LogWrite)
         .route("log_read", Resource::LogRead)

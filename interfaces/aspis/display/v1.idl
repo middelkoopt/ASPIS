@@ -187,7 +187,10 @@ interface display {
     /// again.
     error buffer_lost = 10;
 
-    /// The driver has no memory left for the buffer's mapping.
+    /// The driver has no memory left for the buffer's mapping. Or its device
+    /// reads the buffer by itself, and the client's job has no memory for the
+    /// pages that it never wrote: whoever writes to each of them first doesn't
+    /// hear this.
     [refused, retry(later)]
     error no_memory = 11;
 

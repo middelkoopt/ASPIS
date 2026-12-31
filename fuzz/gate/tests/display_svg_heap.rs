@@ -20,8 +20,8 @@ use aspis_display_svg::{
     Unchanged, batch,
     limits::{
         ATTENTION, BATCH, CHORDS, CLIENT_MEMORY, CONSOLE_MEMORY, DRAWING_HEAP, EVENTS, KEYS_HEAP,
-        MADE, MANAGER_MEMORY, MEASURED, MEMORY, PIXELS, SCREEN_PIXELS, SECOND, SET_ASIDE,
-        SHARED_MEMORY, WAITING, WAY_BACK,
+        MADE, MANAGER_MEMORY, MEASURED, MEMORY, PIXELS, SECOND, SET_ASIDE, SHARED_MEMORY, WAITING,
+        WAY_BACK,
     },
     testing::{ELEMENT, EMPTY, Element, Flat, Op, Pictures, TEXT, What, batch},
 };
@@ -90,7 +90,7 @@ const QUEUE: usize = EVENTS * 96;
 
 /// What the console's text takes at most beside its document, with the batch
 /// that it sends.
-const CONSOLE_TEXT: usize = 192 * 1024;
+const CONSOLE_TEXT: usize = 384 * 1024;
 
 struct Server {
     desk: Desk<u8>,
@@ -307,9 +307,24 @@ fn text(element: u32, words: &str) -> [Write<'_>; 4] {
     ]
 }
 
+/// The first screen, of the firmware's size, and the largest that any driver has
+/// (`aspis_virtio_gpu::modes::TABLE`): the root's, the pad's and the console's
+/// pictures are as large as the screen.
+const SCREENS: [Size; 2] = [
+    Size {
+        width: 1024,
+        height: 768,
+    },
+    Size {
+        width: 1920,
+        height: 1200,
+    },
+];
+
 /// Every surface that there may be, with as many pixels as there may be, and
 /// documents that fill the memory.
-fn real_documents_and_pictures() {
+fn real_documents_and_pictures(screen: Size) {
+    let screen_pixels = screen.width * screen.height;
     let console = letters::console();
     let begin = live();
     let tools = drawing(|| Tools::new(console).unwrap());
@@ -322,10 +337,6 @@ fn real_documents_and_pictures() {
     };
     // With the places for all surfaces.
     let empty = live() - begin;
-    let screen = Size {
-        width: 1024,
-        height: 768,
-    };
     s.desk.set_screen(screen);
     let by = Owner {
         badge: DM,
@@ -333,8 +344,8 @@ fn real_documents_and_pictures() {
         grant: 0,
     };
     s.desk.open(by).unwrap();
-    let root = s.make(MANAGER, Kind::Root, 1024, 768);
-    let pad = s.make(MANAGER, Kind::Pad, 1024, 768);
+    let root = s.make(MANAGER, Kind::Root, screen.width, screen.height);
+    let pad = s.make(MANAGER, Kind::Pad, screen.width, screen.height);
     let console = keys(|| s.desk.make_console(screen)).unwrap();
     s.rest();
     // 29 windows with all the pixels.
@@ -350,7 +361,7 @@ fn real_documents_and_pictures() {
         Err(NotDone::OverLimit(TooMany::Pixels { most: PIXELS }))
     );
     let of_pictures = s.pictures.octets();
-    let most_pictures = 4 * 2 * (PIXELS + 3 * SCREEN_PIXELS) as usize;
+    let most_pictures = 4 * 2 * (PIXELS + 3 * screen_pixels) as usize;
     assert!(of_pictures <= most_pictures);
     assert!(of_pictures >= most_pictures * 95 / 100, "{of_pictures}");
     for surface in &all {
@@ -404,7 +415,7 @@ fn real_documents_and_pictures() {
     // The console and its pictures stay.
     let left = s.studio.octets();
     assert_eq!(left, s.studio.document(console).unwrap().octets());
-    let screens = 4 * 2 * 2 * SCREEN_PIXELS as usize;
+    let screens = 4 * 2 * 2 * screen_pixels as usize;
     assert_eq!(s.pictures.octets(), screens);
     let after = live() - begin;
     assert!(
@@ -422,8 +433,12 @@ fn every_limit_at_once() {
     assert!(DRAWING.claim(0) && KEYS.claim(0));
     keys(typing_takes_nothing);
     one_kind_of_documents();
-    real_documents_and_pictures();
-    keys(the_consoles_text);
+    for screen in SCREENS {
+        real_documents_and_pictures(screen);
+    }
+    for screen in SCREENS {
+        keys(|| the_consoles_text(screen));
+    }
     let mib = |octets: usize| octets as f64 / f64::from(1 << 20);
     println!(
         "the most of the drawing thread's {:.1} MiB: {:.1}, and of the keys' {:.1}: {:.1}",
@@ -434,14 +449,10 @@ fn every_limit_at_once() {
     );
 }
 
-/// A screen of 1024 by 768 full of letters of four octets, all of which another
+/// A screen full of letters of four octets, all of which another
 /// record changes. This is on the thread that takes keys, beside its queues.
-fn the_consoles_text() {
+fn the_consoles_text(screen: Size) {
     let mut desk: Desk<u8> = Desk::new();
-    let screen = Size {
-        width: 1024,
-        height: 768,
-    };
     desk.set_screen(screen);
     let surface = desk.make_console(screen).unwrap();
     while desk.next_message().is_some() {}
@@ -453,7 +464,7 @@ fn the_consoles_text() {
         baseline: 12,
     };
     let mut text = ConsoleText::new(surface, cell, Level::Info);
-    let lines = ["\u{1f600}".repeat(200), "\u{1f601}".repeat(200)];
+    let lines = ["\u{1f600}".repeat(250), "\u{1f601}".repeat(250)];
     // The first hundred records are the first letter's, and then the other's.
     let next = |to: u64| {
         let lines = &lines;

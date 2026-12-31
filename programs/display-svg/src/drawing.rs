@@ -16,12 +16,17 @@
 //! on the screen changes it asks the driver now and then whether that is still
 //! there ([`ASKS_NS`]).
 //!
+//! **The arrow** is drawn into the picture, or lies on a layer of the display's
+//! own, if the driver has one ([`Layer`]). Then a movement is one short call, and
+//! nothing is drawn for it.
+//!
 //! **What was drawn before the attention key isn't put after it**
 //! ([`Studio::may_put`]), whatever the glass lacks.
 
-use aspis_display::DARK_AFTER_MS;
+use aspis_display::{DARK_AFTER_MS, PAGE};
 #[cfg(not(aspis_test_build))]
 use aspis_display_svg::Svg;
+use aspis_display_svg::layer::Layer;
 use aspis_display_svg::{Glass, Pictures, Size, Studio, ToStudio, Turn};
 use aspis_driver::Calls;
 use aspis_driver::process::Log;
@@ -65,7 +70,7 @@ const _: () = assert!(4 * (ASKS_NS + LONGEST_PAUSE_NS) <= DARK_AFTER_MS * 1_000_
 
 pub struct Given {
     pub log: Log,
-    /// The grant of `aspis.display`.
+    /// The grant of the display's driver that has the output.
     pub grant: CSlot,
     /// The screen at the start. None if there is none.
     pub output: Option<Output>,
@@ -107,6 +112,8 @@ struct Way<'c> {
     /// The output has this size.
     size: Size,
     screen: Option<Screen<'c>>,
+    /// The pointer on the display's own layer.
+    layer: Layer,
     /// The display is this program's to show something on.
     mine: bool,
     /// It has had the display.
@@ -143,6 +150,7 @@ impl<'c> Way<'c> {
         if let Some(screen) = self.screen.take() {
             screen.end();
         }
+        self.layer.ends();
         self.next = now().saturating_add(self.pause);
         self.pause = (2 * self.pause).min(LONGEST_PAUSE_NS);
     }
@@ -174,11 +182,21 @@ impl<'c> Way<'c> {
         if pictures.screen() != self.size {
             return Err(Why::Gone(0));
         }
-        let (screen, console) = match display.take(output, &self.memory) {
+        let (mut screen, console) = match display.take(output, &self.memory) {
             // A lost buffer comes only of a frame.
             Err(Why::BufferLost) => return Err(Why::Gone(10)),
             other => other?,
         };
+        let arrow = pictures.arrow();
+        let has_layer = match arrow.as_ref().map(|a| screen.takes_arrow(a)) {
+            Some(Err(e)) => {
+                screen.end();
+                return Err(e);
+            }
+            Some(Ok(takes)) => takes,
+            None => false,
+        };
+        self.layer.begins(has_layer);
         self.screen = Some(screen);
         self.heard();
         self.pause = FIRST_PAUSE_NS;
@@ -187,10 +205,12 @@ impl<'c> Way<'c> {
         fixed!(
             self.log,
             INFO,
-            "it has the display, {}x{}, with the kernel's console: {}",
+            "it has the display, {}x{}, with the kernel's console: {}, a layer for the \
+             pointer: {}",
             output.size.width,
             output.size.height,
-            with
+            with,
+            u32::from(has_layer)
         );
         if !core::mem::replace(&mut self.had, true) {
             self.news = Some(FromDrawing::Claimed(console));
@@ -222,6 +242,12 @@ impl<'c> Way<'c> {
         self.asks = now().saturating_add(ASKS_NS);
     }
 
+    /// Whether the screen, with its layer, is another picture than the front with
+    /// the arrow there.
+    fn wants(&self, pictures: &Pictures<Letters>, arrow: Option<(i32, i32)>) -> bool {
+        pictures.wants_put(self.layer.drawn(arrow)) || self.layer.wants(arrow)
+    }
+
     /// Whether there is something to do for [`Way::show`] now.
     fn is_due(&self, frame: bool, wants: bool) -> bool {
         (frame || (self.mine && wants))
@@ -230,52 +256,104 @@ impl<'c> Way<'c> {
 
     /// Puts the front and the arrow on the glass. Whether they are there.
     fn show(&mut self, pictures: &mut Pictures<Letters>, arrow: Option<(i32, i32)>) -> bool {
+        let shown = self.try_show(pictures, arrow);
+        works();
+        match shown {
+            Ok(shown) => shown,
+            Err(Why::BufferLost) => {
+                fixed!(self.log, WARNING, "the display's driver lost the buffer");
+                pictures.again();
+                false
+            }
+            Err(Why::Gone(code)) => {
+                self.lost(code);
+                pictures.again();
+                false
+            }
+        }
+    }
+
+    /// The same. False without a display.
+    fn try_show(
+        &mut self,
+        pictures: &mut Pictures<Letters>,
+        arrow: Option<(i32, i32)>,
+    ) -> Result<bool, Why> {
         waits();
         if self.screen.is_none() {
             self.connect(pictures);
         }
         works();
         let Some(screen) = &mut self.screen else {
-            return false;
+            return Ok(false);
         };
+        let layer = &mut self.layer;
+        if let Some(hides) = layer.before(arrow) {
+            waits();
+            in_a_call(|| screen.points(hides))?;
+            works();
+            layer.told(None);
+        }
         let mut pane = Pane {
             window: &self.window,
             size: self.size,
         };
         #[cfg(aspis_test_build)]
         meter::begins(meter::Part::Glass);
-        let damage = pictures.put(arrow, &mut pane);
+        let damage = pictures.put(layer.drawn(arrow), &mut pane);
         #[cfg(aspis_test_build)]
         meter::begins(meter::Part::Rest);
-        if damage.is_empty() {
-            return true;
-        }
         waits();
+        if !damage.is_empty() {
+            let mut shown = in_a_call(|| screen.present(damage.rects()));
+            if shown == Err(Why::BufferLost) {
+                // It gets the buffer again, and the next pass writes all of it.
+                shown = screen.import(&self.memory).and(Err(Why::BufferLost));
+            }
+            shown?;
+        }
+        let moves = layer.after(arrow);
+        if let Some(moves) = moves {
+            in_a_call(|| screen.points(moves))?;
+            layer.told(arrow);
+            #[cfg(aspis_test_build)]
+            meter::layered();
+        }
         #[cfg(aspis_test_build)]
-        meter::begins(meter::Part::Driver);
-        let mut shown = screen.present(damage.rects());
-        #[cfg(aspis_test_build)]
-        {
-            meter::begins(meter::Part::Rest);
+        if moves.is_some() || !damage.is_empty() {
             meter::on_the_glass(arrow);
         }
-        if shown == Err(Why::BufferLost) {
-            shown = screen.import(&self.memory).and(Err(Why::BufferLost));
+        self.heard();
+        Ok(true)
+    }
+
+    /// The node shuts down, and the last picture stays. The arrow doesn't: nobody
+    /// could move it any more.
+    fn rests(&mut self) {
+        if let Some(screen) = &mut self.screen
+            && let Some(hides) = self.layer.before(None)
+        {
+            let _ = screen.points(hides);
         }
-        works();
-        match shown {
-            Ok(()) => {
-                self.heard();
-                return true;
-            }
-            // It has the buffer again, and the next pass writes all of it.
-            Err(Why::BufferLost) => {
-                fixed!(self.log, WARNING, "the display's driver lost the buffer");
-            }
-            Err(Why::Gone(code)) => self.lost(code),
-        }
-        pictures.again();
-        false
+    }
+}
+
+/// Makes this call to the display's driver, whose time a test build measures.
+fn in_a_call<R>(calls: impl FnOnce() -> R) -> R {
+    #[cfg(aspis_test_build)]
+    return meter::during(meter::Part::Driver, calls);
+    #[cfg(not(aspis_test_build))]
+    calls()
+}
+
+/// Writes to each page of the buffer once, so that all of it is there before a
+/// driver gets it. A device reads it by itself, and the kernel then makes each page
+/// that isn't there out of what the process has at that moment. It asks nobody for
+/// more, as it does when a thread misses a page, and the driver hears `no_memory`.
+fn has_its_pages(window: &Rw) {
+    for at in (0..window.len()).step_by(PAGE as usize) {
+        let written = window.write_word(at, 0);
+        assert!(written, "the screen's buffer has no page at {at}");
     }
 }
 
@@ -290,6 +368,9 @@ fn run(calls: &Calls<'_>, g: Given) {
         Ok(t) => t,
         Err(e) => panic!("no memory to draw with: {e:?}"),
     };
+    if let Some((_, window)) = &g.buffer {
+        has_its_pages(window);
+    }
     let mut pictures = Board::from(Pictures::new(tools, format));
     let mut studio: Studio<Document> = Studio::new();
     let mut way = g
@@ -304,6 +385,7 @@ fn run(calls: &Calls<'_>, g: Given) {
             format,
             size: output.size,
             screen: None,
+            layer: Layer::default(),
             mine: false,
             had: false,
             next: 0,
@@ -323,6 +405,9 @@ fn run(calls: &Calls<'_>, g: Given) {
         works();
         if STOPS.load(Acquire) {
             waits();
+            if let Some(way) = &mut way {
+                way.rests();
+            }
             ring(&kernel, g.bells.rests);
             aspis_driver::stay();
         }
@@ -342,7 +427,7 @@ fn run(calls: &Calls<'_>, g: Given) {
         if let Some(way) = &mut way {
             way.ask(&mut pictures);
             let arrow = studio.arrow();
-            let wants = studio.may_put() && pictures.wants_put(arrow);
+            let wants = studio.may_put() && way.wants(&pictures, arrow);
             // Before the first root, whole frames are nobody's to see.
             if way.is_due(frame, wants)
                 && (!way.mine || way.show(&mut pictures, arrow))
@@ -396,7 +481,7 @@ fn run(calls: &Calls<'_>, g: Given) {
             until = earliest(until, Some(now().saturating_add(AGAIN_NS)));
         }
         if let Some(way) = &way {
-            let wants = studio.may_put() && pictures.wants_put(arrow);
+            let wants = studio.may_put() && way.wants(&pictures, arrow);
             if way.is_due(frame, wants) {
                 continue;
             }

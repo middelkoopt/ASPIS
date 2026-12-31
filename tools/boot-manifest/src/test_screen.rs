@@ -9,7 +9,9 @@
 //!
 //! The table `screen-input` ([`with_input`]; step D4) has the drivers of a
 //! keyboard and of a tablet too, whose server is Display SVG. `cargo xtask run
-//! --window --show-screen` boots it, and the runs that type and point.
+//! --window --show-screen` boots it, and the runs that type and point. It also
+//! has the driver of a virtio GPU, which Display SVG takes where the machine has
+//! that device.
 //!
 //! The table `full-screen` ([`full`]) has every server that a node has so far,
 //! and all of that beside them.
@@ -18,11 +20,13 @@ use aspis_display_svg::shares::{ENDPOINT, FEWEST_CORES};
 use aspis_interfaces::aspis::input::source::v1 as source;
 use aspis_interfaces::aspis::screen::v1 as screen;
 
-use crate::entries::display_svg::{DISPLAY_SVG, display_svg};
+use crate::entries::devices::{device_manager, pcie};
+use crate::entries::display_svg::{DISPLAY_SVG, display_svg, with_gpu, with_large_screen};
+use crate::entries::virtio_gpu::virtio_gpu;
 use crate::entries::{self, bootfb, bootfb::bootfb_with};
 use crate::table::{Entry, Resource, StopPhase, Thread, allows};
 use crate::test_display::QUICK;
-use crate::test_input::{drivers, with_drivers};
+use crate::test_input::drivers;
 use crate::test_keys;
 
 /// The stand-in's entry and its program.
@@ -88,33 +92,62 @@ pub fn table() -> Vec<Entry> {
 }
 
 /// Display SVG with everything that a person needs: the memory server, both
-/// drivers and the stand-in of [`for_a_person`].
+/// display drivers, those of a keyboard and of a tablet, and the stand-in of
+/// [`for_a_person`].
 pub fn with_input() -> Vec<Entry> {
-    let mut all = entries::memory::entries();
-    all.extend(screens(for_a_person()));
-    let all = with_drivers(all, DISPLAY_SVG, ENDPOINT).into_iter();
-    // A node that has no Display SVG has nobody who takes keys.
-    let is_driver = |e: &Entry| ["virtio-input-0", "virtio-input-1"].iter().any(|n| e.is(n));
-    let needs = |e: Entry| match is_driver(&e) {
-        true => e.fewest_cores(FEWEST_CORES as u8),
-        false => e,
-    };
-    all.map(needs).collect()
+    let mut all = on_gpu();
+    all.extend(for_a_person().into_iter().map(|(_, e)| e));
+    all.extend(inputs());
+    all
 }
 
-/// The display driver with the share that a login needs, as a node with every
-/// server has room for it, and Display SVG.
+/// The table `gpu-screen` (C48): Display SVG on a virtio GPU, with the stand-in of
+/// [`stand_in`], which has a grant for keys. The runs that measure and that end
+/// something in the middle of a frame boot it.
+pub fn with_gpu_and_keys() -> Vec<Entry> {
+    let mut all = on_gpu();
+    all.extend(stand_in().into_iter().map(|(_, e)| e));
+    all
+}
+
+/// The memory server, both display drivers and Display SVG, which may get a screen
+/// as large as the GPU's driver has one.
+fn on_gpu() -> Vec<Entry> {
+    let mut all = entries::memory::entries();
+    all.extend([device_manager(), pcie(), gpu(), bootfb_with(QUICK)]);
+    all.push(with_large_screen(with_gpu(display_svg())));
+    all
+}
+
+/// The driver of a virtio GPU, for Display SVG alone: on fewer cores nobody would
+/// draw there.
+fn gpu() -> Entry {
+    virtio_gpu().fewest_cores(FEWEST_CORES as u8)
+}
+
+/// The drivers of a keyboard and of a tablet, whose server is Display SVG. A node
+/// without that has nobody who takes keys.
+fn inputs() -> [Entry; 2] {
+    drivers(DISPLAY_SVG, ENDPOINT).map(|e| e.fewest_cores(FEWEST_CORES as u8))
+}
+
+/// Both display drivers, the firmware's framebuffer's with the share that a login
+/// needs, as a node with every server has room for them, and Display SVG.
 ///
-/// **The driver is left out where Display SVG is.** Its 30% don't fit on one core
-/// beside all the others. Nobody would draw there, and the kernel's console
-/// stays on the screen, as without a driver.
-pub fn display() -> [Entry; 2] {
+/// **The drivers are left out where Display SVG is.** That one's 30% don't fit on
+/// one core beside all the others. Nobody would draw there, and the kernel's
+/// console stays on the screen, as without a driver.
+pub fn display() -> [Entry; 3] {
     let driver = bootfb::waits(bootfb_with(QUICK));
-    [driver.fewest_cores(FEWEST_CORES as u8), display_svg()]
+    [
+        gpu(),
+        driver.fewest_cores(FEWEST_CORES as u8),
+        with_gpu(display_svg()),
+    ]
 }
 
 /// Every server that a node has so far ([`test_keys::full`]), and the display
-/// server with all that it needs: its driver's larger share, both input drivers,
+/// server with all that it needs: two display drivers, both input drivers,
 /// and the stand-in, which reaches every limit of Display SVG unless a run says
 /// otherwise. So a shutdown has the most to clear that a node can have today.
 pub fn full() -> Vec<Entry> {
@@ -125,8 +158,7 @@ pub fn full() -> Vec<Entry> {
             continue;
         }
         all.extend(display());
-        let drivers = drivers(DISPLAY_SVG, ENDPOINT).into_iter();
-        all.extend(drivers.map(|e| e.fewest_cores(FEWEST_CORES as u8)));
+        all.extend(inputs());
     }
     all.push(window_manager("fill", 1));
     all

@@ -155,7 +155,13 @@ fn who_holds_secrets_is_never_debugged() {
             // The boot test's alone, until there is a window manager.
             assert_eq!(
                 tables,
-                ["screen", "screen-memory", "screen-input", "full-screen"]
+                [
+                    "screen",
+                    "screen-memory",
+                    "screen-input",
+                    "gpu-screen",
+                    "full-screen"
+                ]
             );
             continue;
         }
@@ -226,7 +232,7 @@ fn the_production_table_passes() {
 ///   policy decision point needs three cores.
 #[test]
 fn display_svgs_row_fits_beside_all_servers() {
-    let with = |servers: Vec<Entry>, display: &dyn Fn() -> [Entry; 2]| -> Vec<Entry> {
+    let with = |servers: Vec<Entry>, display: &dyn Fn() -> [Entry; 3]| -> Vec<Entry> {
         let mut all = Vec::new();
         for e in servers {
             if e.is(BOOTFB) {
@@ -239,7 +245,13 @@ fn display_svgs_row_fits_beside_all_servers() {
         }
         all
     };
-    let everywhere = || [bootfb_with(test_display::QUICK), display_svg()];
+    let everywhere = || {
+        [
+            entries::virtio_gpu::virtio_gpu(),
+            bootfb_with(test_display::QUICK),
+            display_svg(),
+        ]
+    };
     let behind = |servers: Vec<Entry>, more: &[Entry]| -> Vec<Entry> {
         let each = |e: Entry| match e.is(TIME) {
             true => [vec![e], more.to_vec()].concat(),
@@ -271,10 +283,16 @@ fn display_svgs_row_fits_beside_all_servers() {
         let servers = behind(servers, &more);
         let mut phases = PHASES_MS;
         phases[StopPhase::Server as usize - 1] += 3_000 + more_ms;
-        let names: Vec<_> = [BOOTFB, DISPLAY_SVG, "virtio-input-0", "virtio-input-1"]
-            .into_iter()
-            .chain([authz::AUTHZ, pdp::PDP].into_iter().take(more.len()))
-            .collect();
+        let names: Vec<_> = [
+            "virtio-gpu",
+            BOOTFB,
+            DISPLAY_SVG,
+            "virtio-input-0",
+            "virtio-input-1",
+        ]
+        .into_iter()
+        .chain([authz::AUTHZ, pdp::PDP].into_iter().take(more.len()))
+        .collect();
         let checks = |entries: Vec<Entry>, cores, flavor| {
             assert_eq!(phases_of(&entries), phases, "{table}");
             let m = manifest(entries);
@@ -762,6 +780,7 @@ fn each_entry_has_a_behavior() {
         (Table::Screen, "draw"),
         (Table::ScreenMemory, "draw"),
         (Table::ScreenInput, "type"),
+        (Table::GpuScreen, "draw"),
         (Table::FullScreen, "fill"),
     ];
     for (table, does) in screens {
@@ -1831,7 +1850,7 @@ fn the_virtio_gpus_row() {
     assert_eq!(role, Some(aspis_devices::roles::role::GPU));
     let routes: Vec<String> = e.routes.iter().map(|r| r.name.to_string()).collect();
     // The log is `aspis-driver`'s to find.
-    assert_eq!(routes, ["log", "boot_framebuffer"]);
+    assert_eq!(routes, ["log", "framebuffer", "boot_framebuffer"]);
     assert!(port.contains("cap(\"boot_framebuffer\")"));
     assert_eq!(e.ready_within_ms, 20_000);
 }
@@ -1851,6 +1870,7 @@ fn a_display_client_needs_a_driver_with_a_share_for_it() {
         Table::Screen,
         Table::ScreenMemory,
         Table::ScreenInput,
+        Table::GpuScreen,
         Table::FullScreen,
     ] {
         assert!(!draws_too_slowly(&manifest(t.entries())), "{}", t.name());
@@ -1908,10 +1928,35 @@ fn display_svgs_row() {
     let src = programs_dir().join("display-svg/src");
     let keys = std::fs::read_to_string(src.join("keys.rs")).expect("read");
     let routes = e.routes.iter().map(|r| r.name.to_string());
-    let grants = e.grants.iter().map(|g| g.name.to_string());
     // The log is `aspis-driver`'s to find.
-    for name in routes.chain(grants).filter(|name| name != "log") {
+    for name in routes.filter(|name| name != "log") {
         assert!(keys.contains(&format!("p.named(\"{name}\")")), "{name}");
+    }
+    // The drivers of displays by their grants, the virtio GPU's first. Not every
+    // table has that one.
+    assert!(keys.contains("const DRIVERS: [&str; 2] = [\"display\", \"display_boot\"];"));
+    let drivers = |t: Table| -> Vec<(String, String)> {
+        let m = t.manifest();
+        let e = find(&m, "display-svg");
+        let of = |g: types::Grant<'_>| (g.name.to_string(), g.manager.to_string());
+        let mut all: Vec<_> = e.grants.iter().map(of).collect();
+        all.sort();
+        all
+    };
+    let boots = ("display_boot".to_string(), "bootfb".to_string());
+    let gpus = ("display".to_string(), "virtio-gpu".to_string());
+    for t in [Table::Screen, Table::ScreenMemory] {
+        assert_eq!(drivers(t), std::slice::from_ref(&boots), "{t:?}");
+    }
+    for t in [Table::ScreenInput, Table::GpuScreen, Table::FullScreen] {
+        assert_eq!(drivers(t), [gpus.clone(), boots.clone()], "{t:?}");
+        // The driver outlives whoever draws, and ends before the bus's.
+        let m = t.manifest();
+        let stops = |name| find(&m, name).stops;
+        assert_eq!(stops("display-svg"), StopPhase::Server);
+        assert_eq!(stops("virtio-gpu"), StopPhase::Device);
+        assert_eq!(stops("pcie"), StopPhase::Device);
+        assert_eq!(find(&m, "virtio-gpu").fewest_cores, 4);
     }
     assert!(keys.contains("p.text(\"level\")"));
     let reads = |e: &types::Entry<'_>| e.routes.iter().any(|r| r.resource == Resource::LogRead);

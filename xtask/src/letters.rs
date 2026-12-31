@@ -112,7 +112,8 @@ const SERIES_TOOK: &str = ": # us, # us at the most, # us in all";
 const SERIES_NAME: &str = "test-screen: time: ";
 
 /// What Display SVG and the driver say of the time since they were asked last.
-const FRAMES: &str = "display-svg: measured: # frames, # turns with # units";
+const FRAMES: &str =
+    "display-svg: measured: # frames, # moves of a pointer's layer, # turns with # units";
 const KEYS: &str = "display-svg: measured: processor time: keys # us, drawing # us, the log's \
      waker # us; the thread that takes keys had # passes, of # us";
 const CLOCK: &str = "display-svg: measured: on the clock, in us: checks #, drawing #, \
@@ -159,7 +160,7 @@ pub fn times(seen: &str) -> Result<(), String> {
         })
         .collect();
     let of = |n: usize| n.checked_sub(2 * series.len());
-    let frames: Vec<[u64; 3]> = all(seen, FRAMES);
+    let frames: Vec<[u64; 4]> = all(seen, FRAMES);
     let keys: Vec<[u64; 5]> = all(seen, KEYS);
     let clock: Vec<[u64; 8]> = all(seen, CLOCK);
     let core: Vec<[u64; 8]> = all(seen, CORE);

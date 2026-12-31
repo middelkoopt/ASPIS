@@ -104,7 +104,7 @@ static ROOM: InPlace<[u8; REQUEST]> = InPlace::new([0; REQUEST]);
 /// How long a `stop` waits for the thread that draws, whose piece may be a
 /// frame on its way to the screen.
 const REST_NS: u64 = 2_000_000_000;
-/// How often the display's driver is asked at the start, and how long after
+/// How often a display's driver is asked at the start, and how long after
 /// one that gives no answer.
 const TRIES: u32 = 20;
 const TRY_MS: u64 = 500;
@@ -319,18 +319,44 @@ impl Console {
     }
 }
 
-/// Asks the driver for its output, once, before the other thread has it.
-fn ask(p: &Process<'_, '_>, grant: CSlot) -> Option<Output> {
+/// The grants of the two display drivers, the better one first: that of a virtio
+/// GPU, which a table may not have, and that of the firmware's framebuffer.
+const DRIVERS: [&str; 2] = ["display", "display_boot"];
+
+/// The first driver that has an output, and that. **It is chosen once in a run,**
+/// since the buffer has the output's size. The other thread has it from then on.
+///
+/// Without an output it is the last driver that there is.
+fn choose(p: &Process<'_, '_>) -> (CSlot, Option<Output>) {
+    let there = DRIVERS.map(|name| p.start.cap(name).is_some().then(|| p.named(name)));
+    let mut last = None;
+    for grant in there.into_iter().flatten() {
+        let answer = ask(p, grant);
+        if let Some(Some(output)) = answer {
+            return (grant, Some(output));
+        }
+        last = Some((grant, answer));
+    }
+    match last {
+        Some((grant, Some(_))) => (grant, None),
+        // Another run may find one that answers.
+        Some((_, None)) => panic!("the display's driver gives no answer"),
+        None => panic!("no grant for a display's driver"),
+    }
+}
+
+/// Asks a driver for its output. None if it gives no answer.
+fn ask(p: &Process<'_, '_>, grant: CSlot) -> Option<Option<Output>> {
     for _ in 0..TRIES {
         let mut binder = Binder::new(p.caller, grant);
         let answer = Display::bind(p.caller, &mut binder).and_then(|mut d| d.output());
         match answer {
-            Ok(output) => return output,
+            Ok(output) => return Some(output),
             // It may have ended just now, and the next run be on its way.
             Err(_) => sleep_ms(TRY_MS),
         }
     }
-    panic!("the display's driver gives no answer");
+    None
 }
 
 /// The buffer that the driver copies the pictures from.
@@ -403,8 +429,7 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
     // As the root server says it, or a kernel argument in its place.
     let level = Level::from_name(p.text("level")).unwrap_or(Level::Info);
 
-    let grant = p.named("display");
-    let output = ask(p, grant);
+    let (grant, output) = choose(p);
     let mut desk: Box<Desk<u16>> = Box::new(Desk::new());
     let mut surface = 0;
     if let Some(Output { size, .. }) = output {

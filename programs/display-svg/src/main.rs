@@ -21,12 +21,12 @@
 //! | Who waits | For | What ends it |
 //! |---|---|---|
 //! | keys | a call, or its bell | It has nothing else to do. A key that repeats, the console's next turn and a full ring each give it a time |
-//! | keys, at the start | the display's driver | An answer, the driver's end, or 100 s, up to 20 times. Then the run ends |
+//! | keys, at the start | each display's driver, until one has an output | An answer, the driver's end, or 100 s, up to 20 times. Then it asks the next, and after the last the run ends |
 //! | keys, at a `stop` | the thread that draws | That one's piece of work, or 2 s |
 //! | both | room in the other's ring | They don't wait. The message stays where it is, and is offered again after 5 ms |
 //! | drawing | its bell | It has nothing else to do. The text cursor's time, a full ring and the next look for the driver each give it a time |
 //! | drawing | an answer of the display's driver | The answer, the driver's end, or 100 s. The root server ends a driver that hangs before that |
-//! | drawing | its buffer | The driver, which has copied it when it answers, or 1 s |
+//! | drawing | its buffer | The driver, which has it copied when it answers, or 1 s |
 //! | either | the log to take a line | 50 times 20 ms. Then the line is dropped |
 //! | main | the display to be this process's | Nothing, on a node where no window manager comes. It has nothing to do then |
 //! | main | a record of the log | The record, or 1 s |
