@@ -237,6 +237,11 @@ impl Act {
     }
 }
 
+/// Whether a command of [`Act::command`]'s presses a key or a button.
+pub fn is_down(command: &str) -> bool {
+    command.contains(r#""down": true"#)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,6 +255,22 @@ mod tests {
             name: name.into(),
             down,
         }
+    }
+
+    /// By this the time after a key begins when it goes down, and not when it, or
+    /// Shift, is let go.
+    #[test]
+    fn a_time_begins_with_the_last_press() {
+        let down = |text: &str| -> Vec<bool> {
+            let typed = Typed::parse(text).unwrap();
+            typed.commands().map(|c| is_down(&c)).collect()
+        };
+        assert_eq!(down("20 +shift f8 -shift"), [true, true, false, false]);
+        assert_eq!(down("20 f12"), [true, false]);
+        assert_eq!(
+            down("5 rest place:1,2 button:left"),
+            [false, false, true, false]
+        );
     }
 
     #[test]

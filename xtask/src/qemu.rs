@@ -984,6 +984,7 @@ impl Qemu {
     /// doesn't stop the guest.
     pub fn tell(&self, command: &str) -> Result<(), String> {
         self.tell_all([command.into()].into_iter(), Duration::ZERO)
+            .map(|_| ())
     }
 
     /// [`Qemu::tell`] for one command after the other, with a pause after each.
@@ -991,7 +992,8 @@ impl Qemu {
         &self,
         commands: impl Iterator<Item = String>,
         pause: Duration,
-    ) -> Result<(), String> {
+    ) -> Result<Option<Instant>, String> {
+        let mut last_down = None;
         let (mut s, mut r) = qmp_connect(&self.work.join("qmp.sock"))?;
         // Writing the machine's memory to a file takes a while.
         s.set_read_timeout(Some(Duration::from_secs(120)))
@@ -1005,6 +1007,9 @@ impl Qemu {
                 thread::sleep(pause);
             }
             let (name, arguments) = c.split_once(' ').unwrap_or((&c, "{}"));
+            if crate::keys::is_down(&c) {
+                last_down = Some(Instant::now());
+            }
             writeln!(s, "{{\"execute\": \"{name}\", \"arguments\": {arguments}}}")
                 .map_err(|e| e.to_string())?;
             match qmp_return(&mut r) {
@@ -1013,7 +1018,7 @@ impl Qemu {
                 answer => _ = answer?,
             }
         }
-        Ok(())
+        Ok(last_down)
     }
 
     /// Hands `what` a way to have QEMU do one command after the other over one
@@ -1680,11 +1685,13 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
                 }
                 Send::Keys(keys) => {
                     eprintln!("xtask: types {keys}");
-                    if let Err(e) = q.tell_all(keys.commands(), keys.pause) {
-                        refused = Some(format!("QEMU refused a key: {e}"));
+                    match q.tell_all(keys.commands(), keys.pause) {
+                        // A key does what it is for when it goes down, and is let go
+                        // as much later as the pause is long.
+                        Ok(down) => pressed = down.or(pressed),
+                        Err(e) => refused = Some(format!("QEMU refused a key: {e}")),
                     }
                     keyed = Some(Instant::now());
-                    pressed = keyed;
                 }
                 Send::Asks { for_text, command } => match q.answers(&for_text, &command) {
                     Ok(()) => {

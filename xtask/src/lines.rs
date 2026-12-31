@@ -359,8 +359,8 @@ pub const SHOWN: &str = "the screen shows: ";
 
 /// The same for the first picture that has the texts, whether or not something is
 /// still being drawn: beside a program that floods its window, something always
-/// is. [`AFTER`], the milliseconds since the last key of the step before, and the
-/// step's text come as a line of their own, before the other one.
+/// is. [`AFTER`], the milliseconds since the last key of the step before went down, and
+/// the step's text come as a line of their own, before the other one.
 pub const SOON: &str = "soon:";
 pub const AFTER: &str = "the screen shows after ";
 
