@@ -244,6 +244,12 @@ fn seeded_threads_that_send_each_other_blocks() {
                     let has = me < ARENAS;
                     assert_eq!(h.inner().claim(me), has);
                     let mut mine: Vec<Block> = Vec::new();
+                    let free = |b: Block| {
+                        if b.arena(h) != me {
+                            crossed.fetch_add(1, Ordering::Relaxed);
+                        }
+                        b.free(h);
+                    };
                     start.wait();
                     for op in 0..OPS {
                         match r.below(4) {
@@ -258,12 +264,7 @@ fn seeded_threads_that_send_each_other_blocks() {
                             }
                             _ => {
                                 let came = std::mem::take(&mut *mail[me].lock().unwrap());
-                                for b in came {
-                                    if b.arena(h) != me {
-                                        crossed.fetch_add(1, Ordering::Relaxed);
-                                    }
-                                    b.free(h);
-                                }
+                                came.into_iter().for_each(free);
                                 if !mine.is_empty() && r.below(2) == 0 {
                                     mine.swap_remove(r.below(mine.len())).free(h);
                                 }
@@ -272,9 +273,10 @@ fn seeded_threads_that_send_each_other_blocks() {
                     }
                     mine.into_iter().for_each(|b| b.free(h));
                     sent.wait();
-                    // Nobody sends any more.
+                    // Nobody sends any more. On a busy machine, whose threads ran one
+                    // after another, most of what was sent is still here.
                     let came = std::mem::take(&mut *mail[me].lock().unwrap());
-                    came.into_iter().for_each(|b| b.free(h));
+                    came.into_iter().for_each(free);
                     sent.wait();
                     if has {
                         h.inner().collect();
