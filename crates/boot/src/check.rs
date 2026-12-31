@@ -53,6 +53,7 @@
 //! | 41 | An entry that reads the log (`log_read`) has it once, and has `never_debug`: the log may name people, and whoever reads it keeps some of it. The programs that may are those of [`LOG_READERS`], each in one entry. In a test build one entry of another program may too, such as the driver of a second console, which shows the log to whoever is at the line |
 //! | 42 | At most one entry gets a session of `aspis.status` (`status`), and once. For rule 26 it is as one with `root_interface`, whose endpoint it calls |
 //! | 43 | A grant with `start_without` isn't one with `restart_with`: a run that began without its manager can't end with it. The entry never waits for that manager, so rules 3, 17, 32 and 39 don't count such a grant. The others do |
+//! | 44 | With a watchdog, no step of a shutdown may take longer than the hardware waits after the last time that it was armed ([`guard::longest_step_ms`]): neither a question's `stop_within_ms`, nor what the clear of an entry with `never_debug` should take at the most ([`slow_clear_ms`]) |
 //!
 //! `lifecycle` counts as the entry's offer number 0, of `aspis.lifecycle`,
 //! for rules 4 and 10. So do the pool as number 1, of `aspis.memory.manage`,
@@ -72,11 +73,12 @@ use ksched::time::{MAX_PERIOD_US, MAX_SHORTEST_US};
 
 use crate::ENTRIES;
 use crate::env;
+use crate::guard;
 use crate::manifest::types::{
     Class, Condition, Entry, Grant, Jobs, Manifest, Name, Resource, Served, Share as EntryShare,
     Start, StopPhase, Wait,
 };
-use crate::shutdown::{self, LONGEST_MS, Phase, WORK_MS};
+use crate::shutdown::{self, LONGEST_MS, Phase, WORK_MS, slow_clear_ms};
 use crate::supervise::{MAX_RESTARTS, waits_ms};
 use aspis_interfaces::LOCAL;
 use aspis_interfaces::aspis::lifecycle::v1 as lifecycle;
@@ -642,6 +644,10 @@ pub enum Reason {
     // Rule 43.
     /// A grant is `start_without` and `restart_with`.
     StartWithoutRestart,
+    // Rule 44.
+    /// The entry's `stop_within_ms`, or the clear of its memory, may take longer
+    /// than the watchdog waits.
+    OutlastsWatchdog,
     // The marks of C25, C29 and C49.
     /// The capability table's size isn't in [`TABLE_BITS`].
     BadTable,
@@ -790,6 +796,7 @@ impl fmt::Display for Reason {
             LogReaderDebugged => "reads the log, and isn't marked never_debug",
             SecondStatus => "is the second to get a session that says how the entries do",
             StartWithoutRestart => "has a grant that is both start_without and restart_with",
+            OutlastsWatchdog => "may take a step of a shutdown for longer than the watchdog waits",
             BadTrustedCore => "has a trusted core that isn't one of 1 to 7",
         })
     }
@@ -917,6 +924,7 @@ pub fn check(m: &Manifest<'_>, inputs: &Inputs<'_>) -> Result<Sums, Refusal> {
     critical(m, &rows)?;
     stops(m, &rows)?;
     phases(m)?;
+    steps(m)?;
     let counts = match inputs.cores {
         Cores::Any => 1..=MAX_CORES,
         Cores::Online(n) => {
@@ -1790,6 +1798,23 @@ fn phases(m: &Manifest<'_>) -> Result<(), Refusal> {
                     .checked_sub(e.stop_within_ms.into())
                     .ok_or(at(i, Reason::StopsTooLong))?;
             }
+        }
+    }
+    Ok(())
+}
+
+/// Rule 44. The steps are [`crate::shutdown::Order`]'s.
+fn steps(m: &Manifest<'_>) -> Result<(), Refusal> {
+    let Some(w) = &m.watchdog else {
+        return Ok(());
+    };
+    let most = guard::longest_step_ms(w.timeout_ms);
+    for (i, e) in m.entries.iter().enumerate() {
+        let is_asked = e.lifecycle && Phase::of(e.stops).is_some_and(Phase::asks);
+        let asks = is_asked.then_some(e.stop_within_ms.into());
+        let clears = e.never_debug.then(|| slow_clear_ms(&e));
+        if asks.max(clears).is_some_and(|ms| ms > most) {
+            return Err(at(i, Reason::OutlastsWatchdog));
         }
     }
     Ok(())

@@ -166,6 +166,7 @@ kinds! {
         Reason::LogReaderDebugged => "log-reader-debugged",
         Reason::SecondStatus => "second-status",
         Reason::StartWithoutRestart => "start-without-restart",
+        Reason::OutlastsWatchdog => "outlasts-watchdog",
     }
 }
 
@@ -731,7 +732,8 @@ fn shutdown(m: &Manifest<'_>, entries: &[Entry<'_>], find: impl Fn(&str) -> usiz
     let &[_, _, servers, turn_ms, seed, last, devices, secrets, _] = &ms[..] else {
         panic!("nine phases");
     };
-    assert!(ms.iter().all(|&t| t <= 120_000) && ms.iter().sum::<u64>() <= 300_000);
+    // With 20 s for the root server's own work, four minutes.
+    assert!(ms.iter().sum::<u64>() <= 220_000, "a longer shutdown");
     assert!(devices >= 500 && secrets >= 500);
     for (n, time) in [
         (3, servers),
@@ -742,6 +744,25 @@ fn shutdown(m: &Manifest<'_>, entries: &[Entry<'_>], find: impl Fn(&str) -> usiz
         let asked = entries.iter().filter(|e| e.lifecycle && phase(e) == n);
         let asked: u64 = asked.map(|e| u64::from(e.stop_within_ms)).sum();
         assert!(asked <= time, "phase {n} asks for {asked} ms of {time}");
+    }
+
+    // The hardware waits for two of the watchdog's times. A quarter of one may
+    // have passed as a step begins, and a call and what goes on beside the step
+    // take 1.5 s.
+    if let Some(w) = &m.watchdog {
+        let step = |e: &Entry<'_>| {
+            let asked = e.lifecycle && ![2, 9].contains(&phase(e));
+            let j = &e.jobs;
+            let pages = u64::from(j.limit_pages) + u64::from(j.cache_limit_pages);
+            let asks = if asked { e.stop_within_ms.into() } else { 0 };
+            asks.max(if e.never_debug { 500 + pages } else { 0 })
+        };
+        let quarters = |ms: u64| 4 * (ms + 1_500);
+        let longest = entries.iter().map(step).max().unwrap_or(0);
+        assert!(
+            longest == 0 || quarters(longest) <= 7 * u64::from(w.timeout_ms),
+            "a step of {longest} ms outlasts the watchdog"
+        );
     }
 }
 
@@ -1260,8 +1281,21 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
     m.watchdog = watchdog("memory", 60_000);
     add("pool-watches", 0, &m);
 
+    // Hardware that waits for 10 s, of which a step may have all but 2.75: what
+    // `gate` may hold takes as long to clear, or one page's time longer.
+    for (name, pages) in [("clears-in-time", 6_750), ("outlasts-watchdog", 6_751)] {
+        let mut e = entries();
+        e[GATE].jobs.limit_pages = pages;
+        let m = Manifest {
+            watchdog: watchdog("gate", 5_000),
+            ..manifest_of(e)
+        };
+        add(name, 0, &m);
+    }
+
     let mut ms = PHASES_MS;
-    ms[8] = 120_001;
+    // One more than 220 s in all.
+    ms[8] = 140_501;
     add("long-phase", 0, &with_phases(manifest(), ms));
     ms[8] = 0;
     ms[7] = 499;

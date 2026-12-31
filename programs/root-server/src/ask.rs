@@ -7,7 +7,7 @@
 //!   rule 7), and W, in a shutdown, whether it finishes ([`crate::shutdown`];
 //!   C72; ADR 0081, rule 4);
 //! - of `aspis.watchdog`: B arms the watchdog and pets it ([`watchdog`]), and
-//!   W arms it for a shutdown ([`crate::supervise::began`]).
+//!   W arms it for a shutdown ([`crate::supervise::Watch`]).
 //!
 //! They never ask at the same time, since B is suspended by then.
 //!

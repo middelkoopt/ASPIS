@@ -61,9 +61,9 @@ static HANG_MARKER: [u8; 18] = *b"ASPIS-MONITOR-HANG";
 /// The part of the root server that is to hang, by its number, or 0.
 static HANGS: AtomicU8 = AtomicU8::new(0);
 
-/// B, K and P, once in each turn: hangs for good, if the monitor was told so.
-/// A thread that waits, and one that spins at its priority, are the same for
-/// those that wait for it.
+/// B, K and P, once in each turn, and W before each step: hangs for good, if the
+/// monitor was told so. A thread that waits, and one that spins at its priority,
+/// are the same for those that wait for it.
 pub fn hang_here(part: Part) {
     if HANGS.load(Relaxed) == part as u8 {
         log!(NOTICE, "{}: {part} hangs", mark(&HANG_MARKER));
@@ -247,6 +247,8 @@ impl Monitor {
                     Part::Boot => news(),
                     Part::Kernel => KERNEL.ring(),
                     Part::Shutdown => SHUTDOWN.ring(),
+                    // It looks before each step, and waits for nobody's bell.
+                    Part::Runner => {}
                 }
             }
             Command::PowerOff => self.power(Kind::Off, "poweroff"),

@@ -18,6 +18,7 @@ fn good_lines() {
         ("hang boot", Command::Hang(Part::Boot)),
         ("hang kernel", Command::Hang(Part::Kernel)),
         ("hang shutdown", Command::Hang(Part::Shutdown)),
+        ("hang runner", Command::Hang(Part::Runner)),
         ("press 0", Command::Press(0)),
         ("press 5000", Command::Press(5_000)),
         ("press 4294967295", Command::Press(u32::MAX)),

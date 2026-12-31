@@ -1581,6 +1581,7 @@ fn a_manifest_let_by_is_caught() {
         "too-many-log-readers": Reason::TooManyLogReaders,
         "second-status": Reason::SecondStatus,
         "start-without-restart": Reason::StartWithoutRestart,
+        "outlasts-watchdog": Reason::OutlastsWatchdog,
     };
     for (name, broken) in cases {
         let seed = call_seed(boot_manifest_seeds(), name);
@@ -1598,6 +1599,7 @@ fn a_manifest_let_by_is_caught() {
         "servers",
         "restart-with",
         "start-without",
+        "clears-in-time",
         "restart-bound",
         "two-log-readers",
         "status",

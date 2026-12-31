@@ -47,6 +47,7 @@ pub mod check;
 pub mod command;
 pub mod devices;
 pub mod env;
+pub mod guard;
 pub mod last_boot;
 pub mod last_words;
 pub mod originals;

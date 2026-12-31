@@ -26,7 +26,8 @@
 //!
 //! **Why a shutdown ends when every server hangs.** W waits for two things
 //! alone: a call with a deadline, and an operation of the kernel's on a job,
-//! which what the job owns bounds. Its stack is resident and its share is
+//! which what the job owns bounds. If W hangs all the same, the watchdog resets
+//! the node: W has it armed before each step ([`supervise::Watch`]). Its stack is resident and its share is
 //! admitted, so no other program can hold it up. An answer can't either: W
 //! deletes any capability that comes with one, unread.
 //!
@@ -59,6 +60,7 @@ use aspis_boot::cells::Work;
 use aspis_boot::check::{BOOT_LEFT, MAX_ROOT_HOLDERS, RUNNER_SHARE, SHUTDOWN_SHARE};
 #[cfg(aspis_test_build)]
 use aspis_boot::command::Part;
+use aspis_boot::guard::MARGIN_MS;
 use aspis_boot::manifest::types::{Entry, Manifest, Resource};
 use aspis_boot::shutdown::{
     How, Inside, Kind, Order, PASSPHRASE_NEXT, Pressed, Question, Reason, Request as Asked,
@@ -792,6 +794,9 @@ const OVER: u64 = 0b111;
 const CUT_TRIES: u32 = 100;
 /// How far a shutdown may pass its longest time before a line says so.
 const LATE_MS: u64 = 4_000;
+/// What W waits for after a question's deadline is within what the manifest's
+/// checks leave each step of a shutdown beside its own time.
+const _: () = assert!(CUT_TRIES as u64 * 2 <= MARGIN_MS);
 
 extern "C" fn run(_: u64) -> ! {
     let (Some(with), Some((asked, began))) = (RUN.take(), REQUEST.take()) else {
@@ -806,9 +811,10 @@ extern "C" fn run(_: u64) -> ! {
     // The first entry starts after B has told this. So without it there is
     // nothing to stop.
     let known = KNOWN.take();
+    let begins = now_ms();
     let mut order = match &known {
-        Some(k) => k.stops.begin(asked.within_ms, now_ms()),
-        None => Order::without_manifest(1, now_ms()),
+        Some(k) => k.stops.begin(asked.within_ms, begins),
+        None => Order::without_manifest(1, begins),
     };
     let longest = order.longest_ms();
     let space = Space::new(&mut slots);
@@ -817,7 +823,8 @@ extern "C" fn run(_: u64) -> ! {
         space: &space,
         own: HIGH,
     };
-    supervise::began(&asker, &rows, asked.reason, longest);
+    let mut watch = supervise::began(asked.reason, longest, begins);
+    watch.before_step(&asker, &rows);
     let by = match (asked.by, &known) {
         (Some(n), Some(k)) => k.names.get(n).copied().unwrap_or("?"),
         _ => "the root server",
@@ -837,6 +844,7 @@ extern "C" fn run(_: u64) -> ! {
                 rows,
                 space,
                 known,
+                watch,
                 asking_ms: 0,
                 stopped: 0,
             };
@@ -844,6 +852,7 @@ extern "C" fn run(_: u64) -> ! {
             for page in KEY_PAGES.take().into_iter().flatten().flatten() {
                 page.clear();
             }
+            shutdown.renew();
             let all = ms_since(began);
             let a = order.answers();
             log!(
@@ -926,6 +935,7 @@ struct Shutdown {
     rows: Rows,
     space: Space,
     known: Known,
+    watch: supervise::Watch,
     /// How long the questions took, so far.
     asking_ms: u64,
     /// How many service jobs were stopped.
@@ -937,6 +947,8 @@ impl Shutdown {
     /// 80 lines at once from the root server, and more would be dropped.
     fn run(&mut self, order: &mut Order) {
         loop {
+            // Before the step's own deadline is set.
+            self.renew();
             match order.next(now_ms()) {
                 Step::Phase { phase, .. } => {
                     log!(INFO, "shutdown: phase {} {phase}", phase as u8);
@@ -955,9 +967,22 @@ impl Shutdown {
                 }
                 Step::Stop { entry } => self.stop(entry),
                 Step::Clear { entry } => self.clear(entry),
+                // The pages with keys are cleared first.
                 Step::Power => return,
             }
         }
+    }
+
+    /// Before a step: has the watchdog wait for it.
+    fn renew(&mut self) {
+        #[cfg(aspis_test_build)]
+        monitor::hang_here(Part::Runner);
+        let by = Asker {
+            me: &self.me,
+            space: &self.space,
+            own: HIGH,
+        };
+        self.watch.before_step(&by, &self.rows);
     }
 
     fn name(&self, entry: usize) -> &'static str {

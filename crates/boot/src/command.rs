@@ -101,7 +101,7 @@ pub const HELP: [(&str, &str); 13] = [
     ("panic", "panics, as after a bug"),
     (
         "hang <part>",
-        "hangs the thread boot, kernel or shutdown for good",
+        "hangs the thread boot, kernel, shutdown or runner for good",
     ),
     ("poweroff", "turns the node off, in order"),
     ("reboot", "reboots the node, in order"),
@@ -137,6 +137,8 @@ pub enum Part {
     Kernel = 2,
     /// P, which begins a shutdown.
     Shutdown = 3,
+    /// W, which runs a shutdown: it hangs before its next step.
+    Runner = 4,
 }
 
 impl core::fmt::Display for Part {
@@ -145,6 +147,7 @@ impl core::fmt::Display for Part {
             Part::Boot => "the boot thread",
             Part::Kernel => "the kernel's messages thread",
             Part::Shutdown => "the power's thread",
+            Part::Runner => "the shutdown's thread",
         })
     }
 }
@@ -180,7 +183,7 @@ impl core::fmt::Display for Bad {
             Bad::Missing => "that command needs a word after it",
             Bad::TooMany => "too many words",
             Bad::Name => "that can't be an entry's name",
-            Bad::Part => "that isn't boot, kernel or shutdown",
+            Bad::Part => "that isn't boot, kernel, shutdown or runner",
             Bad::Number => "that isn't a number it can be",
         })
     }
@@ -210,6 +213,7 @@ pub fn parse(line: &[u8]) -> Result<Command<'_>, Bad> {
             "boot" => Part::Boot,
             "kernel" => Part::Kernel,
             "shutdown" => Part::Shutdown,
+            "runner" => Part::Runner,
             _ => return Err(Bad::Part),
         }),
         "poweroff" => Command::PowerOff,

@@ -58,7 +58,8 @@ use crate::{ENTRIES, PerEntry};
 /// The longest that a shutdown may take from its beginning to the power, before
 /// the deadline scale: all phases and [`WORK_MS`]. No manifest passes that needs
 /// more ([`crate::check`], rule 19). It is a limit and no aim: a table's phases
-/// have what its servers need.
+/// have what its servers need. The watchdog guards all of it, also on hardware
+/// that can't count so far ([`crate::guard`]).
 pub const LONGEST_MS: u64 = 240_000;
 
 /// What the steps themselves may take beside the questions, before the
@@ -391,7 +392,7 @@ impl Order {
     /// The most time that the shutdown may take from its beginning to
     /// [`Step::Power`], in milliseconds: the phases', cut by the request,
     /// and [`WORK_MS`]. That is [`LONGEST_MS`] at the most, times the scale. The
-    /// watchdog must wait longer than this (C73).
+    /// watchdog waits longer than this ([`crate::guard`]).
     pub fn longest_ms(&self) -> u64 {
         self.longest
     }

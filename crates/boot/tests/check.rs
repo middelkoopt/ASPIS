@@ -2005,6 +2005,74 @@ fn rule_34_a_restart_bound() {
     passes(&with(DRIVER, bound(b.restarts, b.window_ms, b.backoff_ms)));
 }
 
+/// The hardware waits for two of the watchdog's times, and a quarter of one may
+/// have passed when a step begins. The numbers are written out here: a step of
+/// 103.5 s with a watchdog of 60 s.
+#[test]
+fn rule_44_no_step_outlasts_the_watchdog() {
+    use aspis_boot::guard::longest_step_ms;
+    use aspis_boot::shutdown::slow_clear_ms;
+    assert_eq!(longest_step_ms(60_000), 103_500);
+    assert_eq!(longest_step_ms(5_000), 7_250);
+    assert_eq!((longest_step_ms(0), longest_step_ms(800)), (0, 0));
+    assert_eq!(longest_step_ms(u32::MAX), 7 * (1 << 30) - 1 - 1_500);
+
+    let outlasts = |name: &str| at(place(name), Reason::OutlastsWatchdog);
+    let of = |name: &str, f: &dyn Fn(&mut Entry<'static>)| {
+        let mut e = servers();
+        f(&mut e[place(name)]);
+        // Storage's phase has more than a watchdog of 60 s has for one step.
+        let mut ms = PHASES_MS;
+        ms[3] = 120_000;
+        with_phases(node_of(e), ms)
+    };
+    let stops = |ms: u32| move |e: &mut Entry<'static>| e.stop_within_ms = ms;
+    passes(&of("storage", &stops(103_500)));
+    assert_eq!(
+        refusal(&of("storage", &stops(103_501))),
+        outlasts("storage")
+    );
+    // Without a watchdog nothing resets the node.
+    passes(&Manifest {
+        watchdog: None,
+        ..of("storage", &stops(103_501))
+    });
+    // One that nobody asks may say what it likes.
+    passes(&of("memory", &stops(u32::MAX)));
+    passes(&of("devices", &stops(u32::MAX)));
+
+    // What an entry with secrets may hold takes as long to clear, whether the
+    // entry is asked or not. A watchdog of 20 s has 33.5 for it: 33,000 pages.
+    let holds = |pages: u32, cache: u32, asked: bool| {
+        let mut e = servers();
+        let i = place("disk");
+        (e[i].lifecycle, e[i].jobs.limit_pages) = (asked, pages);
+        if !asked {
+            e[i].liveness_ms = None;
+        }
+        if cache > 0 {
+            e[i].jobs.cache_pages = 1;
+            e[i].jobs.cache_limit_pages = cache;
+            e[i].jobs.cache_piece_bits = 17;
+            e[i].jobs.service_piece_bits = 19;
+        }
+        e[place("storage")].stop_within_ms = 20_000;
+        // The storage server is a manager, and has less time to be ready.
+        e[place("storage")].ready_within_ms = 20_000;
+        assert_eq!(slow_clear_ms(&e[i]), u64::from(500 + pages + cache));
+        Manifest {
+            watchdog: watchdog("watchdog", 20_000),
+            ..node_of(e)
+        }
+    };
+    for asked in [true, false] {
+        passes(&holds(33_000, 0, asked));
+        assert_eq!(refusal(&holds(33_001, 0, asked)), outlasts("disk"));
+        passes(&holds(32_000, 1_000, asked));
+        assert_eq!(refusal(&holds(32_000, 1_001, asked)), outlasts("disk"));
+    }
+}
+
 #[test]
 fn rule_35_the_watchdogs_entry() {
     let of = |by: &str, ms: u32, f: &dyn Fn(&mut Vec<Entry<'static>>)| {
@@ -2289,6 +2357,8 @@ fn reasons_read_as_sentences() {
         Reason::LogReadTwice,
         Reason::LogReaderDebugged,
         Reason::SecondStatus,
+        Reason::StartWithoutRestart,
+        Reason::OutlastsWatchdog,
     ] {
         let t = r.to_string();
         assert!(

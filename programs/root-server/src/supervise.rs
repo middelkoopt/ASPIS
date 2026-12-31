@@ -12,24 +12,17 @@
 
 use core::sync::atomic::{AtomicBool, Ordering::Acquire, Ordering::Release};
 
+use aspis_boot::guard::{Answer, Call, Guard, Next};
 use aspis_boot::manifest::types::Manifest;
 use aspis_boot::plan::Outcome;
 use aspis_boot::shutdown::Reason;
 use aspis_rt::handoff::Handoff;
+use aspis_rt::slots::CSlot;
 
 use crate::ask::{self, Ask, Asker, Order};
-use crate::boot::after_ms;
+use crate::boot::{after_ms, now_ms};
 use crate::slots::Rows;
 use crate::{cells, last_boot};
-
-/// How long W may wait for one answer of the watchdog's driver, before the
-/// deadline scale.
-const CALL_MS: u64 = 500;
-/// How often it asks at the most.
-const CALLS: usize = 3;
-/// How much longer than a shutdown's longest the hardware waits, before the
-/// deadline scale.
-const SPARE_MS: u64 = 30_000;
 
 /// What W has to know of the watchdog.
 struct Dog {
@@ -38,7 +31,7 @@ struct Dog {
     ask: Ask,
     /// The manifest's timeout, times the deadline scale.
     timeout_ms: u64,
-    scale: u64,
+    scale: u32,
 }
 
 static DOG: Handoff<Dog> = Handoff::new();
@@ -53,11 +46,10 @@ pub fn know(m: &Manifest<'_>, scale: u32) {
     let Some((entry, e)) = all.find(|(_, e)| *e.name == *w.by) else {
         return;
     };
-    let scale = u64::from(scale);
     let dog = Dog {
         entry,
         ask: Ask::of_watchdog(m, &e),
-        timeout_ms: u64::from(w.timeout_ms).saturating_mul(scale),
+        timeout_ms: u64::from(w.timeout_ms).saturating_mul(scale.into()),
         scale,
     };
     if DOG.put(dog).is_err() {
@@ -70,56 +62,90 @@ pub fn may_be_armed(is: bool) {
     ARMED.store(is, Release);
 }
 
-/// W calls this first in a shutdown, with the longest that it can take. The
-/// boot is none that failed, unless a failure is the reason. And an armed
-/// watchdog is armed anew, so that it lets the shutdown take its time, and
-/// still resets a node whose shutdown hangs: it waits for two of its timeouts,
-/// and nobody pets it any more.
-///
-/// **It waits for one server, the watchdog's driver,** and for 1.5 s at the
-/// most, times the deadline scale. That isn't in the time that the shutdown
-/// promises, but within what it may be late. It asks nobody in a boot that may
-/// not restart the node, which never arms the watchdog, or if nothing is armed.
+/// W calls this first in a shutdown, which began at `now` and takes `longest_ms`
+/// at the most. The boot is none that failed, unless a failure is the reason. It
+/// returns W's hold on the watchdog, for [`Watch::before_step`].
 ///
 /// **It isn't called when the power key is pressed once more,** which turns
-/// the power off without any of this.
-pub fn began(by: &Asker<'_>, rows: &Rows, reason: Reason, longest_ms: u64) {
+/// the power off without any of this. P does that, and W's hold is W's alone:
+/// P needs nothing of it.
+pub fn began(reason: Reason, longest_ms: u64, now: u64) -> Watch {
     last_boot::ends(reason);
-    if ARMED.load(Acquire)
-        && let Some(dog) = DOG.take()
-    {
-        dog.arm(by, rows, longest_ms);
+    let is_armed = ARMED.load(Acquire);
+    let dog = is_armed.then(|| DOG.take()).flatten();
+    Watch(dog.map(|dog| {
+        let guard = Guard::new(longest_ms, dog.timeout_ms, dog.scale, now);
+        (dog, guard)
+    }))
+}
+
+/// The watchdog in a shutdown. None if nothing is armed, or in a boot that may
+/// not restart the node, which never arms it: then nobody is asked.
+pub struct Watch(Option<(Dog, Guard)>);
+
+impl Watch {
+    /// W, before each step: has the watchdog's driver arm it, if it is time
+    /// ([`aspis_boot::guard`]). So it lets the shutdown take its time, and still
+    /// resets a node whose shutdown hangs.
+    ///
+    /// **It waits for one server, the watchdog's driver,** and for 1.5 s at the
+    /// most in the whole shutdown, times the deadline scale. That isn't in the
+    /// time that the shutdown promises, but within what it may be late.
+    pub fn before_step(&mut self, by: &Asker<'_>, rows: &Rows) {
+        let Some((dog, guard)) = &mut self.0 else {
+            return;
+        };
+        loop {
+            let call = match guard.next(now_ms()) {
+                Next::Nothing => return,
+                Next::Call(call) => call,
+                Next::GivenUp { resets_in_ms } => return given_up(resets_in_ms),
+            };
+            let Some(offer) = dog.offer() else {
+                guard.is_gone();
+                continue;
+            };
+            let answer = dog.arm(by, rows.offer(dog.entry, offer.into()), call);
+            // A renewal says nothing: the log takes some 80 lines at once.
+            if let Some(ms) = guard.went(call, now_ms(), answer) {
+                log!(INFO, "the watchdog is armed for {ms} ms, for the shutdown");
+            }
+        }
+    }
+}
+
+/// The driver has ended, or doesn't answer, or not soon enough.
+fn given_up(resets_in_ms: Option<u64>) {
+    match resets_in_ms {
+        Some(ms) => log!(
+            ERROR,
+            "the watchdog's driver fails, and isn't asked again: the watchdog may reset the \
+             node in {ms} ms, if the shutdown isn't over by then"
+        ),
+        None => log!(
+            ERROR,
+            "the watchdog isn't armed for the shutdown, and may reset the node in it"
+        ),
     }
 }
 
 impl Dog {
-    fn arm(&self, by: &Asker<'_>, rows: &Rows, longest_ms: u64) {
-        let spare = SPARE_MS.saturating_mul(self.scale);
-        let mut ms = longest_ms.saturating_add(spare) / 2;
-        for _ in 0..CALLS {
-            // Its driver may have ended.
-            let offer = self.ask.offer.filter(|&n| {
-                let row = cells::TABLE.row(self.entry);
-                row.and_then(|r| r.answers(n)).is_some()
-            });
-            let Some(offer) = offer else { break };
-            let session = rows.offer(self.entry, offer.into());
-            let until = after_ms(CALL_MS.saturating_mul(self.scale));
-            let order = Order::Arm(u32::try_from(ms).unwrap_or(u32::MAX));
-            match ask::give(by, session, self.ask.at, until, order) {
-                Outcome::Done => {
-                    log!(INFO, "the watchdog is armed for {ms} ms, for the shutdown");
-                    return;
-                }
-                // Longer than the hardware can count. This one it could.
-                Outcome::Refused(_) => ms = self.timeout_ms,
-                _ => {}
-            }
+    /// The place of its driver's session, if the driver has a run that offers
+    /// one.
+    fn offer(&self) -> Option<u8> {
+        self.ask.offer.filter(|&n| {
+            let row = cells::TABLE.row(self.entry);
+            row.and_then(|r| r.answers(n)).is_some()
+        })
+    }
+
+    fn arm(&self, by: &Asker<'_>, session: CSlot, call: Call) -> Answer {
+        let until = after_ms(call.within_ms);
+        match ask::give(by, session, self.ask.at, until, Order::Arm(call.ms)) {
+            Outcome::Done => Answer::Armed,
+            Outcome::Refused(_) => Answer::Refused,
+            _ => Answer::None,
         }
-        log!(
-            ERROR,
-            "the watchdog isn't armed for the shutdown, and may reset the node in it"
-        );
     }
 }
 
