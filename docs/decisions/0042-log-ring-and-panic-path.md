@@ -4,7 +4,7 @@
 # 0042. The kernel log ring and the panic path
 
 - **Status:** Accepted
-- **Date:** 2026-11-25, updated 2026-12-23
+- **Date:** 2026-11-25, updated 2026-12-31
 
 ## Context
 
@@ -48,15 +48,18 @@ Claude proposed this record, and the project owner accepted it on 2026-11-25.
    | State | Who draws | Panic drawn on it |
    |---|---|---|
    | Kernel | The kernel draws its console | Yes |
-   | Claimed | Display SVG has claimed the display through `bootfb`, and the kernel has stopped drawing ([0009](0009-text-as-graphics-console.md), rule 4); `bootfb` scans out the same memory | Yes |
-   | Retired | A hardware display driver has changed the scan-out | No |
+   | Claimed | Display SVG has claimed the display through a display driver, and the kernel has stopped drawing ([0009](0009-text-as-graphics-console.md), rule 4). `bootfb` draws in the same memory, and `virtio-gpu` shows another screen ([0108](0108-virtio-gpu-and-the-screen-that-a-person-sees.md), proposed) | Yes |
+   | Retired | A hardware display driver has changed what is scanned out of this framebuffer's screen | No |
 
-   - **Moves are calls.** Each move from one state to the next is a call on the boot framebuffer's kernel object, made by whoever holds its capability. `bootfb` holds that capability, and a hardware display driver that takes over the same scan-out gets its own copy, to retire it ([0080](0080-the-display-driver-interface-and-the-console-handoff.md), rule 5).
-   - **A display driver must retire the boot framebuffer before it changes the scan-out.** Until then, the panic path may still draw on it.
+   - **Moves are calls.** Each move from one state to the next is a call on the boot framebuffer's kernel object, made by whoever holds its capability. `bootfb` holds that capability, and a hardware display driver gets its own copy: to claim with it, and, if it takes over the same scan-out, to retire it ([0080](0080-the-display-driver-interface-and-the-console-handoff.md), rule 5).
+   - **A display driver must retire the boot framebuffer before it changes the scan-out.** Until then, the panic path may still draw on it. A driver of a second screen changes nothing there, and doesn't retire it: on QEMU, `virtio-gpu` leaves `ramfb` as it is ([0108](0108-virtio-gpu-and-the-screen-that-a-person-sees.md), rule 3, proposed).
    - **The states only go forward.** Once a framebuffer is retired, no panic is drawn on it again, so a panic can never write into memory that is no longer a framebuffer.
    - **A driver may retire the boot framebuffer from Kernel.** A second retire succeeds and does nothing.
    - **The call that moves to Claimed returns the console's state**: the ring position of the first record on screen and the line in it, the cursor, the cell size, the rows and columns, the first row that holds text (the title and the logo are above it), the level filter, and whether this call stopped the drawing, so Display SVG can lay out the same text. A later claim changes nothing and returns the same state, with that last value false. After a retire, a claim is refused ([0080](0080-the-display-driver-interface-and-the-console-handoff.md), rule 7).
 7. **A panic always reaches the UART.** It reaches the framebuffer too, unless that is retired, and it is recorded in the ring. In Claimed it takes the whole screen. The panic path takes no locks that a normal writer holds, and it writes even if a record is half written. The panic path also writes its report to the persistent panic region that the stub reserves on every boot, after the UART and before it stops the other cores ([0082](0082-supervision-of-system-servers.md), rule 8; [0041](0041-boot-abi.md), rule 3). C73 has built that. At the next boot the kernel says that it found a report, and the root server logs it and clears it.
+   - **A display driver may leave the kernel steps for a panic** (C48; [0108](0108-virtio-gpu-and-the-screen-that-a-person-sees.md), rule 10, proposed), for a screen that shows something else than the framebuffer's memory. `on_panic`, a method of the boot framebuffer's object, takes at most 38 writes to a device's registers and waits for a value there. The kernel checks and copies them at the call.
+   - **It makes them last of all,** after the serial line, the panic region, the stop of the other cores, the ring and the framebuffer, and only if the report was drawn there. They take no lock and no memory, and the waits at most 100 ms together. If one of them faults, the kernel panics once more, and nothing of the report is lost.
+   - **Only a device that an IOMMU stands before may have them,** one that the kernel drives. The kernel knows nothing of what the steps do.
 
 ## Consequences
 
@@ -64,7 +67,7 @@ Claude proposed this record, and the project owner accepted it on 2026-11-25.
 - **The log is private by default.** Kernel messages can reveal memory layout. Only holders of the ring's read right can read them, and the root server decides who those are.
 - **Servers can log before C74.** The kernel tags each server's record with the writer's badge and rate-limits each badge, so a server can neither pose as the kernel nor flood out the kernel's records.
 - **Display SVG's import has a source.** It reads the console's text from the ring, starting at the ring position that the claim returns (rule 6; [0080](0080-the-display-driver-interface-and-the-console-handoff.md), rule 7).
-- **A display driver's contract is fixed.** Before a hardware display driver takes over scan-out, it must retire the boot framebuffer. After that, panics go to the UART only, as [0009](0009-text-as-graphics-console.md)'s Consequences expect.
+- **A display driver's contract is fixed.** Before a hardware display driver takes over the boot framebuffer's scan-out, it must retire it. After that, panics go to the UART and the panic region only, as [0009](0009-text-as-graphics-console.md)'s Consequences expect. The driver of a second screen retires nothing, and leaves steps for a panic.
 - **Timestamps are counter ticks.** Turning them into wall-clock time is a reader's job, once the node has authenticated time.
 
 ## References
