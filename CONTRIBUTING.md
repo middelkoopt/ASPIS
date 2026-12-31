@@ -52,7 +52,7 @@ Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). Repor
 Useful `run` options:
 
 - `--window` shows the screen in a window. `--resolution 1024x768` has GRUB set that video mode first; QEMU's `ramfb` offers 1024×768 at most. The machine then has a USB keyboard, which the firmware reads for the disk's passphrase, and a virtio keyboard and tablet, for ASPIS's own driver. Only test images start that driver so far. With `--show-keys` too, such an image shows [which keys reach ASPIS](#which-keys-reach-aspis-on-a-mac), and with `--show-screen` [what the display server draws](#what-the-display-server-draws).
-- `--accel auto|hvf|tcg` says who runs ASPIS's instructions, for `test`, `boot-test` and `matrix` too. [The section below](#where-aspis-runs-on-a-mac) says what a Mac does by itself.
+- `--accel auto|hvf|tcg` says who runs ASPIS's instructions, for `test`, `boot-test` and `matrix` too. `hvf` is Apple's Hypervisor framework, on which ASPIS runs at the speed of the Mac's own processor. `tcg` is QEMU's emulator, which works everywhere and is many times slower. `auto`, the default, takes the hypervisor if it can, and says which it took. [The section below](#where-aspis-runs-on-a-mac) says what a Mac does by itself.
 - `--args "<kernel arguments>"` passes kernel arguments through GRUB, for example `--args "console.cell=32"` for the 32-pixel console. The grammar is in [grammars/kernel-args.abnf](grammars/kernel-args.abnf).
 - `--config a72-v2|a72-v3|max-v2|max-v3` picks the CPU and GIC version. `--smp`, `--memory` and `--virtualization` set the cores, the memory and EL2 firmware.
 - `--test-build` boots a test build, which runs the in-QEMU tests and exits. `--direct` boots `aspis.efi` straight from the firmware, without GRUB.
@@ -69,6 +69,11 @@ On a Mac with an Apple processor, `run`, `test`, `boot-test` and `matrix` let AS
 - **GitHub emulates every boot,** and a change must pass there. To do the same on a Mac, for one command, use `--accel tcg`, and for all, set `ASPIS_ACCEL=tcg`. Do that when a test fails on GitHub and not on your Mac. On Linux, and wherever `CI` is set, everything is emulated anyway.
 - **What stays emulated on a Mac:** the kernel's own tests on both of GitHub's configurations, the boots that are there for the GICv2 of the Raspberry Pi 4 or for the ITS (Interrupt Translation Service) of a GICv3, the matrix's grid of processors and interrupt controllers but for the one that is like a Mac, the attach of LLDB, and the rows that need something the hypervisor's machine lacks, or the time that emulation takes (`NOT_THERE` in [`xtask/src/accel.rs`](xtask/src/accel.rs)).
 - **`--accel hvf`** wants the hypervisor for everything. What can't run there is then NOT RUN. The last line says how many that were, and the command has failed.
+- **The hypervisor's machine is another one,** which `xtask` calls `host-v3`: Apple's processor, and a GICv3 without an Interrupt Translation Service. So `--config` and `--virtualization` don't go with it.
+- **It shows other faults than emulation does,** since it has real caches, and cores that really run at the same time. If a test fails there and not in emulation, look for a missing barrier or a race before you blame the machine.
+- **A test build says how it ended** in its last line, `test exit: 0`, because QEMU's own status is always 0 there.
+- **With `--gdb`,** QEMU takes the processor's debug registers for the debugger, and breakpoints that ASPIS sets itself don't work. So `auto` emulates then.
+- `cargo xtask boot-test pictures pictures-8-cores pictures-busy` compares 4,500 pictures of the screen with what the kernel drew, pixel by pixel. These rows run by their names alone.
 
 **Boots run side by side** in `test`, `boot-test` and `matrix`, as many as two thirds of the machine's cores and half of its memory take, and none starts beside another while the machine is busy. A boot on the hypervisor counts with half of its cores, since they sleep most of the time. `--jobs N` or `ASPIS_JOBS=N` sets the number, and `--jobs 1` makes one after the other.
 

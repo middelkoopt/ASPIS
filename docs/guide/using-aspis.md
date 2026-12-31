@@ -89,6 +89,8 @@ In the Mac's Terminal, in the repository's folder:
 cargo xtask run --window
 ```
 
+On a Mac with an Apple processor ASPIS then runs on that processor itself, and not in an emulated one, which is much slower. The Terminal says which it is. If you need the emulated one, add `--accel tcg`.
+
 This command exists already, but today the window shows no login. This is what will appear in it, in order:
 
 1. **Some lines of the firmware,** the program that starts the machine.
