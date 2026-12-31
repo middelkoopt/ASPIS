@@ -49,10 +49,10 @@ pub fn clients() -> Vec<(&'static str, Entry)> {
     })]
 }
 
-/// The whole table.
-pub fn table() -> Vec<Entry> {
+/// The node manager, and all that it asks.
+pub fn servers() -> Vec<Entry> {
     let tree = stand_in().env("REALM", "founded");
-    let before = [
+    vec![
         entropy::entropy(),
         devices::device_manager(),
         devices::pcie(),
@@ -63,7 +63,11 @@ pub fn table() -> Vec<Entry> {
         tree.fewest_cores(2),
         pdp::pdp(TREE, TREE).fewest_cores(2),
         node_manager(SHARE.0, SHARE.1).fewest_cores(2),
-    ];
+    ]
+}
+
+/// The whole table.
+pub fn table() -> Vec<Entry> {
     let clients = clients().into_iter().map(|(_, e)| e);
-    before.into_iter().chain(clients).collect()
+    servers().into_iter().chain(clients).collect()
 }

@@ -25,6 +25,12 @@ path = "src/main.rs"
 test = false
 bench = false
 
+[features]
+# dm with the real node manager: it signs tokens for whoever is logged in, with
+# keys that everybody can read (C39a). Only the images of the boot test
+# `shell-node` have it.
+tokens = ["dep:aspis-test-tree", "dep:aspis-time"]
+
 [dependencies]
 # dm's own pads, questions and server.
 aspis-dm.workspace = true
@@ -42,6 +48,10 @@ aspis-interfaces.workspace = true
 idl-rt = { workspace = true, features = ["rpc"] }
 # The entry point, the heap, and what the threads send one another.
 aspis-rt = { workspace = true, features = ["heap"] }
+
+# The feature `tokens`: the realm, its people and their tokens, and the date.
+aspis-test-tree = { path = "../test-tree", features = ["prover"], optional = true }
+aspis-time = { workspace = true, optional = true }
 
 [build-dependencies]
 # The IDL compiler, which writes the interface's bindings.

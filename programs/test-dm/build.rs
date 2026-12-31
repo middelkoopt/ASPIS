@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! Generates the bindings of the program's own interface,
-//! `org.example.arranges`, from `interfaces/`, and links the program as every
-//! ASPIS user program is linked (ADR 0035, rule 5; kernel specification K79).
+//! `org.example.arranges`, from `interfaces/`, and of `org.example.orders`,
+//! which `programs/test-tree` serves, and links the program as every ASPIS user
+//! program is linked (ADR 0035, rule 5; kernel specification K79).
 //!
 //! It may name the real interfaces, those of `interfaces/` at the
 //! repository's root, whose bindings are `aspis-interfaces`'.
 //!
-//! No repository check reads that interface, since it is under neither
-//! interface root. So this runs the compiler's whole check on it, and any
+//! No repository check reads those interfaces, since they are under neither
+//! interface root. So this runs the compiler's whole check on them, and any
 //! finding fails the build. A path with a space in any component is one of
 //! iCloud's conflict copies, and is skipped.
 
@@ -32,27 +33,34 @@ fn main() {
 }
 
 /// Asks for a main stack of 1 MiB, four times the default: the tables of the
-/// stand-in for the node manager are moved on it while they are made.
+/// stand-in for the node manager are moved on it while they are made. With
+/// tokens it is 2 MiB, since the thread that binds makes the keys on top of its
+/// own tables.
 fn stack() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none") {
-        println!("cargo:rustc-link-arg-bins=-zstack-size=0x100000");
+        let tokens = env::var_os("CARGO_FEATURE_TOKENS").is_some();
+        let size = if tokens { "0x200000" } else { "0x100000" };
+        println!("cargo:rustc-link-arg-bins=-zstack-size={size}");
     }
 }
 
 /// Writes `interfaces.rs`, with a module for each major of each interface
-/// under `interfaces/`.
+/// under `interfaces/`, here and in `programs/test-tree`.
 fn interfaces() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("interfaces");
-    let real = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../interfaces");
-    // The directory is scanned whole, so a new file regenerates too.
-    println!("cargo:rerun-if-changed={}", root.display());
+    let at = |path| Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+    let roots = [at("interfaces"), at("../test-tree/interfaces")];
+    let real = at("../../interfaces");
+    // The directories are scanned whole, so a new file regenerates too.
+    for root in &roots {
+        println!("cargo:rerun-if-changed={}", root.display());
+    }
     let mut tree = Tree::default();
-    for f in walk(&root) {
+    for f in roots.iter().flat_map(|root| walk(root)) {
         println!("cargo:rerun-if-changed={}", f.display());
         let src = fs::read(&f).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
         let mut resolve = |r: &InterfaceRef<'_>| {
             let file = format!("{}/v{}.idl", r.name.replace('.', "/"), r.major);
-            [&root, &real].into_iter().find_map(|d| {
+            roots.iter().chain([&real]).find_map(|d| {
                 let src = fs::read(d.join(&file)).ok()?;
                 println!("cargo:rerun-if-changed={}", d.join(&file).display());
                 Some(src)

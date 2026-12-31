@@ -28,15 +28,13 @@ use aspis_rt::slots::CSlot;
 use aspis_session::{Binder, Rt, Session, Want};
 use idl_rt::view::Unknown;
 
-use crate::desk::{Desk, now};
-use crate::errands::Who;
+use crate::desk::{Desk, LINE_MS, Stops, now};
+use crate::errands::{Grants, Who};
 use crate::interfaces::org::example::arranges::v1 as arranges;
 use crate::names::begin_anew;
 use crate::script::{How, Script, Step, Typed, is_shown};
 use crate::{HEAP, SERVES};
 
-/// How long a line may take, on a machine many times slower than ours.
-const LINE_MS: u64 = 60_000;
 /// A STOP gives the pad back in this time, if the line can be ended.
 const AT_ONCE_MS: u64 = 1_000;
 /// A Tab's 300 ms, and 2 s in which it has to end.
@@ -49,7 +47,7 @@ const WITHIN_MS: u64 = 3_000;
 /// server starts a shell again 8 times a minute.
 const TRIES: u64 = 3;
 /// How long the root server may take to start the next shell.
-const NEXT_MS: u64 = 60_000;
+pub const NEXT_MS: u64 = 60_000;
 
 const MS: u64 = 1_000_000;
 /// The number of the first entry that a name service makes.
@@ -62,8 +60,16 @@ const REFUSED: &str = " - It isn't there, or you may not see it. (aspis.rpc)";
 
 pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
     assert!(HEAP.inner().claim(SERVES), "no heap");
-    let desk = Desk::new(p, bell);
     let names = p.named("names");
+    let grants = Grants {
+        names,
+        service: p.named("service"),
+        node: p.named("node"),
+        guest: p.named("guest"),
+        #[cfg(feature = "tokens")]
+        shows: None,
+    };
+    let desk = Desk::new(p, bell, grants);
     let mut binder = Binder::new(p.caller, p.named("arranges"));
     let want = Want::all(&arranges::META, "test-dm");
     let node: Session<'_, Rt> = match binder.bind(&want, aspis_driver::limit()) {
@@ -117,15 +123,6 @@ fn every_second(line: &str) -> String {
     text
 }
 
-/// When the person stops a line.
-#[derive(Clone, Copy)]
-enum Stops {
-    /// So many lines are there.
-    After(usize),
-    /// One of its calls waits for just that.
-    InACall,
-}
-
 struct Play<'p, 's, 'q> {
     p: &'p Process<'s, 'q>,
     desk: Desk<'s>,
@@ -148,56 +145,6 @@ impl Play<'_, '_, '_> {
         if let Err(e) = self.node.arrange(&opts(), req) {
             panic!("the node's stand-in takes no {what}: {e:?}");
         }
-    }
-
-    /// Waits until the shell tells this, and not what it told before.
-    fn hears(&mut self, what: &str, told: &mut String, from: u64, text: &str) {
-        let is_told = |desk: &Desk<'_>| desk.title().starts_with(what) && desk.title() != *told;
-        if !self.desk.wait(LINE_MS, is_told) {
-            say!(self.p, "it tells {:?}, and not {what}", self.desk.title());
-            self.desk.fails(from, text);
-        }
-        *told = self.desk.title().into();
-    }
-
-    /// A line, with what the person answers, and all that comes of it. `stops`
-    /// says after how many lines somebody stops it.
-    fn line(&mut self, text: &str, answers: &[&str], stops: Option<Stops>) -> (Vec<String>, u64) {
-        let from = self.desk.end();
-        let mut told = String::from(self.desk.title());
-        let began = now();
-        self.desk.enters(text);
-        for answer in answers {
-            self.hears("asks", &mut told, from, text);
-            self.desk.enters(answer);
-        }
-        match stops {
-            Some(Stops::After(lines)) => {
-                let there = |desk: &Desk<'_>| desk.shown(from, usize::MAX).len() >= lines;
-                if !self.desk.wait(LINE_MS, there) {
-                    self.desk.fails(from, text);
-                }
-                self.desk.acts(Action::Stop);
-            }
-            // There it waits for this.
-            Some(Stops::InACall) => {
-                self.hears("in a call", &mut told, from, text);
-                self.desk.acts(Action::Stop);
-            }
-            None => {}
-        }
-        self.desk.enters("");
-        // Each answer is a line as well.
-        let people = 2 + answers.len();
-        if !self.desk.wait(LINE_MS, |desk| desk.typed(from) >= people) {
-            self.desk.fails(from, text);
-        }
-        let took = now().saturating_sub(began);
-        (self.desk.shown(from, people), took)
-    }
-
-    fn enters(&mut self, text: &str) -> Vec<String> {
-        self.line(text, &[], None).0
     }
 
     /// Whether the pad shows a line of the file. The name service numbers its
@@ -241,7 +188,7 @@ impl Play<'_, '_, '_> {
         self.desk.silent = [false; 2];
         self.further = None;
         self.desk.is_now(who);
-        self.enters("wd /");
+        self.desk.runs("wd /");
     }
 
     fn types_the_list(&mut self) {
@@ -261,7 +208,9 @@ impl Play<'_, '_, '_> {
                         self.desk.is_now(Who::Administrator);
                         self.desk.silent[usize::from(what == "silent node")] = true;
                     }
-                    _ if what.starts_with("wd ") => assert!(self.enters(what).is_empty(), "{what}"),
+                    _ if what.starts_with("wd ") => {
+                        assert!(self.desk.runs(what).is_empty(), "{what}")
+                    }
                     _ => {
                         if what == "forbids" {
                             self.desk.is_now(Who::WithoutNames);
@@ -279,7 +228,7 @@ impl Play<'_, '_, '_> {
                         How::StopBefore => "stop-before",
                     };
                     let line = format!("test-call {} {how}", spoil.after);
-                    assert!(self.enters(&line).is_empty(), "{line}");
+                    assert!(self.desk.runs(&line).is_empty(), "{line}");
                 }
                 Step::Line(typed) => {
                     let (rounds, how) = (core::mem::take(&mut rounds), spoiled.take());
@@ -293,7 +242,7 @@ impl Play<'_, '_, '_> {
                         true => every_second(typed.text),
                         false => typed.text.into(),
                     };
-                    let (shown, took) = self.line(&text, &typed.answers, stops);
+                    let (shown, took) = self.desk.line(&text, &typed.answers, stops);
                     self.has_no_fault(&typed, from, &shown);
                     count += 1;
                     if stops.is_none() && how.is_none() && typed.answers.is_empty() {
@@ -341,7 +290,7 @@ impl Play<'_, '_, '_> {
                 // stand-in shuts nothing down.
                 let asks = who != Who::Guest && !typed.answers.is_empty();
                 let answers: &[&str] = if asks { &["y"] } else { &[] };
-                let shown = self.line(text, answers, None).0;
+                let shown = self.desk.line(text, answers, None).0;
                 let is_refused = shown.iter().any(|l| l.contains(REFUSED));
                 if is_refused != (who == Who::Guest) {
                     say!(self.p, "{who:?}: {text}: {shown:?}");
@@ -363,7 +312,7 @@ impl Play<'_, '_, '_> {
         let mut told = String::from(self.desk.title());
         self.desk.enters("shut");
         self.desk.enters("y");
-        self.hears("asks", &mut told, from, "no question");
+        self.desk.hears("asks", &mut told, from, "no question");
         self.desk.enters("n");
         self.desk.enters("");
         if !self.desk.wait(LINE_MS, |desk| desk.typed(from) >= 4) {
@@ -383,11 +332,11 @@ impl Play<'_, '_, '_> {
         for _ in 0..TRIES {
             self.begins_anew(Who::Administrator);
             self.arrange("silent in a call");
-            self.enters("test-call 0 tells");
+            self.desk.runs("test-call 0 tells");
             let from = self.desk.end();
             let mut told = String::from(self.desk.title());
             self.desk.enters("pst");
-            self.hears("in a call", &mut told, from, "pst");
+            self.desk.hears("in a call", &mut told, from, "pst");
             let stopped = now();
             self.desk.acts(Action::Stop);
             self.desk.enters("wd");
@@ -414,7 +363,7 @@ impl Play<'_, '_, '_> {
 
     fn completes(&mut self) {
         self.begins_anew(Who::Administrator);
-        let made = self.enters(r#"crd /t "/t/@:ff@:1b[31m it's #1""#);
+        let made = self.desk.runs(r#"crd /t "/t/@:ff@:1b[31m it's #1""#);
         let from = self.desk.end();
         const TYPED: &str = "dlt /t/";
         // The shell's share of its core has been used up by the line before. A
@@ -432,8 +381,8 @@ impl Play<'_, '_, '_> {
             self.desk.fails(from, "Tab");
         };
         let line = String::from(self.desk.input());
-        let shown = self.enters("");
-        let left = self.enters("ld -tab -col name /t");
+        let shown = self.desk.runs("");
+        let left = self.desk.runs("ld -tab -col name /t");
         if !made.is_empty() || !shown.is_empty() || !left.is_empty() {
             say!(self.p, "{made:?} {line:?} {shown:?} {left:?}");
             self.desk.fails(from, "Tab");
@@ -454,7 +403,7 @@ impl Play<'_, '_, '_> {
         if !self.desk.wait(NEXT_MS, Desk::has_a_shell) {
             self.desk.fails(from, "no other shell takes the pad");
         }
-        if self.enters("wd") != ["/"] {
+        if self.desk.runs("wd") != ["/"] {
             self.desk.fails(from, "the next shell");
         }
         took
@@ -465,7 +414,8 @@ impl Play<'_, '_, '_> {
         let from = self.desk.end();
         let mut told = String::from(self.desk.title());
         self.desk.enters("test-measure");
-        self.hears("measured", &mut told, from, "nothing is measured");
+        self.desk
+            .hears("measured", &mut told, from, "nothing is measured");
     }
 
     fn stops_a_loop(&mut self) {
@@ -473,7 +423,7 @@ impl Play<'_, '_, '_> {
             let from = self.desk.end();
             let mut told = String::from(self.desk.title());
             self.desk.enters("test-loop");
-            self.hears("loops", &mut told, from, "no loop");
+            self.desk.hears("loops", &mut told, from, "no loop");
             let stopped = now();
             self.desk.acts(Action::Stop);
             let took = self.next_shell(from, stopped);
@@ -486,7 +436,7 @@ impl Play<'_, '_, '_> {
     }
 
     fn kills_a_change(&mut self) {
-        self.enters("test-die");
+        self.desk.runs("test-die");
         let from = self.desk.end();
         self.desk.enters("shut -nq");
         self.next_shell(from, now());
@@ -515,7 +465,7 @@ impl Play<'_, '_, '_> {
         if !self.desk.wait(NEXT_MS, Desk::has_a_shell) {
             self.desk.fails(0, "no shell for the next login");
         }
-        if self.enters("stcode") != ["Nothing has failed since this shell began."] {
+        if self.desk.runs("stcode") != ["Nothing has failed since this shell began."] {
             self.desk.fails(0, "the next login's shell");
         }
     }

@@ -116,6 +116,7 @@ impl Program {
             (TEST_ENTRY_CHAIN, TEST_ENTRY),
             (NETWORK_SERVER_NODE, NETWORK_SERVER),
             (NAME_SERVICE_PEOPLE, NAME_SERVICE),
+            (TEST_DM_KEYS, TEST_DM),
         ];
         let first = twice.iter().find(|(again, _)| again.name == self.name);
         let name = first.map_or(self.name, |(_, first)| first.name);
@@ -233,6 +234,7 @@ const HEAP_PROGRAMS: &[Program] = &[
     TEST_ENTRY_CHAIN,
     SHELL,
     TEST_DM,
+    TEST_DM_KEYS,
 ];
 
 /// The policy decision point (C26a).
@@ -824,6 +826,30 @@ const TEST_DM: Program = program("aspis-test-dm", "test-dm");
 /// The programs of those runs.
 pub const SHELL_TEST: &[Program] = &[ROOT_SERVER, NAME_SERVICE, SHELL, TEST_DM];
 
+/// dm's stand-in with keys that everybody can read, with which it signs people's
+/// tokens for the real node manager.
+pub const TEST_DM_KEYS: Program = program("aspis-test-dm", "test-dm-keys");
+/// Its feature.
+const SHOWS_TOKENS: &str = "aspis-test-dm/tokens";
+
+/// The programs of the run with that one.
+pub const SHELL_NODE_TEST: &[Program] = &[
+    ROOT_SERVER,
+    ENTROPY_SERVICE,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_NET,
+    VIRTIO_RNG,
+    TIME_SERVICE,
+    IP_SERVER,
+    TEST_TREE,
+    PDP,
+    NODE_MANAGER,
+    NAME_SERVICE,
+    SHELL,
+    TEST_DM_KEYS,
+];
+
 /// That with the drivers of a keyboard and of a tablet, for the runs that type
 /// and point, and for a person (`cargo xtask run --window --show-screen`).
 pub const SCREEN_INPUT_TEST: &[Program] = &[
@@ -972,6 +998,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(SCREEN_TEST)
         .chain(SCREEN_TEST_MEMORY)
         .chain(SHELL_TEST)
+        .chain(SHELL_NODE_TEST)
         .chain(SCREEN_INPUT_TEST)
         .chain(NAMES_TEST)
         .chain(NAMES_KEPT_TEST)
@@ -1019,6 +1046,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
 /// - the key service's clients in the program of the tests' entries, the
 ///   manager that checks tokens with the client that signs them, the
 ///   authorization service's client, and all of these together;
+/// - the tokens of people in the stand-in for dm;
 /// - the enterprise number for examples in the authorization service and in the
 ///   ceremony (ADR 0083, rule 9);
 /// - the name service's check of people (C39a), which knows its node by a
@@ -1046,6 +1074,7 @@ pub fn features(flavor: Flavor, list: &[Program]) -> Vec<&'static str> {
         (CEREMONY, CEREMONY_NUMBER),
         (TEST_ENTRY_AUTHZ, AUTHZ_CLIENT),
         (TEST_ENTRY_CHAIN, WHOLE_CHAIN),
+        (TEST_DM_KEYS, SHOWS_TOKENS),
     ];
     let tests = tests.into_iter().filter(|_| flavor == Flavor::Test);
     let has = |p: Program| list.iter().any(|q| q.name == p.name);
@@ -1089,6 +1118,7 @@ const ALONE: &[Program] = &[
     CEREMONY,
     TEST_ENTRY_AUTHZ,
     TEST_ENTRY_CHAIN,
+    TEST_DM_KEYS,
 ];
 
 /// The programs without `std`, in the groups that a cargo builds at once:
@@ -1669,7 +1699,7 @@ mod tests {
             all
         };
         let every: Vec<Program> = all().filter(|p| !p.has_std()).copied().collect();
-        for (list, of) in [(PRODUCTION, 3), (&every, 13)] {
+        for (list, of) in [(PRODUCTION, 3), (&every, 14)] {
             let groups = apart(list);
             assert_eq!(groups.len(), of);
             for alone in ALONE.iter().map(|p| p.name) {

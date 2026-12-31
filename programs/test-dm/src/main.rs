@@ -12,6 +12,9 @@
 //!   answers of `aspis-commands`' own tests ([`node`]). The first one tells it
 //!   what to say.
 //!
+//! - **`person`** is that dm with the real node manager, whom it shows tokens
+//!   ([`tokens`], [`person`]). The feature `tokens` has it.
+//!
 //! The name service is the real one.
 
 #![no_std]
@@ -30,6 +33,10 @@ mod dm;
 mod errands;
 mod names;
 mod node;
+#[cfg(feature = "tokens")]
+mod person;
+#[cfg(feature = "tokens")]
+mod tokens;
 
 #[path = "../../../crates/shell/tests/common/script.rs"]
 mod script;
@@ -57,7 +64,15 @@ const ARENAS: usize = 2;
 struct Rooms;
 
 impl Sizes<ARENAS> for Rooms {
-    const OCTETS: [usize; ARENAS] = [8 << 20, 256 << 10];
+    /// A signature takes more than all else that the second thread does.
+    const OCTETS: [usize; ARENAS] = [
+        8 << 20,
+        if cfg!(feature = "tokens") {
+            2 << 20
+        } else {
+            256 << 10
+        },
+    ];
     const TOUCHED: [bool; ARENAS] = [false; ARENAS];
 }
 
@@ -95,6 +110,16 @@ fn main(start: &mut Start<'_>) -> u64 {
                 stack: 2 * STACK,
             };
             worker::run_beside(start, "test-dm", SHARE, beside, dm::run)
+        }
+        #[cfg(feature = "tokens")]
+        Some(b"person") => {
+            let beside = Beside {
+                budget: tokens::SIGNING,
+                work: errands::run,
+                worker: Some(SERVING),
+                stack: 2 * STACK,
+            };
+            worker::run_beside(start, "test-dm", tokens::SHARE, beside, person::run)
         }
         Some(b"node") => aspis_driver::with(start, "test-node", node::run),
         _ => panic!("no such behavior"),

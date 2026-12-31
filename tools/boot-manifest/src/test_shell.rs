@@ -6,21 +6,29 @@
 //! for dm with a person at the keyboard. The runs that boot it are in
 //! `xtask/src/boot_test.rs`.
 //!
-//! **dm's grants are those of two people:** `node` is what an administrator may
+//! And `shell-node`: the same with the real node manager and all that it asks,
+//! as [`crate::test_node`] has them. dm's stand-in shows it the tokens of two
+//! people of the realm that the ceremony founds. It is built with keys for that
+//! (`programs/test-dm/src/tokens.rs`), under a name of its own.
+//!
+//! **In `shell`, dm's grants are those of two people:** `node` is what an administrator may
 //! do with the node, and `guest` what somebody may who sees the realm's people
 //! and nothing else.
 
 use aspis_interfaces::aspis::{
     base::v1 as base, collection::v1 as collection, directory::v1 as directory, node::v1 as node,
-    people::v1 as people,
+    people::v1 as people, time::v1 as time,
 };
 use idl_rt::wire::Id;
 
-use crate::entries::{names, shell::shell};
+use crate::entries::{names, node as nodes, shell::shell, time as dates};
 use crate::table::{Entry, Resource, StopPhase, Thread, allows};
+use crate::{test_node, test_pdp::orders};
 
 /// The program of both stand-ins, and their entries.
 pub const PROGRAM: &str = "test-dm";
+/// The same with keys, which shows tokens.
+pub const WITH_KEYS: &str = "test-dm-keys";
 pub const DM: &str = "dm";
 pub const NODE: &str = "node";
 /// Their endpoints.
@@ -79,16 +87,67 @@ pub fn clients() -> Vec<(&'static str, Entry)> {
     stand_ins().into()
 }
 
-/// The whole table. The name service has 5% of its core, since one that asks
-/// for each word of a list would wait long with 1%.
-pub fn table() -> Vec<Entry> {
-    let names = names::server().thread(
+/// The name service with 5% of its core, since one that asks for each word of a
+/// list would wait long with 1%.
+fn name_service() -> Entry {
+    names::server().thread(
         Thread::on(names::CORE)
             .priority(names::NAMES_AT)
             .budget_us(1_000, 20_000),
-    );
-    let mut all = vec![names];
+    )
+}
+
+/// The whole table.
+pub fn table() -> Vec<Entry> {
+    let mut all = vec![name_service()];
     all.extend(stand_ins().map(|(_, e)| e));
     all.push(shell(DM, MAIN));
+    all
+}
+
+/// Fewer have no room for dm's signatures beside the rest.
+const CORES: u8 = 4;
+
+/// dm with the real node manager. Its share is what is left of core 0, much of
+/// it for signatures (`programs/test-dm/src/tokens.rs`). It has one grant for
+/// everybody: whose session it is, the tokens say.
+fn person() -> Entry {
+    let own = allows(directory::ID, directory::META.major, None);
+    let lists = allows(collection::ID, collection::META.major, None);
+    let describes = allows(base::ID, base::META.major, None);
+    let of_node = allows(node::ID, node::META.major, None);
+    let read = allows(time::ID, time::META.major, Some(&["read"]));
+    let clock = aspis_time::service::ENDPOINT;
+    let (names, at) = (names::NAMES, names::ENDPOINT);
+    let dm = Entry::server(DM, WITH_KEYS)
+        .fewest_cores(CORES)
+        .thread(Thread::on(0).priority(110).budget_us(3_000, 20_000))
+        .serves_on_another_thread(MAIN, 110)
+        .grant("names", names, at, None, vec![own, lists])
+        .grant("service", names, at, None, vec![describes])
+        .grant("node", nodes::NODE, nodes::ENDPOINT, None, vec![of_node])
+        .grant("time", dates::TIME, clock, None, vec![read]);
+    orders(dm)
+        .route("log", Resource::LogWrite)
+        .env("BEHAVIOR", "person")
+        .table_bits(10)
+        .pages(3_328, 4_096)
+        .ready_within_ms(60_000)
+        .stops(StopPhase::Workload)
+}
+
+/// That dm alone: the node manager is the real one.
+pub fn clients_with_node() -> Vec<(&'static str, Entry)> {
+    vec![(DM, person())]
+}
+
+/// The node manager with all that it asks, the name service, dm and the shell.
+pub fn table_with_node() -> Vec<Entry> {
+    let mut all = test_node::servers();
+    all.extend([
+        name_service(),
+        person(),
+        shell(DM, MAIN).fewest_cores(CORES),
+    ]);
     all
 }

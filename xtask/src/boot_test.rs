@@ -247,6 +247,8 @@ enum Images {
     Chain,
     /// The shell with stand-ins for dm and for the node manager (C87).
     Shell,
+    /// The shell with a stand-in for dm and the real node manager.
+    ShellNode,
     /// Every server that a node has so far, with all of that.
     FullScreen,
     /// The ceremony that founds a realm, with a second disk (C35). `cargo xtask
@@ -289,7 +291,8 @@ impl Images {
     /// public servers, the policy decision point's, the root key's and the full
     /// tree. Its fifth has the founding of a realm by a person, and people at
     /// the managers that check them: the authorization service and the policy
-    /// decision point together, the node manager and the name service. The name
+    /// decision point together, the node manager, with a shell too, and the name
+    /// service. The name
     /// service's rows with images of their own for one core, a full store and a
     /// late authority and the key service's client with every purpose are in
     /// shard 1, for the balance.
@@ -357,6 +360,7 @@ impl Images {
             | Images::Node
             | Images::NamesPeople
             | Images::NamesPeopleSlow
+            | Images::ShellNode
                 if when == When::Nightly =>
             {
                 5
@@ -462,6 +466,7 @@ impl Images {
             Images::ScreenMemory => "screen-memory",
             Images::Chain => "chain",
             Images::Shell => "shell",
+            Images::ShellNode => "shell-node",
             Images::ScreenInput => "screen-input",
             Images::FullScreen => "full-screen",
             Images::Founding => "founding",
@@ -520,6 +525,7 @@ impl Images {
             Images::ScreenMemory => programs::SCREEN_TEST_MEMORY,
             Images::Chain => programs::CHAIN_TEST,
             Images::Shell => programs::SHELL_TEST,
+            Images::ShellNode => programs::SHELL_NODE_TEST,
             Images::ScreenInput => programs::SCREEN_INPUT_TEST,
             Images::FullScreen => programs::FULL_SCREEN_TEST,
             Images::Founding => programs::FOUNDING,
@@ -5600,6 +5606,7 @@ const RUNS: &[Run] = &[
     SHELL,
     SHELL_1_CORE,
     SHELL_8_CORES,
+    SHELL_NODE,
     SCREEN_RESTARTS_8_CORES,
     // The IP server on QEMU's user network, on a node with no card, and on a
     // link with two routers and a neighbor.
@@ -7811,6 +7818,65 @@ const SHELL: Run = Run {
     script_step: 300,
     end: End::Line("all of the play is done"),
     limit_s: 420,
+    ..EMPTY
+};
+
+/// Two people who type the shell's commands at the real node manager, in the
+/// realm that the ceremony founds (C87, C39a): a guest, who may do what everybody
+/// may, and the first administrator. The stand-in for dm types, and shows their
+/// tokens (`programs/test-dm/src/person.rs`). It panics if anybody may do what
+/// isn't theirs, or may not do what is.
+///
+/// What the pad shows is this node's own, so [`SHELL`] has the exact lines. In
+/// the end the administrator types `shut` and says yes, and the node goes off.
+/// How long each line took is for people to read.
+const SHELL_NODE: Run = Run {
+    name: "shell-node",
+    images: Images::ShellNode,
+    when: When::Nightly,
+    config: "max-v3",
+    require: &[
+        "ready shell run 1",
+        "test-dm: the node manager knows the guest",
+        "test-dm: Guest, date: 1 lines after ",
+        "test-dm: Guest, netstat: ",
+        "test-dm: Guest, pst -s: ",
+        "test-dm: Guest, logs -last 5: refused",
+        "test-dm: Guest, calendar ",
+        "test-dm: Administrator, date: 1 lines after ",
+        "test-dm: Administrator, netstat: ",
+        "test-dm: Administrator, pst -s: ",
+        "test-dm: Administrator, logs -last 5: ",
+        "test-dm: Administrator, calendar ",
+        "test-dm: lusr without a login service: ",
+        "test-dm: a guest can't shut the node down",
+        "test-dm: all of it was as it should be, and now the node goes off",
+        " asks to turn the node off: it begins",
+        "shutdown: off, reason 1 (an operator), asked for by node; ",
+    ],
+    reject: &[
+        "FAILED: ",
+        " panicked: ",
+        " panics: ",
+        ": fault ",
+        "started pdp run 2",
+        "started tree run 2",
+        "started node run 2",
+        "started shell run 2",
+        "started dm run 2",
+        "not started ",
+    ],
+    script: &[
+        // Steps on the way, as in `node`.
+        ("the condition gate holds", ""),
+        ("started pdp run 1 ", ""),
+        ("test-dm: the node manager knows the guest", ""),
+        ("test-dm: Administrator, logs -last 5: ", "jobs"),
+    ],
+    also: &["jobs of node: "],
+    end: End::Off(OPERATOR),
+    off_within_s: 20,
+    limit_s: 300,
     ..EMPTY
 };
 
@@ -10322,6 +10388,7 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::ScreenMemory
         | Images::Chain
         | Images::Shell
+        | Images::ShellNode
         | Images::ScreenInput
         | Images::FullScreen
         | Images::Founding

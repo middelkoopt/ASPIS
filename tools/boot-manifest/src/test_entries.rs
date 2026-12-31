@@ -99,7 +99,8 @@
 //!   drivers of a keyboard and of a tablet, and [`Table::FullScreen`], every
 //!   server of a node with all of that.
 //! - [`Table::Shell`]: the shell with stand-ins for dm and for the node manager,
-//!   and the name service (`crate::test_shell`; C87).
+//!   and the name service, and [`Table::ShellNode`], the same with the real node
+//!   manager (`crate::test_shell`; C87).
 //! - [`Table::Net`]: the IP server and its clients (`crate::test_net`).
 //! - [`Table::Nts`]: a node whose date comes from time servers alone, and
 //!   [`Table::NtsKept`], one with a hardware clock and a disk too
@@ -232,6 +233,7 @@ pub enum Table {
     ScreenMemory,
     Chain,
     Shell,
+    ShellNode,
     ScreenInput,
     FullScreen,
     Founding,
@@ -246,7 +248,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 75] = [
+    pub const ALL: [Table; 76] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -317,6 +319,7 @@ impl Table {
         Table::ScreenMemory,
         Table::Chain,
         Table::Shell,
+        Table::ShellNode,
         Table::ScreenInput,
         Table::FullScreen,
         Table::Founding,
@@ -396,6 +399,7 @@ impl Table {
             Table::ScreenMemory => "screen-memory",
             Table::Chain => "chain",
             Table::Shell => "shell",
+            Table::ShellNode => "shell-node",
             Table::ScreenInput => "screen-input",
             Table::FullScreen => "full-screen",
             Table::Founding => "founding",
@@ -473,6 +477,7 @@ impl Table {
             Table::Screen | Table::ScreenMemory => test_screen::stand_in(),
             Table::Chain => test_chain::clients(),
             Table::Shell => test_shell::clients(),
+            Table::ShellNode => test_shell::clients_with_node(),
             Table::ScreenInput => test_screen::for_a_person(),
             Table::Founding | Table::Founded => Vec::new(),
             Table::FoundedAsked => test_ceremony::asked(),
@@ -610,6 +615,7 @@ impl Table {
             Table::ScreenMemory => test_screen::with_memory(),
             Table::Chain => test_chain::table(self.whole()),
             Table::Shell => test_shell::table(),
+            Table::ShellNode => test_shell::table_with_node(),
             Table::ScreenInput => test_screen::with_input(),
             Table::FullScreen => test_screen::full(),
             Table::Founding => test_ceremony::founding(),
@@ -689,6 +695,7 @@ impl Table {
             | Table::ScreenMemory
             | Table::Chain
             | Table::Shell
+            | Table::ShellNode
             | Table::ScreenInput
             | Table::Founding
             | Table::Founded

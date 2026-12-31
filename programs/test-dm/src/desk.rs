@@ -38,6 +38,8 @@ const SIZE: Size = Size {
 };
 /// The slots of the thread that binds: a session for each kept one, and a few.
 const BINDS: u64 = 96;
+/// How long a line may take, on a machine many times slower than ours.
+pub const LINE_MS: u64 = 60_000;
 /// The longest that a turn waits: something in the play may be due.
 const TURN: u64 = 20 * MS;
 /// How long dm waits here for a manager that is silent. It has 5 s in earnest.
@@ -86,6 +88,15 @@ impl Around<CSlot> for Points<'_> {
     }
 }
 
+/// When the person stops a line.
+#[derive(Clone, Copy)]
+pub enum Stops {
+    /// So many lines are there.
+    After(usize),
+    /// One of its calls waits for just that.
+    InACall,
+}
+
 type Runtime<'s> = Server<'s, Rt, Bootstrap, 16, 17, 82, 0, 132, 0>;
 
 pub struct Desk<'s> {
@@ -108,14 +119,9 @@ pub struct Desk<'s> {
 }
 
 impl<'s> Desk<'s> {
-    pub fn new(p: &mut Process<'s, '_>, bell: CSlot) -> Desk<'s> {
+    /// Who is logged in gets the sessions that these `grants` give.
+    pub fn new(p: &mut Process<'s, '_>, bell: CSlot, grants: Grants) -> Desk<'s> {
         let caller = p.caller;
-        let grants = Grants {
-            names: p.named("names"),
-            service: p.named("service"),
-            node: p.named("node"),
-            guest: p.named("guest"),
-        };
         let own = p.make(Object::Eventcount);
         let Some(slots) = caller.space.with(|s| s.split_off(BINDS)) else {
             panic!("no {BINDS} slots, of {}", caller.space.available());
@@ -326,6 +332,63 @@ impl<'s> Desk<'s> {
         let pad = self.pads.pads.get(self.pad);
         let input = pad.and_then(|pad| pad.text().input());
         input.map_or("", |input| input.edit().text())
+    }
+
+    /// Waits until the shell tells this, and not what it told before.
+    pub fn hears(&mut self, what: &str, told: &mut String, from: u64, text: &str) {
+        let is_told = |desk: &Self| desk.title().starts_with(what) && desk.title() != *told;
+        if !self.wait(LINE_MS, is_told) {
+            let told = format_args!("it tells {:?}, and not {what}", self.title());
+            self.log.say(told);
+            self.fails(from, text);
+        }
+        *told = self.title().into();
+    }
+
+    /// A line, with what the person answers, and all that comes of it. `stops`
+    /// says after how many lines somebody stops it.
+    pub fn line(
+        &mut self,
+        text: &str,
+        answers: &[&str],
+        stops: Option<Stops>,
+    ) -> (Vec<String>, u64) {
+        let from = self.end();
+        let mut told = String::from(self.title());
+        let began = now();
+        self.enters(text);
+        for answer in answers {
+            self.hears("asks", &mut told, from, text);
+            self.enters(answer);
+        }
+        match stops {
+            Some(Stops::After(lines)) => {
+                let there = |desk: &Self| desk.shown(from, usize::MAX).len() >= lines;
+                if !self.wait(LINE_MS, there) {
+                    self.fails(from, text);
+                }
+                self.acts(Action::Stop);
+            }
+            // There it waits for this.
+            Some(Stops::InACall) => {
+                self.hears("in a call", &mut told, from, text);
+                self.acts(Action::Stop);
+            }
+            None => {}
+        }
+        self.enters("");
+        // Each answer is a line as well.
+        let people = 2 + answers.len();
+        if !self.wait(LINE_MS, |desk| desk.typed(from) >= people) {
+            self.fails(from, text);
+        }
+        let took = now().saturating_sub(began);
+        (self.shown(from, people), took)
+    }
+
+    /// The same for a line that asks nothing and that nobody stops.
+    pub fn runs(&mut self, text: &str) -> Vec<String> {
+        self.line(text, &[], None).0
     }
 
     // ---- What the pad shows --------------------------------------------

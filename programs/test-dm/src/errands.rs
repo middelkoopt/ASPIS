@@ -65,13 +65,15 @@ pub type Ends = (
 );
 
 /// The bind grants, by the names in the boot manifest.
-#[derive(Clone, Copy)]
 pub struct Grants {
     pub names: CSlot,
     /// The name service itself, and no directory.
     pub service: CSlot,
     pub node: CSlot,
     pub guest: CSlot,
+    /// The real node manager has one grant for everybody, and asks for tokens.
+    #[cfg(feature = "tokens")]
+    pub shows: Option<crate::tokens::Made>,
 }
 
 struct Given {
@@ -139,8 +141,15 @@ pub fn run() -> ! {
         timing,
     };
     let mut binds = Binds {
+        #[cfg(feature = "tokens")]
+        shows: grants
+            .shows
+            .map(|made| crate::tokens::Shows::new(&caller, grants.node, made)),
         caller: &caller,
-        grants,
+        names: grants.names,
+        service: grants.service,
+        node: grants.node,
+        guest: grants.guest,
         kept: Vec::new(),
     };
     loop {
@@ -157,12 +166,17 @@ pub fn run() -> ! {
 
 struct Binds<'c, 's> {
     caller: &'c Calls<'s>,
-    grants: Grants,
+    names: CSlot,
+    service: CSlot,
+    node: CSlot,
+    guest: CSlot,
+    #[cfg(feature = "tokens")]
+    shows: Option<crate::tokens::Shows<'s>>,
     /// dm's own sessions, whose names there are their slots here.
     kept: Vec<Session<'s, Rt>>,
 }
 
-impl Binds<'_, '_> {
+impl<'s> Binds<'_, 's> {
     fn does(&mut self, task: Task) -> Done {
         let Task { job, who, to } = task;
         let until = self.caller.timing.counts(job.deadline);
@@ -221,19 +235,13 @@ impl Binds<'_, '_> {
         let Some(interface) = all.into_iter().find(|m| m.id == wanted.interface) else {
             return Outcome::Refused(Cause::NotServed);
         };
-        let Grants {
-            names,
-            service,
-            node,
-            guest,
-        } = self.grants;
         let is_names = interface.id == directory::ID;
         let grant = match who {
-            Who::WithoutNames if is_names => service,
-            _ if is_names => names,
-            _ if interface.id == base::ID => service,
-            Who::Guest => guest,
-            _ => node,
+            Who::WithoutNames if is_names => self.service,
+            _ if is_names => self.names,
+            _ if interface.id == base::ID => self.service,
+            Who::Guest => self.guest,
+            _ => self.node,
         };
         let groups: Vec<Str<'_>> = wanted
             .groups
@@ -247,17 +255,37 @@ impl Binds<'_, '_> {
             groups: wanted.groups.as_ref().map(|_| &groups[..]),
             label: "dm",
         };
+        #[cfg(feature = "tokens")]
+        if let Some(shows) = &mut self.shows
+            && !is_names
+            && interface.id != base::ID
+        {
+            return match shows.binds(&want, who, until) {
+                Ok(session) => self.bound(session, wanted.minimum_minor, to, until),
+                Err(why) => Outcome::Refused(why),
+            };
+        }
         let mut binder = Binder::new(self.caller, grant);
-        let session: Session<'_, Rt> = match binder.bind(&want, Until::At(until)) {
-            Ok(session) => session,
-            Err(why) => return Outcome::Refused(cause(&why)),
-        };
+        match binder.bind(&want, Until::At(until)) {
+            Ok(session) => self.bound(session, wanted.minimum_minor, to, until),
+            Err(why) => Outcome::Refused(cause(&why)),
+        }
+    }
+
+    /// Keeps the session, and gives a copy.
+    fn bound(
+        &mut self,
+        session: Session<'s, Rt>,
+        minor: u16,
+        to: CSlot,
+        until: u64,
+    ) -> Outcome<CSlot> {
         let name = *session.cap();
         self.kept.push(session);
         let copy = self.copy(name, to, until);
         Outcome::Bound {
             session: name,
-            minor: wanted.minimum_minor,
+            minor,
             copy: copy.map(|()| to).ok_or(Cause::Failed),
         }
     }

@@ -159,8 +159,8 @@ fn who_holds_secrets_is_never_debugged() {
             continue;
         }
         if *program == entries::shell::SHELL {
-            // The boot test's one alone, until dm serves it and there is a login.
-            assert_eq!(tables.len(), 1);
+            // The boot test's alone, until dm serves it and there is a login.
+            assert_eq!(tables, ["shell", "shell-node"]);
             continue;
         }
         if *program == entries::ceremony::PROGRAM {
@@ -513,6 +513,7 @@ fn the_boot_tests_tables_pass() {
         test_screen::PROGRAM,
         entries::shell::SHELL,
         test_shell::PROGRAM,
+        test_shell::WITH_KEYS,
         PDP,
         "test-tree",
         "node-manager",
@@ -2422,12 +2423,13 @@ fn the_chain_runs_on_three_cores_and_more() {
         };
         assert_eq!(left_out, want, "{cores} cores");
     }
-    // That is this table's own choice, and `node` and the two in which the name
-    // service checks people ask for two. The row says nothing of cores, and with
-    // the stand-in one is enough elsewhere.
+    // That is this table's own choice, and `node`, `shell-node` and the two in
+    // which the name service checks people ask for two. The row says nothing of
+    // cores, and with the stand-in one is enough elsewhere.
     let choose = [
         Table::Chain,
         Table::Node,
+        Table::ShellNode,
         Table::NamesPeople,
         Table::NamesPeopleSlow,
     ];
