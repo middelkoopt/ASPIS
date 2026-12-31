@@ -302,10 +302,10 @@ fn the_other_records_are_what_another_program_computes() {
         .collect();
     let octets = own.iter().map(|(_, record)| *record).collect::<Vec<_>>();
     let octets = octets.concat();
-    assert_eq!((own.len(), octets.len()), (25, 12_953));
-    let records = "67fe18879106f6c17263c52ad7d5f5c016ce5c81483b9005f0b0ee03393ac77b";
+    assert_eq!((own.len(), octets.len()), (25, 13_079));
+    let records = "9c5d458ae1b203eab5c8e7792c80de9bfd4bbd546fffebe3e30f55d5bb8c41a4";
     assert_eq!(hex(&sha3_256(&octets)), records);
-    let top = "b7bd503cf3c1464f4902ecfa5d68ab095d558122700693a947c36b5bd418fbd8";
+    let top = "9f97527b80e5444a70acded0657534f887815d1bca7da4078960cdac41a87b42";
     assert_eq!(built(&own).to_string(), top);
 }
 
@@ -561,11 +561,12 @@ fn the_policies_grant_this_and_nothing_else() {
     assert_eq!(plain(&text("administrators-directories")), directories);
     let people = format!(
         "permit ( principal in aspis::group::\"{id}\", \
-         action in [aspis::Action::\"aspis.people/1/@see\"], resource is aspis::people );"
+         action in [aspis::Action::\"aspis.catalog/1/discover\", \
+         aspis::Action::\"aspis.people/1/@see\"], resource is aspis::people );"
     );
     assert_eq!(plain(&text("administrators-people")), people);
-    let me = "permit ( principal, action in [aspis::Action::\"aspis.people/1/@me\"], \
-              resource is aspis::people ) when { principal.kind == \"person\" };";
+    let me = "permit ( principal, action in [aspis::Action::\"aspis.catalog/1/discover\", \
+              aspis::Action::\"aspis.people/1/@me\"], resource is aspis::people ) when { principal.kind == \"person\" };";
     assert_eq!(plain(&text("people-me")), me);
     assert_eq!(POLICIES.len(), 10);
 }

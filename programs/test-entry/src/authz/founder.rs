@@ -406,10 +406,7 @@ fn founds(p: &mut Process<'_, '_>, registry: &mut Client<'_, SET>) -> again::New
     say!(p, "founded a realm in {} ms", now_ms(p) - began);
     let cast = Cast::of(&realm);
     let (template, _) = right();
-    let new = schema().into_iter().chain([template]);
-    #[cfg(feature = "login")]
-    let new = new.chain([founding::policy()]);
-    let new = new.collect();
+    let new = schema().into_iter().chain([template]).collect();
     let mut policy = client::<SET>(p, "policy");
     assert_eq!(submit(&mut policy, new, None), Ok(2));
     let mut provider = client::<SET>(p, "provider");

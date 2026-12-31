@@ -10,7 +10,6 @@
 //!   tree.
 //! - The provider's object gets its first contents: the administrator with
 //!   their code.
-//! - The realm gets a policy by which its people can be found.
 //! - Later it suspends the administrator, as a person with the provider's role
 //!   could.
 
@@ -22,9 +21,8 @@ use aspis_object_id::{ObjectId, well_known};
 use aspis_provider::rows::{OBJECT, first_contents};
 use aspis_tree::{
     Key, hash,
-    record::{self, Entry, PrincipalRecord, PrincipalState, StaticPolicy},
+    record::{self, Entry, PrincipalRecord, PrincipalState},
 };
-use idl_rt::view::Unknown;
 
 use super::{code, of};
 use crate::{
@@ -38,30 +36,8 @@ use crate::{
     stored::Stored,
 };
 
-fn u() -> Unknown<'static> {
-    Unknown::default()
-}
-
 /// The secret of the row for all tries together. The ceremony draws it.
 const PAD_KEY: [u8; 32] = [0x5e; 32];
-
-/// This test's policy: **the two that ship for the realm's people let nobody
-/// find them,** and a bind asks for that first.
-const FOUND: (&str, &str) = (
-    "test-people-are-found",
-    "permit (principal, action == aspis::Action::\"aspis.catalog/1/discover\", resource is \
-     aspis::people) when { principal.kind == \"person\" };",
-);
-
-pub fn policy() -> Change {
-    let (name, text) = FOUND;
-    let record = encoded(&Entry::Policy(StaticPolicy {
-        name: name.into(),
-        text: text.into(),
-        unknown_: u(),
-    }));
-    Change::Put(Key::policy(name).path(), record)
-}
 
 /// Has the key service make both keys, and gives the public half of the first.
 pub fn token_key(keys: &mut Keys<'_>) -> Vec<u8> {

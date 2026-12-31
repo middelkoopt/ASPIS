@@ -27,9 +27,9 @@ use common::{
 use serde_json::json;
 
 const ENROLL: &str = "aspis.ca/1/enroll";
-/// What every active person may ask about themselves, with a token
-/// (`people-me`).
-const ME: &str = "aspis.people/1/me";
+/// What every active person may ask of the realm's people, with a token: to
+/// find them, and about themselves (`people-me`).
+const OF_PEOPLE: [&str; 2] = ["aspis.catalog/1/discover", "aspis.people/1/me"];
 const RENEW: &str = "aspis.ca/1/renew";
 
 /// What every person may do with a node, by `people-look`.
@@ -184,12 +184,17 @@ fn a_token_opens_what_it_covers() {
     let want = |state, kind, action: &str, of: &str| {
         let permitted = match kind {
             PrincipalKind::NODE => matches!(action, ENROLL | RENEW),
-            PrincipalKind::PERSON => action == ME || of == "aspis.node" && LOOKS.contains(&action),
+            PrincipalKind::PERSON => match of {
+                "aspis.people" => OF_PEOPLE.contains(&action),
+                "aspis.node" => LOOKS.contains(&action),
+                _ => false,
+            },
             _ => false,
         };
         permitted && may_ask(state, kind, action)
     };
-    assert_eq!(compare(&mut realm, Some(&covers), want), 4 + LOOKS.len());
+    let permitted = 3 + LOOKS.len() + OF_PEOPLE.len();
+    assert_eq!(compare(&mut realm, Some(&covers), want), permitted);
     let other = |_: &str| vec!["org.example.box/1/look".to_string()];
     assert_eq!(compare(&mut realm, Some(&other), |_, _, _, _| false), 0);
 }

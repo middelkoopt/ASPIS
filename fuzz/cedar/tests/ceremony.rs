@@ -304,11 +304,10 @@ fn the_policies_have_this_scope_and_no_other() {
     });
     assert_eq!(parsed(&text("administrators-directories")), directories);
 
-    // Cedar writes a list of one as the one.
     let people = json!({
         "effect": "permit",
         "principal": { "op": "in", "entity": group },
-        "action": { "op": "in", "entity": action("aspis.people/1/@see") },
+        "action": { "op": "in", "entities": [DISCOVER, "aspis.people/1/@see"].map(action) },
         "resource": { "op": "is", "entity_type": "aspis::people" },
         "conditions": [],
     });
@@ -317,7 +316,7 @@ fn the_policies_have_this_scope_and_no_other() {
     let me = json!({
         "effect": "permit",
         "principal": { "op": "All" },
-        "action": { "op": "in", "entity": action("aspis.people/1/@me") },
+        "action": { "op": "in", "entities": [DISCOVER, "aspis.people/1/@me"].map(action) },
         "resource": { "op": "is", "entity_type": "aspis::people" },
         "conditions": [{ "kind": "when", "body": is_person }],
     });
@@ -529,6 +528,7 @@ fn who_may_do_what_in_a_new_realm() {
             "aspis.base/1",
             &["describe", "supports"],
         ),
+        on("aspis::people", "aspis.catalog/1", &["discover"]),
         on(
             "aspis::people",
             "aspis.people/1",
@@ -538,7 +538,7 @@ fn who_may_do_what_in_a_new_realm() {
     .concat()
     .into_iter()
     .collect();
-    assert_eq!(want.len(), 41);
+    assert_eq!(want.len(), 42);
     let person: BTreeSet<_> = [
         on("aspis::node", "aspis.catalog/1", &["discover"]),
         on(
@@ -546,6 +546,7 @@ fn who_may_do_what_in_a_new_realm() {
             "aspis.node/1",
             &["network", "servers", "time"],
         ),
+        on("aspis::people", "aspis.catalog/1", &["discover"]),
         on("aspis::people", "aspis.people/1", &["me"]),
     ]
     .concat()
@@ -607,10 +608,10 @@ fn who_may_do_what_in_a_new_realm() {
         }
     }
     // `pass_on` is for whoever holds a grant, and the CA for nodes. The
-    // registry has bind grants. Nobody mounts anything. The realm's people are
-    // one object that nobody has to find. What the policy decision point says to managers besides
-    // its decisions is for those with a bind grant, whom no policy names. No
-    // other type of object is there to ask about.
+    // registry has bind grants. Nobody mounts anything. What the policy decision
+    // point says to managers besides its decisions is for those with a bind
+    // grant, whom no policy names. No other type of object is there to ask
+    // about.
     let rest: Vec<_> = asked.difference(&want).cloned().collect();
     let registry = [
         "addresses",
@@ -637,7 +638,6 @@ fn who_may_do_what_in_a_new_realm() {
         on("aspis::ca", "aspis.catalog/1", &["discover"]),
         on("aspis::directory", "aspis.directory/1", &["mount"]),
         on("aspis::pdp", "aspis.pdp/1", &for_managers),
-        on("aspis::people", "aspis.catalog/1", &["discover"]),
         on("aspis::policy", "aspis.policy/1", &["pass_on"]),
         on("aspis::registry", "aspis.catalog/1", &["discover"]),
         on("aspis::registry", "aspis.registry/1", &registry),
