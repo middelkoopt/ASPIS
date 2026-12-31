@@ -939,6 +939,8 @@ pub struct Qemu {
     terminal: Option<String>,
     /// What the network card is plugged into, for [`Network::Peer`].
     peer: Option<Peer>,
+    /// How much of [`GPU_TRACE`] was looked through ([`Send::Traced`]).
+    traced: usize,
     /// The run directory: the ESP image, the firmware's variables, the
     /// QMP socket and, for `--gdb`, the attach files.
     pub work: PathBuf,
@@ -1024,6 +1026,27 @@ impl Qemu {
                 return Err(format!("no {for_text} in {answer}"));
             }
             thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Waits until the trace of the virtio GPU has `text`, after the one that was found
+    /// last, for some seconds.
+    fn traced(&mut self, text: &str) -> Result<(), String> {
+        const WITHIN: Duration = Duration::from_secs(60);
+        let path = self.work.join(GPU_TRACE);
+        let began = Instant::now();
+        loop {
+            let trace = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            // It is written as it is read.
+            let trace = String::from_utf8_lossy(&trace);
+            if let Some(end) = lines::traced(&trace, self.traced, text) {
+                self.traced = end;
+                return Ok(());
+            }
+            if self.exited().is_some() || began.elapsed() > WITHIN {
+                return Err(format!("no \"{text}\" in {GPU_TRACE}"));
+            }
+            thread::sleep(Duration::from_millis(20));
         }
     }
 
@@ -1421,6 +1444,7 @@ pub fn start(o: &Options) -> Qemu {
         input,
         terminal,
         peer,
+        traced: 0,
         work,
     }
 }
@@ -1633,6 +1657,10 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
                         seen.push_str(&line);
                     }
                     Err(e) => refused = Some(format!("QEMU's answer to {command}: {e}")),
+                },
+                Send::Traced(text) => match q.traced(&text) {
+                    Ok(()) => eprintln!("xtask: the GPU was told \"{text}\""),
+                    Err(e) => refused = Some(e),
                 },
                 Send::Peer(scene) => {
                     eprintln!("xtask: asks the link peer for {scene}");

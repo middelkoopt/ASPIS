@@ -7759,6 +7759,10 @@ const GPU_SCREEN_FULL: Run = Run {
 /// The arrow of [`SCREEN_POINTER`] on the device's layer. QEMU's trace has each of
 /// its places, and no frame between them. More than a second after it moved, when
 /// a key goes down and at a shutdown it is hidden.
+///
+/// Each place comes only once the device was told of the one before, so none is left
+/// out on a machine that stands still for a while. The arrow may be hidden there once
+/// more, which the judge allows.
 const GPU_POINTER: Run = Run {
     name: "gpu-pointer",
     when: When::Nightly,
@@ -7770,21 +7774,43 @@ const GPU_POINTER: Run = Run {
         BOTH_DRIVERS,
         ("ever:test-screen: it waits for F12", "keys:20 f12"),
         ("test-screen: the pad is ready", "keys:20 ret"),
-        // Each comes from somewhere else, so that it moves.
-        (
-            FIRST_HAS_IT,
-            "keys:300 place:25616,12821 rest place:0,0 rest place:16400,0 rest \
-             place:32767,0 rest place:0,16405 rest place:32767,16405 rest \
-             place:0,32767 rest place:16400,32767 rest place:32767,32767 rest",
-        ),
-        // A second and more, and then a key right after a place.
-        (IS_UP, "keys:2000 rest place:8000,8000 +a rest"),
-        (IS_UP, "keys:250 -a rest place:16400,0 rest"),
+        // Each comes from somewhere else, so that it moves. The rest is for a frame
+        // that would come late.
+        (FIRST_HAS_IT, "keys:100 place:25616,12821 rest"),
+        (IS_UP, "traced:x 792, y 299, "),
+        (IS_UP, "keys:100 place:0,0 rest"),
+        (IS_UP, "traced:x -8, y -1, "),
+        (IS_UP, "keys:100 place:16400,0 rest"),
+        (IS_UP, "traced:x 504, y -1, "),
+        (IS_UP, "keys:100 place:32767,0 rest"),
+        (IS_UP, "traced:x 1015, y -1, "),
+        (IS_UP, "keys:100 place:0,16405 rest"),
+        (IS_UP, "traced:x -8, y 383, "),
+        (IS_UP, "keys:100 place:32767,16405 rest"),
+        (IS_UP, "traced:x 1015, y 383, "),
+        (IS_UP, "keys:100 place:0,32767 rest"),
+        (IS_UP, "traced:x -8, y 766, "),
+        (IS_UP, "keys:100 place:16400,32767 rest"),
+        (IS_UP, "traced:x 504, y 766, "),
+        (IS_UP, "keys:100 place:32767,32767 rest"),
+        (IS_UP, "traced:x 1015, y 766, "),
+        // It goes after a second.
+        (IS_UP, HIDDEN),
+        (IS_UP, "keys:0 place:8000,8000"),
+        (IS_UP, "traced:x 242, y 186, "),
+        // And at once with a key.
+        (IS_UP, "keys:0 +a"),
+        (IS_UP, HIDDEN),
+        (IS_UP, "keys:50 -a place:16400,0"),
+        (IS_UP, "traced:x 504, y -1, "),
         (IS_UP, "poweroff"),
     ],
     look: Some(|_| gpu::the_arrow(&out().join("run-gpu-pointer"))),
     ..SCREEN_POINTER
 };
+
+/// The device was told to hide its pointer.
+const HIDDEN: &str = "traced:, res 0x0";
 
 /// The kernel says that it made the steps that the driver left it.
 macro_rules! told {

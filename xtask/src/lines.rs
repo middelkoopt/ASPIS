@@ -219,6 +219,9 @@ pub enum Send {
     /// A command for QEMU, asked again and again until its answer has the text
     /// `for_text`. Then a line of its own says so.
     Asks { for_text: String, command: String },
+    /// Nothing is sent. The script goes on once QEMU's trace of the virtio GPU has
+    /// this text, after the one that it was looked at for last.
+    Traced(String),
 }
 
 /// Something that is typed and never shown: its `Debug` leaves it out, and
@@ -236,8 +239,8 @@ impl Send {
     /// What a step says to send: a line, whose end is added, after [`QEMU`] a
     /// command for QEMU, after [`DISK`] the name of a file for the disk, after
     /// [`TYPE`] one of `phrases`, after [`PEER`] a scene's name, after
-    /// [`KEYS`], [`TYPE_KEYS`] or [`TYPE_LETTERS`] what is typed on the machine's keyboard, or
-    /// after [`ASKS`] what QEMU is asked.
+    /// [`KEYS`], [`TYPE_KEYS`] or [`TYPE_LETTERS`] what is typed on the machine's keyboard,
+    /// after [`ASKS`] what QEMU is asked, or after [`TRACED`] what its trace must have.
     fn of(what: &str, phrases: &[Phrase]) -> Send {
         if let Some(command) = what.strip_prefix(QEMU) {
             return Send::Qemu(command.into());
@@ -257,6 +260,9 @@ impl Send {
                 for_text: for_text.into(),
                 command: command.into(),
             };
+        }
+        if let Some(text) = what.strip_prefix(TRACED) {
+            return Send::Traced(text.into());
         }
         let phrase = |which: &str| {
             let phrase = which.parse().ok().and_then(|n: usize| phrases.get(n));
@@ -297,6 +303,17 @@ pub const KEYS: &str = "keys:";
 /// the text says that it came.
 pub const ASKS: &str = "asks:";
 pub const ANSWERED: &str = "qemu says: ";
+
+/// What a step begins with that waits for a text in the trace of the virtio GPU
+/// ([`crate::qemu::GPU_TRACE`]): so the next step comes once the device was told that,
+/// however slow the host is.
+pub const TRACED: &str = "traced:";
+
+/// Where `text` ends in `trace`, if it comes after the first `from` octets.
+pub fn traced(trace: &str, from: usize, text: &str) -> Option<usize> {
+    let at = trace.get(from..)?.find(text)?;
+    Some(from + at + text.len())
+}
 
 /// What a step begins with that types one of the passphrases on the machine's
 /// keyboard: its number follows.
@@ -607,6 +624,18 @@ mod tests {
         );
         assert_eq!(any_of("a PANIC\npast its limit", &rejects), Some("PANIC"));
         assert_eq!(any_of("anything", &[]), None);
+    }
+
+    /// The same text twice is found twice, and no more often.
+    #[test]
+    fn a_text_in_the_trace() {
+        let trace = "x 1, y 2, res 0x3\nx 0, y 0, res 0x0\nx 1, y 2, res 0x3\n";
+        let first = traced(trace, 0, "x 1, y 2,").unwrap();
+        let hidden = traced(trace, first, "res 0x0").unwrap();
+        let second = traced(trace, hidden, "x 1, y 2,").unwrap();
+        assert_eq!(&trace[..second], &trace[..trace.len() - 9]);
+        assert_eq!(traced(trace, second, "x 1, y 2,"), None);
+        assert_eq!(traced(trace, trace.len() + 1, "x"), None);
     }
 
     #[test]

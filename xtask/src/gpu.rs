@@ -345,32 +345,49 @@ fn arrows_places() -> Vec<(i64, i64)> {
     all.map(corner).collect()
 }
 
-/// The arrow was at each place, and nowhere else. It was hidden three times: when
-/// nobody had moved it for a second, when a key went down, and at the end. Nothing
-/// was copied and no frame shown from the second place to the ninth. The first has
-/// the text cursor's block leave the picture.
+/// The arrow was at each place in this order, and nowhere else. It was hidden three
+/// times: when nobody had moved it for a second, when a key went down, and at the end.
+/// It may be hidden between two other places too, if the machine stood still for a
+/// second there. Nothing was copied and no frame shown while it went from one place to
+/// the next, from the second one to the ninth. Only where it has just come back, a frame
+/// may be: the text cursor's block, which is never there beside it, leaves the picture.
 fn judge_arrow(told: &[Told]) -> Judged {
-    let points = told.iter().filter_map(|t| match t {
-        Told::Point { at, resource } => Some((*resource != 0).then_some(*at)),
-        _ => None,
-    });
-    // It is hidden again at the claim's end.
-    let mut places: Vec<_> = points.collect();
-    places.dedup();
     let mut want: Vec<_> = arrows_places().into_iter().map(Some).collect();
     want.insert(9, None);
     want.insert(11, None);
     want.push(None);
-    if places != want {
-        return Err(format!("the arrow was at {places:?}, and not at {want:?}"));
+    // How many of them were there, and whether the last one had just come back.
+    let (mut met, mut is_back) = (0, true);
+    let mut last = None;
+    let mut frames = 0;
+    for t in told {
+        let place = match t {
+            Told::Copy(_) | Told::Show(_) => {
+                frames += u32::from(!is_back && (2..9).contains(&met));
+                continue;
+            }
+            Told::Point { at, resource } => (*resource != 0).then_some(*at),
+            Told::Edid => continue,
+        };
+        // It is hidden again at the claim's end.
+        if last == Some(place) {
+            continue;
+        }
+        let was_hidden = last.is_none_or(|p| p.is_none());
+        last = Some(place);
+        is_back = place.is_none() || was_hidden;
+        if want.get(met) == Some(&place) {
+            met += 1;
+        } else if place.is_some() {
+            return Err(format!(
+                "the arrow was at {place:?} after {met} of {want:?}"
+            ));
+        }
     }
-    let at = |n: usize| {
-        let is = |t: &Told| matches!(t, Told::Point { at, .. } if Some(*at) == want[n]);
-        told.iter().position(is).unwrap_or_default()
-    };
-    let moves = &told[at(1)..at(8)];
-    let is_frame = |t: &&Told| matches!(t, Told::Copy(_) | Told::Show(_));
-    match moves.iter().filter(is_frame).count() {
+    if met < want.len() {
+        return Err(format!("the arrow was only at the first {met} of {want:?}"));
+    }
+    match frames {
         0 => Ok(()),
         n => Err(format!("{n} copies and flips while the arrow moved")),
     }
@@ -559,6 +576,69 @@ mod tests {
         let gone = "virtio_gpu_update_cursor scanout 0, x 0, y 0, move, res 0x0\n";
         assert!(bad(gone, "").contains("outlived"));
         assert!(bad("res 0x1b, w", "res what, w").contains("has the line"));
+    }
+
+    /// The arrow's places in the trace, with what a machine that stood still may add,
+    /// and what no machine may.
+    #[test]
+    fn an_arrow_that_draws_or_strays_is_seen() {
+        let on = |at| Told::Point { at, resource: 7 };
+        let off = Told::Point {
+            at: (0, 0),
+            resource: 0,
+        };
+        let frame = [Told::Copy(1), Told::Show(1)];
+        let places = arrows_places();
+        // Hidden after the ninth and the tenth, and at the end twice. A frame comes with
+        // the first, and with each that comes back.
+        let mut right = vec![Told::Edid, off];
+        for (n, at) in places.iter().enumerate() {
+            if matches!(n, 0 | 9 | 10) {
+                right.extend(frame);
+            }
+            right.push(on(*at));
+            if n >= 8 {
+                right.push(off);
+            }
+        }
+        right.push(off);
+        assert_eq!(judge_arrow(&right), Ok(()));
+        let place = |n: usize| right.iter().position(|t| *t == on(places[n])).unwrap();
+        let changed = |change: &dyn Fn(&mut Vec<Told>)| {
+            let mut all = right.clone();
+            change(&mut all);
+            judge_arrow(&all)
+        };
+
+        // It stood still for a second after the fourth: the block comes and goes.
+        let still = [&[off][..], &frame, &frame].concat();
+        let after = place(3) + 1;
+        let stood = |all: &mut Vec<Told>| {
+            all.splice(after..after, still.iter().copied());
+        };
+        assert_eq!(changed(&stood), Ok(()));
+
+        // A frame with a movement, one that was hidden too seldom, one that is left out,
+        // one too many, two in the wrong order.
+        let bad = |change: &dyn Fn(&mut Vec<Told>)| changed(change).unwrap_err();
+        for n in 1..8 {
+            let one = bad(&|all| all.insert(place(n) + 1, Told::Copy(1)));
+            assert!(one.contains("1 copies"), "{n}: {one}");
+        }
+        for n in [8, 9] {
+            bad(&|all| {
+                all.remove(place(n) + 1);
+            });
+        }
+        bad(&|all| all.truncate(all.len() - 2));
+        for n in 0..places.len() {
+            bad(&|all| {
+                all.remove(place(n));
+            });
+        }
+        bad(&|all| all.insert(place(4), on((3, 3))));
+        bad(&|all| all.swap(place(5), place(6)));
+        bad(&|all| drop(all.splice(after..after, [off, on(places[2])])));
     }
 
     /// The pointer of a driver's run must be hidden, by it or by the next one, and
