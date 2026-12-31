@@ -6,11 +6,12 @@
 //! from the authorization service, as on a real node.
 //!
 //! 1. **In the first boot of a disk it founds the realm** ([`again::found`]).
-//!    The first tree is the ceremony's own, so nothing of a test's is in it.
+//!    The first tree is the ceremony's own, so nothing of a test's is in it but
+//!    the key for tokens, with which `c-buys` signs in the provider's place.
 //! 2. It adds what the test needs, each as the one who may write it: the policy
 //!    service the schema of the test's things and the template of a right, the
-//!    provider its key for tokens and the people, and the registry the program
-//!    that they use ([`Cast`]).
+//!    provider the people, and the registry the program that they use
+//!    ([`Cast`]).
 //! 3. In a later boot the realm is there, and it founds and adds nothing.
 //! 4. The node has no hardware clock, so **in each boot a person confirms the
 //!    date.** Without it the decision point takes no certificate, and nobody
@@ -45,17 +46,17 @@ use aspis_test_tree::{
 };
 use aspis_tree::{
     Key, Path, hash,
-    key::{Levels, ObjectKey, TokenSlot},
+    key::{Levels, ObjectKey},
     record::{
         Entry, Grant, ObjectHead, PrincipalKind, PrincipalRecord, PrincipalState, SchemaFragment,
-        Template, TokenKey,
+        Template,
     },
 };
 use idl_fixtures::org::example::shelf::v1 as shelf;
 use idl_rt::{
     channel::{CallOptions, Ctx, Fail, Request, Responder},
     error::{ErrorKind, RpcError},
-    view::{Array, Bytes, Seq, Str},
+    view::{Array, Seq, Str},
 };
 
 use super::{
@@ -138,21 +139,13 @@ fn right() -> (Change, [u8; 32]) {
     (Change::Put(Key::template(&of).path(), record), of.octets())
 }
 
-/// The key with which `c-buys` signs in the provider's place.
-fn token_key() -> Change {
-    let Some(signer) = Signer::committed(DOMAIN) else {
-        panic!("no keys");
-    };
-    let key = signer.provider_key();
-    let Some(slot) = TokenSlot::new(1) else {
-        panic!("no slot for a key");
-    };
-    let record = encoded(&Entry::TokenKey(TokenKey {
-        slot: 1,
-        key: Bytes::from(&key[..]),
-        unknown_: u(),
-    }));
-    Change::Put(Key::TokenKey(slot).path(), record)
+/// The key with which `c-buys` signs in the provider's place. The first tree
+/// has it.
+pub fn token_key() -> Vec<u8> {
+    match Signer::committed(DOMAIN) {
+        Some(signer) => signer.provider_key(),
+        None => panic!("no keys"),
+    }
 }
 
 /// The program is a service, which the registry alone may add.
@@ -392,8 +385,7 @@ fn founds(p: &mut Process<'_, '_>, registry: &mut Client<'_, SET>) -> ObjectId {
     assert_eq!(submit(&mut policy, new, None), Ok(2));
     let mut provider = client::<SET>(p, "provider");
     let people = [cast.ann, cast.bob].map(|id| sets::principal(&id, None));
-    let new = people.into_iter().chain([token_key()]).collect();
-    assert_eq!(submit(&mut provider, new, None), Ok(3));
+    assert_eq!(submit(&mut provider, people.into(), None), Ok(3));
     assert_eq!(submit(registry, vec![program(&cast.program)], None), Ok(4));
     say!(p, "each writer added its part of the realm");
     realm
