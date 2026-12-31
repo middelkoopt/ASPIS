@@ -144,8 +144,10 @@ pub fn done(what: &What<CSlot>, start: u64, kernel: &Rt) {
 /// What the engine's thread saw.
 #[derive(Clone, Copy, Default)]
 struct Report {
-    /// Connections that there ever were.
+    /// Connections that ever came about, and those that this node or another
+    /// began. The first call of a node that has no address yet reaches nobody.
     connections: u64,
+    begun: u64,
     /// The first one's handshake, in counts, the processor time that the
     /// engine and the asker had meanwhile, and the datagrams out and in.
     handshake: [u64; 3],
@@ -174,7 +176,9 @@ static HOLDS: Handoff<Held> = Handoff::new();
 pub struct Watch {
     kernel: Rt,
     report: Report,
+    /// The last connection that was begun, and the last that came about.
     last: Option<LinkId>,
+    came_about: Option<LinkId>,
     began: u64,
 }
 
@@ -187,6 +191,7 @@ impl Watch {
                 ..Report::default()
             },
             last: None,
+            came_about: None,
             began: 0,
         }
     }
@@ -203,13 +208,17 @@ impl Watch {
             if self.last.is_none_or(|last| l.link > last) {
                 self.last = Some(l.link);
                 self.began = now;
-                r.connections += 1;
+                r.begun += 1;
                 // Those are counted from here on.
                 ran(ENGINE);
                 ran(ASKER);
             }
             if !l.stage.is_confirmed() {
                 continue;
+            }
+            if self.came_about.is_none_or(|last| l.link > last) {
+                self.came_about = Some(l.link);
+                r.connections += 1;
             }
             let us = |d: core::time::Duration| u64::try_from(d.as_micros()).unwrap_or(u64::MAX);
             let rtt = us(l.stats.path.rtt);
@@ -336,6 +345,7 @@ impl Says {
             sent,
             came
         );
+        fixed!(LOG, INFO, "measured connections begun: {}", r.begun);
         let [first, least, most, last] = r.rtt;
         fixed!(
             LOG,

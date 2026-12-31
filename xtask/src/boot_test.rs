@@ -1984,7 +1984,7 @@ const POWER_PRESS_RESET: Run = Run {
     reject: &["no answer", "shutdown: phase 4"],
     script: &[
         (COMPLETE, "reboot"),
-        ("shutdown: phase 3 servers", "press 5000"),
+        ("shutdown: phase 3 servers", "press 1500"),
         ("the next press turns the power off at once", "press 0"),
     ],
     end: End::Off(POWER_KEY_AGAIN),

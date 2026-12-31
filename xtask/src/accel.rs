@@ -542,6 +542,19 @@ pub const NOT_THERE: &[(&str, &str)] = &[
     ("entropy-max-v3", NO_RNDRRS),
     ("entropy-1-core-max-v3", NO_RNDRRS),
     ("entropy-8-cores-max-v3", NO_RNDRRS),
+    ("pdp-serves", NO_RNDRRS),
+    ("pdp-serves-1-core", NO_RNDRRS),
+    ("pdp-serves-8-cores", NO_RNDRRS),
+    ("pdp-restore", NO_RNDRRS),
+    ("pdp-restore-1-core", NO_RNDRRS),
+    ("pdp-restore-8-cores", NO_RNDRRS),
+    ("pdp-sizes", NO_RNDRRS),
+    ("pdp-sizes-1-core", NO_RNDRRS),
+    ("pdp-sizes-8-cores", NO_RNDRRS),
+    ("pdp-production", NO_RNDRRS),
+    ("enforce", NO_RNDRRS),
+    ("enforce-1-core", NO_RNDRRS),
+    ("enforce-8-cores", NO_RNDRRS),
     (
         "display-pass-1-core",
         "a band is copied before the client has a turn to take its memory back",
@@ -551,10 +564,6 @@ pub const NOT_THERE: &[(&str, &str)] = &[
     ("names-kept-1-core", OTHER_ORDER),
     ("net-user-1-core", OTHER_ORDER),
     ("names-full", "no change of a name takes a second"),
-    ("rpc-call", TWO_CONNECTIONS),
-    ("rpc-call-max-v3", TWO_CONNECTIONS),
-    ("rpc-call-1-core", TWO_CONNECTIONS),
-    ("rpc-call-8-cores", TWO_CONNECTIONS),
     ("store-pressure", SHORT_COMMIT),
     ("store-pressure-1-core", SHORT_COMMIT),
 ];
@@ -562,8 +571,6 @@ pub const NOT_THERE: &[(&str, &str)] = &[
 const NO_RNDRRS: &str = "Apple's processors have no RNDRRS, the only source of this row";
 /// On one core a server's first lines come before the root server's about it.
 const OTHER_ORDER: &str = "the row reads an order from lines that two programs write at once";
-const TWO_CONNECTIONS: &str =
-    "the first connection is tried before the node has an address, and the row counts one";
 const SHORT_COMMIT: &str = "the commit is over before memory gets short";
 
 /// Why the row `name` doesn't run on the hypervisor, if it doesn't.
@@ -710,8 +717,14 @@ mod tests {
             assert_eq!(place(machines, need), is, "{machines:?} {need:?}");
             let said = is.said("boot test x", "a72-v2");
             assert!(said.starts_with("boot test x: ") && !said.contains('\n'));
-            assert_eq!(said.contains("hypervisor, in place"), is == Place::Hypervisor);
-            assert_eq!(said.contains(", emulated"), matches!(is, Place::Emulated(_)));
+            assert_eq!(
+                said.contains("hypervisor, in place"),
+                is == Place::Hypervisor
+            );
+            assert_eq!(
+                said.contains(", emulated"),
+                matches!(is, Place::Emulated(_))
+            );
             assert_eq!(said.contains("NOT RUN"), matches!(is, Place::Nowhere(_)));
         }
         assert_eq!(Machines::default(), Emulated);

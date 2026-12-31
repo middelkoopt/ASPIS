@@ -232,10 +232,17 @@ pub fn request(kind: Kind, reason: Reason) {
 static PRESSED: AtomicU64 = AtomicU64::new(0);
 
 /// The boot monitor: the power key was pressed `ms` milliseconds ago.
+///
+/// The count begins with the machine, and a fast one gets here in less than a
+/// second. So a node that is too young for such a press waits until it isn't, or
+/// the next press would be the same one ([`PRESS_MS`]).
 #[cfg(aspis_test_build)]
 pub fn press(ms: u32) {
     let ago = time::to_counts(u64::from(ms) * 1_000_000).unwrap_or(0);
-    PRESSED.store(now().saturating_sub(ago).max(1), Release);
+    while now() <= ago {
+        let _ = time::sleep(10_000_000);
+    }
+    PRESSED.store(now() - ago, Release);
     cells::SHUTDOWN.ring();
 }
 
