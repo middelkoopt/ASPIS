@@ -239,8 +239,9 @@ impl Send {
     /// What a step says to send: a line, whose end is added, after [`QEMU`] a
     /// command for QEMU, after [`DISK`] the name of a file for the disk, after
     /// [`TYPE`] one of `phrases`, after [`PEER`] a scene's name, after
-    /// [`KEYS`], [`TYPE_KEYS`] or [`TYPE_LETTERS`] what is typed on the machine's keyboard,
-    /// after [`ASKS`] what QEMU is asked, or after [`TRACED`] what its trace must have.
+    /// [`KEYS`], [`LINE`], [`TYPE_KEYS`] or [`TYPE_LETTERS`] what is typed on the
+    /// machine's keyboard, after [`ASKS`] what QEMU is asked, or after [`TRACED`]
+    /// what its trace must have.
     fn of(what: &str, phrases: &[Phrase]) -> Send {
         if let Some(command) = what.strip_prefix(QEMU) {
             return Send::Qemu(command.into());
@@ -253,6 +254,9 @@ impl Send {
         }
         if let Some(keys) = what.strip_prefix(KEYS) {
             return Send::Keys(Typed::parse(keys).unwrap_or_else(|e| panic!("{e}")));
+        }
+        if let Some(line) = what.strip_prefix(LINE) {
+            return Send::Keys(Typed::line(line).unwrap_or_else(|e| panic!("{e}")));
         }
         if let Some(asks) = what.strip_prefix(ASKS) {
             let (for_text, command) = asks.split_once('|').expect("a text and a command");
@@ -298,6 +302,10 @@ pub const TYPE: &str = "type:";
 /// the pause after each event follows, and what is typed ([`Typed::parse`]).
 pub const KEYS: &str = "keys:";
 
+/// What a step begins with that types a line of text on the machine's keyboard,
+/// and Enter: the text follows ([`Typed::line`]).
+pub const LINE: &str = "line:";
+
 /// What a step begins with that asks QEMU until it gives an answer with a text:
 /// that text follows, and after a `|` the command. The line [`ANSWERED`] with
 /// the text says that it came.
@@ -333,6 +341,25 @@ pub const PEER: &str = "peer:";
 /// What a step's text begins with that may have come before the step's turn,
 /// while the script was at another.
 pub const EVER: &str = "ever:";
+
+/// What a step's text begins with that waits for the screen instead of the UART:
+/// texts that dm's windows must show, with ` && ` between them, all in one
+/// picture, or after a `!` must not ([`is_on`]). [`SHOWN`] and the step's text
+/// then come as a line of their own.
+pub const SCREEN: &str = "screen:";
+pub const SHOWN: &str = "the screen shows: ";
+
+/// How long the screen may take for one of those: what is typed is answered in a
+/// second or two, also by a server that hasn't seen the person before.
+const SCREEN_WITHIN: Duration = Duration::from_secs(30);
+
+/// Whether the lines on a screen are what a step after [`SCREEN`] waits for.
+pub fn is_on(lines: &[&str], want: &str) -> bool {
+    want.split(" && ").all(|text| match text.strip_prefix('!') {
+        Some(text) => !lines.iter().any(|l| l.contains(text)),
+        None => lines.iter().any(|l| l.contains(text)),
+    })
+}
 
 /// "Whenever this appears, send that", so many times at most, whatever step
 /// the script is at.
@@ -448,6 +475,10 @@ impl Script {
             self.from = seen.len();
         } else if let Some(when) = when.strip_prefix(EVER) {
             seen.find(when)?;
+        } else if let Some(when) = when.strip_prefix(SCREEN) {
+            let line = format!("{SHOWN}{when}\n");
+            let found = seen.get(self.from..)?.find(&line)?;
+            self.from += found + line.len();
         } else {
             let found = seen.get(self.from..)?.find(when.as_str())?;
             self.from += found + when.len();
@@ -466,8 +497,17 @@ impl Script {
         let waited = at.saturating_sub(self.since);
         self.waits_for().filter(|when| {
             let soon = self.soon.iter().find(|(text, _)| text == when);
-            waited > soon.map_or(self.within, |(_, within)| *within)
+            let within = match when.starts_with(SCREEN) {
+                true => SCREEN_WITHIN.min(self.within),
+                false => self.within,
+            };
+            waited > soon.map_or(within, |(_, within)| *within)
         })
+    }
+
+    /// What the screen must show for the next step, if that waits for one.
+    pub fn looks_for(&self) -> Option<&str> {
+        self.waits_for()?.strip_prefix(SCREEN)
     }
 
     /// The text that the script still waits for, so nothing after it was
@@ -795,6 +835,35 @@ mod tests {
             s.next_due(seen, Duration::ZERO),
             Some(Send::Line("jobs\n".into()))
         );
+    }
+
+    #[test]
+    fn a_step_may_wait_for_the_screen() {
+        let steps = pairs(&[
+            ("ready", ""),
+            ("screen:$ ld && !gone", "line:ls"),
+            ("x", ""),
+        ]);
+        let mut s = Script::new(steps, WITHIN);
+        assert_eq!(s.looks_for(), None);
+        assert_eq!(s.next_due("ready\n", WITHIN), None);
+        let want = s.looks_for().unwrap().to_string();
+        assert!(is_on(&["1 $ ld", "2"], &want));
+        assert!(!is_on(&["1 $ ld", "it is gone"], &want));
+        assert!(!is_on(&["1 $ l"], &want));
+        // The UART says nothing for it.
+        let seen = "ready\n$ ld && !gone\n";
+        assert_eq!(s.next_due(seen, WITHIN), None);
+        let seen = format!("{seen}{SHOWN}{want}\n");
+        let sent = s.next_due(&seen, WITHIN);
+        assert_eq!(sent, Some(Send::Keys(Typed::line("ls").unwrap())));
+        assert_eq!((s.looks_for(), s.waits_for()), (None, Some("x")));
+        // It may not take as long as another step.
+        let mut s = Script::new(pairs(&[("a", ""), ("screen:b", "")]), SCREEN_WITHIN * 9);
+        assert_eq!(s.overdue(SCREEN_WITHIN * 2), None);
+        s.next_due("a\n", SCREEN_WITHIN);
+        assert_eq!(s.overdue(SCREEN_WITHIN * 2), None);
+        assert_eq!(s.overdue(SCREEN_WITHIN * 3), Some("screen:b"));
     }
 
     /// A prompt is answered once, where it waits, and never by a line that is

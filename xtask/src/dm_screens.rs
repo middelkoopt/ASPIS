@@ -1,0 +1,476 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+
+//! Judges what dm's runs show on the screen (C46a): the texts of its windows, as
+//! `screen_text` reads them, and where its colors are. Each step of a script that
+//! waited for the screen has left its picture, `shown-0.ppm` and so on.
+//!
+//! The places are those of a screen of 1024x768. A test holds them to
+//! `crates/dm/src/look.rs`.
+
+use std::fs;
+use std::path::Path;
+
+use crate::ppm::Ppm;
+use crate::screen_text::{Line, OF_DM, Reader};
+
+type Judged = Result<(), String>;
+type Rgb = [u8; 3];
+
+/// The pale and the dark color of each pair, in the order in which windows get
+/// them.
+const BROWN: [Rgb; 2] = [[0xf0, 0xf0, 0xaa], [0x96, 0x5a, 0x00]];
+const GREEN: [Rgb; 2] = [[0xf0, 0xff, 0xbe], [0x1e, 0x9b, 0x00]];
+const RED: [Rgb; 2] = [[0xff, 0xf0, 0xb4], [0xd2, 0x14, 0x00]];
+const BLUE: [Rgb; 2] = [[0xff, 0xff, 0xe6], [0x3c, 0x3c, 0xc8]];
+const BLACK: Rgb = [0; 3];
+const WHITE: Rgb = [0xff; 3];
+
+/// The bar's height, and the first row of the three windows at the bottom.
+const BAR: usize = 30;
+const BOTTOM: usize = 738;
+/// Those three: where each begins, how wide it is, and its colors. Each has its
+/// edge's column together with the next one.
+const ROW: [(usize, usize, [Rgb; 2]); 3] = [(0, 487, BLUE), (486, 53, RED), (538, 486, GREEN)];
+/// A title, from its window's corner: the field and its first letter's cell.
+const TITLE: (usize, usize, usize) = (3, 2, 24);
+const NAME: (usize, usize) = (7, 7);
+/// The first cell of a pad's text, from its window's corner, and how far the
+/// input line's is from the lower side.
+const TEXT: (usize, usize) = (4, 33);
+const INPUT: usize = 22;
+/// The boxes for the mode letters, from the right side.
+const BOXES: [usize; 3] = [113, 83, 53];
+const IN_BOX: usize = 5;
+
+/// Where a window is: its corner, and how wide and high it is.
+type Area = [usize; 4];
+
+/// A picture, and every line of text in dm's colors.
+struct Shown {
+    name: String,
+    picture: Ppm,
+    lines: Vec<Line>,
+}
+
+impl Shown {
+    fn read(run: &Path, letters: &Reader, nth: usize) -> Result<Shown, String> {
+        let name = format!("shown-{nth}.ppm");
+        let path = run.join(&name);
+        let of = |e: String| format!("{}: {e}", path.display());
+        let file = fs::read(&path).map_err(|e| of(e.to_string()))?;
+        let picture = Ppm::parse(&file).map_err(of)?;
+        let lines = letters.find(&picture, &OF_DM);
+        Ok(Shown {
+            name,
+            picture,
+            lines,
+        })
+    }
+
+    fn says(&self, why: String) -> String {
+        format!("{}: {why}", self.name)
+    }
+
+    /// The line whose first letter is at just this place.
+    fn at(&self, at: (usize, usize)) -> Option<&str> {
+        let line = self.lines.iter().find(|l| l.at == at)?;
+        Some(&line.text)
+    }
+
+    /// Whether these lines are there, whole, and below each other, with nothing
+    /// between them.
+    fn has(&self, block: &[&str]) -> Judged {
+        let texts = |from: &Line| -> Vec<Option<&str>> {
+            let place = |i: usize| (from.at.0, from.at.1 + i * 19);
+            (0..block.len()).map(|i| self.at(place(i))).collect()
+        };
+        let want: Vec<_> = block.iter().map(|l| Some(*l)).collect();
+        match self.lines.iter().any(|l| texts(l) == want) {
+            true => Ok(()),
+            false => {
+                let all: Vec<&str> = self.lines.iter().map(|l| l.text.as_str()).collect();
+                Err(self.says(format!("no {block:#?} in {all:#?}")))
+            }
+        }
+    }
+
+    fn is_at(&self, at: (usize, usize), text: &str) -> Judged {
+        match self.at(at) {
+            Some(found) if found == text => Ok(()),
+            found => Err(self.says(format!("at {at:?} is {found:?}, and not \"{text}\""))),
+        }
+    }
+
+    /// Whether each pixel of a part is this color.
+    fn is_all(&self, what: &str, [x, y, w, h]: Area, color: Rgb) -> Judged {
+        let mut part = (y..y + h).flat_map(|y| &self.picture.row(y)[x..x + w]);
+        match part.find(|c| **c != color) {
+            None => Ok(()),
+            Some(c) => Err(self.says(format!("{what} has {c:02x?}, and not only {color:02x?}"))),
+        }
+    }
+
+    /// Whether a window is there with its frame, its title and its boxes, in its
+    /// colors, and nothing on any of them.
+    fn window(&self, name: &str, modes: [&str; 2], area: Area, pair: [Rgb; 2]) -> Judged {
+        let [x, y, w, h] = area;
+        let [pale, dark] = pair;
+        let what = |part: &str| format!("{part} of {name}");
+        self.is_all(&what("the rows above the title"), [x, y, w, 2], pale)?;
+        let (left, top, high) = TITLE;
+        for row in [y + top, y + top + high - 1] {
+            let at = [x + left, row, w - 2 * left, 1];
+            self.is_all(&what("the title"), at, dark)?;
+        }
+        for (part, at) in [
+            ("the left side", [x, y + top, 1, h - top]),
+            ("the right side", [x + w - 1, y + top, 1, h - top]),
+            ("the lower side", [x, y + h - 1, w, 1]),
+        ] {
+            self.is_all(&what(part), at, dark)?;
+        }
+        self.is_at((x + NAME.0, y + NAME.1), name)?;
+        for (from_right, mode) in BOXES.into_iter().zip([modes[0], modes[1], ""]) {
+            let at = (x + w - from_right, y + 5);
+            self.is_all(&what("a box"), [at.0, at.1, IN_BOX, 18], pale)?;
+            let found = self.at((at.0 + IN_BOX, y + NAME.1)).unwrap_or("");
+            if found != mode {
+                return Err(self.says(format!("{name} has the mode \"{found}\", not \"{mode}\"")));
+            }
+        }
+        Ok(())
+    }
+
+    /// The bar, and the three windows at the bottom.
+    fn frame_of_all(&self) -> Judged {
+        let [pale, dark] = BLUE;
+        let wide = self.picture.width;
+        self.is_all("the bar's upper edge", [0, 0, wide, 1], dark)?;
+        self.is_all("the bar's lower edge", [0, BAR - 1, wide, 1], dark)?;
+        self.is_all("the bar", [1, 1, wide - 2, 5], pale)?;
+        for (x, w, [pale, dark]) in ROW {
+            let high = self.picture.height - BOTTOM;
+            self.is_all("a lower window's top", [x, BOTTOM, w - 1, 1], dark)?;
+            self.is_all(
+                "a lower window's end",
+                [x, BOTTOM + high - 1, w - 1, 1],
+                dark,
+            )?;
+            self.is_all("a lower window", [x + 1, BOTTOM + 1, w - 3, 2], pale)?;
+        }
+        self.is_at((7, 7), aspis_version::NAME)?;
+        self.is_at((477, 7), "realm.test")?;
+        let who = self.lines.iter().find(|l| l.at.1 == 7 && l.at.0 > 700);
+        let who = who.map_or("", |l| l.text.as_str());
+        if !who.starts_with("Nobody is logged in   2027-02-01 ") || !who.ends_with(" UTC") {
+            return Err(self.says(format!("the bar says \"{who}\"")));
+        }
+        self.is_at((7, BOTTOM + 7), "Command:")
+    }
+
+    /// The input line of the window that is there.
+    fn input(&self, [x, y, _, h]: Area, text: &str) -> Judged {
+        self.is_at((x + TEXT.0, y + h - INPUT), text)
+    }
+}
+
+fn read(run: &Path, count: usize) -> Result<Vec<Shown>, String> {
+    let letters = Reader::built()?;
+    (0..count)
+        .map(|nth| Shown::read(run, &letters, nth))
+        .collect()
+}
+
+/// What every one of dm's runs begins with: nobody can take the image for one
+/// that checks who somebody is.
+fn begins(waits: &Shown, entry: &Shown, first: &Shown) -> Judged {
+    for (shown, key) in [(waits, "F12"), (entry, "Enter")] {
+        shown.has(&[
+            "This is a test image. Nobody is logged in, and nothing here is",
+            &format!("checked by a passphrase. Do not type one. Press {key}."),
+        ])?;
+    }
+    let [x, y, ..] = FIRST;
+    first.is_at((x + TEXT.0, y + TEXT.1), aspis_version::NAME)?;
+    first.is_at(
+        (x + TEXT.0, y + TEXT.1 + 19),
+        "Test image: nobody is logged in. The shell runs as the test realm's administrator.",
+    )
+}
+
+/// The first pad and the console's window.
+const FIRST: Area = [0, 30, 725, 708];
+const CONSOLE: Area = [725, 30, 299, 708];
+
+/// The run `dm`: what the pads say to begin with, that no letter of the entry is
+/// in any picture, and the answers of the shell's commands. They are compared with
+/// what the servers themselves have logged, `seen`.
+pub fn the_first_commands(run: &Path, seen: &str, count: usize) -> Judged {
+    let all = read(run, count)?;
+    let [
+        waits,
+        entry,
+        still,
+        first,
+        help,
+        ld,
+        pst,
+        obty,
+        netstat,
+        wrong,
+    ] = &all[..]
+    else {
+        return Err(format!("{count} pictures, and not 10"));
+    };
+    begins(waits, entry, first)?;
+    for shown in &all {
+        for line in &shown.lines {
+            if line.text.contains("aspen") || line.text.contains("**") {
+                return Err(shown.says(format!("\"{}\" has what was typed", line.text)));
+            }
+        }
+    }
+    let texts = |s: &Shown| s.lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>();
+    if texts(entry) != texts(still) {
+        return Err(still.says("the entry changed as somebody typed".into()));
+    }
+    // Its first lines are above the window by then.
+    for command in ["ld", "pst", "obty", "netstat"] {
+        let is = |l: &Line| l.text.split_whitespace().next() == Some(command);
+        if !help.lines.iter().any(is) {
+            return Err(help.says(format!("no {command}")));
+        }
+    }
+    ld.has(&[
+        "$ ld /services",
+        "name      kind",
+        "entropy   object",
+        "names     object",
+        "2 entries",
+    ])?;
+    servers(pst, seen)?;
+    obty.has(&["$ obty /", "path   type", "/      aspis.directory"])?;
+    let address = lines_of(seen, "ip-server: has the address ")
+        .next()
+        .ok_or("the IP server has no address")?;
+    let is = |l: &Line| l.text.contains(address) && l.text.contains("preferred");
+    if !netstat.lines.iter().any(is) {
+        return Err(netstat.says(format!("no {address}: {:#?}", texts(netstat))));
+    }
+    wrong.has(&["$ frobnicate", UNKNOWN])
+}
+
+/// How long all of dm's threads together may run in a minute in which nobody does
+/// anything, in microseconds: half a percent of a core, also in emulation on a
+/// slow host. What there is to do then is the clock in the bar.
+const AT_REST: u64 = 300_000;
+
+/// Whether dm did next to nothing in the last minute that it told of.
+pub fn the_rest(seen: &str) -> Judged {
+    let minutes = lines_of(seen, "dm: measured: in the last minute: ");
+    let last = minutes.last().ok_or("dm measured no minute")?;
+    let mut ran = Vec::new();
+    for thread in ["worker", "binder", "waker"] {
+        let of = last.split(", ").find_map(|t| t.strip_prefix(thread));
+        let us = of.and_then(|t| t.trim().strip_suffix(" us")?.parse::<u64>().ok());
+        ran.push(us.ok_or(format!("dm's {thread} didn't say how long it ran: {last}"))?);
+    }
+    match ran.iter().sum::<u64>() {
+        us if us <= AT_REST => Ok(()),
+        us => Err(format!("dm ran for {us} us in a minute at rest: {last}")),
+    }
+}
+
+const UNKNOWN: &str = "? (shell) - There is no command frobnicate.";
+
+/// What comes in each line behind these words.
+fn lines_of<'a>(seen: &'a str, words: &'a str) -> impl Iterator<Item = &'a str> {
+    seen.lines()
+        .filter_map(move |l| Some(l.split_once(words)?.1.trim_end()))
+}
+
+/// Whether `pst` shows each server that the root server has started, once, and no
+/// other one, and says how many there are.
+fn servers(shown: &Shown, seen: &str) -> Judged {
+    let started = lines_of(seen, "user:1: started ");
+    let mut started: Vec<&str> = started.filter_map(|l| l.split(' ').next()).collect();
+    let states = ["running", "waiting"];
+    let rows = shown.lines.iter().filter_map(|l| {
+        let mut words = l.text.split_whitespace();
+        let name = words.next()?;
+        words.next().filter(|s| states.contains(s)).map(|_| name)
+    });
+    let mut found: Vec<&str> = rows.collect();
+    started.sort_unstable();
+    found.sort_unstable();
+    if started.is_empty() || started != found {
+        return Err(shown.says(format!("pst has {found:?}, and {started:?} were started")));
+    }
+    shown.has(&[&format!("{} processes", found.len())])
+}
+
+/// The run `dm-look`: how the windows look, and what each function key, a click
+/// and a command of dm's have done.
+pub fn the_windows(run: &Path) -> Judged {
+    let all = read(run, 29)?;
+    let typed = ["I", ""];
+    begins(&all[0], &all[1], &all[2])?;
+    // The first pad and the console.
+    for s in &all[2..4] {
+        s.frame_of_all()?;
+        s.window("pad0000", typed, FIRST, BROWN)?;
+        s.window("Console", ["R", ""], CONSOLE, GREEN)?;
+    }
+    // Shift with F1, and then `cp` on dm's line. Each begins so far below the one
+    // that it covers that this one's title can still be read.
+    let second = [0, 58, 725, 680];
+    let third = [725, 58, 299, 680];
+    let waits = "The new pad waits for a shell that is free.";
+    all[4].window("pad0001", typed, second, RED)?;
+    for s in &all[4..7] {
+        s.frame_of_all()?;
+        s.is_at((ROW[2].0 + NAME.0, BOTTOM + NAME.1), waits)?;
+        s.is_at((FIRST[0] + NAME.0, FIRST[1] + NAME.1), "pad0000")?;
+        s.is_at((CONSOLE[0] + NAME.0, CONSOLE[1] + NAME.1), "Console")?;
+    }
+    all[5].window("pad0002", typed, third, BLUE)?;
+    // Only the window with the focus gets letters: the newest one, the one after it
+    // (F2), which comes to the front, the one before (Shift with F2), and the one
+    // that was clicked.
+    all[6].input(third, "birch")?;
+    all[7].window("pad0000", typed, FIRST, BROWN)?;
+    all[7].input(FIRST, "$ elm")?;
+    all[7].input(third, "birch")?;
+    all[8].input(third, "birchw")?;
+    all[8].input(FIRST, "$ elm")?;
+    // Marked and copied, pasted, taken back, and cut out.
+    for (nth, text) in [
+        (9, "$ elmx"),
+        (10, "$ elmxlmx"),
+        (11, "$ elmx"),
+        (12, "$ ex"),
+        (13, "$ ld /servicesz"),
+        (15, "$"),
+    ] {
+        all[nth].input(FIRST, text)?;
+        all[nth].input(third, "birchw")?;
+    }
+    // Held, and it says so.
+    all[15].window("pad0000", typed, FIRST, BROWN)?;
+    all[16].window("pad0000", ["I", "H"], FIRST, BROWN)?;
+    // To the back, hidden, and there again.
+    all[17].window("pad0001", typed, second, RED)?;
+    let bar = format!("{}   Hidden: 1", aspis_version::NAME);
+    all[18].is_at((NAME.0, 7), &bar)?;
+    all[18].window("pad0001", typed, second, RED)?;
+    all[19].frame_of_all()?;
+    all[19].window("pad0000", typed, FIRST, BROWN)?;
+    // Four steps smaller: each is a cell wide and a line high.
+    let small = [0, 30, 725 - 4 * 7, 708 - 4 * 19];
+    all[20].window("pad0000", typed, small, BROWN)?;
+    all[20].input(small, "$ q")?;
+    // While it is moved it stays, and two lines go ahead.
+    let moved = [4 * 7, 30 + 2 * 19, small[2], small[3]];
+    all[22].is_at((NAME.0, FIRST[1] + NAME.1), "pad0000")?;
+    hollow(&all[22], moved)?;
+    all[23].window("pad0000", typed, moved, BROWN)?;
+    all[23].input(moved, "$ qr")?;
+    // As large as the screen between the bar and the bottom row, and back.
+    let full = [0, 30, 1024, 708];
+    all[24].frame_of_all()?;
+    all[24].window("pad0000", typed, full, BROWN)?;
+    all[24].input(full, "$ qrs")?;
+    all[25].window("pad0000", typed, moved, BROWN)?;
+    all[25].input(moved, "$ qrst")?;
+    // A page of help is only read, and closed. So is a pad that runs nothing.
+    let page = all[26].lines.iter().find(|l| l.text == "pad0003  Help");
+    page.ok_or("no page of help")?;
+    all[27].window("pad0000", typed, moved, BROWN)?;
+    all[27].is_at((third[0] + NAME.0, third[1] + NAME.1), "pad0002")?;
+    all[28].window("pad0000", typed, moved, BROWN)?;
+    all[28].window("Console", ["R", ""], CONSOLE, GREEN)
+}
+
+/// Whether two lines, a white one and a black one, go around this area.
+fn hollow(shown: &Shown, [x, y, w, h]: Area) -> Judged {
+    let within = 40;
+    let rows = |y: usize, color| shown.is_all("", [x + within, y, w - 2 * within, 1], color);
+    let columns = |x: usize, color| shown.is_all("", [x, y + within, 1, h - 2 * within], color);
+    let is = |outer: Judged, inner: Judged| outer.is_ok() && inner.is_ok();
+    let there = is(rows(y, WHITE), rows(y + 1, BLACK))
+        && is(rows(y + h - 1, WHITE), rows(y + h - 2, BLACK))
+        && is(columns(x, WHITE), columns(x + 1, BLACK))
+        && is(columns(x + w - 1, WHITE), columns(x + w - 2, BLACK));
+    match there {
+        true => Ok(()),
+        false => Err(shown.says("the window that is moved has no hollow one".into())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aspis_dm::look;
+
+    #[test]
+    fn dms_places_are_dms() {
+        let of = |n: usize| i32::try_from(n).unwrap();
+        let rgb = |c: aspis_raster::Color| [c.r, c.g, c.b];
+        let pairs = look::PAIRS.map(|p| [rgb(p.pale), rgb(p.dark)]);
+        assert_eq!(pairs, [BROWN, GREEN, RED, BLUE]);
+        assert_eq!((of(BAR), 768 - of(BOTTOM)), (look::BAR, look::BOTTOM));
+        let title = (look::TITLE_LEFT, look::TITLE_TOP, look::TITLE_HIGH);
+        assert_eq!((of(TITLE.0), of(TITLE.1), of(TITLE.2)), title);
+        assert_eq!(BOXES.map(of), look::BOXES);
+        assert_eq!((of(IN_BOX), of(NAME.0)), (look::IN_BOX, look::NAME_LEFT));
+        let alarm = look::alarm_left(1024);
+        assert_eq!((of(ROW[1].0), of(ROW[1].1)), (alarm, look::ALARM_WIDE + 1));
+        assert_eq!(of(ROW[2].0), alarm + look::ALARM_WIDE);
+        assert_eq!((of(FIRST[2]), of(FIRST[1])), (look::LARGE, look::BAR));
+        assert_eq!(of(TEXT.0), look::TEXT_LEFT);
+    }
+
+    #[test]
+    fn a_dm_that_never_rests_is_seen() {
+        let line = |a: u64, b: u64| {
+            format!(
+                "user:9: dm: measured: in the last minute: worker {a} us, binder {b} us, waker 7 us\n"
+            )
+        };
+        let quiet = line(9_000_000, 10) + &line(2_000, 10);
+        assert_eq!(the_rest(&quiet), Ok(()));
+        assert!(the_rest(&line(2_000, 10).replace(", waker 7 us", "")).is_err());
+        assert!(the_rest(&(quiet + &line(2_000, AT_REST))).is_err());
+        assert!(the_rest("").is_err());
+    }
+
+    #[test]
+    fn a_server_that_pst_lacks_is_seen() {
+        let line = |at, text: &str| Line {
+            at,
+            on: BROWN[0],
+            text: text.into(),
+        };
+        let shown = |rows: &[&str]| Shown {
+            name: "a".into(),
+            picture: Ppm::parse(b"P6 1 1 255 abc").unwrap(),
+            lines: (0..).zip(rows).map(|(i, r)| line((4, i * 19), r)).collect(),
+        };
+        let seen = "user:1: started pcie run 1 spawn 3\nuser:1: started dm run 1 spawn 9\n";
+        let rows = [
+            "name  state",
+            "pcie  running",
+            "dm  waiting  a",
+            "2 processes",
+        ];
+        assert_eq!(servers(&shown(&rows), seen), Ok(()));
+        assert!(servers(&shown(&rows[..2]), seen).is_err());
+        assert!(servers(&shown(&rows[..3]), seen).is_err());
+        assert!(servers(&shown(&[]), "").is_err());
+        let s = shown(&rows);
+        assert_eq!(s.has(&["pcie  running", "dm  waiting  a"]), Ok(()));
+        assert!(s.has(&["pcie  running", "2 processes"]).is_err());
+        assert!(s.has(&["pcie  runnin"]).is_err());
+    }
+}

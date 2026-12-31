@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! Reads the text of the kernel's console from a picture of the screen
-//! (`ppm.rs`), with the letters that the build drew for the kernel
+//! Reads the text of the kernel's console, or of dm's windows, from a picture of
+//! the screen (`ppm.rs`), with the letters that the build drew for the kernel
 //! (`build/atlas`). A cell counts as a letter only if every one of its pixels
 //! is the kernel's, so what is cut off or drawn over isn't read.
 
@@ -13,6 +13,36 @@ use std::{collections::HashMap, fs};
 /// The colors that text is drawn in: `kernel/src/console.rs`'s `TEXT`,
 /// `WARNING` and `DIM`.
 const INKS: [[u8; 3]; 3] = [[0xd8, 0xde, 0xe9], [0xe8, 0xa8, 0x38], [0x8a, 0x94, 0xa6]];
+
+/// A color as a picture has it.
+type Rgb = [u8; 3];
+
+/// The grounds and the inks of dm's texts (C46a; `crates/dm/src/look.rs`): black
+/// on the pale color of each pair, white on the dark one, and the titles of its
+/// own pads.
+pub const OF_DM: [(Rgb, Rgb); 9] = [
+    ([0xf0, 0xf0, 0xaa], BLACK),
+    ([0xf0, 0xff, 0xbe], BLACK),
+    ([0xff, 0xf0, 0xb4], BLACK),
+    ([0xff, 0xff, 0xe6], BLACK),
+    ([0x96, 0x5a, 0x00], WHITE),
+    ([0x1e, 0x9b, 0x00], WHITE),
+    ([0xd2, 0x14, 0x00], WHITE),
+    ([0x3c, 0x3c, 0xc8], WHITE),
+    ([0xff, 0xff, 0xe6], [0x3c, 0x3c, 0xc8]),
+];
+const BLACK: Rgb = [0; 3];
+const WHITE: Rgb = [0xff; 3];
+
+/// A line of text that was found somewhere in a picture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    /// The corner of its first letter's cell.
+    pub at: (usize, usize),
+    /// Its ground.
+    pub on: Rgb,
+    pub text: String,
+}
 
 /// What stands for a cell that shows no letter.
 pub const UNREADABLE: char = '\u{fffd}';
@@ -66,6 +96,113 @@ impl Reader {
         letters: usize,
     ) -> String {
         self.read(p, &self.looks(on, &[ink]), at, letters)
+    }
+
+    /// Every line of text in these colors, wherever it is, from the top left to
+    /// the bottom right. A line has one ground and ends where a cell of it shows
+    /// no letter, so a window's edge ends it, and so does the text cursor. The
+    /// spaces around it don't count.
+    ///
+    /// Some letter's part may look like another letter. So of two lines that lie
+    /// on each other the one with more letters counts.
+    pub fn find(&self, p: &Ppm, colors: &[(Rgb, Rgb)]) -> Vec<Line> {
+        let mut all: Vec<Line> = colors
+            .iter()
+            .flat_map(|&(on, ink)| self.in_colors(p, on, ink))
+            .collect();
+        let letters = |l: &Line| l.text.chars().filter(|c| *c != ' ').count();
+        all.sort_by_key(|l| (std::cmp::Reverse(letters(l)), l.at.1, l.at.0));
+        let (w, h) = self.cell;
+        let on_each_other = |a: &Line, b: &Line| {
+            let end = |l: &Line| l.at.0 + l.text.chars().count() * w;
+            a.at.1.abs_diff(b.at.1) < h && a.at.0 < end(b) && b.at.0 < end(a)
+        };
+        let mut found: Vec<Line> = Vec::new();
+        for line in all {
+            if !found.iter().any(|f| on_each_other(f, &line)) {
+                found.push(line);
+            }
+        }
+        found.sort_by_key(|l| (l.at.1, l.at.0));
+        found
+    }
+
+    /// Every run of cells with letters in one pair of colors, at each place where
+    /// a cell may begin. It compares sums over a cell's pixels, which move along
+    /// with it, and reads what looks right again.
+    fn in_colors(&self, p: &Ppm, on: Rgb, ink: Rgb) -> Vec<Line> {
+        const DOWN: u64 = 0x9e37_79b9_7f4a_7c15;
+        const RIGHT: u64 = 0xc2b2_ae3d_27d4_eb4f;
+        let (w, h) = self.cell;
+        if p.width < w || p.height < h {
+            return Vec::new();
+        }
+        let power = |of: u64, n: usize| (0..n).fold(1u64, |all, _| all.wrapping_mul(of));
+        let (first_down, first_right) = (power(DOWN, h), power(RIGHT, w));
+        // Two parts of ink may give one color.
+        let mut numbers: HashMap<Rgb, u64> = HashMap::new();
+        for t in 0..=255u8 {
+            numbers.entry(blend(on, ink, t)).or_insert(u64::from(t) + 1);
+        }
+        let number = |c: &Rgb| numbers.get(c).copied().unwrap_or(1 << 20);
+        let add = |all: u64, by: u64, n: u64| all.wrapping_mul(by).wrapping_add(n);
+        let mut sums: HashMap<u64, char> = HashMap::new();
+        for (c, cover) in &self.glyphs {
+            // Lines and fields are frames, or the desktop, and no text.
+            if ('\u{2500}'..='\u{259f}').contains(c) {
+                continue;
+            }
+            let pixel = |x: usize, y: usize| number(&blend(on, ink, cover[y * w + x]));
+            let column = |x| (0..h).fold(0, |all, y| add(all, DOWN, pixel(x, y)));
+            let sum = (0..w).fold(0, |all, x| add(all, RIGHT, column(x)));
+            sums.entry(sum).or_insert(*c);
+        }
+        let rows: Vec<Vec<u64>> = (0..p.height)
+            .map(|y| p.row(y).iter().map(&number).collect())
+            .collect();
+        let mut columns = vec![0u64; p.width];
+        let mut found = Vec::new();
+        for (y, row) in rows.iter().enumerate() {
+            for (x, all) in columns.iter_mut().enumerate() {
+                *all = add(*all, DOWN, row[x]);
+                if let Some(over) = y.checked_sub(h) {
+                    *all = all.wrapping_sub(rows[over][x].wrapping_mul(first_down));
+                }
+            }
+            let Some(top) = (y + 1).checked_sub(h) else {
+                continue;
+            };
+            let mut sum = 0u64;
+            let mut cells: Vec<Option<char>> = Vec::with_capacity(p.width);
+            for (x, column) in columns.iter().enumerate() {
+                sum = add(sum, RIGHT, *column);
+                if let Some(over) = x.checked_sub(w) {
+                    sum = sum.wrapping_sub(columns[over].wrapping_mul(first_right));
+                }
+                if x + 1 >= w {
+                    cells.push(sums.get(&sum).copied());
+                }
+            }
+            if cells.iter().all(|c| c.is_none_or(|c| c == ' ')) {
+                continue;
+            }
+            for from in 0..w {
+                let these: Vec<_> = cells.iter().skip(from).step_by(w).copied().collect();
+                let mut nth = 0;
+                for run in these.split(Option::is_none) {
+                    let is_ink = |c: &Option<char>| *c != Some(' ');
+                    if let (Some(a), Some(b)) =
+                        (run.iter().position(is_ink), run.iter().rposition(is_ink))
+                    {
+                        let at = (from + (nth + a) * w, top);
+                        let text = self.row(p, (on, ink), at, b - a + 1);
+                        found.push(Line { at, on, text });
+                    }
+                    nth += run.len() + 1;
+                }
+            }
+        }
+        found
     }
 
     /// What each letter looks like. Two may look the same, as a space and a
@@ -161,13 +298,24 @@ pub mod testing {
             on: [u8; 3],
             ink: usize,
         ) {
+            self.write_in(r, (x, y), text, (on, INKS[ink]));
+        }
+
+        /// The same in any two colors.
+        pub fn write_in(
+            &mut self,
+            r: &Reader,
+            (x, y): (usize, usize),
+            text: &str,
+            (on, ink): (Rgb, Rgb),
+        ) {
             let (w, h) = r.cell;
             for (i, c) in text.chars().enumerate() {
                 let (_, glyph) = r.glyphs.iter().find(|(of, _)| *of == c).unwrap();
                 for (at, t) in glyph.iter().enumerate() {
                     let (px, py) = (x + i * w + at % w, y + at / w);
                     assert!(px < self.width && at / w < h);
-                    self.pixels[py * self.width + px] = blend(on, INKS[ink], *t);
+                    self.pixels[py * self.width + px] = blend(on, ink, *t);
                 }
             }
         }
@@ -222,6 +370,49 @@ mod tests {
         c.write(&r, (0, 3), "abc", DARK, 0);
         assert_ne!(r.rows(&c.picture(), DARK, 0)[0], "abc");
         assert_eq!(r.rows(&c.picture(), DARK, 3), ["abc"]);
+    }
+
+    /// Its ground is the window's, and its place any pixel. A line that nothing
+    /// ends goes on over a gap.
+    #[test]
+    fn a_line_is_found_wherever_it_is() {
+        let r = letters();
+        let (pale, dark) = ([0xf0, 0xf0, 0xaa], [0x96, 0x5a, 0x00]);
+        let mut c = Canvas::new(120, 40, DARK);
+        c.fill(3..29, pale);
+        c.write_in(&r, (13, 5), "$ ld  names", (pale, BLACK));
+        c.write_in(&r, (6, 12), "b", (pale, BLACK));
+        c.fill(30..38, dark);
+        c.write_in(&r, (9, 31), "pad0000", (dark, WHITE));
+        let line = |at, on, text: &str| Line {
+            at,
+            on,
+            text: text.into(),
+        };
+        let all = [
+            line((13, 5), pale, "$ ld  names"),
+            line((6, 12), pale, "b"),
+            line((9, 31), dark, "pad0000"),
+        ];
+        assert_eq!(r.find(&c.picture(), &OF_DM), all);
+        assert_eq!(r.find(&c.picture(), &OF_DM[4..5]), all[2..]);
+        // One pixel of the `n` is somebody else's.
+        c.pixels[8 * 120 + 13 + 6 * 4] = [1, 2, 3];
+        let read = r.find(&c.picture(), &OF_DM);
+        let read: Vec<_> = read.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(read, ["$ ld", "ames", "b", "pad0000"]);
+        // A picture that is smaller than a letter.
+        assert_eq!(r.find(&Canvas::new(3, 40, pale).picture(), &OF_DM), []);
+    }
+
+    #[test]
+    fn dms_colors_are_dms() {
+        use aspis_dm::look::{INK, OF_BAR, PAIRS, TITLE_INK};
+        let rgb = |c: aspis_raster::Color| [c.r, c.g, c.b];
+        let pale = PAIRS.map(|p| (rgb(p.pale), rgb(INK)));
+        let dark = PAIRS.map(|p| (rgb(p.dark), rgb(TITLE_INK)));
+        let title = (rgb(OF_BAR.pale), rgb(OF_BAR.dark));
+        assert_eq!([&pale[..], &dark, &[title]].concat(), OF_DM);
     }
 
     #[test]

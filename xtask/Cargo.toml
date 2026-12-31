@@ -96,5 +96,8 @@ aspis-time.workspace = true
 aspis-net = { workspace = true, features = ["testing"] }
 # How long a shutdown's own work may take, which the boot test's rows have as text.
 aspis-boot.workspace = true
+# The colors of dm's texts, which `screen_text.rs` has a copy of.
+aspis-dm.workspace = true
+aspis-raster.workspace = true
 # The user-program check's tests build ELF files with its writer.
 aspis-elf = { workspace = true, features = ["writer"] }

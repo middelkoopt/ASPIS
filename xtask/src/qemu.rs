@@ -8,7 +8,8 @@ use crate::lines::{self, ANSWERED, Phrase, Room, Script, Send};
 use crate::link_peer::outside::{Outside, Servers};
 use crate::link_peer::{self, Check, Peer};
 use crate::{
-    Flavor, build_dir, esp, fail, gdb, image, ppm::Ppm, side_by_side, source_date_epoch, way_out,
+    Flavor, build_dir, esp, fail, gdb, image, ppm::Ppm, screen_text, side_by_side,
+    source_date_epoch, way_out,
 };
 use aspis_crypto::hash::Sha3_256;
 use aspis_virtio_gpu::modes::{Mode, TABLE};
@@ -1569,6 +1570,8 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
     let mut by_itself = false;
     let mut typed: Option<Instant> = None;
     let mut keyed: Option<Instant> = None;
+    let (mut looked, mut pictures) = (None::<Instant>, 0);
+    let mut on_screen = Vec::new();
     let cut_disk = o.cut.map(|_| {
         let disk = o.disk.as_deref().map(fs::File::open);
         match disk {
@@ -1679,6 +1682,26 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
                 }
             }
         }
+        if let Some(want) = script.looks_for()
+            && looked.is_none_or(|at| at.elapsed() > LOOK_AGAIN)
+        {
+            match on_the_screen(&qmp, &q.work.join(format!("shown-{pictures}.ppm"))) {
+                Ok(lines) => {
+                    let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+                    if lines::is_on(&texts, want) {
+                        let line = format!("{}{want}\n", lines::SHOWN);
+                        eprint!("xtask: {line}");
+                        seen.push_str(&line);
+                        pictures += 1;
+                        looked = None;
+                        continue;
+                    }
+                    on_screen = lines;
+                }
+                Err(e) => refused = Some(format!("a picture of the screen: {e}")),
+            }
+            looked = Some(Instant::now());
+        }
         if let Some(e) = refused {
             q.kill();
             eprintln!("xtask: a step of the script failed: {e}");
@@ -1686,6 +1709,12 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
         }
         if let Some(late) = script.overdue(started.elapsed()) {
             eprintln!("xtask: waited too long for \"{late}\" to answer");
+            if script.looks_for().is_some() {
+                eprintln!("xtask: the last picture has these lines:");
+                for l in &on_screen {
+                    eprintln!("xtask: {:>4},{:<4} {}", l.at.0, l.at.1, l.text);
+                }
+            }
             q.kill();
             break missed();
         }
@@ -1934,6 +1963,18 @@ fn take(qmp: &Path, p: &Picture) -> Result<(), String> {
         }
     }
     last.map_err(|e| format!("{e} ({PICTURE_TRIES} tries, {})", p.path.display()))
+}
+
+/// The least time between two pictures of a step that waits for the screen
+/// ([`lines::SCREEN`]).
+const LOOK_AGAIN: Duration = Duration::from_millis(150);
+
+/// Every line that dm's windows show now, from a picture that stays in `path`.
+fn on_the_screen(qmp: &Path, path: &Path) -> Result<Vec<screen_text::Line>, String> {
+    screendump(qmp, path, None, "ppm")?;
+    let file = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let letters = screen_text::Reader::built()?;
+    Ok(letters.find(&Ppm::parse(&file)?, &screen_text::OF_DM))
 }
 
 /// Saves the screen of this device, or the first one, through QMP, as `format`:

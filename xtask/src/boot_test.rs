@@ -62,6 +62,7 @@ mod checksums;
 use checksums::{CHECKSUMS, checksum};
 
 use crate::accel::{self, Need};
+use crate::dm_screens;
 use crate::echo::Echo;
 use crate::erase_node::{self, Holds};
 use crate::lines::{self, Script};
@@ -6136,6 +6137,8 @@ const RUNS: &[Run] = &[
     SCREEN_TIMES,
     SCREEN_8_CORES,
     SHELL,
+    DM,
+    DM_LOOK,
     SHELL_1_CORE,
     SHELL_8_CORES,
     SHELL_NODE,
@@ -8979,6 +8982,175 @@ const SHELL_NODE: Run = Run {
     off_within_s: 20,
     limit_s: 300,
     ..EMPTY
+};
+
+/// dm on the real screen (C46a): what a person at a test image does first, and
+/// what the shell's commands show of the node ([`dm_screens::the_first_commands`]).
+///
+/// Before that somebody types a passphrase where none is asked for. No picture
+/// shows it, and it is in no memory soon after ([`typed::not_in_memory`]).
+const DM: Run = Run {
+    name: "dm",
+    images: Images::Dm,
+    when: When::Nightly,
+    keyboards: true,
+    resolution: Some("1024x768"),
+    types: FIRST_START,
+    require: &["ready dm run 1", "ready shell run 1"],
+    reject: DM_NEVER,
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:ready shell run 1", ""),
+        ("screen:Press F12.", "qemu:stop"),
+        (IS_UP, DUMP_BEFORE),
+        (IS_UP, "qemu:cont"),
+        (IS_UP, "keys:20 f12"),
+        (
+            "screen:Do not type one. Press Enter.",
+            "keys:20 a s p e n 4 kp_multiply",
+        ),
+        (IS_UP, "keys:1500 rest*2"),
+        (IS_UP, "qemu:stop"),
+        (IS_UP, DUMP_TYPED),
+        (IS_UP, "qemu:cont"),
+        ("screen:Do not type one. Press Enter. && !$", "keys:20 ret"),
+        (
+            "screen:$ && Test image: nobody is logged in",
+            "keys:1500 rest*2",
+        ),
+        (IS_UP, "qemu:stop"),
+        (IS_UP, DUMP_ENDED),
+        (IS_UP, "qemu:cont"),
+        (IS_UP, "line:help"),
+        ("screen:help pipes && $ && !$ help", "line:ld /services"),
+        ("screen:$ ld /services && 2 entries", "line:pst"),
+        ("screen:$ pst && 20 processes", "line:obty /"),
+        ("screen:$ obty / && aspis.directory", "line:netstat"),
+        ("screen:$ netstat && value && fe80::", "line:frobnicate"),
+        ("screen:$ frobnicate && ? (", ""),
+        // The minute between two of these has nothing but the clock in it.
+        ("dm: measured: in the last minute: ", ""),
+        ("dm: measured: in the last minute: ", "poweroff"),
+    ],
+    script_step: WHOLE_BOOT,
+    look: Some(|seen| {
+        let run = out().join("run-dm");
+        // First, since it removes its files, of a GiB each.
+        let after = ["typed.mem", "ended.mem"].map(|name| run.join(name));
+        typed::not_in_memory(&run.join("before.mem"), &after)?;
+        typed::driver_says_little(seen)?;
+        typed::is_said_nowhere(seen, "aspen")?;
+        dm_screens::the_first_commands(&run, seen, 10)?;
+        dm_screens::the_rest(seen)
+    }),
+    end: End::Off(OPERATOR),
+    // With the time to write a GiB down.
+    off_within_s: 120,
+    limit_s: LONG,
+    store: Some(Store::Once),
+    ..EMPTY
+};
+
+/// Everybody starts once in dm's runs, and nobody is late.
+const DM_NEVER: &[&str] = &[
+    "FAILED: ",
+    " panicked: ",
+    ": fault ",
+    "started dm run 2",
+    "started display-svg run 2",
+    "started shell run 2",
+    "display-svg: the thread that takes keys is held up",
+    "not started ",
+    "late ",
+    "no answer from ",
+];
+
+/// How dm looks, and that each of its keys and a click do what they are for
+/// ([`dm_screens::the_windows`]). The image has one shell, so the second pad and
+/// the third have none.
+const DM_LOOK: Run = Run {
+    name: "dm-look",
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:ready shell run 1", ""),
+        ("screen:Press F12.", "keys:20 f12"),
+        ("screen:Do not type one. Press Enter.", "keys:20 ret"),
+        (
+            "screen:$ && Test image: nobody is logged in",
+            "line:ld /services",
+        ),
+        // 3: a second pad, with no shell for it.
+        ("screen:$ && 2 entries", "keys:20 +shift f1 -shift"),
+        // A third one, by its name on dm's line.
+        (
+            "screen:pad0001 && The new pad waits for a shell that is free.",
+            "keys:20 f1 c p ret",
+        ),
+        // 5: each key goes to the window that has the focus.
+        ("screen:pad0002", "keys:20 b i r c h"),
+        ("screen:birch", "keys:20 f2 e l m"),
+        (
+            "screen:$ elm && birch && !pad0001",
+            "keys:20 +shift f2 -shift w",
+        ),
+        // In the text of the first pad.
+        (
+            "screen:birchw && $ elm",
+            "keys:20 place:12800,12800 button:left x",
+        ),
+        // 9: marks, copies, pastes, takes that back, and cuts.
+        ("screen:$ elmx", "keys:20 f5 left*3 f6 f7"),
+        ("screen:$ elmxlmx", "keys:20 +shift f7 -shift"),
+        (
+            "screen:$ elmx && !elmxlmx",
+            "keys:20 f5 right*2 +shift f6 -shift",
+        ),
+        // 12: the last line again, and what stops one.
+        ("screen:$ ex && !$ elmx", "keys:20 right backspace*2 f8 z"),
+        (
+            "screen:$ ld /servicesz",
+            "keys:20 backspace ret p s t spc minus r spc 3 6 0 0 ret",
+        ),
+        (
+            "screen:$ pst -r 3600 && processes",
+            "keys:20 +shift f8 -shift",
+        ),
+        ("screen:Stopped.", "keys:20 f9"),
+        // 16: held. Then let go, and to the back.
+        ("screen:H && $", "keys:20 f9 f3"),
+        (
+            "screen:pad0000 && pad0001 && !Stopped.",
+            "keys:20 +shift f3 -shift",
+        ),
+        (
+            "screen:Hidden: 1 && !pad0000",
+            "keys:20 f1 w i spc minus w ret",
+        ),
+        // 19: a letter behind Enter shows that the size is changed.
+        (
+            "screen:pad0000 && !Hidden: && !pad0001",
+            "keys:20 f4 left*4 up*4 ret q",
+        ),
+        ("screen:$ q", "keys:20 +shift f4 -shift right*4 down*2"),
+        // 21: the words are there with the first arrow, so the picture that is
+        // judged comes later.
+        ("screen:The arrows move it.", "keys:800 rest"),
+        ("screen:The arrows move it. && $ q", "keys:20 ret r"),
+        ("screen:$ qr", "keys:20 f11 s"),
+        ("screen:$ qrs && !Console", "keys:20 f11 t"),
+        ("screen:$ qrst && Console", "keys:20 +shift f9 -shift"),
+        // 26: help, which has a window.
+        ("screen:pad0003  Help && The pad itself", "keys:20 f10"),
+        (
+            "screen:$ qrst && !pad0003",
+            "keys:20 place:27200,12800 button:left +shift f10 -shift",
+        ),
+        ("screen:$ qrst && !pad0002", "poweroff"),
+    ],
+    look: Some(|_| dm_screens::the_windows(&out().join("run-dm-look"))),
+    ..DM
 };
 
 const SHELL_1_CORE: Run = Run {
@@ -11843,10 +12015,13 @@ fn steps(r: &Run) -> impl Iterator<Item = (&'static str, &'static str)> {
 }
 
 /// The texts that a step of a script waits for, without the word before it.
-fn awaited(r: &Run) -> impl Iterator<Item = &'static str> {
+fn awaited(r: &Run) -> impl Iterator<Item = String> {
     let plain = |t: &'static str| {
+        if let Some(shows) = t.strip_prefix(lines::SCREEN) {
+            return format!("{}{shows}", lines::SHOWN);
+        }
         let ever = t.strip_prefix(lines::EVER);
-        ever.or(t.strip_prefix(lines::PROMPT)).unwrap_or(t)
+        ever.or(t.strip_prefix(lines::PROMPT)).unwrap_or(t).into()
     };
     steps(r).map(move |(text, _)| plain(text))
 }
@@ -11862,8 +12037,8 @@ fn named_by(r: &Run) -> Vec<String> {
         .map(|(text, _)| *text);
     let order = r.order.iter().flat_map(|&(a, b)| [a, b]);
     let all = r.require.iter().chain(r.also).chain(r.once).copied();
-    let all = all.chain(awaited(r)).chain(whenever).chain(times);
-    all.chain(order).map(String::from).collect()
+    let all = all.chain(whenever).chain(times).chain(order);
+    all.map(String::from).chain(awaited(r)).collect()
 }
 
 fn script(r: &Run) -> Script {
@@ -12964,8 +13139,8 @@ fn judge_end(r: &Run, status: i32, seen: &str) -> Result<(), String> {
         }
     }
     // A machine that went off early may not have come to the end of a script.
-    let require = r.require.iter().copied().chain(awaited(r));
-    let require: Vec<String> = require.map(|l| l.into()).collect();
+    let require = r.require.iter().map(|l| (*l).into());
+    let require: Vec<String> = require.chain(awaited(r)).collect();
     let missing = lines::missing(seen, &require, &pairs(r.order));
     let after = || {
         let (from, never) = r.never_after?;
@@ -13570,7 +13745,7 @@ mod tests {
         }
         // The eleven that boot production's own table draw too, and the four in
         // which the name service checks people.
-        assert_eq!((draw, given, longest), (88, 10, 3));
+        assert_eq!((draw, given, longest), (90, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");

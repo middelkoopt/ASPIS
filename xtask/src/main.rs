@@ -169,6 +169,7 @@
 
 mod accel;
 mod boot_test;
+mod dm_screens;
 mod echo;
 mod erase_node;
 mod esp;

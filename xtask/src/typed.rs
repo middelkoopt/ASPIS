@@ -513,6 +513,7 @@ mod tests {
         for source in [
             include_str!("../../programs/test-input/src/main.rs"),
             include_str!("../../programs/test-screen/src/ears.rs"),
+            include_str!("../../programs/dm/src/test_person.rs"),
         ] {
             for form in forms(&PLANTED) {
                 let octets: Vec<String> = form.iter().map(|o| format!("{o:#04x}")).collect();

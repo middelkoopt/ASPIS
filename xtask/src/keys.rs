@@ -90,6 +90,28 @@ impl Typed {
         })
     }
 
+    /// A line of text, with the Enter key, as somebody types it on a keyboard of
+    /// the United States: Shift goes down and up with each character that needs it.
+    pub fn line(text: &str) -> Result<Typed, String> {
+        let mut acts = Vec::new();
+        for c in text.chars() {
+            let (name, shift) = key_of(c).ok_or(format!("no key for {c:?} in \"{text}\""))?;
+            let key = |name: &str, down| Act::Key {
+                name: name.into(),
+                down,
+            };
+            acts.extend(shift.then(|| key("shift", true)));
+            acts.extend([true, false].map(|down| key(&name, down)));
+            acts.extend(shift.then(|| key("shift", false)));
+        }
+        acts.extend(one("ret")?);
+        Ok(Typed {
+            acts,
+            pause: FOR_ASPIS,
+            says: format!("the line \"{text}\""),
+        })
+    }
+
     /// A passphrase of small letters, digits and spaces, with the Enter key.
     pub fn phrase(phrase: &str) -> Typed {
         let name = |c: char| match c {
@@ -124,6 +146,33 @@ impl Typed {
     pub fn commands(&self) -> impl Iterator<Item = String> {
         self.acts.iter().map(Act::command)
     }
+}
+
+/// The key that gives a character, by QEMU's name, and whether with Shift.
+fn key_of(c: char) -> Option<(String, bool)> {
+    const NAMED: [(char, char, &str); 12] = [
+        (' ', ' ', "spc"),
+        ('-', '_', "minus"),
+        ('=', '+', "equal"),
+        ('[', '{', "bracket_left"),
+        (']', '}', "bracket_right"),
+        ('\\', '|', "backslash"),
+        (';', ':', "semicolon"),
+        ('\'', '"', "apostrophe"),
+        ('`', '~', "grave_accent"),
+        (',', '<', "comma"),
+        ('.', '>', "dot"),
+        ('/', '?', "slash"),
+    ];
+    const OVER_DIGITS: &str = ")!@#$%^&*(";
+    if c.is_ascii_alphanumeric() {
+        return Some((c.to_ascii_lowercase().into(), c.is_ascii_uppercase()));
+    }
+    if let Some(digit) = OVER_DIGITS.find(c) {
+        return Some((digit.to_string(), true));
+    }
+    let (plain, _, name) = NAMED.iter().find(|(a, b, _)| [*a, *b].contains(&c))?;
+    Some(((*name).into(), c != *plain))
 }
 
 /// One word's events.
@@ -240,6 +289,20 @@ mod tests {
         ] {
             assert!(Typed::parse(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_line_is_typed_with_shift_where_it_needs_it() {
+        let line = Typed::line("a/B?").unwrap();
+        let expect = typed("0 a slash +shift b -shift +shift slash -shift ret");
+        assert_eq!(line.acts, expect);
+        assert_eq!(line.to_string(), "the line \"a/B?\"");
+        assert_eq!(key_of('7'), Some(("7".into(), false)));
+        assert_eq!(key_of('&'), Some(("7".into(), true)));
+        for c in ' '..='~' {
+            assert!(key_of(c).is_some(), "{c}");
+        }
+        assert!(Typed::line("\u{e4}").is_err());
     }
 
     /// QEMU's schema has them so (`qapi/ui.json`).

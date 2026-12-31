@@ -192,7 +192,7 @@ jobs:
     # with the drivers, the entropy service, the storage server and the key
     # service, and the attack on the memory server. Shard 3 is the IP
     # server's, the calls between two nodes, the authorization service's but
-    # one, and the rows of production's own table. Shard 4 is those of the
+    # one, the rows of production's own table, and dm's. Shard 4 is those of the
     # time from servers, the policy decision point's, with the manager that
     # checks tokens, the four of a realm's root key, the full tree of the
     # authorization service's, and those with a virtio GPU, but the one with a
@@ -202,15 +202,17 @@ jobs:
     # Shard 6 is people: those who log in, and those at the node manager and at
     # the name service (`Images::shard` in `xtask/src/boot_test.rs`).
     #
-    # Estimated at 109, 100, 102, 90, 73 and 64 to 73 min: 34 of shard 1's for
+    # Estimated at 109, 100, 111, 90, 73 and 64 to 73 min: 34 of shard 1's for
     # the 26 runs of the kernel's tests, two of which took 76 and 81 s here on
     # 2026-12-24, 6 to 7 of each for the builds, and the rest for the rows.
-    # Those take 47, 57, 53, 47, 38 and 32 to 37 on the development Mac, the
+    # Those take 47, 57, 58, 47, 38 and 32 to 37 on the development Mac, the
     # boots of production images in shard 1's among them, and 1.4, 1.65, 1.8,
     # 1.8, 1.8 and 1.8 times that here, by the rows that a run has shown. By the
-    # older estimates, 1.6 for all of them, it is 115, 98, 94, 81, 66 and 58 to
-    # 66. A runner of the slower kind would take about 123, which leaves an
-    # eighteenth of the limit free. No run has had the last two yet.
+    # older estimates, 1.6 for all of them, it is 115, 98, 102, 81, 66 and 58 to
+    # 66. dm's two rows (C46a) are 9 of shard 3's, by 175 and 95 s on the Mac on
+    # 2026-12-30, two minutes of which pass while dm is at rest. A runner of the
+    # slower kind would take about 123, which leaves an eighteenth of the limit
+    # free. No run has had the last two yet, nor dm's rows.
     timeout-minutes: 130
     strategy:
       fail-fast: false
