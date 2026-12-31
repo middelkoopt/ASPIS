@@ -462,7 +462,7 @@ stateDiagram-v2
 
 ## 5. The cores
 
-*2026-12-26, updated 2026-12-30. The sums are computed by the test `a_first_login_fits_on_four_cores` in `tools/boot-manifest/tests/tool.rs`, from the rows of the boot manifest. The shares marked below as guesses are Claude's, and nobody has decided them. Updated 2026-12-30: the provider has a row, in the boot test.*
+*2026-12-26, updated 2026-12-31. The sums are computed by the test `a_first_login_fits_on_four_cores_but_for_dms_own` in `tools/boot-manifest/tests/tool.rs`, from the rows of the boot manifest. Every program has a row now, and none is a guess. Most of the shares are Claude's, and where the project owner has decided one it says so.*
 
 Each entry of the boot manifest names a core for each of its threads, and what it may use of it at most ([0073](../decisions/0073-the-root-server-and-the-boot-manifest.md), rule 2). The checks refuse a manifest that promises more than a core has. A share is a promise, not what a program uses on a quiet node. A core's number is taken modulo the cores that there are. So on a node with three cores, core 3's shares fall on core 0, and with two, core 2's fall there and core 3's on core 1.
 
@@ -471,19 +471,18 @@ This is what a first login on one node takes of four cores, with production's sh
 | Core | What it has | Sum |
 |---|---|---|
 | 0 | The root server 32%; the disk's driver 5%; the entropy service 4%; the device manager, the PCIe driver and the network card's driver 2% each; the drivers of the watchdog, the power key and the random numbers, and the time service, 1% each; the clock's driver 0.5%; two drivers of a keyboard and a pointer, 5% each | 61.5% |
-| 1 | The memory server 17%; `bootfb` 30% †; dm 10% \*; the provider 10%; two shells, 5% each ¶; the node manager 5% ‡; the name service 5% ‡ | 87% |
+| 1 | The memory server 17%; `bootfb` 30% †; the provider 10%; four shells, 5% each; the node manager 5% ‡; the name service 5% ‡ | 87% |
 | 2 | The policy decision point 40%; the key service 12% †; the storage server 10%; the authorization service 10% | 72% |
 | | With the network server, 16% | 88% |
 | 3 | Display SVG 49.5% §; the key service's search for keys 4%; the IP server 3.4%; `network-time` 2% | 59% |
+| Open | dm 30%. Its row names core 2, for the boot tests | |
 
-- **\* A guess.** The program has no row in this manifest yet.
 - **The provider's 10%** is what its row in the boot test's table `login` gives it. By that share a login takes 4 to 8 seconds in QEMU, most of it for the hash of the passphrase. Production has no such row yet.
 - **† More than today's row for production gives:** `bootfb` has 2% until something draws, and its row says that a login needs 30. The key service's row says 4% for production, when it gets there. The boot tests give it 12%, since a login needs signatures.
 - **‡ The project owner's decision of 2026-12-30:** 5% of core 1 each. No production table has the node manager yet. The name service, which checks nobody there, still has 1% of core 2.
-- **¶ One shell has a row,** in boot tests alone so far. The second one's share is a guess.
 - **§ Chosen by measuring** (`crates/display-svg/src/shares.rs`). Boot tests alone have this row so far. It comes to production with dm.
 
-**So a first login fits on four cores.** Core 1 has 13% left, and core 2 has 12%. A login doesn't need the network server, which carries calls to other nodes. Production has it all the same, on a node with two cores or more.
+**So a first login fits on four cores if dm gets another core than its row names.** Core 2 has 12% left, and with dm it would have 118%, or 102% without the network server. Core 0 would have 91.5% with dm, and core 3 89%. dm has 30%, three times what was guessed before it had a row. Which core it gets is to be settled before production has it. A login doesn't need the network server, which carries calls to other nodes. Production has it all the same, on a node with two cores or more.
 
 **It doesn't fit on three.** There all of core 3 falls on core 0, which would have 120.5%, with the network server or without it. So Display SVG's row asks for four cores, and a node with fewer leaves it out and keeps the kernel's console.
 
