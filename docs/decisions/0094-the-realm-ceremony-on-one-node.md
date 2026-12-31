@@ -129,7 +129,7 @@ The choices, for the defaults that shape the others:
 ## Consequences
 
 - **A realm can be founded on a development machine,** by a person at a terminal. It is a realm for trials: its policies are under the number for documentation, and that can't be changed later.
-- **Nobody can log in to it yet.** The provider's program comes with M6. The code is stored and tried on the host, and it stays good until it is used.
+- **Nobody can log in to it yet.** The provider's program ([0099](0099-the-token-profile-and-login.md), proposed) is built, but only the boot tests of a login have it, with a realm that their own founder makes. No image has it beside a realm that the ceremony founded. The code is stored and tried on the host, and it stays good until it is used.
 - **Three things have to be kept:** the passphrase of the node's disk, the recovery key, and the disk with the root key's file. The last two are useless without each other, and together they open the realm's root. They belong in two places, neither of them the node. [Founding a realm](../design/founding-a-realm.md) is for the person who does it.
 - **What the ceremony costs,** measured on the development Mac, on QEMU with 4 cores: about 100 seconds with test keys. With real keys it was run once, by a script in place of a person: 284 seconds, of which 193 went to making the keys. How long the search for primes takes varies.
 - **No person has founded a realm yet.** The fuzzing campaigns for the ceremony's records are owed, and CI hasn't run the nightly rows.

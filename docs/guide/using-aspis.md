@@ -436,7 +436,7 @@ A program that hangs doesn't stop dm. You can always go to another window.
 > **These commands are built, and you can't type them yet.** Each one that is marked **(first)** works, in the *shell*, the program that will take what you type in a pad. So far the shell is in test images alone, without a login, a window or a keyboard. A program of the tests stands in for dm there, types the lines of a long list, and compares what comes back, to the letter. On the development machine, `cargo xtask boot-test shell` runs that test. It gives you nothing to type into.
 >
 > - **The commands about names** ask ASPIS's own name service there.
-> - **The commands about the node, and `lusr`,** get made-up answers from a stand-in in that test. A second test, `cargo xtask boot-test shell-node`, has the *node manager*, the server that will answer them. Nobody answers `lusr` there, since the login service has no program yet.
+> - **The commands about the node, and `lusr`,** get made-up answers from a stand-in in that test. A second test, `cargo xtask boot-test shell-node`, has the *node manager*, the server that will answer them. Nobody answers `lusr` there, since that test doesn't have the login service.
 > - **Who may do what** with the node is checked in the second test, for a guest and for an administrator. For names it is still the plan.
 >
 > The lines, tables, options and messages below are compared with what is built, so that they stay true to it. What is said in words, such as what an option does, is compared with nothing. The rows, names and times are made up.
