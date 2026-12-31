@@ -51,7 +51,7 @@ Everyone who takes part follows the [code of conduct](CODE_OF_CONDUCT.md). Repor
 
 Useful `run` options:
 
-- `--window` shows the screen in a window. `--resolution 1024x768` has GRUB set that video mode first; QEMU's `ramfb` offers 1024×768 at most, and `--show-screen` has a virtio GPU with larger ones. The machine then has a USB keyboard, which the firmware reads for the disk's passphrase, and a virtio keyboard and tablet, for ASPIS's own driver. Only test images start that driver so far. With `--show-keys` too, such an image shows [which keys reach ASPIS](#which-keys-reach-aspis-on-a-mac), and with `--show-screen` [what the display server draws](#what-the-display-server-draws).
+- `--window` shows the screen in a window. `--resolution 1024x768` has GRUB set that video mode first; QEMU's `ramfb` offers 1024×768 at most, and `--show-screen` has a virtio GPU with larger ones. The machine then has a USB keyboard, which the firmware reads for the disk's passphrase, and a virtio keyboard and tablet, for ASPIS's own driver. Only test images start that driver so far. With `--show-keys` too, such an image shows [which keys reach ASPIS](#which-keys-reach-aspis-on-a-mac), with `--show-screen` [what the display server draws](#what-the-display-server-draws), and with `--dm` [the window manager](#the-window-manager), with windows and commands.
 - `--accel auto|hvf|tcg` says who runs ASPIS's instructions, for `test`, `boot-test` and `matrix` too. `hvf` is Apple's Hypervisor framework, on which ASPIS runs at the speed of the Mac's own processor. `tcg` is QEMU's emulator, which works everywhere and is many times slower. `auto`, the default, takes the hypervisor if it can, and says which it took. [The section below](#where-aspis-runs-on-a-mac) says what a Mac does by itself.
 - `--args "<kernel arguments>"` passes kernel arguments through GRUB, for example `--args "console.cell=32"` for the 32-pixel console. The grammar is in [grammars/kernel-args.abnf](grammars/kernel-args.abnf).
 - `--config a72-v2|a72-v3|max-v2|max-v3` picks the CPU and GIC version. `--smp`, `--memory` and `--virtualization` set the cores, the memory and EL2 firmware.
@@ -150,6 +150,26 @@ The machine has a virtio GPU, whose driver is in this image alone and in those o
 Please report a letter in the wrong window, a missing dot, an arrow that stays, a key that does nothing, a picture that doesn't come or has a black part, and one that is seen half drawn: a line across the screen with the old picture on one side of it. Send the terminal's lines with it. They have counts and function keys, and nothing that you typed.
 
 `cargo xtask boot-test screen-typing gpu-pointer` runs the same image without a window, types, clicks and points through QEMU's monitor, and checks what comes of it. The first run has no GPU, and the second has one. So they show that ASPIS does the right thing with the keys, and say nothing about the Mac.
+
+### The window manager
+
+dm, the window manager, runs in test images only so far, with the shell's commands in its windows ([0106](docs/decisions/0106-dm-pads-and-keys.md), proposed). To use it:
+
+```text
+cargo xtask run --window --dm
+```
+
+**This is a test image. Nobody is logged in, and everybody has the keys of its realm: type no passphrase, and nothing that nobody may read.** It makes a new disk at each start, whose passphrase `xtask` types, and nothing on it stays. So it takes no `--disk`, and it needs 4 cores, which it has by itself. The terminal says all of this too.
+
+1. Click into QEMU's window. On a Mac the terminal program needs the Accessibility permission for this ([which keys reach ASPIS](#which-keys-reach-aspis-on-a-mac)). Control-Option-G lets the mouse go.
+2. Wait until the pad in the middle says "Press F12." Press F12, and then Enter. On a laptop, hold fn for every function key.
+3. The first pad opens. Type `help`, `ld`, `pst`, `obty /` or `netstat`, each with Enter. The bar at the top shows a date in February 2027, since the test's certificates begin then.
+4. Shift-F1 opens another pad, F2 goes to the next window, and Shift-F9 shows help. [Using ASPIS](docs/guide/using-aspis.md#2-windows-and-pads) has all the keys. There are four shells, so a fifth pad says that it waits for one.
+5. Close QEMU's window to end it, or press Control-C in the terminal.
+
+Please report a letter that is missing or in the wrong window, a window that is drawn wrongly, a key that does nothing, and whatever feels slow. [0106](docs/decisions/0106-dm-pads-and-keys.md#consequences) has what was measured.
+
+`cargo xtask boot-test dm dm-look dm-shell-ends dm-hang dm-restart dm-hostile` runs the same programs without a window, types and clicks through QEMU's monitor, and reads the screen's pictures. These rows run at night in CI, so whoever changes `crates/dm`, `crates/shell`, `crates/display-svg` or their programs runs them by name, on a Mac with `--accel hvf` too. `dm-times` and `dm-times-small` measure how long a letter and a page take, and judge nothing.
 
 ### Debugging
 

@@ -5,7 +5,7 @@
 
 *2026-12-24, updated 2026-12-31. How to log in, work with windows and type commands on an ASPIS node. For the person who sits down at the machine. It rests on [ADR 0011](../decisions/0011-dm-window-system.md) (the window system), [0031](../decisions/0031-abnf-is-not-a-command-language.md) (the command language isn't a protocol grammar), [0105](../decisions/0105-the-command-language.md) (the command language, proposed), [0103](../decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md) (F12 and who gets the keys, proposed), [0106](../decisions/0106-dm-pads-and-keys.md) (windows, pads and dm's keys, proposed), [0099](../decisions/0099-the-token-profile-and-login.md) (the login, proposed) and [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) (the disk's passphrase, proposed). What the login pad looks like is still to be written down.*
 
-> **Nearly none of this can be typed yet.** ASPIS has no login and no windows today. Only four parts can be seen: [the founding of a realm](#set-up-a-realm-once-first), the start in QEMU, the rights legend among the start messages, and the question for the disk's passphrase, which a node with a store on its disk asks at each start. Two more parts are built, and wait for the login. What [part 2](#2-windows-and-pads) says about windows, pads and keys is a library with tests: no program uses it for a screen yet, and no window has been on one. The commands of [part 3](#3-commands) run, but only in a test, where a program types them and compares what comes back. This guide describes what is being built, so that you can see how it will work, and so that the builders have one text to follow. Where the finished system differs, this guide gets corrected. The [status in the README](../../README.md#status) says what runs today.
+> **You can try the windows and the commands on a Mac today, but not the login:** see [Try it without a login](#try-it-without-a-login-first). That is a *test image,* a build of ASPIS for its own tests, with keys that everybody has. **ASPIS's ordinary images have no login, no windows and no commands yet.** Only four parts can be seen: [the founding of a realm](#set-up-a-realm-once-first), the start in QEMU, the rights legend among the start messages, and the question for the disk's passphrase, which a node with a store on its disk asks at each start. This guide describes what is being built, so that you can see how it will work, and so that the builders have one text to follow. Where the finished system differs, this guide gets corrected. The [status in the README](../../README.md#status) says what runs today.
 
 **The marks.** Each command, key and feature has one of these:
 
@@ -37,6 +37,30 @@ The very first time, [set up a realm](#set-up-a-realm-once-first), and keep its 
 4. Type your name and your own passphrase. The first time, type the one-time code in place of the passphrase, and then choose a passphrase.
 5. Type commands, such as `ld /` or `help`.
 6. When you are done, type `lo` to log out, or `shut` to turn the node off.
+
+### Try it without a login (first)
+
+In the Mac's Terminal, in the repository's folder, with [what you need](#what-you-need-on-the-mac) at hand:
+
+```text
+cargo xtask run --window --dm
+```
+
+**Nobody is logged in there, and everybody has the keys of this realm.** So type no passphrase that you use anywhere, and nothing that nobody may read. The disk is new at each start, and nothing on it stays.
+
+1. The first time, building takes some minutes. Then QEMU's window opens. Click into it, so that all keys reach ASPIS. Control-Option-G gives the mouse back to the Mac.
+2. **Type nothing at the question for the disk's passphrase.** The command answers it.
+3. Wait until the pad in the middle says "Press F12." Press **F12**, on a Mac laptop with fn, and then **Enter**. Whoever sits there is an administrator of that realm.
+4. The first pad opens. Try `help`, `ld`, `pst`, `obty /` and `netstat`. The first command that asks a server takes a moment longer.
+5. Try [the function keys](#the-function-keys-first), a second pad with Shift-F1, and a click into another window.
+6. To end it, close QEMU's window, or press Control-C in the Terminal.
+
+What is different from the rest of this guide:
+
+- **There is no lock and no logout.** F12 says so, and `lo` closes its own pad and nothing else.
+- **The date is wrong.** The screen begins at 2027-02-01, since the test's certificates do.
+- **`lusr` ends with an error,** since the login service isn't there.
+- The rights legend is among the start messages, and not in the first pad.
 
 ### Two passphrases
 
@@ -91,7 +115,7 @@ cargo xtask run --window
 
 On a Mac with an Apple processor ASPIS then runs on that processor itself, and not in an emulated one, which is much slower. The Terminal says which it is. If you need the emulated one, add `--accel tcg`.
 
-This command exists already, but today the window shows no login. This is what will appear in it, in order:
+This command exists already, but today the window shows no login, and no windows of ASPIS's either. With `--dm` it shows [windows without a login](#try-it-without-a-login-first). This is what will appear in it, in order:
 
 1. **Some lines of the firmware,** the program that starts the machine.
 2. **The question for the disk's passphrase.**
@@ -177,7 +201,7 @@ Then you see your first pad, with the rights legend at the top and a line to typ
 | What the pad says, in short | What it means |
 |---|---|
 | This node was restored | The disk was copied, or an older copy was put back. The realm's keys are locked, and the pad takes no passphrase. At first the only way out is to set up a new trial realm |
-| No shell is there | You are logged in, but the program that takes commands can't start. The exact way out isn't settled **(open)** |
+| No shell is there | You are logged in, but no program takes commands in this pad at the moment. The pad says when the next one starts, or that it waits for one. See [When a program hangs](#when-a-program-hangs-first). You can always press F1 and type `lo` to log out |
 
 ### Lock, log out and shut down
 
@@ -211,7 +235,7 @@ So write both passphrases down, and keep the paper in a safe place away from the
 
 ## 2. Windows and pads
 
-> **dm doesn't run yet, so none of this can be tried.** What decides about the windows, the keys, the pads and dm's commands is built and tested. The program around it is still to come. The shell, which takes commands in a pad, is built too, and runs only in a test ([part 3](#3-commands)). The table of dm's commands and that of the function keys are compared with what is built, so that they stay true to it. What is said in words is compared with nothing.
+> **You can try this, in a test image and without a login:** [Try it without a login](#try-it-without-a-login-first). No ordinary image of ASPIS has dm yet. The table of dm's commands and that of the function keys are compared with what is built, so that they stay true to it. What is said in words is compared with nothing.
 
 **dm** is ASPIS's window system. It is named after Apollo's Display Manager, and [looks like it](#colors-and-pointer-first).
 
@@ -225,7 +249,7 @@ So write both passphrases down, and keep the paper in a safe place away from the
   - **dm's messages** are on the right. A long one is shown in up to six rows until you press the next key.
 - **The console's window** has the kernel's messages. It is there only if you may read logs, and it goes away when the screen locks or you log out. The kernel is the innermost part of the system.
 
-At most 16 windows can be open. **At the first login, at most two pads can take commands.** More come later.
+At most 16 windows can be open. **For now, at most four pads can take commands.** One more opens all the same, and says that it waits for a shell that is free. The *shell* is the program that takes commands.
 
 ### Colors and pointer (first)
 
@@ -429,19 +453,19 @@ A program that hangs doesn't stop dm. You can always go to another window.
 |---|---|
 | A program writes without end | Its pad turns over quickly. Other pads go on. Stop it |
 | A program crashes | Its pad stays, and the last line says how it ended |
-| The shell ends | A line says so. A few seconds later a new one takes the same pad by itself. Lines that you had typed ahead aren't run, and the pad says so. If a change was under way, it says that nobody knows whether it happened |
+| The shell ends | A line says so, and a new one takes the same pad by itself, at first at once. If shells keep ending, each new one starts later, up to about a minute, and the pad says in how many seconds at most. ASPIS never stops trying, but for one limit: after 4,095 starts a shell stays stopped until the node starts again. Lines that you had typed ahead aren't run, and the pad says so. If a change was under way, it says that nobody knows whether it happened |
 | The login service ends | The screen locks. Press F12, and your passphrase opens it again |
-| dm itself hangs or crashes | It is started again, and the login pad comes back. Your pads and what was in them are gone |
+| dm itself hangs or crashes | It is started again, and the login pad comes back. Your pads and what was in them are gone, and the pad says so. If a command was changing something, that may or may not have happened |
 
 **If the screen turns black and says "The window system has stopped. This node needs a restart.",** dm has ended and hasn't come back. The black screen comes at once, and the words after 30 seconds. No key does anything then. Start the node again. In QEMU, close its window for that.
 
 ## 3. Commands
 
-> **These commands are built, and you can't type them yet.** Each one that is marked **(first)** works, in the *shell*, the program that will take what you type in a pad. So far the shell is in test images alone, without a login, a window or a keyboard. A program of the tests stands in for dm there, types the lines of a long list, and compares what comes back, to the letter. On the development machine, `cargo xtask boot-test shell` runs that test. It gives you nothing to type into.
+> **You can type these commands in a test image, without a login:** [Try it without a login](#try-it-without-a-login-first). Each one that is marked **(first)** is built, in the *shell*, the program that takes what you type in a pad. No ordinary image of ASPIS has a shell yet.
 >
-> - **The commands about names** ask ASPIS's own name service there.
-> - **The commands about the node, and `lusr`,** get made-up answers from a stand-in in that test. A second test, `cargo xtask boot-test shell-node`, has the *node manager*, the server that will answer them. Nobody answers `lusr` there, since that test doesn't have the login service.
-> - **Who may do what** with the node is checked in the second test, for a guest and for an administrator. For names it is still the plan.
+> - **The answers there are real.** They come from ASPIS's own name service, and from its *node manager*, the server that knows what runs. Only `lusr` has nobody to ask, since the login service isn't there.
+> - **Who may do what** with the node is checked with a realm's own policies. But you are always an administrator there, so you see nobody refused. `cargo xtask boot-test shell-node` checks it for a guest too.
+> - **A test types them all.** `cargo xtask boot-test shell` types the lines of a long list and compares what comes back, to the letter. There a program stands in for dm, and the answers about the node and of `lusr` are made up.
 >
 > The lines, tables, options and messages below are compared with what is built, so that they stay true to it. What is said in words, such as what an option does, is compared with nothing. The rows, names and times are made up.
 
