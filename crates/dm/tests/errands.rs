@@ -276,6 +276,24 @@ fn a_kept_session_that_ended() {
     assert_eq!(denied, refused(Cause::Denied));
 }
 
+/// dm asks for the date, and waits for that answer before it asks again. The
+/// logout comes while a manager that hangs keeps the second thread busy. The
+/// question is asked all the same, or the bar would have no date for good.
+#[test]
+fn a_logout_drops_no_question_of_dms_own() {
+    let mut errands = logged_in();
+    errands.ask(0, 1, &wanted(1)).unwrap_err();
+    let hangs = errands.next_job(0).unwrap();
+    errands.ask_own(7).unwrap();
+    errands.log_out();
+    assert_eq!(errands.next_job(ASK), None);
+    errands.done(ASK, hangs.number, Outcome::Refused(Cause::NoAnswer));
+    let job = errands.next_job(ASK).unwrap();
+    assert_eq!(job.what, What::Own(7));
+    assert!(errands.done(ASK, job.number, Outcome::Done));
+    assert_eq!(errands.next_job(ASK), None);
+}
+
 #[test]
 fn a_logout_ends_all_of_it() {
     let mut errands = logged_in();
@@ -680,7 +698,7 @@ fn run(seed: u64) -> Reached {
     }
     errands.log_out();
     while let Some(job) = errands.next_job(now) {
-        assert!(matches!(job.what, What::Close(_)), "{job:?}");
+        assert!(matches!(job.what, What::Close(_) | What::Own(_)), "{job:?}");
         let outcome = managers.answer(&job.what, login, rng, reached);
         errands.done(now, job.number, outcome);
     }

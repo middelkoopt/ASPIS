@@ -254,6 +254,43 @@ fn a_body_that_is_too_long_changes_nothing() {
     assert_eq!(r.read(to).unwrap(), padded(b"before"));
 }
 
+/// Once a body is cleared, neither the receiver nor the sender's own memory has any
+/// of it, and the buffer takes the next one.
+#[test]
+fn a_cleared_body_is_gone() {
+    let r = rig();
+    let b = r.buffer();
+    let to = r.client.slot(1);
+    assert!(b.clear());
+    assert_eq!(r.k.take_ops(), [], "there was nothing");
+    for len in [1, 513, LEN] {
+        r.put(&b, &body(1, len), to);
+        assert_eq!(r.contents(), padded(&body(1, len)));
+        r.k.take_ops();
+        assert!(b.clear());
+        assert_eq!(r.k.take_ops().len(), 1, "a revoke");
+        assert_eq!(r.contents(), padded(&[]), "{len}");
+        assert_eq!(r.client.holds(to), None);
+        assert!(b.clear());
+        assert_eq!(r.k.take_ops(), []);
+    }
+    r.put(&b, b"next", to);
+    assert_eq!(r.read(to).unwrap(), padded(b"next"));
+
+    // With its window away it clears nothing, and says so.
+    let window = b.lend_window().unwrap();
+    assert!(!b.clear());
+    b.return_window(window, 4);
+    assert!(b.clear());
+    assert_eq!(r.contents(), padded(&[]));
+
+    // What can't be taken back stays, and it says so too.
+    r.put(&b, b"theirs", to);
+    r.k.fault_at(0, Fault::Refuse);
+    assert!(!b.clear() && !b.clear());
+    assert_eq!(r.contents(), padded(b"theirs"));
+}
+
 /// The kernel refuses one revoke. The receiver may still read, so its body
 /// stays as it is for good, whatever the kernel would do later.
 #[test]

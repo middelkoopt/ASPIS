@@ -117,6 +117,27 @@ fn a_session_given_up_stays_open() {
     w.done();
 }
 
+/// A server that hangs costs a client nothing whose session it ends by itself: no
+/// call is made for it, and nothing is kept to be closed later.
+#[test]
+fn a_session_let_go_waits_for_nobody() {
+    let w = World::new();
+    let free = w.space.available();
+    let mut s = w.session();
+    call(&mut s, RUN, &NOW, 0, &[]).unwrap();
+    w.client.take_ops();
+    let from = w.node.now();
+    s.let_go();
+    s.let_go();
+    // The capability is gone, so it can't be used again.
+    call(&mut s, RUN, &NOW, 0, &[]).unwrap_err();
+    drop(s);
+    assert_eq!(w.node.now(), from, "it took no time");
+    assert_eq!(methods(&w.sent()), [RUN]);
+    assert_eq!((w.space.unclosed(), w.space.available()), (0, free));
+    assert_eq!(w.open(), 1, "it stays open there until its server ends it");
+}
+
 #[test]
 fn a_close_that_fails_leaves_no_capability_or_keeps_it() {
     for (f, kept) in [

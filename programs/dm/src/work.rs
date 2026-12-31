@@ -121,6 +121,10 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
     let mut buf: Vec<u8> = alloc::vec![0; TURN];
     loop {
         let until = worker.pass();
+        // Before the wait, which can be long: what was typed, and what of it was
+        // sent to be drawn.
+        worker.glass.forgets();
+        wipe(&mut []);
         #[cfg(aspis_test_build)]
         measures.turn();
         let until = until.map(|ns| caller.timing.counts(ns));
@@ -129,7 +133,6 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
             panic!("the server stopped: {why:?}");
         }
         wipe(&mut buf);
-        worker.glass.forgets();
     }
 }
 
@@ -221,7 +224,7 @@ impl Worker<'_> {
     }
 
     fn gives_jobs(&mut self) {
-        while let Some(job) = self.both.0.errands.next_job(now()) {
+        while let Some(job) = self.both.0.next_job(now()) {
             let Some(to) = self.space.alloc() else {
                 panic!("no slot for a session");
             };

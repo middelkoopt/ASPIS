@@ -329,7 +329,7 @@ impl Place {
             k.copy(of, to, Rights(15)).map(|()| to)
         };
         let now = self.node.now() * 1_000_000;
-        let job = self.dm(|p| p.errands.next_job(now))?;
+        let job = self.dm(|p| p.next_job(now))?;
         let outcome = match (&job.what, answer) {
             (What::Bind(_), Err(cause)) => Outcome::Refused(cause),
             (What::Bind(_), Ok(minor)) => {
@@ -940,6 +940,51 @@ fn a_program_that_ended() {
     let next = p.program(2, ALL);
     let mut next: Holder = Holder::new(&next);
     assert_eq!(next.state(), Ok(Some((pad, false, 0, 0))));
+}
+
+/// A person closes the window of a shell that hangs, or that goes on by itself.
+/// From then on it has no session as that person, no question and no answer.
+#[test]
+fn a_shell_without_a_window_has_no_session() {
+    let mut p = Place::new();
+    let (_a, mut s, pad) = shell(&mut p, 1);
+    let (_b, mut other, _) = shell(&mut p, 2);
+    for s in [&mut s, &mut other] {
+        s.session(1).unwrap_err();
+        while p.work(Ok(3)).is_some() {}
+        s.session(1).unwrap();
+    }
+    assert_eq!(p.dm(|p| p.errands.lent()), 2);
+    // One more question, whose answer waits, and one that is asked just now.
+    s.session(2).unwrap_err();
+    p.work(Ok(3)).unwrap();
+    p.dm(|p| p.pads.close(pad));
+    // The program lives, and says nothing of itself.
+    let mut closed = 0;
+    while let Some(what) = p.work(Ok(3)) {
+        assert!(matches!(what, What::Close(_)), "{what:?}");
+        closed += 1;
+    }
+    assert_eq!(closed, 2, "its session, and the answer that waited");
+    assert_eq!(p.dm(|p| (p.errands.lent(), p.errands.questions())), (1, 0));
+    assert!(s.state().unwrap().unwrap().1);
+    assert_eq!(s.session(1), Err("closed".into()));
+
+    // A bind that is under way when the pad is closed gives it nothing either.
+    let (_c, mut third, pad) = shell(&mut p, 3);
+    third.session(7).unwrap_err();
+    let now = p.node.now() * 1_000_000;
+    let job = p.dm(|p| p.next_job(now)).unwrap();
+    p.dm(|p| p.pads.close(pad));
+    assert!(p.dm(|p| p.next_job(now)).is_none(), "one at a time");
+    let new = || p.dm.space.alloc().unwrap();
+    let outcome = Outcome::Bound {
+        session: new(),
+        minor: 3,
+        copy: Ok(new()),
+    };
+    p.dm(|p| p.errands.done(now, job.number, outcome));
+    assert_eq!(p.dm(|p| p.errands.to_close()), 1, "the copy");
 }
 
 /// A program that closes its session has ended as well.

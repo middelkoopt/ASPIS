@@ -163,6 +163,24 @@ impl<'a, K: Kernel> Buffer<'a, K> {
         Ok(sent)
     }
 
+    /// Takes back the last body and writes zeros over it, for a body that nobody
+    /// may find here later. A receiver that hasn't copied it by then doesn't get
+    /// it, so this comes after its call is over. False if it couldn't be taken
+    /// back, or the window is lent.
+    ///
+    /// It makes no call when there is nothing to clear.
+    pub fn clear(&self) -> bool {
+        let window = self.window.borrow();
+        let Some(window) = window.as_ref() else {
+            return false;
+        };
+        if !self.take_back() || !zero(&self.kernel, window, 0, self.used.get()) {
+            return false;
+        }
+        self.used.set(0);
+        true
+    }
+
     /// Gives the window away, so that another thread of the process can write
     /// to the memory. None if it is away already. Until it is back
     /// ([`Buffer::return_window`]) this buffer takes no body, and reads

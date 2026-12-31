@@ -43,7 +43,7 @@ use idl_rt::{
 };
 
 use crate::{
-    errands::{Cause, Errands, Groups, NotYet, Wanted},
+    errands::{Cause, Errands, Groups, Job, NotYet, Wanted},
     limits::{DRAWS, KEYS_AT_ONCE, PROGRAMS, WRITES},
     pads::{By, Mode, Pads, Refusal},
     typed::{Action, Typed},
@@ -236,6 +236,19 @@ impl<'d, C: Clone + PartialEq + 'static, Q, A: Around<C>> PadServer<'d, C, Q, A>
             }
         }
         self.ring();
+    }
+
+    /// The next thing for the second thread ([`Errands::next_job`]).
+    ///
+    /// A program whose pad was closed loses its sessions first, and its question. It
+    /// was told to end, but one that hangs doesn't, and nobody would see any more what
+    /// it does as this person. A change that it was making may be cut off: dm has
+    /// said then that nobody knows how it ended.
+    pub fn next_job(&mut self, now: u64) -> Option<Job<C, Q>> {
+        for program in self.pads.without_window() {
+            self.errands.forget(program);
+        }
+        self.errands.next_job(now)
     }
 
     /// Rings for the programs that have something to ask for. After a key this

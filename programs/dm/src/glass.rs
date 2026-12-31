@@ -13,6 +13,12 @@
 //! opens the screen of its next run. Its eventcounts are gone then, which wakes
 //! the worker (`waker`).
 //!
+//! **No surface's session is closed by a call.** Display SVG ends it with the
+//! surface, and all surfaces with their window manager. So a Display SVG that hangs
+//! never costs a wait for each window: dm deletes the capabilities, and closes the
+//! screen's session alone, within [`CALL`] too. A surface that it couldn't be told
+//! to close is closed later ([`Glass::listen`]).
+//!
 //! **A stream is read twice a minute,** also when nothing has come
 //! ([`READ_EVERY`]), since its server ends one that nobody reads.
 //!
@@ -110,6 +116,9 @@ struct Open<'p> {
     client: screen::Client<Session<'p, Rt>>,
     stream: Stream,
     surfaces: Vec<Held<'p>>,
+    /// Surfaces that dm has let go of, and that Display SVG wasn't told to close
+    /// yet.
+    unclosed: Vec<u64>,
 }
 
 pub struct Glass<'p> {
@@ -133,10 +142,23 @@ macro_rules! lent {
     }};
 }
 
+/// What came of a call of the screen's, for [`Glass::asks`].
+macro_rules! came {
+    ($answer:expr) => {
+        match $answer {
+            Ok(_) => Ok(()),
+            Err(e) => Err((e.app().map(refused), e.rpc().map(silence))),
+        }
+    };
+}
+
 impl<'p> Glass<'p> {
     pub fn new(caller: &Calls<'p>, grant: CSlot, streams: Streams, long: Long<'p, Rt>) -> Self {
+        let mut caller = caller.clone();
+        let timing = &mut caller.timing;
+        timing.close = timing.close.min(timing.counts(CALL));
         Glass {
-            caller: caller.clone(),
+            caller,
             grant,
             streams,
             long: Some(long),
@@ -220,6 +242,7 @@ impl<'p> Glass<'p> {
             client,
             stream,
             surfaces: Vec::new(),
+            unclosed: Vec::new(),
         });
         Some((size, console))
     }
@@ -252,14 +275,17 @@ impl<'p> Glass<'p> {
         self.caller.space.discard(&self.caller.kernel, stream.ready);
     }
 
-    /// Display SVG has ended. All that dm had of it is gone.
+    /// Display SVG has ended, or dm gives the screen up. All that dm had of it is
+    /// gone. If the close of the screen's session doesn't get through, the next one
+    /// that opens the screen takes this one's place there.
     fn ends(&mut self) {
-        let Some(open) = self.open.take() else {
+        let Some(mut open) = self.open.take() else {
             return;
         };
         self.order = Order::new();
-        for held in &open.surfaces {
+        for held in &mut open.surfaces {
             self.unlistens(&held.stream);
+            held.client.channel.let_go();
         }
         self.unlistens(&open.stream);
     }
@@ -285,6 +311,7 @@ impl<'p> Glass<'p> {
             // The worker comes again then.
             return;
         }
+        self.closes_rest();
         let kernel = self.caller.kernel;
         let taken = self.streams.taken();
         let Some(open) = &self.open else {
@@ -395,12 +422,40 @@ impl<'p> Glass<'p> {
         let Some(at) = open.surfaces.iter().position(|h| h.number == surface) else {
             return;
         };
-        let held = open.surfaces.swap_remove(at);
+        let mut held = open.surfaces.swap_remove(at);
+        held.client.channel.let_go();
         self.unlistens(&held.stream);
     }
 
-    /// Overwrites what was read or sent last: a key may have been in it. A
-    /// session's room is large, so only those that were used are cleared.
+    /// Tells Display SVG to close a surface. False if it may not have heard it.
+    fn tells_closed(&mut self, surface: u64) -> bool {
+        let told = self.asks(|screen, opts| {
+            let req = asks::close_surface::Request {
+                surface,
+                unknown_: Unknown::default(),
+            };
+            came!(screen.close_surface(opts, req))
+        });
+        // Whoever has no such surface or no screen has nothing to close.
+        !matches!(told, Err(No::Full))
+    }
+
+    /// Closes the surfaces that it couldn't be told of before.
+    fn closes_rest(&mut self) {
+        while let Some(surface) = self.open.as_mut().and_then(|o| o.unclosed.pop()) {
+            if !self.tells_closed(surface) {
+                if let Some(open) = &mut self.open {
+                    open.unclosed.push(surface);
+                }
+                return;
+            }
+        }
+    }
+
+    /// Overwrites what was read or sent last: a key may have been in it, or all that
+    /// a window showed. A session's room is large, so only those that were used are
+    /// cleared. No call is under way. One that wasn't answered in time loses its
+    /// long request, and Display SVG refuses it then, if it takes it up at all.
     pub fn forgets(&mut self) {
         if let Some(open) = &mut self.open {
             open.client.channel.clear_messages();
@@ -411,6 +466,10 @@ impl<'p> Glass<'p> {
         }
         if let Some(long) = &mut self.long {
             long.answer.fill(0);
+            if let Some(out) = &long.out {
+                // If it can't be taken back, nothing is ever written there again.
+                let _ = out.clear();
+            }
         }
     }
 
@@ -576,16 +635,6 @@ fn refused(e: &ScreenError<'_>) -> No {
     }
 }
 
-/// What came of a call of the screen's, for [`Glass::asks`].
-macro_rules! came {
-    ($answer:expr) => {
-        match $answer {
-            Ok(_) => Ok(()),
-            Err(e) => Err((e.app().map(refused), e.rpc().map(silence))),
-        }
-    };
-}
-
 fn side(n: i32) -> u32 {
     u32::try_from(n).unwrap_or(0)
 }
@@ -625,6 +674,7 @@ impl Display for Glass<'_> {
         let events = client.events(&opts, req).ok().map(|o| (o.id, o.start));
         let stream = events.and_then(|(id, at)| self.listens(&mut client.channel, id, at));
         let (Some(stream), Some(open)) = (stream, &mut self.open) else {
+            client.channel.let_go();
             self.close(number);
             return Err(No::Full);
         };
@@ -640,15 +690,12 @@ impl Display for Glass<'_> {
 
     fn close(&mut self, surface: u64) {
         self.order.forget(surface);
-        // If it isn't told, the end of the surface's session says it.
-        let _ = self.asks(|screen, opts| {
-            let req = asks::close_surface::Request {
-                surface,
-                unknown_: Unknown::default(),
-            };
-            came!(screen.close_surface(opts, req))
-        });
         self.lets_go(surface);
+        if !self.tells_closed(surface)
+            && let Some(open) = &mut self.open
+        {
+            open.unclosed.push(surface);
+        }
     }
 
     fn resize(&mut self, surface: u64, wide: i32, high: i32) -> Result<(), No> {

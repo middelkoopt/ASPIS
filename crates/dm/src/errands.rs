@@ -20,12 +20,15 @@
 //!   program waits. Nearly all of a bind is a signature, which takes long.
 //! - **A late answer** gives nobody anything. If the login is still the same,
 //!   its session is kept for the next question. Else it is closed.
-//! - **At logout** all questions go, and all sessions are closed.
+//! - **At logout** all questions of programs go, and all sessions are closed. dm's
+//!   own questions stay: they are of no login, and whoever put one waits for its
+//!   answer.
 //!
 //! **A copy that a program has** is the program's to close, and dm keeps a second
 //! capability of it ([`Errands::lend`]). A program that crashes closes nothing, and
 //! its manager would never hear of it: eight such copies, and it had no more places
-//! for dm. So dm closes them once more when the program has ended, and at logout. A
+//! for dm. So dm closes them once more when the program has ended, when its pad was
+//! closed, since one that hangs would act on without a window, and at logout. A
 //! manager that has closed one already says so, and that is all.
 //!
 //! - **A program may have [`LENT`] at once.** dm isn't told when it closes one. So
@@ -288,12 +291,11 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
         self.logged_in = true;
     }
 
-    /// Drops every question, and closes every session. What a job under way
-    /// brings is closed when it comes.
+    /// Drops every question of a program's, and closes every session. What a job
+    /// under way brings is closed when it comes.
     pub fn log_out(&mut self) {
         self.logged_in = false;
         self.login += 1;
-        self.own.clear();
         self.ahead.clear();
         while let Some(question) = self.questions.pop() {
             self.drop_answer(question.now);
@@ -433,7 +435,8 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
         self.closing.push(copy);
     }
 
-    /// The program has ended, and asks for nothing any more. What it had is closed.
+    /// The program has ended or lost its pad, and gets nothing any more. What it had
+    /// is closed.
     pub fn forget(&mut self, program: Program) {
         while self.take_oldest(program) {}
         if let Some(nth) = self.questions.iter().position(|q| q.program == program) {

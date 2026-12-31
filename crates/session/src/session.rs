@@ -229,7 +229,8 @@ impl<'a, K: Kernel, const BUF: usize> Session<'a, K, BUF> {
 
     /// Clears what the last request and its answer left in the session and in
     /// the thread's IPC buffer, for a caller whose messages hold secrets
-    /// ([`ClientChannel::clear_messages`]). A long request's memory isn't among it.
+    /// ([`ClientChannel::clear_messages`]). A long request's memory isn't among it:
+    /// that is [`Buffer::clear`](crate::Buffer::clear).
     pub fn clear_messages(&mut self) {
         self.channel.clear_messages();
     }
@@ -246,6 +247,16 @@ impl<'a, K: Kernel, const BUF: usize> Session<'a, K, BUF> {
     pub fn into_cap(mut self) -> CSlot {
         self.owned.cap = None;
         *self.channel.session()
+    }
+
+    /// Deletes the session's capability without a word to its server. So nothing
+    /// waits, now or when the handle is dropped, and a call that comes later is
+    /// refused. For a session that its server ends by itself, such as with the
+    /// object that it is of: elsewhere the badge would stay open for good.
+    pub fn let_go(&mut self) {
+        if let Some(cap) = self.owned.cap.take() {
+            self.owned.space.discard(&self.owned.kernel, cap);
+        }
     }
 
     /// Closes the badge now, and says whether it is closed: its server

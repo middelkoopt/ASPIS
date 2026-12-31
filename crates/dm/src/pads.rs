@@ -646,6 +646,16 @@ impl Pads {
         self.runs.map(|run| Some(run?.by.program))
     }
 
+    /// The programs whose pad was closed and that run on. They have nothing to do
+    /// for a person any more.
+    pub fn without_window(&self) -> impl Iterator<Item = Program> {
+        let closed = |run: &Run| matches!(run.has, Has::Closed(_)).then_some(run.by.program);
+        self.runs
+            .into_iter()
+            .flatten()
+            .filter_map(move |r| closed(&r))
+    }
+
     /// Makes this session its program's current one. The place of a new run is
     /// returned, and whatever anybody has of the eventcount there is an earlier
     /// run's.
