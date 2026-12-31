@@ -11674,6 +11674,48 @@ fn persons_machine(o: &mut qemu::Options) {
     }
 }
 
+/// What `--dm` says before it builds.
+pub const DM_BUILDS: &str = "\
+xtask: builds the kernel and every program of this image. The first time takes some minutes,
+xtask: and later ones less than one. Then QEMU's window opens, and this says what to press.";
+
+/// What a person at dm's window has to know.
+const DM_SAYS: &str = "\
+xtask: this is a test image. Nobody logs in, and everybody has its keys: type no passphrase,
+xtask: and nothing that nobody may read. It asks for the disk's passphrase once, which xtask
+xtask: types. The disk is new at each start, and nothing on it stays.
+xtask:
+xtask: 1. Click into QEMU's window. Only then all keys reach ASPIS, on a Mac too, which keeps
+xtask:    some of them otherwise. Control-Option-G lets the mouse go again.
+xtask: 2. Wait until the pad in the middle says \"Press F12.\" Press F12, and then Enter.
+xtask:    On a laptop, hold fn for every function key.
+xtask: 3. The first pad opens. Type help, ld, pst, obty /, or netstat, each with Enter.
+xtask:    For the first one the node looks up who you are, so it takes a moment longer.
+xtask: 4. The function keys, and the commands of dm that they stand for, which can also be typed
+xtask:    after F1, in the line at the bottom left:
+xtask:      F1   to that line (tdm)              Shift-F1   a new pad (cp)
+xtask:      F2   the next window (tn)            Shift-F2   the window before (tlw)
+xtask:      F3   to the front or the back (wp)   Shift-F3   hide, or show again (wi)
+xtask:      F4   the size, with the arrows (wge) Shift-F4   move, with the arrows (wme)
+xtask:      F5   begin to mark (dr)
+xtask:      F6   copy (xc)                       Shift-F6   cut (xd)
+xtask:      F7   paste (xp)                      Shift-F7   undo
+xtask:      F8   the line again (ag)             Shift-F8   stop what runs (dq)
+xtask:      F9   hold the view (wh)              Shift-F9   help
+xtask:      F10  close the window (wc)           Shift-F10  stop what runs, and close
+xtask:      F11  fill the screen (wfull)         F12        dm's own pad
+xtask:    A click gives a window the keys.
+xtask: 5. This image has one shell so far. A second pad opens, and says that no shell is free.
+xtask: 6. Close QEMU's window to end it, or press Control-C here.";
+
+/// Has a `cargo xtask run --dm` boot the image of the run `dm`, at the size of the
+/// screen that this was tried at.
+pub fn show_dm(o: &mut qemu::Options) {
+    show(o, Images::Dm);
+    o.resolution.get_or_insert("1024x768".into());
+    eprintln!("{DM_SAYS}");
+}
+
 fn show(o: &mut qemu::Options, images: Images) {
     make(images, &images.build());
     o.images = Some(out().join(images.name()));
@@ -13524,6 +13566,30 @@ mod tests {
         ] {
             let seen = format!("{clean}{bad}\nmore\n");
             assert_eq!(shows(&seen, &key), Some(bad.as_str()));
+        }
+    }
+
+    /// What a person is told to press is what the keys do.
+    #[test]
+    fn a_person_at_dm_is_told_the_right_keys() {
+        use aspis_dm::keys::TABLE;
+        for row in TABLE.iter().filter(|r| !r.alone.is_empty()) {
+            let plain = row.alone;
+            let words = DM_SAYS.lines().find(|l| {
+                let mut words = l.split_whitespace().skip(1);
+                words.next() == Some(row.name) && l.contains(&format!("({plain})"))
+            });
+            assert!(words.is_some(), "{} is {plain}", row.name);
+            let shifted = row.shifted;
+            if !shifted.is_empty() && !shifted.contains(' ') {
+                let key = format!("Shift-{} ", row.name);
+                let rest = DM_SAYS.split_once(&key).expect(&key).1;
+                let rest = rest.lines().next().unwrap();
+                assert!(rest.contains(shifted), "{key} is {shifted}, not {rest}");
+            }
+        }
+        for line in DM_SAYS.lines().chain(DM_BUILDS.lines()) {
+            assert!(line.starts_with("xtask:") && line.len() <= 96, "{line}");
         }
     }
 

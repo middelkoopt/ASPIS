@@ -185,6 +185,9 @@ pub struct Options {
     /// Boot the test image whose window manager is a stand-in with a picture of
     /// its own (`boot_test::show_screen`), for a person at the window.
     pub show_screen: bool,
+    /// Boot the test image with dm, a shell and what its commands ask
+    /// (`boot_test::show_dm`), for a person at the window.
+    pub dm: bool,
     /// Boot a whole disk image, with a partition table and an empty store
     /// partition of so many MiB (the `image` module), not the ESP alone.
     pub gpt: Option<u64>,
@@ -304,6 +307,7 @@ impl Default for Options {
             keyboards: false,
             show_keys: false,
             show_screen: false,
+            dm: false,
             gpt: None,
             disk: None,
             usb: false,
@@ -384,6 +388,7 @@ impl Options {
                 "--show-keys" => o.show_keys = true,
                 "--show-screen" => o.show_screen = true,
                 "--no-gpu" => o.no_gpu = true,
+                "--dm" => o.dm = true,
                 "--ask-passphrase" => o.ask_passphrase = true,
                 // `--store-size` implies `--gpt`, whichever comes first.
                 "--gpt" => {
@@ -428,6 +433,7 @@ impl Options {
         for (shows, what, run) in [
             (o.show_keys, "--show-keys", "show-keys"),
             (o.show_screen, "--show-screen", "screen-typing"),
+            (o.dm, "--dm", "dm"),
         ] {
             if !shows {
                 continue;
@@ -442,6 +448,8 @@ impl Options {
                 (o.disk.is_some(), "--disk"),
                 (o.images.is_some(), "--images"),
                 (o.show_keys && o.show_screen, "--show-screen"),
+                (o.dm && what != "--dm", "--dm"),
+                (o.dm && o.smp < 4, "--smp with fewer than 4"),
             ] {
                 if given {
                     return Err(format!(
@@ -449,8 +457,9 @@ impl Options {
                     ));
                 }
             }
-            // The first logs what is typed, and the second has a stand-in for the
-            // window manager, so both are test builds.
+            // The first logs what is typed, the second has a stand-in for the
+            // window manager, and in the third nobody logs in. So all are test
+            // builds.
             o.flavor = Flavor::Test;
         }
         if o.no_gpu && !o.show_screen {
@@ -460,6 +469,10 @@ impl Options {
             && let Some(size) = &o.resolution
         {
             screens_size(size, o.no_gpu)?;
+        }
+        if o.dm {
+            // The names are kept in the node's store.
+            o.gpt.get_or_insert(image::DEFAULT_STORE_MIB);
         }
         if o.gdb.is_some() {
             // A run that waits for a person has no unattended checks, and
@@ -2291,6 +2304,40 @@ mod tests {
         assert!(place.ends_with("in the window"), "{place}");
         assert_eq!(reports_place(&o(true, false), seen), None);
         assert_eq!(reports_place(&o(true, true), "log\n"), None);
+    }
+
+    /// And the one with dm, which has a disk with a store of its own. So the
+    /// stub asks for a passphrase, and xtask types the tests' one by itself.
+    #[test]
+    fn dm_is_shown_in_a_window_alone() {
+        let parse = |s: &str| {
+            let args: Vec<String> = s.split_whitespace().map(String::from).collect();
+            Options::try_parse(&args)
+        };
+        let o = parse("--window --dm").unwrap();
+        assert!(o.dm && o.window && o.flavor == Flavor::Test && !o.ask_passphrase);
+        assert_eq!(o.gpt, Some(image::DEFAULT_STORE_MIB));
+        assert_eq!(
+            parse("--dm --window --store-size 16").unwrap().gpt,
+            Some(16)
+        );
+        let without = parse("--window").unwrap();
+        assert!(!without.dm && without.gpt.is_none());
+        for (args, why) in [
+            ("--dm", "needs --window"),
+            ("--dm", "boot-test dm`"),
+            ("--dm --window --disk a.img", "can't take --disk"),
+            ("--images a --window --dm", "can't take --images"),
+            ("--dm --window --show-screen", "can't take --dm"),
+            ("--show-keys --window --dm", "can't take --dm"),
+            (
+                "--dm --window --smp 2",
+                "can't take --smp with fewer than 4",
+            ),
+        ] {
+            let e = parse(args).unwrap_err();
+            assert!(e.contains(why), "{args}: {e}");
+        }
     }
 
     /// The firmware's keyboard comes before ASPIS's, or QEMU gives the keys of

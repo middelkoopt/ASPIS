@@ -140,6 +140,12 @@
 //!                         and a panic halts it, so that the window stays
 //! --no-gpu                with --show-screen: a machine without that GPU, to
 //!                         compare the two
+//! --dm                    with --window: boot a test image with dm, the
+//!                         window manager, and a shell in its first pad.
+//!                         Nobody logs in: whoever sits there is the
+//!                         administrator of a realm whose keys everybody has.
+//!                         It says what to press. The disk is new at each
+//!                         start. No time limit unless --timeout gives one
 //! --ask-passphrase        the terminal is the node's serial line, so that you
 //!                         can type the disk's passphrase; Ctrl-C ends the
 //!                         run, and there is no time limit unless --timeout
@@ -309,12 +315,18 @@ fn main() {
         "run" => {
             let mut opts = qemu::Options::parse(rest);
             opts.accelerate();
+            if opts.dm {
+                eprintln!("{}", boot_test::DM_BUILDS);
+            }
             build(opts.flavor);
             if opts.show_keys {
                 boot_test::show_keys(&mut opts);
             }
             if opts.show_screen {
                 boot_test::show_screen(&mut opts);
+            }
+            if opts.dm {
+                boot_test::show_dm(&mut opts);
             }
             phrase::prepare(&mut opts).unwrap_or_else(|e| fail(e));
             let code = qemu::run(&opts);
