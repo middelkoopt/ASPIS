@@ -27,7 +27,7 @@
 //! [`MAX_ENTRIES`] only, for `version_unsupported`'s detail, which is
 //! best-effort past them; calls look their entries up in the whole table.
 
-use aspis_kil_format::{Error, HEADER_SIZE, Table, header};
+use aspis_kil_format::{Entry, Error, HEADER_SIZE, Table, header};
 use idl_rt::rpc::v1::types::VersionRange;
 
 use crate::glue::Once;
@@ -145,6 +145,19 @@ pub(crate) fn served(interface: u16) -> &'static [VersionRange] {
     }
 }
 
+/// The entry for `interface`'s `major`. Each call of the kernel looks for one,
+/// so the recorded versions say where it is, and the table is read once.
+/// Reading it entry by entry took 5% of all that Display SVG's core did while a
+/// window scrolled. An entry past the recorded ones is searched for.
+fn entry(l: &Installed, t: &Table, interface: u16, major: u16) -> Option<Entry> {
+    let mut recorded = l.interfaces.iter().zip(&l.served).take(l.count);
+    let i = recorded.position(|(&i, s)| i == interface && s.major == major);
+    match i.and_then(|i| t.entry(i)) {
+        Some(e) if e.interface == interface && e.major == major => Some(e),
+        _ => t.find(interface, major),
+    }
+}
+
 /// The address of `method`'s function in `interface`'s `major`: `Ok(None)`
 /// when no library is installed, or why there is no function (module
 /// docs).
@@ -157,9 +170,7 @@ pub(crate) fn function(
         return Ok(None);
     };
     let t = Table::trusted(l.bytes).map_err(|_| Local::VersionUnsupported { interface })?;
-    let e = t
-        .find(interface, major)
-        .ok_or(Local::VersionUnsupported { interface })?;
+    let e = entry(l, &t, interface, major).ok_or(Local::VersionUnsupported { interface })?;
     let f = t.function(&e, method).ok_or(Local::NoSuchMethod {
         method,
         minor: e.minor,
