@@ -27,14 +27,15 @@ Facts checked on 2026-11-25:
 - **Firmware levels.** With `virtualization=off`, EDK2 enters the boot stub at EL1. With `virtualization=on`, it enters at EL2.
 - **ACPI or the device tree.** EDK2's ArmVirtQemu firmware installs either the ACPI tables or the device tree in the UEFI configuration table, never both. `virt` has ACPI on by default, so the firmware withholds the device tree unless the machine sets `acpi=off`. M1's first boot (2026-11-25) found this: the kernel got no device tree, and so no UART ([0043](0043-qemu-boots-with-acpi-off.md)).
 - **Test harnesses.** Rust's `custom_test_frameworks` is unstable.
+- **The watchdog** (checked on 2026-12-14). QEMU 11.1.3 accepts `-device sbsa-gwdt` on `virt`, and describes it in the device tree as `arm,sbsa-gwdt`, on the platform bus. Its second timeout resets the machine, with QEMU's default action, and the RAM stays as it was (C73, tested on 2026-12-23).
 
 Facts checked on 2026-12-30, on a Mac with an Apple processor and QEMU 11.1.3:
 
 - **Apple's Hypervisor framework (HVF).** QEMU can run a guest on the Mac's own processor, with `-accel hvf -cpu host`. Its `virt` machine then has Apple's GICv3 by default, with a GICv2m frame for message-signaled interrupts and no Interrupt Translation Service (ITS).
 - **`ID_AA64PFR0_EL1.GIC` is 0 there,** though the GIC's system registers work: QEMU makes the processors before the GIC, and doesn't correct the field. Arm's architecture says of `ICC_SRE_EL1` that an access is undefined if the processor has no such register, so the register itself can be asked. Linux 7.1 believes the device tree, and then checks whether the enable bit stays set.
 - **There is no semihosting.** `HLT` is an undefined instruction at EL1, and a guest can only end QEMU with status 0, through PSCI.
+- **The rest works as in emulation:** the virtual timer, whose counter has 24 MHz, 16-bit ASIDs, `PAN`, the cache instructions, 6 breakpoints and 4 watchpoints, single steps, PSCI, the SMMUv3, the watchdog, and RAM over a reset. With a debugger at QEMU's gdbstub the breakpoints are QEMU's. Apple's processors have no `RNDRRS`, so the node's random numbers come from virtio-rng.
 - **QEMU ends itself** if a guest uses a pair of registers, a SIMD register or an address register that moves for an access to an emulated device: the processor doesn't describe such an access to a hypervisor.
-- **The watchdog** (checked on 2026-12-14). QEMU 11.1.3 accepts `-device sbsa-gwdt` on `virt`, and describes it in the device tree as `arm,sbsa-gwdt`, on the platform bus. Its second timeout resets the machine, with QEMU's default action, and the RAM stays as it was (C73, tested on 2026-12-23).
 
 The project owner decided on 2026-11-25: two configurations on every change and the full matrix nightly. The rules below spell that decision out.
 
