@@ -68,6 +68,10 @@ pub const WAITED: u64 = SECOND;
 /// short that whoever types a letter doesn't wait for a second. After one that
 /// took longer nothing is asked for [`RETRY`].
 pub const CALL: u64 = 400 * MILLISECOND;
+/// How long dm leaves a stream alone in which nothing comes. A server ends one
+/// that nobody reads for a minute, and with the screen's stream dm would lose the
+/// screen: whoever goes away for two minutes would find it locked.
+pub const READ_EVERY: u64 = 30 * SECOND;
 
 /// How often dm asks for the date while there is none, and how often once there
 /// is one: the clock may be set meanwhile.

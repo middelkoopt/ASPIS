@@ -13,6 +13,9 @@
 //! opens the screen of its next run. Its eventcounts are gone then, which wakes
 //! the worker (`waker`).
 //!
+//! **A stream is read twice a minute,** also when nothing has come
+//! ([`READ_EVERY`]), since its server ends one that nobody reads.
+//!
 //! **One buffer for all.** Every session's long requests go through the same
 //! memory, which is lent to it for the time of a call.
 
@@ -22,7 +25,7 @@ use alloc::vec::Vec;
 use aspis_call::stream::StreamEntry;
 use aspis_display_svg::batch;
 use aspis_dm::heard::{Heard, on_screen, on_surface};
-use aspis_dm::limits::{BATCH, CALL, RETRY};
+use aspis_dm::limits::{BATCH, CALL, READ_EVERY, RETRY};
 use aspis_dm::order::{Next, Order, pulls};
 use aspis_dm::screen::{Answer, Display, Kind, No};
 use aspis_dm::windows::Area;
@@ -82,6 +85,8 @@ struct Stream {
     /// What counts its events, and how many of those are read.
     ready: CSlot,
     seen: u64,
+    /// When it is read again at the latest, whatever that says.
+    read_at: u64,
     /// Its place in the wait set.
     entry: u8,
 }
@@ -148,6 +153,21 @@ impl<'p> Glass<'p> {
     /// When something can be asked again, if that isn't now.
     pub fn waits_until(&self) -> Option<u64> {
         (self.not_before > now()).then_some(self.not_before)
+    }
+
+    /// When the worker has something to do here next: to ask again, or to read a
+    /// stream so that it stays.
+    pub fn next(&self) -> Option<u64> {
+        self.waits_until()
+            .or_else(|| self.all_streams().map(|s| s.read_at).min())
+    }
+
+    /// The streams that it reads.
+    fn all_streams(&self) -> impl Iterator<Item = &Stream> {
+        self.open.iter().flat_map(|open| {
+            let surfaces = open.surfaces.iter().map(|h| &h.stream);
+            surfaces.chain([&open.stream])
+        })
     }
 
     fn until(&self) -> Until {
@@ -222,6 +242,7 @@ impl<'p> Glass<'p> {
             after: start,
             ready,
             seen: 0,
+            read_at: now(),
             entry,
         })
     }
@@ -256,8 +277,9 @@ impl<'p> Glass<'p> {
 
     // ---- What dm hears ---------------------------------------------------
 
-    /// Reads all streams that have counted since they were read last, and the
-    /// screen's behind them if there was any. `all` reads each.
+    /// Reads all streams that have counted since they were read last, or that
+    /// have to be read by now, and the screen's behind them if there was any.
+    /// `all` reads each.
     pub fn listen(&mut self, all: bool) {
         if self.waits_until().is_some() {
             // The worker comes again then.
@@ -268,7 +290,9 @@ impl<'p> Glass<'p> {
         let Some(open) = &self.open else {
             return;
         };
-        let counted = |s: &Stream| kernel.count(s.ready).is_none_or(|n| n > s.seen);
+        let now = now();
+        let counted =
+            |s: &Stream| now >= s.read_at || kernel.count(s.ready).is_none_or(|n| n > s.seen);
         let mut each = open.surfaces.iter();
         let surfaces: Vec<u64> = each
             .by_ref()
@@ -486,6 +510,7 @@ fn reads<const N: usize>(
 ) -> Read {
     // Before the pull, so that nothing which comes after that is missed.
     let count = kernel.count(stream.ready);
+    stream.read_at = now().saturating_add(READ_EVERY);
     match channel.stream_next(stream.id, stream.after, AT_ONCE, deadline) {
         Ok(Pulled::Batch(batch)) => {
             let mut any = false;

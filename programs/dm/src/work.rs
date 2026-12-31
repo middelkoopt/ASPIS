@@ -165,7 +165,7 @@ impl Worker<'_> {
             self.both.0.errands.next_time(),
             Some(self.clock.shows_at),
             (!self.clock.is_asked).then_some(self.clock.ask_at),
-            self.glass.waits_until(),
+            self.glass.next(),
         ];
         due.into_iter().flatten().min()
     }
