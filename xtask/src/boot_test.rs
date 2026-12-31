@@ -9368,7 +9368,8 @@ const DM_RESTART: Run = Run {
         ("soon:!pad0000 && !pad0001", ""),
         ("ready dm run 2", ""),
         ("soon:dm has started again, and all windows are gone.", ""),
-        ("ready shell-4 run 2", "qemu:stop"),
+        // On the hypervisor it may be ready before the picture is there.
+        ("ever:ready shell-4 run 2", "qemu:stop"),
         (IS_UP, DUMP_ENDED),
         (IS_UP, "qemu:cont"),
         ("screen:Press F12. && dm has started again", "keys:20 f12"),
@@ -9395,7 +9396,9 @@ const DM_RESTART: Run = Run {
         ),
         // As large as the screen, so that the whole pad is drawn anew, in a change
         // too long for the registers. Then the pad is closed, and dm lives on.
-        // No step names what was typed, since each is in the log.
+        // No step names what was typed, since each is in the log. (dm's own room for
+        // that change is overwritten by the next long one anyway, the root document's
+        // here. That it is cleared without one is a host test of `aspis-session`.)
         (IS_UP, "keys:1500 rest*2"),
         (IS_UP, "keys:20 f11"),
         ("screen:pad0001 && !Console", "keys:20 +shift f10 -shift"),
