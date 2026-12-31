@@ -14,7 +14,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::ppm::Ppm;
-use crate::qemu;
+use crate::{qemu, screens};
 
 #[allow(dead_code, reason = "the program uses the rest")]
 #[path = "../../programs/test-display/src/look.rs"]
@@ -175,7 +175,27 @@ fn judge_copies(copied: &[Copied]) -> Judged {
     Ok(())
 }
 
-/// The trace has what the driver says, and nothing else: a copy for each
+/// The picture of the kernel's console, which the driver's run shows first: its
+/// resource. It is copied again and again, and shown once.
+fn mirror(told: &[Told]) -> Result<u32, String> {
+    let first = told.iter().find_map(|t| match t {
+        Told::Show(resource) if *resource != 0 => Some(*resource),
+        _ => None,
+    });
+    let first = first.ok_or("the driver showed nothing")?;
+    let shown = told.iter().filter(|t| **t == Told::Show(first)).count();
+    let copy = told.iter().position(|t| *t == Told::Copy(first));
+    let before = told.iter().position(|t| *t == Told::Show(first));
+    match (shown, copy < before && copy.is_some()) {
+        (1, true) => Ok(first),
+        (n, _) => Err(format!(
+            "the console's picture was shown {n} times, and copied first at {copy:?}"
+        )),
+    }
+}
+
+/// The trace has what the driver says, and nothing else but the kernel's console
+/// until the first frame: a copy for each
 /// rectangle, one for the black of the new mode and one for the pointer's image; a
 /// flip for each frame that changed something, and one for that black. The
 /// pointer got to its last place, and is hidden since its session's end.
@@ -197,13 +217,14 @@ fn judge_trace(told: &[Told], copied: &[Copied]) -> Judged {
     if pointed.last().is_some_and(|(_, resource)| *resource != 0) {
         return Err("the pointer outlived its session".into());
     }
+    let console = mirror(told)?;
     let count = |is: &dyn Fn(&Told) -> bool| told.iter().filter(|t| is(t)).count() as u64;
     let rectangles: u64 = copied.iter().map(|c| c.rectangles).sum();
     let shown = copied.iter().filter(|c| c.rectangles > 0).count() as u64;
     for (what, is, want) in [
         (
             "copies for the screen",
-            count(&|t| matches!(t, Told::Copy(r) if *r != pointer)),
+            count(&|t| matches!(t, Told::Copy(r) if *r != pointer && *r != console)),
             rectangles + 1,
         ),
         (
@@ -213,7 +234,7 @@ fn judge_trace(told: &[Told], copied: &[Copied]) -> Judged {
         ),
         (
             "flips",
-            count(&|t| matches!(t, Told::Show(r) if *r != 0)),
+            count(&|t| matches!(t, Told::Show(r) if *r != 0 && *r != console)),
             shown + 1,
         ),
         ("runs", count(&|t| *t == Told::Edid), 1),
@@ -307,6 +328,54 @@ fn is_beat(p: &Ppm, what: &str) -> Judged {
     })
 }
 
+/// The run `gpu-pointer`: the arrow of Display SVG on the device's layer.
+pub fn the_arrow(run: &Path) -> Judged {
+    judge_arrow(&read_trace(run)?)
+}
+
+/// The places that the run's script points at, in their order, and the pixels that
+/// they are: those of `screen-pointer`, and two more.
+fn arrows_places() -> Vec<(i64, i64)> {
+    let first = screens::POINTS.map(|(_, at)| at);
+    let all = first.into_iter().chain([(250, 187), (512, 0)]);
+    let corner = |(x, y): (usize, usize)| {
+        let (right, down) = screens::TIP;
+        (x as i64 - right as i64, y as i64 - down as i64)
+    };
+    all.map(corner).collect()
+}
+
+/// The arrow was at each place, and nowhere else. It was hidden three times: when
+/// nobody had moved it for a second, when a key went down, and at the end. Nothing
+/// was copied and no frame shown from the second place to the ninth. The first has
+/// the text cursor's block leave the picture.
+fn judge_arrow(told: &[Told]) -> Judged {
+    let points = told.iter().filter_map(|t| match t {
+        Told::Point { at, resource } => Some((*resource != 0).then_some(*at)),
+        _ => None,
+    });
+    // It is hidden again at the claim's end.
+    let mut places: Vec<_> = points.collect();
+    places.dedup();
+    let mut want: Vec<_> = arrows_places().into_iter().map(Some).collect();
+    want.insert(9, None);
+    want.insert(11, None);
+    want.push(None);
+    if places != want {
+        return Err(format!("the arrow was at {places:?}, and not at {want:?}"));
+    }
+    let at = |n: usize| {
+        let is = |t: &Told| matches!(t, Told::Point { at, .. } if Some(*at) == want[n]);
+        told.iter().position(is).unwrap_or_default()
+    };
+    let moves = &told[at(1)..at(8)];
+    let is_frame = |t: &&Told| matches!(t, Told::Copy(_) | Told::Show(_));
+    match moves.iter().filter(is_frame).count() {
+        0 => Ok(()),
+        n => Err(format!("{n} copies and flips while the arrow moved")),
+    }
+}
+
 /// The pointer was shown, and hidden for good when its driver's run had ended.
 fn hidden_for_good(told: &[Told]) -> Judged {
     let shown = |t: &Told| matches!(t, Told::Point { resource, .. } if *resource != 0);
@@ -334,6 +403,15 @@ pub fn the_restarts(run: &Path) -> Judged {
     hidden_for_good(&told)
 }
 
+/// The run `gpu-shutdown`: the screen has a whole frame, or is black, and the
+/// pointer went with its client.
+pub fn the_shutdown(run: &Path) -> Judged {
+    let after = picture(run, "after")?;
+    let dark = |p: &Ppm| shows(p, "the end", FIRST, |_, _| [0; 3]);
+    is_plain(&after, "the end", &[201, 202]).or_else(|e| dark(&after).map_err(|_| e))?;
+    hidden_for_good(&read_trace(run)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -345,7 +423,10 @@ mod tests {
              virtio_gpu_cmd_res_xfer_toh_2d res 0x1\n\
              virtio_gpu_cmd_get_display_info \n\
              virtio_gpu_update_cursor scanout 0, x 0, y 0, update, res 0x0\n\
-             virtio_gpu_cmd_get_edid scanout 0\n",
+             virtio_gpu_cmd_get_edid scanout 0\n\
+             virtio_gpu_cmd_res_xfer_toh_2d res 0x20\n\
+             virtio_gpu_cmd_set_scanout id 0, res 0x20, w 1024, h 768, x 0, y 0\n\
+             virtio_gpu_cmd_res_xfer_toh_2d res 0x20\n",
         );
         for (n, c) in right().iter().enumerate() {
             let resource = 1 + n % 2;
@@ -449,6 +530,12 @@ mod tests {
         let edid = "virtio_gpu_cmd_get_edid scanout 0\n";
         assert!(bad(edid, &edid.repeat(2)).contains("runs"));
         assert!(bad(edid, "").contains("nothing of the driver's"));
+        // The kernel's console: shown before it is copied, twice, or never.
+        let console = "virtio_gpu_cmd_res_xfer_toh_2d res 0x20\n";
+        assert!(bad(console, "").contains("copied first"));
+        let shown = "virtio_gpu_cmd_set_scanout id 0, res 0x20, w 1024, h 768, x 0, y 0\n";
+        assert!(bad(shown, &shown.repeat(2)).contains("shown 2 times"));
+        assert!(bad(shown, "").contains("times, and copied"));
         assert!(bad("x 697", "x 698").contains("ended at"));
         assert!(bad("move, res 0x0", "move, res 0x1a").contains("ended at (0, 0)"));
         let gone = "virtio_gpu_update_cursor scanout 0, x 0, y 0, move, res 0x0\n";

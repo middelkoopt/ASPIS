@@ -20,6 +20,17 @@ pub struct Ppm {
 }
 
 impl Ppm {
+    /// The part at its top left, of at most this size.
+    pub fn corner(&self, width: usize, height: usize) -> Ppm {
+        let (width, height) = (width.min(self.width), height.min(self.height));
+        let rows = (0..height).flat_map(|y| &self.row(y)[..width]);
+        Ppm {
+            width,
+            height,
+            pixels: rows.copied().collect(),
+        }
+    }
+
     /// Reads a whole file.
     pub fn parse(file: &[u8]) -> Result<Ppm, String> {
         let mut rest = file.strip_prefix(b"P6").ok_or("not a binary PPM (P6)")?;

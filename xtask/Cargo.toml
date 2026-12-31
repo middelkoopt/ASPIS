@@ -62,6 +62,8 @@ sha2.workspace = true
 # to read it from a picture of the screen (ADR 0101; `notice.rs`,
 # `screen_text.rs`).
 aspis-version.workspace = true
+# The sizes that a virtio GPU's driver has, for `run --show-screen --resolution`.
+aspis-virtio-gpu.workspace = true
 glyph-atlas.workspace = true
 # The kernel's panic symbol table and build ID (ADR 0061, rule 2; C70):
 # the table's writer, the ELF reader for kernel.elf's symbols, the

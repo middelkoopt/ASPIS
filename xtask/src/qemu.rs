@@ -11,6 +11,7 @@ use crate::{
     Flavor, build_dir, esp, fail, gdb, image, ppm::Ppm, side_by_side, source_date_epoch, way_out,
 };
 use aspis_crypto::hash::Sha3_256;
+use aspis_virtio_gpu::modes::{Mode, TABLE};
 use std::{
     fs,
     io::{self, BufRead, BufReader, Read, Write},
@@ -163,8 +164,12 @@ pub struct Options {
     /// one there is no boot framebuffer (C24).
     pub framebuffer: bool,
     /// Whether the machine has a virtio GPU too, [`GPU_ID`], for ASPIS's own
-    /// driver (C48). QEMU writes each command that it gets into [`GPU_TRACE`].
+    /// driver (C48). Without a window QEMU writes each command that it gets into
+    /// [`GPU_TRACE`].
     pub gpu: bool,
+    /// Whether `show_screen`'s machine is one without it, for a person who
+    /// compares the two.
+    pub no_gpu: bool,
     /// A video mode for GRUB to set, such as `1024x768`. QEMU's ramfb
     /// under EDK2 offers 640x480, 800x600 (the default) and 1024x768.
     pub resolution: Option<String>,
@@ -292,6 +297,7 @@ impl Default for Options {
             iommu: true,
             framebuffer: true,
             gpu: false,
+            no_gpu: false,
             resolution: None,
             window: false,
             keyboards: false,
@@ -376,6 +382,7 @@ impl Options {
                 "--window" => o.window = true,
                 "--show-keys" => o.show_keys = true,
                 "--show-screen" => o.show_screen = true,
+                "--no-gpu" => o.no_gpu = true,
                 "--ask-passphrase" => o.ask_passphrase = true,
                 // `--store-size` implies `--gpt`, whichever comes first.
                 "--gpt" => {
@@ -445,6 +452,14 @@ impl Options {
             // window manager, so both are test builds.
             o.flavor = Flavor::Test;
         }
+        if o.no_gpu && !o.show_screen {
+            return Err("--no-gpu is for --show-screen: no other run's machine has a GPU".into());
+        }
+        if o.show_screen
+            && let Some(size) = &o.resolution
+        {
+            screens_size(size, o.no_gpu)?;
+        }
         if o.gdb.is_some() {
             // A run that waits for a person has no unattended checks, and
             // no deadline unless one is asked for: the default 120 seconds
@@ -513,6 +528,48 @@ impl Options {
 /// More arguments for QEMU, from whoever runs xtask.
 fn extra() -> String {
     std::env::var("ASPIS_QEMU_EXTRA").unwrap_or_default()
+}
+
+/// The size of the firmware's screen in a run of `--show-screen`: the largest that
+/// QEMU's `ramfb` has.
+pub const FIRMWARES_SIZE: &str = "1024x768";
+
+/// Whether the screen of `--show-screen` can have this size, with the GPU or
+/// without it.
+fn screens_size(size: &str, no_gpu: bool) -> Result<(), String> {
+    if no_gpu {
+        return match size == FIRMWARES_SIZE {
+            true => Ok(()),
+            false => Err(format!(
+                "without the GPU the screen has {FIRMWARES_SIZE} and no other size, not {size}"
+            )),
+        };
+    }
+    if Mode::named(size).is_some() {
+        return Ok(());
+    }
+    let all: Vec<String> = TABLE.iter().map(Mode::to_string).collect();
+    Err(format!(
+        "the GPU's driver has no size {size}; it has {}",
+        all.join(", ")
+    ))
+}
+
+/// Where the report of a kernel panic is, for a person at a window. With the GPU
+/// the window shows that one, and the kernel draws on the other screen.
+fn reports_place(o: &Options, seen: &str) -> Option<&'static str> {
+    if !o.window || !seen.contains(PANIC) {
+        return None;
+    }
+    Some(match (o.gpu, cfg!(target_os = "macos")) {
+        (true, true) => {
+            "the kernel's report is above, and on the window's second console: Control-Option-2"
+        }
+        (true, false) => {
+            "the kernel's report is above, and on the window's second console: Control-Alt-2"
+        }
+        (false, _) => "the kernel's report is above, and in the window",
+    })
 }
 
 /// The date `ahead` seconds after the build's, in seconds since 1970.
@@ -700,16 +757,28 @@ fn displays(o: &Options) -> Vec<String> {
             "-device".into(),
             format!("virtio-gpu-pci,{VIRTIO},id={GPU_ID}"),
         ]);
-        for events in ["virtio_gpu_cmd_*", "virtio_gpu_update_cursor"] {
-            all.extend(["-trace".into(), events.into()]);
+        // A person's run has no end, and its trace would fill the disk.
+        if !o.window {
+            for events in ["virtio_gpu_cmd_*", "virtio_gpu_update_cursor"] {
+                all.extend(["-trace".into(), events.into()]);
+            }
+            all.extend(["-D".into(), GPU_TRACE.into()]);
         }
-        all.extend(["-D".into(), GPU_TRACE.into()]);
     }
     if o.framebuffer {
-        all.extend(["-device".into(), "ramfb".into()]);
+        // A second screen has a name, for a picture of it.
+        let name = if o.gpu {
+            format!(",id={FIRMWARES_ID}")
+        } else {
+            String::new()
+        };
+        all.extend(["-device".into(), format!("ramfb{name}")]);
     }
     all
 }
+
+/// What QEMU knows the firmware's screen as, beside a GPU's.
+pub const FIRMWARES_ID: &str = "firmware";
 
 /// What QEMU knows the virtio GPU as.
 pub const GPU_ID: &str = "gpu";
@@ -1485,6 +1554,7 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
         let file = fs::File::create(path);
         file.unwrap_or_else(|e| fail(format!("{}: {e}", path.display())))
     });
+    let mut place_said = false;
     let mut status = loop {
         if let Some(code) = q.exited() {
             if o.picture.is_some() {
@@ -1503,6 +1573,10 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
                 by_itself = true;
                 break 0;
             }
+        }
+        if !place_said && let Some(place) = reports_place(o, &seen) {
+            place_said = true;
+            eprintln!("xtask: {place}");
         }
         let mut refused = None;
         if let (Some(marks), Some(log)) = (&mut marks, &o.write_log) {
@@ -2078,6 +2152,73 @@ mod tests {
             let e = parse(args).unwrap_err();
             assert!(e.contains(why), "{args}: {e}");
         }
+    }
+
+    /// `--show-screen`'s sizes are those of the GPU's driver, or the firmware's
+    /// alone without the GPU, and no other run knows `--no-gpu`.
+    #[test]
+    fn the_screens_sizes() {
+        let parse = |s: &str| {
+            let args: Vec<String> = s.split_whitespace().map(String::from).collect();
+            Options::try_parse(&args)
+        };
+        let shown = "--show-screen --window";
+        for size in ["1024x768", "1280x1024", "1920x1080"] {
+            let o = parse(&format!("{shown} --resolution {size}")).unwrap();
+            assert_eq!(o.resolution.as_deref(), Some(size));
+        }
+        assert!(parse(&format!("{shown} --no-gpu --resolution 1024x768")).is_ok());
+        for (args, why) in [
+            (
+                format!("{shown} --resolution 800x600"),
+                "it has 1920x1200, ",
+            ),
+            (
+                format!("{shown} --no-gpu --resolution 1920x1080"),
+                "no other size",
+            ),
+            ("--no-gpu --window".into(), "for --show-screen"),
+        ] {
+            let e = parse(&args).unwrap_err();
+            assert!(e.contains(why), "{args}: {e}");
+        }
+        // Another run's is GRUB's to judge.
+        assert!(parse("--window --resolution 800x600").is_ok());
+    }
+
+    /// The GPU comes before the firmware's screen, or a window shows that one, and
+    /// a window's run writes no trace. A plain window has the firmware's alone.
+    #[test]
+    fn the_gpu_is_the_first_screen() {
+        let o = |gpu, window| Options {
+            gpu,
+            window,
+            ..Options::default()
+        };
+        let all = displays(&o(true, true));
+        let at = |all: &[String], name: &str| all.iter().position(|a| a.starts_with(name));
+        assert!(at(&all, "virtio-gpu-pci") < at(&all, "ramfb"));
+        assert!(at(&all, "virtio-gpu-pci").is_some());
+        assert_eq!(at(&all, "-trace"), None);
+        assert!(at(&displays(&o(true, false)), "-trace").is_some());
+        assert_eq!(displays(&o(false, true)), ["-device", "ramfb"]);
+    }
+
+    /// A person hears where a panic's report is, and nobody else does.
+    #[test]
+    fn where_the_report_is() {
+        let o = |gpu, window| Options {
+            gpu,
+            window,
+            ..Options::default()
+        };
+        let seen = "log\nKERNEL PANIC on core 1\n";
+        let place = reports_place(&o(true, true), seen).unwrap();
+        assert!(place.contains("second console"), "{place}");
+        let place = reports_place(&o(false, true), seen).unwrap();
+        assert!(place.ends_with("in the window"), "{place}");
+        assert_eq!(reports_place(&o(true, false), seen), None);
+        assert_eq!(reports_place(&o(true, true), "log\n"), None);
     }
 
     /// The firmware's keyboard comes before ASPIS's, or QEMU gives the keys of

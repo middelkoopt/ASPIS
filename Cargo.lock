@@ -3439,6 +3439,7 @@ dependencies = [
  "aspis-time",
  "aspis-unlock",
  "aspis-version",
+ "aspis-virtio-gpu",
  "aspis-x509",
  "bootinfo",
  "glyph-atlas",

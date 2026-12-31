@@ -260,6 +260,8 @@ enum Images {
     Shell,
     /// The shell with a stand-in for dm and the real node manager.
     ShellNode,
+    /// Display SVG on a virtio GPU, without an input device (C48).
+    GpuScreen,
     /// Every server that a node has so far, with all of that.
     FullScreen,
     /// The ceremony that founds a realm, with a second disk (C35). `cargo xtask
@@ -364,6 +366,7 @@ impl Images {
             | Images::AuthzMemory
             | Images::KeysRoot
             | Images::Gpu
+            | Images::GpuScreen
                 if when == When::Nightly =>
             {
                 4
@@ -492,6 +495,7 @@ impl Images {
             Images::Shell => "shell",
             Images::ShellNode => "shell-node",
             Images::ScreenInput => "screen-input",
+            Images::GpuScreen => "gpu-screen",
             Images::FullScreen => "full-screen",
             Images::Founding => "founding",
             Images::Founded => "founded",
@@ -555,6 +559,7 @@ impl Images {
             Images::Shell => programs::SHELL_TEST,
             Images::ShellNode => programs::SHELL_NODE_TEST,
             Images::ScreenInput => programs::SCREEN_INPUT_TEST,
+            Images::GpuScreen => programs::GPU_SCREEN_TEST,
             Images::FullScreen => programs::FULL_SCREEN_TEST,
             Images::Founding => programs::FOUNDING,
             Images::Founded => programs::FOUNDED,
@@ -6090,6 +6095,16 @@ const RUNS: &[Run] = &[
     GPU_REVOKE,
     GPU_RESTART,
     GPU_NO_IOMMU,
+    GPU_SCREEN,
+    GPU_SCREEN_8_CORES,
+    GPU_SCREEN_RESTARTS,
+    GPU_SCREEN_LARGE,
+    GPU_SCREEN_FULL,
+    GPU_POINTER,
+    GPU_PANIC,
+    GPU_SHUTDOWN,
+    GPU_TIMES,
+    GPU_TIMES_LARGE,
     SCREEN,
     SCREEN_NOBODY,
     SCREEN_LARGE,
@@ -7399,12 +7414,15 @@ macro_rules! dump {
             r#".ppm", "format": "ppm"}"#
         )
     };
-    // That of the virtio GPU's (`qemu::GPU_ID`).
-    ($name:literal, "gpu") => {
+    // That of the virtio GPU's (`qemu::GPU_ID`), or of the firmware's beside it
+    // (`qemu::FIRMWARES_ID`).
+    ($name:literal, $of:literal) => {
         concat!(
             r#"qemu:screendump {"filename": ""#,
             $name,
-            r#".ppm", "device": "gpu", "format": "ppm"}"#
+            r#".ppm", "device": ""#,
+            $of,
+            r#"", "format": "ppm"}"#
         )
     };
 }
@@ -7559,6 +7577,270 @@ const GPU_NO_IOMMU: Run = Run {
     ],
     look: Some(|seen| gpu::in_pieces(&out().join("run-gpu-no-iommu"), seen)),
     ..GPU_DRAW
+};
+
+/// Display SVG on a virtio GPU, with the same stand-in as in [`SCREEN`], and all of
+/// that run's pictures of the device's own screen. The kernel's console is there
+/// too until the claim: the driver has it mirrored.
+const GPU_SCREEN: Run = Run {
+    name: "gpu-screen",
+    images: Images::GpuScreen,
+    when: When::Nightly,
+    gpu: true,
+    require: &[
+        "virtio-gpu: ready: output 0 is 1024x768, of ",
+        "display-svg: ready, on a screen of 1024x768",
+        ON_A_GPU,
+        "ready test-screen run 1",
+        "shutdown: display-svg: finished, after ",
+        "shutdown: virtio-gpu: finished, after ",
+    ],
+    reject: GPU_SCREENS_REJECT,
+    script: &[
+        (
+            "test-screen: there is no root document yet",
+            dump!("console", "gpu"),
+        ),
+        (
+            "test-screen: its picture is on the screen",
+            dump!("picture", "gpu"),
+        ),
+        (
+            "test-screen: the kernel has logged a fault",
+            dump!("logged", "gpu"),
+        ),
+        ("ever:boot complete: 6 entries", "poweroff"),
+        ("ever:power: off, reason 1", dump!("after", "gpu")),
+        ("ever:power: off, reason 1", "qemu:quit"),
+    ],
+    look: Some(|_| screens::the_picture(&out().join("run-gpu-screen"))),
+    ..SCREEN
+};
+
+/// The display server has the GPU, whose layer takes the arrow.
+const ON_A_GPU: &str = "display-svg: it has the display, 1024x768, with the kernel's console: \
+    1, a layer for the pointer: 1";
+
+const GPU_SCREENS_REJECT: &[&str] = &[
+    "display-svg: the thread that takes keys is held up",
+    " panicked: ",
+    ": fault ",
+    "ended virtio-gpu ",
+    "ended bootfb ",
+    "late ",
+    "display-svg: the display's driver",
+    "display-svg: a batch of the console's text was refused",
+    "virtio-gpu: the device failed",
+    "virtio-gpu: a buffer can't be unmapped",
+];
+
+/// The same picture on the second configuration, with 8 cores.
+const GPU_SCREEN_8_CORES: Run = Run {
+    name: "gpu-screen-8-cores",
+    config: "max-v3",
+    smp: 8,
+    look: Some(|_| screens::the_picture(&out().join("run-gpu-screen-8-cores"))),
+    ..GPU_SCREEN
+};
+
+/// [`SCREEN_RESTARTS`] on a virtio GPU: its driver ends in the middle of the
+/// changes, then Display SVG, then the stand-in.
+const GPU_SCREEN_RESTARTS: Run = Run {
+    name: "gpu-screen-restarts",
+    images: Images::GpuScreen,
+    when: When::Nightly,
+    gpu: true,
+    require: &[
+        "ended virtio-gpu run 1: stopped",
+        "ended display-svg run 1: stopped",
+        "ended test-screen run 1: stopped",
+        "shutdown: display-svg: finished, after ",
+    ],
+    reject: &[
+        " panicked: ",
+        ": fault ",
+        "late ",
+        "ended bootfb ",
+        "display-svg: a batch of the console's text was refused",
+        "virtio-gpu: the device failed",
+        "virtio-gpu: a buffer can't be unmapped",
+    ],
+    script: &[
+        ("test-screen: beat 3 ", dump!("first", "gpu")),
+        ("test-screen: beat 5 ", "restart virtio-gpu"),
+        ("ended virtio-gpu run 1: ", ""),
+        ("display-svg: it has the display", ""),
+        ("test-screen: beat ", ""),
+        ("test-screen: beat ", ""),
+        ("test-screen: beat ", dump!("driver", "gpu")),
+        ("test-screen: beat ", ""),
+        ("test-screen: beat ", "restart display-svg"),
+        ("test-screen: its server is gone", ""),
+        ("display-svg: it has the display", ""),
+        ("test-screen: beat 3 ", dump!("server", "gpu")),
+        ("test-screen: beat 5 ", "restart test-screen"),
+        ("display-svg: its window manager is gone", ""),
+        (
+            "test-screen: there is no root document yet",
+            dump!("nobody", "gpu"),
+        ),
+        ("test-screen: beat 3 ", dump!("client", "gpu")),
+        ("test-screen: beat 5 ", "poweroff"),
+    ],
+    look: Some(|_| screens::the_restarts(&out().join("run-gpu-screen-restarts"))),
+    ..SCREEN_RESTARTS
+};
+
+/// The same picture on a screen of 1920x1080, which the firmware's framebuffer
+/// can't have: the kernel's console is there in its own size until the claim.
+const GPU_SCREEN_LARGE: Run = Run {
+    name: "gpu-screen-large",
+    args: "root.test-screen.does=log root.virtio-gpu.mode=1920x1080",
+    require: &[
+        "virtio-gpu: ready: output 0 is 1920x1080, of ",
+        "display-svg: ready, on a screen of 1920x1080",
+        "display-svg: it has the display, 1920x1080, with the kernel's console: 1, a layer for \
+         the pointer: 1",
+        "ready test-screen run 1",
+        "shutdown: display-svg: finished, after ",
+        "shutdown: virtio-gpu: finished, after ",
+    ],
+    script: &[
+        (
+            "test-screen: there is no root document yet",
+            dump!("console", "gpu"),
+        ),
+        (
+            "test-screen: its picture is on the screen",
+            dump!("picture", "gpu"),
+        ),
+        ("ever:boot complete: 6 entries", "poweroff"),
+        ("ever:power: off, reason 1", "qemu:quit"),
+    ],
+    look: Some(|_| screens::the_large_picture(&out().join("run-gpu-screen-large"), (1920, 1080))),
+    ..GPU_SCREEN
+};
+
+/// [`SCREEN_FULL`] on the largest screen that the GPU's driver has, 1920x1200: the
+/// root's, the pad's and the console's pictures are three times as large there.
+const GPU_SCREEN_FULL: Run = Run {
+    name: "gpu-screen-full",
+    images: Images::GpuScreen,
+    gpu: true,
+    args: "root.test-screen.does=fill root.virtio-gpu.mode=1920x1200",
+    require: &[
+        "display-svg: ready, on a screen of 1920x1200",
+        "test-screen: one more surface is refused: surfaces",
+        "test-screen: more pixels are refused: pixels",
+        " octets fill the documents",
+        "shutdown: display-svg: finished, after ",
+        "shutdown: display-svg's memory is cleared, after ",
+    ],
+    ..SCREEN_FULL
+};
+
+/// The arrow of [`SCREEN_POINTER`] on the device's layer. QEMU's trace has each of
+/// its places, and no frame between them. More than a second after it moved, when
+/// a key goes down and at a shutdown it is hidden.
+const GPU_POINTER: Run = Run {
+    name: "gpu-pointer",
+    when: When::Nightly,
+    gpu: true,
+    require: &["ready test-screen run 1", ON_A_GPU],
+    reject: GPU_SCREENS_REJECT,
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:test-screen: it waits for F12", "keys:20 f12"),
+        ("test-screen: the pad is ready", "keys:20 ret"),
+        // Each comes from somewhere else, so that it moves.
+        (
+            FIRST_HAS_IT,
+            "keys:300 place:25616,12821 rest place:0,0 rest place:16400,0 rest \
+             place:32767,0 rest place:0,16405 rest place:32767,16405 rest \
+             place:0,32767 rest place:16400,32767 rest place:32767,32767 rest",
+        ),
+        // A second and more, and then a key right after a place.
+        (IS_UP, "keys:2000 rest place:8000,8000 +a rest"),
+        (IS_UP, "keys:250 -a rest place:16400,0 rest"),
+        (IS_UP, "poweroff"),
+    ],
+    look: Some(|_| gpu::the_arrow(&out().join("run-gpu-pointer"))),
+    ..SCREEN_POINTER
+};
+
+/// [`SCREEN_PANIC`] on a virtio GPU: the kernel panics among whole frames, while the
+/// pointer moves. The firmware's screen has the report whole.
+const GPU_PANIC: Run = Run {
+    name: "gpu-panic",
+    images: Images::GpuScreen,
+    when: When::Nightly,
+    gpu: true,
+    script: &[("panic: on the screen", dump!("firmware", "firmware"))],
+    picture: None,
+    look: Some(|_| the_panics_screens(&out().join("run-gpu-panic"))),
+    ..SCREEN_PANIC
+};
+
+/// The pictures of [`GPU_PANIC`].
+fn the_panics_screens(run: &Path) -> Result<(), String> {
+    let of = |name: &str| {
+        let file = run.join(name).with_extension("ppm");
+        let octets = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let p = crate::ppm::Ppm::parse(&octets)?;
+        whole_screen_report(&p)
+            .and_then(|()| screens::is_gone(&p))
+            .map_err(|e| format!("{name}: {e}"))
+    };
+    of("firmware")
+}
+
+/// The machine is turned off while a client shows whole frames without a pause,
+/// with the pointer among them. Every server finishes, the pointer is gone, and no
+/// frame is half there.
+const GPU_SHUTDOWN: Run = Run {
+    name: "gpu-shutdown",
+    args: "root.gpu.does=revoke",
+    require: &[
+        "gpu: presents whole frames without a pause",
+        "shutdown: virtio-gpu: finished, after ",
+        "shutdown: pcie: finished, after ",
+    ],
+    reject: GPUS_REJECT,
+    script: &[
+        ("ever:boot complete: 4 entries", "restart gpu"),
+        ("gpu: presents whole frames without a pause", "poweroff"),
+        ("ever:power: off, reason 1", dump!("after", "gpu")),
+        ("ever:power: off, reason 1", "qemu:quit"),
+    ],
+    look: Some(|_| gpu::the_shutdown(&out().join("run-gpu-shutdown"))),
+    end: End::Off(OPERATOR),
+    off_within_s: 60,
+    qemu: &["-no-shutdown"],
+    ..GPU_DRAW
+};
+
+/// [`SCREEN_TIMES`] on a virtio GPU, and on a large screen of its.
+const GPU_TIMES: Run = Run {
+    name: "gpu-times",
+    images: Images::GpuScreen,
+    gpu: true,
+    require: &[
+        "display-svg: measured: ",
+        "virtio-gpu: measured: ",
+        ON_A_GPU,
+    ],
+    ..SCREEN_TIMES
+};
+const GPU_TIMES_LARGE: Run = Run {
+    name: "gpu-times-large",
+    args: "root.test-screen.does=times root.virtio-gpu.mode=1920x1080",
+    require: &[
+        "display-svg: measured: ",
+        "virtio-gpu: measured: ",
+        "display-svg: ready, on a screen of 1920x1080",
+    ],
+    ..GPU_TIMES
 };
 
 /// A client draws an SVG document with the console's letters, and then what
@@ -11076,13 +11358,29 @@ xtask: once the bar says so, press F12, and Enter when the pad is ready. Then cl
 xtask: and type. F1 to F11 are the window manager's, and F12 leads to the pad again.
 xtask: this is a test image: type no real passphrase.";
 
-/// The same with the image of the runs `screen-typing` and `screen-pointer`, whose
-/// window manager does what a person tries. It has the screen's size that its
-/// picture is made for.
+/// The same with the image of the runs `gpu-screen` and `gpu-pointer`, whose window
+/// manager does what a person tries, on a machine with a virtio GPU, unless the
+/// person wants none.
+///
+/// - **The size** that was asked for is the GPU's. The firmware's screen keeps
+///   [`qemu::FIRMWARES_SIZE`], and GRUB is told no size that it lacks.
+/// - **A panic halts,** or the window would close at once, with its report. A
+///   person who gives that argument decides it.
 pub fn show_screen(o: &mut qemu::Options) {
-    show(o, Images::ScreenInput);
-    o.resolution = Some("1024x768".into());
+    persons_machine(o);
+    show(o, Images::GpuScreen);
     eprintln!("{SCREEN_SAYS}");
+}
+
+fn persons_machine(o: &mut qemu::Options) {
+    let size = o.resolution.replace(qemu::FIRMWARES_SIZE.into());
+    o.gpu = !o.no_gpu;
+    if let Some(size) = size.filter(|_| o.gpu) {
+        o.args = format!("root.virtio-gpu.mode={size} {}", o.args);
+    }
+    if !o.args.contains("test.on-panic=") {
+        o.args = format!("test.on-panic=halt {}", o.args);
+    }
 }
 
 fn show(o: &mut qemu::Options, images: Images) {
@@ -11236,6 +11534,7 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::Shell
         | Images::ShellNode
         | Images::ScreenInput
+        | Images::GpuScreen
         | Images::FullScreen
         | Images::Founding
         | Images::Founded
@@ -12689,6 +12988,29 @@ mod tests {
 
     use super::*;
 
+    /// What a person gets with `--show-screen`: the size is the GPU's, never GRUB's,
+    /// and a panic halts, unless the person says otherwise.
+    #[test]
+    fn a_persons_machine() {
+        let made = |line: &str| {
+            let args: Vec<String> = line.split('|').map(String::from).collect();
+            let mut o = qemu::Options::try_parse(&args).unwrap();
+            persons_machine(&mut o);
+            (o.gpu, o.resolution.unwrap(), o.args.trim_end().to_string())
+        };
+        let firmwares = || qemu::FIRMWARES_SIZE.to_string();
+        let shown = "--window|--show-screen";
+        let halts = "test.on-panic=halt";
+        assert_eq!(made(shown), (true, firmwares(), halts.into()));
+        let large = made(&format!("{shown}|--resolution|1920x1080|--args|a=b"));
+        let args = format!("{halts} root.virtio-gpu.mode=1920x1080 a=b");
+        assert_eq!(large, (true, firmwares(), args));
+        let old = made(&format!("{shown}|--no-gpu|--resolution|1024x768"));
+        assert_eq!(old, (false, firmwares(), halts.into()));
+        let own = made(&format!("{shown}|--args|test.on-panic=exit"));
+        assert_eq!(own, (true, firmwares(), "test.on-panic=exit".into()));
+    }
+
     /// The jobs of CI, which run a shard each, together run every row once: a
     /// change's or the night's.
     #[test]
@@ -13961,13 +14283,17 @@ mod tests {
                 "gpu-none",
                 "gpu-revoke",
                 "gpu-restart",
-                "gpu-no-iommu"
+                "gpu-no-iommu",
+                "gpu-shutdown"
             ]
         );
         for r in RUNS {
             let o = options(r);
-            let is_one = r.images == Images::Gpu;
+            let is_one = r.name.starts_with("gpu-");
             assert_eq!(o.gpu, is_one && r.name != "gpu-none", "{}", r.name);
+            if is_one && r.when != When::ByHand {
+                assert_eq!(r.when, When::Nightly, "{}", r.name);
+            }
             assert_eq!(o.iommu, r.name != "gpu-no-iommu", "{}", r.name);
         }
         for r in rows {
@@ -13978,7 +14304,12 @@ mod tests {
             let dumps = r.script.iter().filter(|(_, s)| s.contains("screendump"));
             let dumps: Vec<_> = dumps.map(|(_, s)| *s).collect();
             assert_eq!(o.picture.is_none(), o.gpu, "{}", r.name);
-            assert_eq!(dumps.len(), if o.gpu { 3 } else { 0 }, "{}", r.name);
+            let count = match r.name {
+                "gpu-none" => 0,
+                "gpu-shutdown" => 1,
+                _ => 3,
+            };
+            assert_eq!(dumps.len(), count, "{}", r.name);
             let of_it = format!("\"device\": \"{}\"", qemu::GPU_ID);
             assert!(dumps.iter().all(|s| s.contains(&of_it)), "{}", r.name);
         }

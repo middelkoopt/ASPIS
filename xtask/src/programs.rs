@@ -909,12 +909,26 @@ pub const SCREEN_INPUT_TEST: &[Program] = &[
     DEVICE_MANAGER,
     PCIE,
     VIRTIO_INPUT,
+    VIRTIO_GPU,
 ];
 
-/// Every server that a node has so far, with the display server, the drivers of a
-/// keyboard and of a tablet, and the stand-in.
+/// Display SVG on a virtio GPU, without an input device (C48).
+pub const GPU_SCREEN_TEST: &[Program] = &[
+    ROOT_SERVER,
+    MEMORY_SERVER,
+    BOOTFB,
+    DISPLAY_SVG,
+    TEST_SCREEN,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_GPU,
+];
+
+/// Every server that a node has so far, with the display server, both display
+/// drivers, the drivers of a keyboard and of a tablet, and the stand-in.
 pub const FULL_SCREEN_TEST: &[Program] = &[
     ROOT_SERVER,
+    VIRTIO_GPU,
     MEMORY_SERVER,
     DEVICE_MANAGER,
     PCIE,
@@ -1049,6 +1063,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(SHELL_TEST)
         .chain(SHELL_NODE_TEST)
         .chain(SCREEN_INPUT_TEST)
+        .chain(GPU_SCREEN_TEST)
         .chain(NAMES_TEST)
         .chain(NAMES_KEPT_TEST)
         .chain(SERVERS_TEST)

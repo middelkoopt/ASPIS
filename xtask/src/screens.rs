@@ -166,6 +166,41 @@ pub fn the_picture(run: &Path) -> Judged {
     }
 }
 
+/// Those of `gpu-screen-large`: the kernel's console in the firmware's size, and
+/// then the stand-in's picture on a screen of this one, larger than the picture is
+/// made for. Its corner at the top left is as on a small one, the ground and the
+/// console go on beside that, and the console has the kernel's text.
+pub fn the_large_picture(run: &Path, size: (usize, usize)) -> Judged {
+    let before = read(run, "console.ppm")?;
+    right_size(&before)?;
+    kernels_console(&before)?;
+    let picture = read(run, "picture.ppm")?;
+    on_a_large_screen(&picture, size)?;
+    kernels_console(&picture)
+}
+
+fn on_a_large_screen(p: &Ppm, size: (usize, usize)) -> Judged {
+    if (p.width, p.height) != size {
+        return Err(format!("a screen of {}x{}", p.width, p.height));
+    }
+    stand_ins(&p.corner(1024, 768), false)?;
+    let (width, height) = (p.width as u32, p.height as u32);
+    let ([_, _, bar, _], top) = (look::BAR, look::CONSOLE_TOP);
+    has(
+        p,
+        "beside the bar",
+        [bar, 0, width - bar, top],
+        look::GROUND,
+    )?;
+    // The last row of cells may be cut short, and has no text then.
+    has(
+        p,
+        "the end of the console",
+        [width - 8, top, 8, height - top],
+        CONSOLE,
+    )
+}
+
 /// Those of `screen-dark`: the stand-in's picture, and then nothing at all.
 pub fn the_dark(run: &Path) -> Judged {
     stand_ins(&read(run, "picture.ppm")?, false)?;
@@ -369,7 +404,7 @@ const ARROW: [&[u8; 10]; 18] = [
     b"WWW++     ",
 ];
 /// Where in it the tip is.
-const TIP: (usize, usize) = (8, 1);
+pub const TIP: (usize, usize) = (8, 1);
 
 const RED: Rgb = [0xff, 0, 0];
 const WHITE: Rgb = [0xff; 3];
@@ -630,6 +665,31 @@ mod tests {
             assert!(stand_ins(&p.picture(), false).is_err(), "{x} {y}");
         }
         assert!(stand_ins(&Paint(vec![look::GROUND; WIDTH]).picture(), false).is_err());
+    }
+
+    /// A picture that is too small, or stretched, or has nothing beside the small
+    /// one, is no large one.
+    #[test]
+    fn a_large_screen_has_more_than_a_small_one() {
+        let small = right().picture();
+        let large = |ground: Rgb, console: Rgb| {
+            let mut file = b"P6\n1920 1080\n255\n".to_vec();
+            let at = |x: usize, y: usize| match (x < WIDTH && y < 768, y < 112) {
+                (true, _) => small.row(y)[x],
+                (_, true) => ground,
+                _ => console,
+            };
+            let all = (0..1080).flat_map(|y| (0..1920).map(move |x| (x, y)));
+            file.extend(all.flat_map(|(x, y)| at(x, y)));
+            Ppm::parse(&file).unwrap()
+        };
+        let size = (1920, 1080);
+        let p = large(look::GROUND, CONSOLE);
+        assert_eq!(on_a_large_screen(&p, size), Ok(()));
+        assert!(on_a_large_screen(&p, (1920, 1200)).is_err());
+        assert!(on_a_large_screen(&small, size).is_err());
+        assert!(on_a_large_screen(&large(NOBODY, CONSOLE), size).is_err());
+        assert!(on_a_large_screen(&large(look::GROUND, NOBODY), size).is_err());
     }
 
     #[test]
