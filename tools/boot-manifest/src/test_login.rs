@@ -21,7 +21,8 @@
 //!   key service has its key, and it is the name service to the decision point.
 //!
 //! **The provider, the decision point, the authorization service and the time
-//! service are critical here alone.** The provider is, since without it nobody
+//! service are critical here,** and in the other tables of a login
+//! ([`crate::test_login_window`]) alone. The provider is, since without it nobody
 //! can log in, and it can't start without the others (check 32 of
 //! `aspis-boot`).
 //!

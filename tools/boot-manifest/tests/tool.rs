@@ -1330,8 +1330,9 @@ fn the_authorization_services_row() {
     }
 }
 
-/// The provider's row, which the table `login` alone has. All that it can't
-/// start without is critical too, on a node with the cores for it, and nobody
+/// The provider's row, which the tables of a login alone have: `login`,
+/// `login-window` and `login-hostile`. All that it can't start without is critical
+/// too, on a node with the cores for it, and nobody
 /// else is made so for it.
 #[test]
 fn the_providers_row() {

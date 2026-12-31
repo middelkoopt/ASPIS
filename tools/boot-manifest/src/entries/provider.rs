@@ -5,8 +5,9 @@
 //! account, how a person logs in, and the tokens that they get.
 //!
 //! **A production image has none yet** (`super::pdp` says why, and `cargo xtask
-//! check-production` holds it to that). Only the boot test's table `login` has
-//! the entry (`crate::test_login`).
+//! check-production` holds it to that). Only the boot test's tables of a login
+//! have the entry: `login` (`crate::test_login`), and `login-window` and
+//! `login-hostile` (`crate::test_login_window`).
 //!
 //! **A check of a passphrase takes its thread for seconds,** by its cost and
 //! this share together. Whoever else calls waits meanwhile.

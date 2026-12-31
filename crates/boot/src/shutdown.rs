@@ -74,17 +74,17 @@ pub const LONGEST_MS: u64 = 240_000;
 /// 2,881 on 8 cores. A machine for tests is 1.6 times slower, and this is over 2
 /// times the longest there.
 ///
-/// **The realm's provider takes more** (C38, the boot test's table `login`,
-/// which alone has it so far): with it, and without the display server, all of
-/// it took 1,393 to 7,931 ms on 4 cores, up to 5,971 of them for the provider's
-/// memory. That is up to 12.7 s on a machine that is 1.6 times slower.
+/// **The realm's provider takes more** (C38): the boot test's table `login`, which
+/// has no display server, took 1,393 to 7,931 ms on 4 cores, up to 5,971 of them for
+/// the provider's memory. That is up to 12.7 s on a machine that is 1.6 times slower.
 ///
-/// **Both in one image,** with every limit of the display server's reached, took
-/// 5,616, 5,919 and 6,053 ms on 4 cores of a laptop with little other work: 2,338
-/// to 2,899 for the display server's memory and 2,135 to 2,460 for the
-/// provider's. No image has both yet, so that was an experiment. The longest of
-/// each on a busy laptop, on a machine that is 1.6 times slower, would be 19.1 s
-/// together, which leaves less than a second.
+/// **Both are in one image** in `login-window` and `login-hostile`. The first took
+/// 4.1 to 7.0 s, and 9.3 on a busy laptop, which is 14.9 s on such a machine. No
+/// server was at its limit there (ADR 0081, Consequences). An experiment with the
+/// display server at all its limits took 5,616, 5,919 and 6,053 ms, up to 2,899 for
+/// that one's memory and 2,460 for the provider's. The longest of each on a busy
+/// laptop, on such a machine, would be 19.1 s together, which leaves less than a
+/// second. Production has neither yet.
 ///
 /// **So a production image with both needs 40 s here,** for twice the longest
 /// again. [`LONGEST_MS`] has room for that: a test of `tools/boot-manifest` has
