@@ -2828,7 +2828,14 @@ const SHUTDOWN_LONG: Run = Run {
     ],
     reject: &[SILENT, "isn't armed for", "isn't asked again"],
     times: &[(STARTS, 1), (" ms, for the shutdown", 1)],
-    script: &[(ARMED, "start off")],
+    // The watchdog's driver is ready before the slow servers are, and only
+    // those that run are asked to finish.
+    script: &[
+        (ARMED, ""),
+        ("ever:ready slow-1 run 1", ""),
+        ("ever:ready slow-2 run 1", ""),
+        ("ever:ready slow-3 run 1", "start off"),
+    ],
     look: Some(|seen| took_at_least(seen, 15_000)),
     end: End::Off(TEST),
     off_within_s: 40,
@@ -2857,7 +2864,10 @@ const SHUTDOWN_LONG_HANGS: Run = Run {
         "isn't asked again",
     ],
     script: &[
-        (ARMED, "start off"),
+        (ARMED, ""),
+        ("ever:ready slow-1 run 1", ""),
+        ("ever:ready slow-2 run 1", ""),
+        ("ever:ready slow-3 run 1", "start off"),
         ("shutdown: phase 3 servers", "hang runner"),
         ("the shutdown's thread hangs", ""),
         (ARMED, ""),
@@ -2888,10 +2898,11 @@ const SHUTDOWN_LONGER: Run = Run {
         "2 finished, 0 unfinished, 0 no answer, 0 bad answer, 0 not running; ",
     ],
     order: &[("shutdown: slow-2: finished", "shutdown: slow-1: finished")],
-    script: &[(
-        "the watchdog is armed for 60000 ms, by watchdog run 1",
-        "start off",
-    )],
+    script: &[
+        ("the watchdog is armed for 60000 ms, by watchdog run 1", ""),
+        ("ever:ready slow-1 run 1", ""),
+        ("ever:ready slow-2 run 1", "start off"),
+    ],
     look: Some(|seen| took_at_least(seen, 140_000)),
     limit_s: 400,
     off_within_s: 200,
