@@ -332,14 +332,18 @@ fn right_after([first, second]: &[String; 2]) -> bool {
 }
 
 /// Those of `screen-trick`: the window with `Passphrase:`, and after F12 the root
-/// document alone.
+/// document alone, but for the arrow.
 pub fn the_trick(run: &Path) -> Judged {
     windows(
         &read(run, "before.ppm")?,
         [look::TRICK, look::WINDOW_TEXTS[1]],
     )?;
     alone(&read(run, "pressed.ppm")?, None)?;
-    alone(&read(run, "typed.ppm")?, None)
+    // The click may have brought the arrow already, in the middle, where the
+    // pointer is that never moved.
+    let ([x, y], [w, h]) = ([512, 384], [10, 18]);
+    let arrow = [x - TIP.0 as u32, y - TIP.1 as u32, w, h];
+    alone(&read(run, "typed.ppm")?, Some((arrow, None)))
 }
 
 /// The arrow, as `crates/display-svg/src/look.rs` draws it: `R` is all red, `W`
