@@ -586,9 +586,10 @@ jobs:
   # with many more runs than a change has, in a matrix of four shards. Each
   # step says what it has and where its number comes from. They ran before
   # TLC, in its job, until M4's made that job too long. The steps' limits
-  # come to 51, 51, 54 and 55 of the job's 60 minutes. Shard 4 has the
-  # screen's, the managers' check, the display manager's logic, the shell's
-  # and the provider's sessions, for which the others have no room.
+  # come to 56, 54, 54 and 55 of the job's 60 minutes, so none has room for
+  # another step. Shard 4 has most of the screen's, the managers' check, the
+  # display manager's logic, the shell's, the login pad's and the provider's
+  # sessions.
   seeded:
     name: Seeded host tests (shard ${{ matrix.shard }}/4)
     if: ${{ !inputs.only || inputs.only == 'all' || inputs.only == 'seeded' }}
@@ -889,7 +890,7 @@ jobs:
       # minute on a core that is 4 times slower, and as long for the build.
       # Unmeasured on CI.
       - name: Seeded runs of the SVG document, 10 times the per-change count
-        if: matrix.shard == 4
+        if: matrix.shard == 2
         timeout-minutes: 3
         run: cargo test --locked --release -p aspis-svg --test model --test boxes --test repair --test hit --test paint
         env:
@@ -923,7 +924,7 @@ jobs:
       # minutes on a core that is 2.5 times slower, and 1 for the build.
       # Unmeasured on CI.
       - name: Seeded runs of a window's text, 10 times the per-change count
-        if: matrix.shard == 4
+        if: matrix.shard == 1
         timeout-minutes: 5
         run: cargo test --locked --release -p aspis-pad
         env:
