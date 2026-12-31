@@ -539,8 +539,8 @@ fn step(s: &mut Whole, rng: &mut Rng, reached: &mut Reached) {
         65..=79 => {
             s.hears();
         }
-        // The storage server of these tests has room for few runs of a provider,
-        // since it doesn't hear that the last one's process is gone.
+        // The storage server of these tests has room for eight sessions, and
+        // doesn't hear that the process of the provider's last run is gone.
         80..=82 if s.runs < 4 => {
             s.runs += 1;
             s.does(|s| s.half.restart());
@@ -630,6 +630,10 @@ fn seeded_lives_of_a_login() {
             }
         }
         (0..s.late).for_each(|_| reached.add("a late login"));
+    }
+    if first.is_some() {
+        // One life doesn't reach everything.
+        return;
     }
     reached.all(
         10,
