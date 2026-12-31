@@ -29,11 +29,15 @@ pub const LOOK_AGAIN: u64 = SECOND;
 /// The same for a node that was restored, which can only change when somebody
 /// unlocks the realm's keys.
 pub const RESTORED_AGAIN: u64 = 10 * SECOND;
-/// How often the program asks whether the login still stands, if it has no
-/// other reason to call.
-pub const STANDS_EVERY: u64 = 60 * SECOND;
-/// How long after a renewal without an answer the next one is asked.
+/// How often the program asks whether the login still stands. Nobody tells it that
+/// the provider has ended, or that an administrator ended the login, so this is how
+/// long the screen may stay open after that. It costs the provider a look into its
+/// memory.
+pub const STANDS_EVERY: u64 = 10 * SECOND;
+/// How long after a renewal without an answer the next one is asked, and how long
+/// at most after several.
 pub const RENEW_AGAIN: u64 = 2 * SECOND;
+pub const RENEW_AGAIN_MOST: u64 = 60 * SECOND;
 /// Two renewals of a token are at least so far apart, however short the token's
 /// life is.
 pub const RENEW_LEAST: u64 = SECOND;

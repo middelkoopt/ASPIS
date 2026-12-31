@@ -20,7 +20,7 @@ use crate::{
     client::{Client, now},
     pad::{Call, What},
     said::{No, Over, Said},
-    taste::{DATE_IS_NEW, RENEW_AGAIN, STANDS_EVERY},
+    taste::{DATE_IS_NEW, RENEW_AGAIN, RENEW_AGAIN_MOST, STANDS_EVERY},
     tokens::{Key, NoKey, SCOPES, Tokens},
 };
 
@@ -159,7 +159,7 @@ impl<'a, K: Kernel> Work<'a, K> {
         if kept.renew_at <= now {
             // Nothing new came.
             kept.renew_at = now.saturating_add(kept.again);
-            kept.again = kept.again.saturating_mul(2).min(STANDS_EVERY);
+            kept.again = kept.again.saturating_mul(2).min(RENEW_AGAIN_MOST);
         }
         kept.look_at = now.saturating_add(STANDS_EVERY);
         let ended = said.err().and_then(|no| Over::of(&no));

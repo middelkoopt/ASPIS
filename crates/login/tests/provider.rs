@@ -340,7 +340,7 @@ fn a_crash_leaves_nobody_logged_in() {
 
 /// How the screen hears that the login is over, and how soon.
 #[test]
-fn what_ends_a_login_is_heard_within_a_minute() {
+fn what_ends_a_login_is_heard_within_ten_seconds() {
     let hears = |real: &mut Real, over: Over| {
         real.over.clear();
         let login = real.pad.who().unwrap().login;
