@@ -149,7 +149,7 @@ impl<'p> People<'p> {
     /// `ld`: how many names there are in the directory at a path.
     fn ld(
         &mut self,
-        p: &Process<'_, '_>,
+        p: &Process<'p, '_>,
         by: &mut Program,
         path: &str,
     ) -> Result<usize, &'static str> {
@@ -158,7 +158,7 @@ impl<'p> People<'p> {
         let mut found = 0;
         for time in &mut times {
             let began = now();
-            found = until_done(|| list(self.caller, &mut names, path))?;
+            found = until_done(|| list(p, &mut names, path))?;
             *time = since(began);
         }
         let [first, again] = times;
@@ -241,21 +241,29 @@ impl<'p> People<'p> {
 }
 
 /// The names in the directory at a path.
-fn list<'p>(
-    caller: &aspis_session::Caller<'p, Rt>,
-    names: &mut Names<'p>,
-    path: &str,
-) -> Result<usize, &'static str> {
+fn list<'p>(p: &Process<'p, '_>, names: &mut Names<'p>, path: &str) -> Result<usize, &'static str> {
+    let caller = p.caller;
     let opened = names.open(path.as_bytes(), From::Table, until_ms(CALL_MS));
-    let mut dir = opened.map_err(failed)?.client;
+    let opened = opened.map_err(|e| {
+        let what = failed(e);
+        if what != LATER {
+            say!(p, "a listing of {path} doesn't begin: {e:?}");
+        }
+        what
+    });
+    let mut dir = opened?.client;
     let request = m::open_collection::Request {
         path: Bytes::Borrowed(b""),
         min_minor: 0,
         unknown_: u(),
     };
-    let mut got = dir
-        .open_collection(&options(), request)
-        .map_err(|e| named(&e))?;
+    let mut got = dir.open_collection(&options(), request).map_err(|e| {
+        let what = named(&e);
+        if what != LATER {
+            say!(p, "a listing of {path} doesn't go on: {e:?}");
+        }
+        what
+    })?;
     assert!(matches!(got.reply.result, t::Opened::Directory(_)));
     let (minor, session) = (got.reply.minor.unwrap_or(0), got.reply.session);
     let taken = session.map(|s| got.caps.take_bound(s, &collection::META, 0, minor));
@@ -300,9 +308,9 @@ fn strangers(p: &Process<'_, '_>, people: &mut People<'_>) {
 const DEEP: &str = "/people/ann";
 
 /// What the administrator does, and the guest may not.
-fn below_the_root(
-    p: &Process<'_, '_>,
-    people: &mut People<'_>,
+fn below_the_root<'p>(
+    p: &Process<'p, '_>,
+    people: &mut People<'p>,
     administrator: &mut Program,
     guest: &mut Program,
 ) -> ObjectId {
@@ -335,9 +343,9 @@ fn below_the_root(
 }
 
 /// Two levels down all is as before, on new sessions.
-fn still(
-    p: &Process<'_, '_>,
-    people: &mut People<'_>,
+fn still<'p>(
+    p: &Process<'p, '_>,
+    people: &mut People<'p>,
     administrator: &mut Program,
     guest: &mut Program,
     ann: ObjectId,
@@ -384,7 +392,7 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     let Ok((mut names, ..)) = people.names(&mut administrator, LIST) else {
         panic!("no session to keep");
     };
-    let mut goes_on = || until_done(|| list(people.caller, &mut names, DEEP));
+    let mut goes_on = || until_done(|| list(p, &mut names, DEEP));
     assert_eq!(goes_on(), Ok(0));
     say!(p, "waits for the decision point to stop");
     let by = By::ms(WAIT_MS);
@@ -403,14 +411,24 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
         p,
         "nobody gets in without a decision point, in {tries} tries"
     );
-    still(p, &mut people, &mut administrator, &mut guest, ann);
-    let mut goes_on = || until_done(|| list(people.caller, &mut names, DEEP));
+    // The guest hears a no once there is a new one. Then the session that is
+    // there comes before all new ones: a person has four at most, one more ends
+    // the one that was used least recently, and a slow name service hears late
+    // that others are closed.
+    let refused = people.binds(&mut guest, &directory::META, ann, Some(LOOK));
+    assert_eq!(refused.err(), Some("no_such_object"));
+    let mut goes_on = || until_done(|| list(p, &mut names, DEEP));
     assert_eq!(goes_on(), Ok(0));
+    still(p, &mut people, &mut administrator, &mut guest, ann);
     say!(p, "a new decision point knows where the directories are");
 
+    // For the same reason this is another one.
+    let Ok((mut names, ..)) = people.names(&mut administrator, LIST) else {
+        panic!("no session for a name service that ends");
+    };
     say!(p, "waits for the name service to start again");
     let by = By::ms(WAIT_MS);
-    while until_done(|| list(people.caller, &mut names, DEEP)) != Err(ENDED) {
+    while until_done(|| list(p, &mut names, DEEP)) != Err(ENDED) {
         assert!(!by.is_over(), "it doesn't end");
         sleep_ms(100);
     }
@@ -423,10 +441,10 @@ pub fn run(p: &mut Process<'_, '_>) -> ! {
     let Ok((mut names, ..)) = people.names(&mut administrator, LIST) else {
         panic!("no session to lose");
     };
-    assert_eq!(until_done(|| list(people.caller, &mut names, DEEP)), Ok(1));
+    assert_eq!(until_done(|| list(p, &mut names, DEEP)), Ok(1));
     orders.serve(p, DISMISSED);
     let by = By::ms(WAIT_MS);
-    while until_done(|| list(people.caller, &mut names, DEEP)) != Err(ENDED) {
+    while until_done(|| list(p, &mut names, DEEP)) != Err(ENDED) {
         assert!(!by.is_over(), "the session never ends");
         sleep_ms(100);
     }
