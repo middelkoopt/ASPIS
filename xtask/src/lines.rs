@@ -152,6 +152,46 @@ pub fn lost_for_good(seen: &str, name: &str, manager: &str, asked: &[&str]) -> O
     })
 }
 
+/// The first line that says that a program ended badly, and that none of `named`
+/// has: it panicked, it faulted, it ended with a status that isn't 0, it said
+/// that it failed, or it took too much memory. `named` is what a run itself waits
+/// for. One that didn't answer in time isn't meant, since a slow machine can do
+/// that to it.
+pub fn crashed<'s>(seen: &'s str, named: &[String]) -> Option<&'s str> {
+    // Such a text has to be about an end itself. A run that waits for "ready x"
+    // didn't ask for whatever else has that in its line.
+    let ends = |text: &str| text.contains("panic") || text.contains("ended ");
+    let named = |line: &str| {
+        let mut texts = named.iter().map(String::as_str);
+        texts.any(|t| ends(t) && line.contains(t))
+    };
+    let mut lines = seen.lines().map(str::trim_end);
+    lines.find(|l| is_a_crash(l) && !named(l))
+}
+
+/// Whether a line says so.
+fn is_a_crash(line: &str) -> bool {
+    if line.contains(" panicked: ") || line.contains("a thread panics: ") {
+        return true;
+    }
+    let run = line
+        .split_once("ended ")
+        .and_then(|(_, l)| l.split_once(" run "));
+    let how = run.and_then(|(_, l)| l.split_once(": "));
+    how.is_some_and(|(_, how)| {
+        let bad = [
+            "fault ",
+            "exit status ",
+            "it reported that it failed",
+            CUT_OFF,
+        ];
+        how != "exit status 0" && bad.iter().any(|b| how.starts_with(b))
+    })
+}
+
+/// How a program ended that took too much memory.
+const CUT_OFF: &str = "the memory server cut it off";
+
 /// What the root server says of a start of `name` that lost `manager`.
 pub fn lost_start(name: &str, manager: &str) -> String {
     format!("not started {name}: it needs {manager}")
@@ -489,6 +529,52 @@ mod tests {
         assert!(!room.is_there(&seen, s(2)));
         assert!(!room.is_there(&seen, s(11)));
         assert!(room.is_there(&seen, s(12)));
+    }
+
+    /// A program's bad end is seen, unless the run waits for it.
+    #[test]
+    fn a_program_that_ends_badly_is_seen() {
+        let of = |seen: &str, named: &[&str]| -> Option<String> {
+            let named: Vec<String> = named.iter().map(|t| t.to_string()).collect();
+            crashed(seen, &named).map(String::from)
+        };
+        // As the root server and `test-entry` write them.
+        let bad = [
+            "user:1: client-b panicked: programs/test-entry/src/client_b.rs:20: a race",
+            "user:12: a thread panics: programs/test-entry/src/store.rs:9: a race",
+            "user:1: ended store run 1: fault 2 at 0x4c1000, syndrome 0x92000046",
+            "user:1: ended store run 12: exit status 101",
+            "user:1: ended store run 1: exit status 7",
+            "user:1: ended store run 1: it reported that it failed, detail 7",
+            "user:1: ended store run 1: the memory server cut it off",
+        ];
+        for line in bad {
+            let seen = format!("user:1: started x run 1\r\n{line}\r\nuser:1: ready x run 1\r\n");
+            assert_eq!(of(&seen, &[]).as_deref(), Some(line));
+            // What the run waits for beside it says nothing of this one.
+            for named in ["ready x run 1", "store", "user:1: ", "ended store run 2: "] {
+                assert_eq!(of(&seen, &[named]).as_deref(), Some(line), "{named}");
+            }
+        }
+        for line in [
+            "user:1: ended store run 1: stopped",
+            "user:1: ended store run 1: exit status 0",
+            // A slow machine does these.
+            "user:1: ended store run 1: it didn't answer in time",
+            "user:1: not started between: it needs one, which isn't ready",
+        ] {
+            assert_eq!(of(line, &[]), None, "{line}");
+        }
+        // One that the run asks for is no fault, and hides no other.
+        let both = format!("{}\n{}\n", bad[2], bad[0]);
+        assert_eq!(
+            of(&both, &["ended store run 1: fault 2 at"]).as_deref(),
+            Some(bad[0])
+        );
+        assert_eq!(
+            of(&both, &["ended store run 1: ", "client-b panicked: "]),
+            None
+        );
     }
 
     impl Script {

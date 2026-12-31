@@ -1966,12 +1966,6 @@ fn halves(args: &[String]) -> Result<Vec<Half>, String> {
 
 /// The tests of a change, or half of them.
 fn test(halves: &[Half]) {
-    for half in halves {
-        match half {
-            Half::Host(shard) => host_tests(*shard),
-            Half::Qemu(shard) => qemu_tests(*shard),
-        }
-    }
     let all = match halves {
         [Half::Host(None)] => "host tests".into(),
         [Half::Host(Some(i))] => format!("shard {i} of the host tests"),
@@ -1979,10 +1973,15 @@ fn test(halves: &[Half]) {
         [Half::Qemu(Some(i))] => format!("shard {i} of the tests in QEMU"),
         _ => String::from("all tests"),
     };
-    match accel::not_run() {
-        0 => eprintln!("xtask: {all} passed"),
-        n => eprintln!("xtask: {all}: what was run passed, and {n} boots were NOT RUN"),
+    let mut last = format!("{all} passed");
+    for half in halves {
+        match half {
+            Half::Host(shard) => host_tests(*shard),
+            // The last half, whose boots may have less to say than that.
+            Half::Qemu(shard) => last = qemu_tests(*shard, &all),
+        }
     }
+    eprintln!("xtask: {last}");
 }
 
 /// The grammars, the interfaces, and every test that runs on the host. The
@@ -2357,11 +2356,12 @@ fn std_and_oracle_tests() {
 
 /// Both flavors' images with their checks, and everything that boots them. A
 /// boot that fails doesn't keep the next from running. Shard 1 is all of that
-/// but the boot test's rows of shards 2 to 4, which have those alone.
-fn qemu_tests(shard: Option<usize>) {
+/// but the boot test's rows of shards 2 to 4, which have those alone. It gives
+/// the last line of the command, which says that `all` passed.
+fn qemu_tests(shard: Option<usize>, all: &str) -> String {
     if shard.is_some_and(|i| i != 1) {
         build(Flavor::Test);
-        return do_all(&boot_test::for_test(shard));
+        return side_by_side::all_of(&boot_test::for_test(shard), all);
     }
     build(Flavor::Production);
     check_production();
@@ -2393,7 +2393,7 @@ fn qemu_tests(shard: Option<usize>) {
         CORRUPT_ROOT,
         NO_ROOT,
     ]));
-    do_all(&boots);
+    side_by_side::all_of(&boots, all)
 }
 
 /// These boots, which are no rows, with what they need besides the build of each
@@ -2422,16 +2422,6 @@ pub fn other_boots_named(names: &[String]) -> Vec<Boot> {
         build(Flavor::Production);
     }
     other_boots(&names)
-}
-
-/// Does these boots, counts them by where they ran, and ends this program if one
-/// failed.
-fn do_all(boots: &[Boot]) {
-    let failed = side_by_side::run(boots);
-    accel::counted();
-    if !failed.is_empty() {
-        fail(format!("failed: {}", failed.join(", ")));
-    }
 }
 
 /// The boots of `test` that aren't rows of the boot test, by their names. No row
@@ -2960,8 +2950,8 @@ fn panic_on(state: &str, line: &str, check: fn(&ppm::Ppm) -> Result<(), String>)
 /// bus addresses. The nightly matrix runs one such configuration.
 fn no_iommu() {
     build(Flavor::Test);
-    do_all(&other_boots(&NO_IOMMU));
-    eprintln!("xtask: all tests passed with no IOMMU");
+    let last = side_by_side::all_of(&other_boots(&NO_IOMMU), "all tests with no IOMMU");
+    eprintln!("xtask: {last}");
 }
 
 fn without_iommu(config: &str) -> Vec<String> {
@@ -3282,11 +3272,8 @@ fn matrix(shard: Option<usize>) {
     });
     let mut boots: Vec<Boot> = boots.collect();
     boots.extend(boot_test::for_matrix(shard));
-    do_all(&boots);
-    match accel::not_run() {
-        0 => eprintln!("xtask: all {all} matrix runs passed, and the boot test's"),
-        n => eprintln!("xtask: what was run of the matrix passed, and {n} boots were NOT RUN"),
-    }
+    let all = format!("all {all} matrix runs and the boot test's");
+    eprintln!("xtask: {}", side_by_side::all_of(&boots, &all));
 }
 
 /// A run of the matrix, in words.

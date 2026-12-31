@@ -459,6 +459,8 @@ struct Running<'b> {
     log: Option<PathBuf>,
     /// Whether another ran at any moment of it.
     beside: bool,
+    /// Whether the machine was busy at any moment of it, other boots or not.
+    busy: bool,
     /// The processor time that its QEMU had taken when somebody last looked,
     /// and when that was.
     used: Option<(f32, Duration)>,
@@ -492,6 +494,7 @@ impl<'b> Running<'b> {
             result,
             log,
             beside: false,
+            busy: false,
             used: None,
         }
     }
@@ -560,25 +563,94 @@ fn used_by(ps: &str, parent: u32) -> Option<f32> {
 /// Where the log of a boot is kept that is made again.
 const BESIDE: &str = "log.beside";
 
+/// What decides whether a boot that has ended is made again.
+#[derive(Clone, Copy, Debug)]
+struct Ended {
+    /// It missed a time limit, and nothing else that can be seen was wrong
+    /// (`qemu::only_missed_a_limit`).
+    only_a_limit: bool,
+    /// Another ran at some moment of it.
+    beside: bool,
+    /// As many processes wanted to run as there are cores, at some moment of it.
+    busy: bool,
+    /// It was made again already.
+    is_second: bool,
+}
+
+impl Ended {
+    /// Whether it is made again, alone, on GitHub (`on_ci`) or here. **Only a busy
+    /// machine explains a missed limit.** On one that had cores to spare, the
+    /// kernel or a server hung, and that counts at once. So does everything on
+    /// GitHub, as it always did.
+    fn is_repeated(self, on_ci: bool) -> bool {
+        let Ended {
+            only_a_limit,
+            beside,
+            busy,
+            is_second,
+        } = self;
+        !on_ci && only_a_limit && beside && busy && !is_second
+    }
+}
+
 /// How often the parent looks whether a boot has ended, and how often at the
 /// load and at what the boots take.
 const LOOKS_EVERY: Duration = Duration::from_millis(20);
 const MEASURES_EVERY: Duration = Duration::from_secs(2);
 
+/// What came of the boots of a command.
+#[derive(Debug, Default)]
+struct Done {
+    failed: Vec<String>,
+    /// What passed only when it was made again, alone.
+    alone: Vec<String>,
+}
+
+/// Does all of these boots, counts them by where they ran, and gives the last line
+/// of a command that says that `all` passed ([`last_line`]). It ends this program
+/// if a boot failed, or if one wasn't run.
+pub fn all_of(boots: &[Boot], all: &str) -> String {
+    let done = run(boots);
+    accel::counted();
+    last_line(all, &done, accel::not_run()).unwrap_or_else(|e| fail(e))
+}
+
+/// The last line of a command, with whatever is less than a plain pass: what
+/// failed, how many boots were `not_run`, and which passed only at the second try.
+/// The first two are errors, since a script reads no more than the status.
+fn last_line(all: &str, done: &Done, not_run: usize) -> Result<String, String> {
+    if !done.failed.is_empty() {
+        return Err(format!("failed: {}", done.failed.join(", ")));
+    }
+    let alone = match &done.alone[..] {
+        [] => String::new(),
+        names => format!(
+            ", but {} of them only when made again alone, after a missed time limit: {}",
+            names.len(),
+            names.join(", ")
+        ),
+    };
+    match not_run {
+        0 => Ok(format!("{all} passed{alone}")),
+        n => Err(format!(
+            "{all}: what was run passed{alone}, and {n} NOT RUN, so this is no pass"
+        )),
+    }
+}
+
 /// Does all of these boots, says of each where it runs and how it went, and
-/// returns what failed. Everything that they need is built.
+/// returns what came of them. Everything that they need is built.
 ///
-/// **A boot that missed a time limit while others ran** is made once more, alone,
-/// since this program made the machine busy itself. Both results are said, and
-/// said again at the end. Anything else that fails counts at once, and on GitHub
-/// a missed limit does too, as it always did there.
-pub fn run(boots: &[Boot]) -> Vec<String> {
+/// **A boot that only missed a time limit, beside others and on a busy machine,**
+/// is made once more, alone ([`Ended::is_repeated`]). Both results are said, and
+/// said again at the end. Anything else that fails counts at once.
+fn run(boots: &[Boot]) -> Done {
     crate::grub();
     refuse_a_second(boots);
     let limits = Limits::of_this_command();
     let weighed = |b: &Boot| b.clone().weighed(accel::on_the_hypervisor(b.need));
     let boots: Vec<Boot> = boots.iter().map(weighed).collect();
-    let may_repeat = std::env::var_os("CI").is_none();
+    let on_ci = std::env::var_os("CI").is_some();
     // Those that must be alone, since they missed a limit beside others.
     let alone: Vec<Boot> = boots.iter().cloned().map(Boot::on_its_own).collect();
     let mut waiting: Vec<(usize, &Boot)> = Vec::new();
@@ -598,6 +670,7 @@ pub fn run(boots: &[Boot]) -> Vec<String> {
     let mut running: Vec<Running<'_>> = Vec::new();
     let mut came: Vec<Option<Came>> = boots.iter().map(|_| None).collect();
     let mut again: Vec<String> = Vec::new();
+    let mut done = Done::default();
     let mut measured = Instant::now();
     let mut busy = load().is_some_and(|l| l >= limits.cores as f32);
     let mut said_busy = false;
@@ -606,6 +679,9 @@ pub fn run(boots: &[Boot]) -> Vec<String> {
             look_at_use(&mut running);
             busy = load().is_some_and(|l| l >= limits.cores as f32);
             measured = Instant::now();
+        }
+        for r in &mut running {
+            r.busy |= busy;
         }
         let mut n = 0;
         while n < running.len() {
@@ -616,7 +692,13 @@ pub fn run(boots: &[Boot]) -> Vec<String> {
             let r = running.remove(n);
             let is_second = came[r.n].is_some();
             let is = judge(&r, ended);
-            if may_repeat && is.missed_a_limit && r.beside && !is_second {
+            let ended = Ended {
+                only_a_limit: is.missed_a_limit,
+                beside: r.beside,
+                busy: r.busy,
+                is_second,
+            };
+            if ended.is_repeated(on_ci) {
                 eprintln!("xtask: {}: it is made again alone, later", r.boot.what);
                 if let Some(log) = &r.log {
                     let _ = fs::rename(log, dir(&r.boot.name).join(BESIDE));
@@ -624,7 +706,10 @@ pub fn run(boots: &[Boot]) -> Vec<String> {
                 waiting.push((r.n, &alone[r.n]));
             } else if is_second {
                 let how = match is.failed.is_empty() {
-                    true => "passed",
+                    true => {
+                        done.alone.push(r.boot.what.clone());
+                        "passed"
+                    }
                     false => "FAILED",
                 };
                 let s = r.began.elapsed().as_secs_f32();
@@ -669,7 +754,7 @@ pub fn run(boots: &[Boot]) -> Vec<String> {
     for line in again {
         eprintln!("xtask: {line}");
     }
-    let mut failed = Vec::new();
+    let failed = &mut done.failed;
     let mut words: Vec<(&str, String)> = Vec::new();
     for (boot, came) in boots.iter().zip(came) {
         let Some(came) = came else { continue };
@@ -681,7 +766,7 @@ pub fn run(boots: &[Boot]) -> Vec<String> {
             failed.push(boot.what.clone());
         }
     }
-    failed
+    done
 }
 
 /// How a boot ended.
@@ -728,9 +813,10 @@ fn judge(r: &Running<'_>, ended: Result<Said, String>) -> Came {
         },
     };
     let beside = if r.beside { ", beside others" } else { "" };
+    let busy = if r.busy { " on a busy machine" } else { "" };
     let load = load().map_or(String::new(), |l| format!(", load {l:.0}"));
     eprintln!(
-        "xtask: {what} FAILED after {took}{beside}{load}: {}",
+        "xtask: {what} FAILED after {took}{beside}{busy}{load}: {}",
         came.failed.join(", ")
     );
     came
@@ -811,6 +897,73 @@ mod tests {
             (killed, Some(&*good)),
         ] {
             assert!(judged(status, result).is_err(), "{status} {result:?}");
+        }
+    }
+
+    /// Only a boot that a busy machine may have slowed down, and that nothing else
+    /// speaks against, gets a second try, and never a third.
+    #[test]
+    fn what_is_made_again() {
+        let slow = Ended {
+            only_a_limit: true,
+            beside: true,
+            busy: true,
+            is_second: false,
+        };
+        assert!(slow.is_repeated(false));
+        assert!(!slow.is_repeated(true), "GitHub repeats nothing");
+        let but = [
+            // A panic, a rejected line, a wrong status, a process that died.
+            Ended {
+                only_a_limit: false,
+                ..slow
+            },
+            // It had the machine for itself.
+            Ended {
+                beside: false,
+                ..slow
+            },
+            // Cores were idle, so it hung.
+            Ended {
+                busy: false,
+                ..slow
+            },
+            Ended {
+                is_second: true,
+                ..slow
+            },
+        ];
+        for ended in but {
+            assert!(
+                !ended.is_repeated(false) && !ended.is_repeated(true),
+                "{ended:?}"
+            );
+        }
+    }
+
+    /// A command that says that all passed has run all, and says which boot needed
+    /// a second try.
+    #[test]
+    fn the_last_line_says_what_is_less_than_a_pass() {
+        let names = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let done = |failed: &[&str], alone: &[&str]| Done {
+            failed: names(failed),
+            alone: names(alone),
+        };
+        let line =
+            |failed: &[&str], alone: &[&str], n| last_line("it all", &done(failed, alone), n);
+        assert_eq!(line(&[], &[], 0), Ok("it all passed".into()));
+        let twice = line(&[], &["boot test a", "boot test b"], 0).unwrap();
+        assert!(twice.starts_with("it all passed, but 2 of them only when made again alone"));
+        assert!(twice.ends_with(": boot test a, boot test b"));
+        let few = line(&[], &["boot test a"], 1).unwrap_err();
+        assert!(
+            few.contains("1 NOT RUN") && few.contains("boot test a"),
+            "{few}"
+        );
+        for n in [0, 3] {
+            let bad = line(&["boot test c", "d"], &["boot test a"], n);
+            assert_eq!(bad, Err("failed: boot test c, d".into()));
         }
     }
 

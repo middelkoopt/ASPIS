@@ -10134,15 +10134,7 @@ pub fn run(names: &[String]) {
     let mut boots = rows(|r| all(r) || named(r.name));
     boots.extend(production_boots(|name| names.is_empty() || named(name)));
     boots.extend(crate::other_boots_named(names));
-    let failed = side_by_side::run(&boots);
-    accel::counted();
-    if !failed.is_empty() {
-        fail(format!("failed: {}", failed.join(", ")));
-    }
-    match accel::not_run() {
-        0 => eprintln!("xtask: the boot test passed"),
-        n => eprintln!("xtask: what was run of the boot test passed, and {n} runs were NOT RUN"),
-    }
+    eprintln!("xtask: {}", side_by_side::all_of(&boots, "the boot test"));
 }
 
 /// The rows of every change, for `cargo xtask test`, after a test build: those
@@ -10993,6 +10985,7 @@ fn options(r: &Run) -> qemu::Options {
         peer: r.peer,
         servers: r.servers,
         rtc: r.rtc,
+        named: named_by(r),
         ..qemu::Options::default()
     };
     let reject = |more: Option<&str>| {
@@ -11070,6 +11063,30 @@ fn options(r: &Run) -> qemu::Options {
 /// What is typed at the prompts, and then the row's own script.
 fn steps(r: &Run) -> impl Iterator<Item = (&'static str, &'static str)> {
     r.types.iter().chain(r.script).copied()
+}
+
+/// The texts that a step of a script waits for, without the word before it.
+fn awaited(r: &Run) -> impl Iterator<Item = &'static str> {
+    let plain = |t: &'static str| {
+        let ever = t.strip_prefix(lines::EVER);
+        ever.or(t.strip_prefix(lines::PROMPT)).unwrap_or(t)
+    };
+    steps(r).map(move |(text, _)| plain(text))
+}
+
+/// Everything that the row `r` waits for or counts, whoever looks for it. So the
+/// end of a program that is part of the row is told from one that isn't.
+fn named_by(r: &Run) -> Vec<String> {
+    let whenever = r.whenever.iter().map(|(text, ..)| *text);
+    let times = r
+        .times
+        .iter()
+        .filter(|(_, n)| *n > 0)
+        .map(|(text, _)| *text);
+    let order = r.order.iter().flat_map(|&(a, b)| [a, b]);
+    let all = r.require.iter().chain(r.also).chain(r.once).copied();
+    let all = all.chain(awaited(r)).chain(whenever).chain(times);
+    all.chain(order).map(String::from).collect()
 }
 
 fn script(r: &Run) -> Script {
@@ -12153,12 +12170,7 @@ fn judge_end(r: &Run, status: i32, seen: &str) -> Result<(), String> {
         }
     }
     // A machine that went off early may not have come to the end of a script.
-    let plain = |t: &'static str| {
-        let ever = t.strip_prefix(lines::EVER);
-        ever.or(t.strip_prefix(lines::PROMPT)).unwrap_or(t)
-    };
-    let awaited = steps(r).map(|(text, _)| plain(text));
-    let require = r.require.iter().copied().chain(awaited);
+    let require = r.require.iter().copied().chain(awaited(r));
     let require: Vec<String> = require.map(|l| l.into()).collect();
     let missing = lines::missing(seen, &require, &pairs(r.order));
     let after = || {

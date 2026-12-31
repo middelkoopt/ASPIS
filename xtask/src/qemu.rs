@@ -244,6 +244,10 @@ pub struct Options {
     pub second: Option<(PathBuf, String)>,
     /// Whoever started this writes to the UART, by [`Qemu::send`].
     pub is_talked_to: bool,
+    /// More texts that this run waits for, which its caller looks for once it
+    /// has ended. A program's bad end that one of them has is no fault
+    /// (`lines::crashed`).
+    pub named: Vec<String>,
     /// Lets a production image with `network-time` have the user network, over
     /// which it asks public time servers. Only the project owner does so, by
     /// hand (the `way_out` module).
@@ -307,6 +311,7 @@ impl Default for Options {
             ask_passphrase: false,
             second: None,
             is_talked_to: false,
+            named: Vec::new(),
             ask_real_servers: false,
         }
     }
@@ -1376,6 +1381,37 @@ pub fn failed_for_good() {
 /// How the kernel's panic report begins.
 const PANIC: &str = "KERNEL PANIC";
 
+/// Whether a run that ended with `status`, and showed `seen`, did nothing wrong
+/// that can be seen but to miss a time limit. Such a one may be made again, so
+/// **what shows a fault in the log counts as one,** although it is the limit that
+/// ended the run: a line that must not come, a panic of the kernel's that the run
+/// doesn't wait for, and a program that ended badly, whose next line then never
+/// came.
+fn was_only_slow(o: &Options, status: i32, seen: &str) -> bool {
+    let waits = || o.expect.iter().chain(&o.require);
+    let may_panic = waits().any(|l| l.contains(PANIC));
+    let order = o.order.iter().flat_map(|(a, b)| [a, b]);
+    let named: Vec<String> = waits()
+        .chain(&o.also)
+        .chain(order)
+        .chain(&o.named)
+        .cloned()
+        .collect();
+    if status != 124
+        || lines::any_of(seen, &o.reject).is_some()
+        || !may_panic && seen.contains(PANIC)
+    {
+        return false;
+    }
+    match lines::crashed(seen, &named) {
+        Some(line) => {
+            eprintln!("xtask: more than a limit was missed: \"{line}\"");
+            false
+        }
+        None => true,
+    }
+}
+
 /// Remembers it, and gives the status of such a run.
 pub fn missed() -> i32 {
     MISSED.store(true, Ordering::Relaxed);
@@ -1620,12 +1656,8 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
         eprintln!("xtask: saw \"{r}\" at the end, which fails the run");
         status = 1;
     }
-    if status != 0 {
-        let expected = o.expect.iter().chain(&o.require).any(|l| l.contains(PANIC));
-        let refused = lines::any_of(&seen, &o.reject).is_some();
-        if status != 124 || refused || !expected && seen.contains(PANIC) {
-            failed_for_good();
-        }
+    if status != 0 && !was_only_slow(o, status, &seen) {
+        failed_for_good();
     }
     // The kernel's last lines may have come after the status.
     if status == 0
@@ -1816,6 +1848,52 @@ mod tests {
                 .unwrap_err()
                 .contains("greeting")
         );
+    }
+
+    /// A run that missed a limit may be made again only if that is all that its
+    /// log shows.
+    #[test]
+    fn what_was_only_slow() {
+        let ready = "user:1: ready monitor run 1\r\n";
+        let crash = "user:1: client-b panicked: programs/test-entry/src/client_b.rs:20: a race\r\n";
+        let panic = "KERNEL PANIC: a race (kernel/src/main.rs:1)\r\n";
+        let o = Options {
+            expect: Some("boot complete".into()),
+            reject: vec!["late ".into()],
+            ..Options::default()
+        };
+        let slow =
+            |o: &Options, status, more: &str| was_only_slow(o, status, &format!("{ready}{more}"));
+        assert!(slow(&o, 124, ""));
+        // Another status, a line that must not come, and what shows a fault.
+        for status in [0, 1, 101, -1] {
+            assert!(!slow(&o, status, ""), "{status}");
+        }
+        for bad in ["late client-b\r\n", panic, crash] {
+            assert!(!slow(&o, 124, bad), "{bad}");
+        }
+        // A run that waits for the panic, or for the program's end.
+        let waits = |expect: &str, named: &str| Options {
+            expect: Some(expect.into()),
+            named: vec![named.into()],
+            ..Options::default()
+        };
+        assert!(slow(&waits("KERNEL PANIC", ""), 124, panic));
+        assert!(slow(&waits("done", "client-b panicked: "), 124, crash));
+        assert!(!slow(&waits("done", "client-a panicked: "), 124, crash));
+    }
+
+    /// One fault in a boot of several runs is enough, before the limit or after.
+    /// No other test of this program starts a run.
+    #[test]
+    fn a_fault_beside_a_missed_limit_counts() {
+        assert!(!only_missed_a_limit());
+        assert_eq!(missed(), 124);
+        assert!(only_missed_a_limit());
+        failed_for_good();
+        assert!(!only_missed_a_limit());
+        missed();
+        assert!(!only_missed_a_limit());
     }
 
     /// The dates are `date -u -r <seconds>`'s.
