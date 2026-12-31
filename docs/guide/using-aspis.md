@@ -192,6 +192,8 @@ Then you see your first pad, with the rights legend at the top and a line to typ
 - After 24 hours the system asks for your passphrase again, even if you were busy the whole time.
 - How a second person logs in while the screen is locked isn't settled **(open)**.
 - **Pressing the machine's power key** shuts the node down in order, for anybody. A second press turns the power off at once, and what wasn't saved is lost. The disk stays usable ([ADR 0081](../decisions/0081-shutdown-reboot-and-power.md), rule 3). How to press this key in QEMU isn't described yet **(open)**.
+- **Shutting down takes a few seconds as a rule, and may take up to four minutes,** while the node's servers finish their work. The screen may go dark or stand still well before the end. Wait until the machine is off. Don't pull the plug, and don't press the power key again: both turn the power off at once.
+- **If a shutdown hangs,** a node with a watchdog, a part that restarts a machine that no longer answers, starts again by itself, after about five minutes at the most. It then asks for the disk's passphrase. A node without one stays as it is. Then the power key turns it off: press it, and once more a few seconds later ([ADR 0082](../decisions/0082-supervision-of-system-servers.md), rule 7).
 
 ### What a trial realm means (first)
 
@@ -827,7 +829,7 @@ ada    01234567-89ab-4cde-8f01-23456789abcd   13:59:40
 
 `-r`: start it again afterwards. `-nq`: don't ask. *Name: Apollo's. `-r` is ours.*
 
-It asks once more, and says that the node needs its disk's passphrase to start again. Programs are told first. Only what was completed is kept. Only administrators may do it, unless somebody was given the right.
+It asks once more, and says that the node needs its disk's passphrase to start again. Programs are told first. Only what was completed is kept. Only administrators may do it, unless somebody was given the right. It takes a few seconds as a rule, and up to four minutes at the most. [What to do meanwhile](#lock-log-out-and-shut-down).
 
 ```text
 $ shut
