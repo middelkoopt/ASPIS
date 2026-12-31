@@ -355,8 +355,6 @@ impl Images {
             | Images::Rpc
             | Images::Full
             | Images::FullScreen
-            | Images::Dm
-            | Images::DmClients
             | Images::Authz
                 if when == When::Nightly =>
             {
@@ -385,6 +383,8 @@ impl Images {
             | Images::FoundedAsked
             | Images::Chain
             | Images::StopsLonger
+            | Images::Dm
+            | Images::DmClients
                 if when == When::Nightly =>
             {
                 5

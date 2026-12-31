@@ -114,9 +114,15 @@
 # 23 minutes together, and with a virtio GPU (C48): the driver by itself, five
 # boots of 15 to 31 s, and the display server on it, with larger screens, the
 # pointer on a layer of its own, a panic and a shutdown, eight boots of 27 to
-# 59 s and about 5 minutes together. Six jobs share all of it. The boots of
-# people, of their rights and of a realm's keys run here alone: the project
-# owner decided so on 2026-12-26 (ADR 0036, rule 5).
+# 59 s and about 5 minutes together, and with the display manager and four
+# shells in its windows (C46a): what a person types and sees, the windows, a
+# shell that ends ten times in a row, a shell that loops beside a program that
+# writes all the time, dm that ends twice, with a search of the machine's
+# memory for what was typed, and a program that tries to get out of its window,
+# six boots of 65 to 190 s and about 12.5 minutes together, of which CI has had
+# none yet. Six jobs share all of it. The boots of people, of their rights and
+# of a realm's keys run here alone: the project owner decided so on 2026-12-26
+# (ADR 0036, rule 5).
 # The times are from before 2026-12-30, when each boot still had 5 s in which
 # the firmware waited for a key. Every boot is emulated here, and two of one core
 # each run side by side (`xtask/src/side_by_side.rs`).
@@ -192,27 +198,28 @@ jobs:
     # with the drivers, the entropy service, the storage server and the key
     # service, and the attack on the memory server. Shard 3 is the IP
     # server's, the calls between two nodes, the authorization service's but
-    # one, the rows of production's own table, and dm's. Shard 4 is those of the
+    # one, and the rows of production's own table. Shard 4 is those of the
     # time from servers, the policy decision point's, with the manager that
     # checks tokens, the four of a realm's root key, the full tree of the
     # authorization service's, and those with a virtio GPU, but the one with a
     # tablet too, which is in shard 1. Shard 5 is the founding of a realm by a
     # person, the authorization service and the policy decision point together,
-    # and a shutdown that takes longer than the watchdog waits.
+    # a shutdown that takes longer than the watchdog waits, and dm on the real
+    # screen.
     # Shard 6 is people: those who log in, and those at the node manager and at
     # the name service (`Images::shard` in `xtask/src/boot_test.rs`).
     #
-    # Estimated at 109, 100, 111, 90, 73 and 64 to 73 min: 34 of shard 1's for
+    # Estimated at 109, 100, 102, 90, 95 and 64 to 73 min: 34 of shard 1's for
     # the 26 runs of the kernel's tests, two of which took 76 and 81 s here on
     # 2026-12-24, 6 to 7 of each for the builds, and the rest for the rows.
-    # Those take 47, 57, 58, 47, 38 and 32 to 37 on the development Mac, the
+    # Those take 47, 57, 53, 47, 50 and 32 to 37 on the development Mac, the
     # boots of production images in shard 1's among them, and 1.4, 1.65, 1.8,
     # 1.8, 1.8 and 1.8 times that here, by the rows that a run has shown. By the
-    # older estimates, 1.6 for all of them, it is 115, 98, 102, 81, 66 and 58 to
-    # 66. dm's two rows (C46a) are 9 of shard 3's, by 175 and 95 s on the Mac on
-    # 2026-12-30, two minutes of which pass while dm is at rest. A runner of the
-    # slower kind would take about 123, which leaves an eighteenth of the limit
-    # free. No run has had the last two yet, nor dm's rows.
+    # older estimates, 1.6 for all of them, it is 115, 98, 94, 81, 86 and 58 to
+    # 66. dm's six rows (C46a) are 22 of shard 5's, by 740 s on the Mac on
+    # 2026-12-30, five minutes of which only pass. A runner of the slower kind
+    # would take about 123, which leaves an eighteenth of the limit free. No run
+    # has had the last two yet.
     timeout-minutes: 130
     strategy:
       fail-fast: false
