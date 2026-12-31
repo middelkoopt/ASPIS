@@ -1424,6 +1424,10 @@ pub fn run(o: &Options) -> i32 {
     run_capturing(o).0
 }
 
+/// How long QEMU may go on after a test build said how it ended. Early in its
+/// start a kernel knows no way yet to turn the machine off, and halts.
+const ENDS_WITHIN: Duration = Duration::from_secs(3);
+
 /// [`run`], which also returns what the UART showed up to the end of the
 /// run: `cargo xtask test` symbolizes the forced panic's report from it.
 pub fn run_capturing(o: &Options) -> (i32, String) {
@@ -1435,6 +1439,7 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
     let mut script = o.script.clone();
     let mut room = Room::default();
     let mut from: Option<Instant> = None;
+    let mut over: Option<Instant> = None;
     let mut pictured = false;
     let mut by_itself = false;
     let mut typed: Option<Instant> = None;
@@ -1461,6 +1466,15 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
         }
         let before = seen.len();
         q.take_lines(&mut seen);
+        if o.hvf && accel::said_exit(&seen).is_some() {
+            let at = *over.get_or_insert_with(Instant::now);
+            if at.elapsed() > ENDS_WITHIN {
+                q.kill();
+                eprintln!("xtask: the kernel ended, and couldn't turn the machine off");
+                by_itself = true;
+                break 0;
+            }
+        }
         let mut refused = None;
         if let (Some(marks), Some(log)) = (&mut marks, &o.write_log) {
             let octets = fs::metadata(log).map_or(0, |m| m.len());
