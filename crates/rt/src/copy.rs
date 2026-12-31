@@ -33,6 +33,9 @@
 //! take for unaligned. So the loops are assembly, the same on a host with this
 //! processor, where the tests run them.
 
+#[cfg(target_arch = "aarch64")]
+use core::ffi::c_void;
+
 /// How many octets the loops take at once.
 const BLOCK: usize = 64;
 /// A word that a window's side is read or written in as a whole.
@@ -190,7 +193,7 @@ unsafe fn copy_blocks(from: *const u8, to: *mut u8, count: usize) {
 #[cfg(target_arch = "aarch64")]
 #[cfg_attr(target_os = "none", unsafe(export_name = "memcpy"))]
 #[unsafe(naked)]
-pub unsafe extern "C" fn memcpy(to: *mut u8, from: *const u8, n: usize) -> *mut u8 {
+pub unsafe extern "C" fn memcpy(to: *mut c_void, from: *const c_void, n: usize) -> *mut c_void {
     // x0 stays as it is, since it is the answer.
     core::arch::naked_asm!(
         "mov x3, x0",
@@ -293,14 +296,14 @@ mod tests {
     fn memcpy_has_every_octet_touches_no_other_and_returns_its_first() {
         copies(|from, to, n| {
             // SAFETY: `copies` calls it with such ranges.
-            let answer = unsafe { memcpy(to, from, n) };
-            assert_eq!(answer, to);
+            let answer = unsafe { memcpy(to.cast(), from.cast(), n) };
+            assert_eq!(answer, to.cast());
         });
         // To where it is already.
         let mut same: Vec<u8> = (0..200).collect();
         let at = same.as_mut_ptr();
         // SAFETY: the two are the same, as they may be.
-        unsafe { memcpy(at, at, same.len()) };
+        unsafe { memcpy(at.cast(), at.cast(), same.len()) };
         assert!(same.iter().copied().eq(0..200));
     }
 }
