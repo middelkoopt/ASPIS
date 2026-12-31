@@ -6797,6 +6797,8 @@ const NAMES_KEPT: Run = Run {
         ("lives: found its name after restart 1", ""),
         ("ever:kept: made 40", "restart storage"),
         ("lives: found its name after restart 2", ""),
+        // A fast machine makes the 60th before the storage server stops.
+        ("ever:ready kept run 3", ""),
         ("ever:kept: made 60", "jobs"),
         ("jobs of lives: ", "poweroff"),
     ],
