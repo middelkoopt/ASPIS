@@ -14,7 +14,9 @@
 //!
 //! **When Display SVG ends, its eventcounts leave the set,** and a wait on an
 //! empty one returns at once. So the worker hears of that too. The main thread
-//! then waits until the worker has put something in.
+//! then waits until the worker has put something in. The set is also empty for a
+//! moment when each stream has counted. So whatever the worker puts in counts,
+//! also what was there before.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -38,7 +40,7 @@ const ENTRIES: u8 = 60;
 static GIVEN: Handoff<(CSlot, CSlot)> = Handoff::new();
 /// The entries that the main thread has taken out.
 static TAKEN: AtomicU64 = AtomicU64::new(0);
-/// How often the worker has put a new stream in. The first says that there is
+/// How often the worker has put a stream in. The first time says that there is
 /// something in [`GIVEN`].
 static ENTERED: AtomicU64 = AtomicU64::new(0);
 
@@ -65,8 +67,6 @@ impl Streams {
         let entry = (0..ENTRIES).find(|e| self.used & (1 << e) == 0)?;
         self.put(entry, eventcount, seen)?;
         self.used |= 1 << entry;
-        ENTERED.fetch_add(1, Ordering::Release);
-        let _ = <AddressSpace as space::Calls>::word_wake(ENTERED.as_ptr() as u64, 1);
         Some(entry)
     }
 
@@ -74,7 +74,10 @@ impl Streams {
         // It may be empty.
         let _ = wait_set::Calls::remove(&self.set, entry);
         let target = seen.saturating_add(1);
-        wait_set::Calls::add(&self.set, entry, Slot(eventcount.address), target).ok()
+        wait_set::Calls::add(&self.set, entry, Slot(eventcount.address), target).ok()?;
+        ENTERED.fetch_add(1, Ordering::Release);
+        let _ = <AddressSpace as space::Calls>::word_wake(ENTERED.as_ptr() as u64, 1);
+        Some(())
     }
 
     /// Doesn't wait for this one any more.

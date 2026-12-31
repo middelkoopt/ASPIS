@@ -9,6 +9,8 @@
 //! dm's own words say it on the screen, on the pad and in each first pad
 //! (`Dm::trial`).
 
+use alloc::boxed::Box;
+
 use aspis_dm::dm::Dm;
 use aspis_dm::screen::Display;
 use aspis_driver::Log;
@@ -27,8 +29,27 @@ compile_error!("a test build of dm has the feature `test-person`: `cargo xtask` 
 /// half of that is over.
 const LIFE: u64 = 600;
 
+/// The press of a key that no run types, in each form that an event has on its
+/// way, and letters that no run types. The run that searches the memory must find
+/// them, or its search is no good (`xtask/src/typed.rs`).
+#[rustfmt::skip]
+static PLANTED: [&[u8]; 9] = [
+    &[0x01, 0x00, 0xbf, 0x00, 0x01, 0x00, 0x00, 0x00],
+    &[0x00, 0x07, 0x00, 0x70, 0x00, 0x00, 0x00, 0x01],
+    &[0x01, 0x00, 0x00, 0x00, 0x07, 0x00, 0x70, 0x00],
+    &[0x07, 0x00, 0x70, 0x00, 0x01, 0x00, 0x00, 0x00],
+    &[0x07, 0x00, 0x70, 0x00, 0x00, 0x20],
+    &[0x70, 0x00, 0x07, 0x00, 0x20, 0x01, 0x00],
+    &[0x70, 0x00, 0x07, 0x00, 0x01, 0x20],
+    &[0x00, 0x07, 0x00, 0x70, 0x01, 0x20, 0x00, 0x00, 0x00, 0x01],
+    b"7@planted",
+];
+static PLANTED_CHARS: [char; 9] = ['7', '@', 'p', 'l', 'a', 'n', 't', 'e', 'd'];
+
 /// `cargo xtask check-production` looks for these words in what ships.
 pub fn begins(log: &Log) {
+    // It reads them, so that they stay in the program.
+    core::hint::black_box((&PLANTED, &PLANTED_CHARS));
     fixed!(
         log,
         NOTICE,
@@ -37,6 +58,7 @@ pub fn begins(log: &Log) {
 }
 
 /// The windows, which open without a passphrase.
+#[inline(never)]
 pub fn dm(display: &mut impl Display, screen: (i32, i32), console: Option<u64>) -> Dm {
     let mut dm = Dm::trial(display, screen, console);
     dm.set_place(DOMAIN);
@@ -45,7 +67,7 @@ pub fn dm(display: &mut impl Display, screen: (i32, i32), console: Option<u64>) 
 
 pub struct Person {
     /// The tokens, and when they were made, in seconds since 1970.
-    has: Option<(Program, u64)>,
+    has: Option<Box<(Program, u64)>>,
     /// Tells the names of what each signs apart, also those of another run.
     made: u64,
     /// The node's own object, and its root directory.
@@ -54,6 +76,9 @@ pub struct Person {
 }
 
 impl Person {
+    /// The keys are large, and are moved over the stack. So this is no part of the
+    /// thread's own frame, and neither is the next one that makes some.
+    #[inline(never)]
     pub fn new(run: u64) -> Person {
         let authority = founder().ok().map(|node| node.authority());
         Person {
@@ -75,17 +100,18 @@ impl Person {
     }
 
     /// What shows who somebody is, at this date.
+    #[inline(never)]
     pub fn shows(&mut self, date: i64) -> Option<&mut dyn Prover> {
         let now = u64::try_from(date).ok()?;
         let holds = |made: u64| (made..made.saturating_add(LIFE / 2)).contains(&now);
-        if !self.has.as_ref().is_some_and(|(_, made)| holds(*made)) {
+        if !self.has.as_ref().is_some_and(|has| holds(has.1)) {
             self.made += 1;
             let mut signer = Signer::committed(DOMAIN)?.with_scopes(&SCOPES);
             signer.count_from(self.made << 32);
             let program = Program::new(signer, SHELL, Some(ADMINISTRATOR), now, LIFE).ok()?;
-            self.has = Some((program, now));
+            self.has = Some(Box::new((program, now)));
         }
-        let (program, _) = self.has.as_mut()?;
+        let program = &mut self.has.as_mut()?.0;
         program.now = now;
         Some(program)
     }

@@ -59,6 +59,14 @@ impl Measures {
         self.next = now.saturating_add(EVERY);
         let [context, stack] = BINDER.each_ref().map(|n| n.load(Relaxed));
         let [worker, workers] = made();
+        fixed!(
+            self.log,
+            INFO,
+            "measured: in the last minute: worker {} us, binder {} us, waker {} us",
+            ran(worker),
+            ran(context),
+            ran(self.main)
+        );
         let deep = [
             self.deepest(workers, work::STACK),
             self.deepest(stack, binder::STACK),
@@ -73,14 +81,9 @@ impl Measures {
             deep[0],
             deep[1]
         );
-        fixed!(
-            self.log,
-            INFO,
-            "measured: in the last minute: worker {} us, binder {} us, waker {} us",
-            ran(worker),
-            ran(context),
-            ran(self.main)
-        );
+        // Looking at the stacks takes most of what a quiet dm needs, and none of
+        // it in a build that ships.
+        ran(worker);
     }
 
     /// How deep a stack went, in octets.

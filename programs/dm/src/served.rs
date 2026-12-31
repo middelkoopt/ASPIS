@@ -25,7 +25,7 @@ use aspis_interfaces::aspis::pad::v1 as pad;
 use aspis_rt::slots::CSlot;
 use aspis_rt::untyped::Object;
 use aspis_rt::window::Copier;
-use aspis_session::{Kernel, LongParts, Parts, Rt, Server, Space};
+use aspis_session::{Caller, Kernel, LongParts, Parts, Rt, Server, Space};
 use idl_rt::cap::{CapArg, Rights};
 use idl_rt::channel::{Request, Responder};
 use idl_rt::error::LocalError;
@@ -46,7 +46,7 @@ pub const TURN: usize = (LONGEST_ANSWER + PAGE) as usize;
 
 /// The tables, as long as [`LIMITS_WITH_OFFER`] needs them (a test in
 /// `crates/dm/tests/serve.rs`).
-pub type Runtime<'s> = Server<'s, Rt, Bootstrap, 16, 18, 84, 0, 136, 0>;
+pub type Runtime<'s> = Server<'s, Rt, Bootstrap, 16, 18, 85, 0, 136, 0>;
 
 /// What the pads need of the kernel: an eventcount for each program.
 pub struct Points<'s> {
@@ -118,6 +118,10 @@ impl Service<CSlot> for Both<'_> {
 }
 
 /// Starts serving, and gives the root server what it needs of that.
+///
+/// Its large values are moved over the stack once. So it is no part of the frame
+/// of whoever calls it.
+#[inline(never)]
 pub fn start<'s>(p: &mut Process<'s, '_>) -> (Box<Runtime<'s>>, Both<'s>) {
     let caller = p.caller;
     let answers = (0..ANSWERS.total).map(|_| {
@@ -141,10 +145,7 @@ pub fn start<'s>(p: &mut Process<'s, '_>) -> (Box<Runtime<'s>>, Both<'s>) {
             shares: ANSWERS,
         }),
     };
-    let mut runtime = match Runtime::start(parts, caller, Bootstrap) {
-        Ok(s) => Box::new(s),
-        Err(e) => panic!("the server doesn't start: {e:?}"),
-    };
+    let mut runtime = runtime(parts, caller);
     let minter: CSlot = {
         let (core, port) = runtime.split();
         match core.issue_minter(port) {
@@ -170,6 +171,15 @@ pub fn start<'s>(p: &mut Process<'s, '_>) -> (Box<Runtime<'s>>, Both<'s>) {
         points,
     );
     (runtime, Both(pads))
+}
+
+/// The server's own tables, of some 100 KiB, which are made on the stack.
+#[inline(never)]
+fn runtime<'s>(parts: Parts<'s, '_, Rt>, caller: &'s Caller<'s, Rt>) -> Box<Runtime<'s>> {
+    match Runtime::start(parts, caller, Bootstrap) {
+        Ok(s) => Box::new(s),
+        Err(e) => panic!("the server doesn't start: {e:?}"),
+    }
 }
 
 /// The questions of whoever is logged in.

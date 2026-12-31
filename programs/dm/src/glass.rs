@@ -16,12 +16,13 @@
 //! **One buffer for all.** Every session's long requests go through the same
 //! memory, which is lent to it for the time of a call.
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 
 use aspis_call::stream::StreamEntry;
 use aspis_display_svg::batch;
 use aspis_dm::heard::{Heard, on_screen, on_surface};
-use aspis_dm::limits::{CALL, RETRY};
+use aspis_dm::limits::{BATCH, CALL, RETRY};
 use aspis_dm::order::{Next, Order};
 use aspis_dm::screen::{Answer, Display, Kind, No};
 use aspis_dm::windows::Area;
@@ -41,7 +42,7 @@ use aspis_rt::slots::CSlot;
 use aspis_session::stream::Pulled;
 use aspis_session::{Binder, Kernel, Long, Rt, Session, Until, Want};
 use aspis_svg::Op;
-use idl_rt::channel::CallOptions;
+use idl_rt::channel::{CallOptions, Deadline};
 use idl_rt::error::RpcError;
 use idl_rt::rpc::v1::types::IndeterminateCause;
 use idl_rt::view::{Bytes, Seq, Unknown};
@@ -85,11 +86,18 @@ struct Stream {
     entry: u8,
 }
 
+/// Room for the largest change of a picture, in the session where it is written
+/// down. The memory that goes to Display SVG is one buffer for all of them.
+const BUF: usize = BATCH + 4_096;
+type Surface<'p> = surface::Client<Session<'p, Rt, BUF>>;
+
 /// A surface of dm's.
 struct Held<'p> {
     number: u64,
-    client: surface::Client<Session<'p, Rt>>,
+    client: Box<Surface<'p>>,
     stream: Stream,
+    /// Something was sent or read since [`Glass::forgets`].
+    is_used: bool,
 }
 
 /// The screen, while dm has it.
@@ -197,7 +205,12 @@ impl<'p> Glass<'p> {
     }
 
     /// Waits for a stream's events from now on.
-    fn listens(&mut self, channel: &mut Session<'p, Rt>, id: u32, start: u64) -> Option<Stream> {
+    fn listens<const N: usize>(
+        &mut self,
+        channel: &mut Session<'p, Rt, N>,
+        id: u32,
+        start: u64,
+    ) -> Option<Stream> {
         let ready = channel.stream_ready(id, self.until().deadline()).ok()?;
         // What is there already hasn't been read.
         let Some(entry) = self.streams.enter(ready, 0) else {
@@ -304,45 +317,34 @@ impl<'p> Glass<'p> {
             let Some(open) = &mut self.open else {
                 return;
             };
-            let (channel, stream) = match whose {
-                None => (&mut open.client.channel, &mut open.stream),
+            let (kernel, order) = (self.caller.kernel, &mut self.order);
+            let read = match whose {
+                None => {
+                    let channel = &mut open.client.channel;
+                    reads(&kernel, channel, &mut open.stream, deadline, |entry| {
+                        takes(order, None, entry);
+                    })
+                }
                 Some(number) => {
                     let Some(held) = open.surfaces.iter_mut().find(|h| h.number == number) else {
                         return;
                     };
-                    (&mut held.client.channel, &mut held.stream)
+                    held.is_used = true;
+                    let channel = &mut held.client.channel;
+                    reads(&kernel, channel, &mut held.stream, deadline, |entry| {
+                        takes(order, whose, entry);
+                    })
                 }
             };
-            // Before the pull, so that nothing which comes after that is missed.
-            let count = self.caller.kernel.count(stream.ready);
-            channel.set_long(self.long.take());
-            let order = &mut self.order;
-            let silence = match channel.stream_next(stream.id, stream.after, AT_ONCE, deadline) {
-                Ok(Pulled::Batch(batch)) => {
-                    let mut any = false;
-                    for entry in batch.iter() {
-                        any = true;
-                        stream.after = entry.position();
-                        takes(order, whose, &entry);
-                    }
-                    if !any {
-                        stream.seen = count.unwrap_or(stream.seen);
-                        // Its server is gone, and says so only by that.
-                        (count.is_none() && whose.is_none()).then_some(Silence::Over)
-                    } else {
-                        self.long = channel.set_long(None);
-                        continue;
-                    }
-                }
+            let silence = match read {
+                Read::Some => continue,
+                // Its server is gone, and says so only by that.
+                Read::None { is_gone } => (is_gone && whose.is_none()).then_some(Silence::Over),
                 // A surface's stream ends with the surface, of which the screen's
                 // tells.
-                Ok(Pulled::End(_)) => {
-                    stream.seen = u64::MAX - 1;
-                    whose.is_none().then_some(Silence::Over)
-                }
-                Err(e) => Some(silence(&e.error)),
+                Read::End => whose.is_none().then_some(Silence::Over),
+                Read::Not(silence) => Some(silence),
             };
-            self.long = channel.set_long(None);
             match silence {
                 // One surface may have ended without the others.
                 Some(Silence::Over) if whose.is_some() => {
@@ -376,12 +378,14 @@ impl<'p> Glass<'p> {
         self.unlistens(&held.stream);
     }
 
-    /// Overwrites what was read or sent last: a key may have been in it.
+    /// Overwrites what was read or sent last: a key may have been in it. A
+    /// session's room is large, so only those that were used are cleared.
     pub fn forgets(&mut self) {
         if let Some(open) = &mut self.open {
             open.client.channel.clear_messages();
-            for held in &mut open.surfaces {
+            for held in open.surfaces.iter_mut().filter(|h| h.is_used) {
                 held.client.channel.clear_messages();
+                held.is_used = false;
             }
         }
         if let Some(long) = &mut self.long {
@@ -420,10 +424,7 @@ impl<'p> Glass<'p> {
     fn asks_of<T>(
         &mut self,
         surface: u64,
-        ask: impl FnOnce(
-            &mut surface::Client<Session<'p, Rt>>,
-            &CallOptions,
-        ) -> Result<T, (Option<Answer>, Option<Silence>)>,
+        ask: impl FnOnce(&mut Surface<'p>, &CallOptions) -> Result<T, (Option<Answer>, Option<Silence>)>,
     ) -> Result<T, Answer> {
         if let Some(until) = self.waits_until() {
             let after = until.saturating_sub(now());
@@ -433,7 +434,8 @@ impl<'p> Glass<'p> {
         let open = self.open.as_mut().ok_or(Answer::Lost)?;
         let mut all = open.surfaces.iter_mut();
         let held = all.find(|h| h.number == surface).ok_or(Answer::Lost)?;
-        let client = &mut held.client;
+        held.is_used = true;
+        let client = &mut *held.client;
         match lent!(self.long, client, ask(client, &opts)) {
             Ok(done) => Ok(done),
             Err((Some(answer), _)) => Err(answer),
@@ -462,6 +464,52 @@ impl<'p> Glass<'p> {
             }
         });
         done.err().unwrap_or(Answer::Done)
+    }
+}
+
+/// What one read of a stream brought.
+enum Read {
+    /// Events, and there may be more.
+    Some,
+    /// Nothing. The eventcount may be gone.
+    None {
+        is_gone: bool,
+    },
+    End,
+    Not(Silence),
+}
+
+/// Reads once what waits in a stream, and hands each event on.
+fn reads<const N: usize>(
+    kernel: &Rt,
+    channel: &mut Session<'_, Rt, N>,
+    stream: &mut Stream,
+    deadline: Deadline,
+    mut takes: impl FnMut(&StreamEntry<'_>),
+) -> Read {
+    // Before the pull, so that nothing which comes after that is missed.
+    let count = kernel.count(stream.ready);
+    match channel.stream_next(stream.id, stream.after, AT_ONCE, deadline) {
+        Ok(Pulled::Batch(batch)) => {
+            let mut any = false;
+            for entry in batch.iter() {
+                any = true;
+                stream.after = entry.position();
+                takes(&entry);
+            }
+            if any {
+                return Read::Some;
+            }
+            stream.seen = count.unwrap_or(stream.seen);
+            Read::None {
+                is_gone: count.is_none(),
+            }
+        }
+        Ok(Pulled::End(_)) => {
+            stream.seen = u64::MAX - 1;
+            Read::End
+        }
+        Err(e) => Read::Not(silence(&e.error)),
     }
 }
 
@@ -544,9 +592,9 @@ impl Display for Glass<'_> {
             self.close(number);
             return Err(No::Full);
         };
-        let mut client = surface::Client {
+        let mut client: Box<Surface<'_>> = Box::new(surface::Client {
             channel: Session::new(&self.caller, cap, surface::MINOR),
-        };
+        });
         let opts = self.opts();
         let req = draws::events::Request {
             after: None,
@@ -563,6 +611,7 @@ impl Display for Glass<'_> {
             number,
             client,
             stream,
+            is_used: true,
         });
         Ok(number)
     }

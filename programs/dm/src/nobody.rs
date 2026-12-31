@@ -15,6 +15,7 @@ use aspis_session::Prover;
 
 pub fn begins(_: &Log) {}
 
+#[inline(never)]
 pub fn dm(display: &mut impl Display, screen: (i32, i32), console: Option<u64>) -> Dm {
     Dm::closed(display, screen, console)
 }

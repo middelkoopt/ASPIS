@@ -43,8 +43,13 @@ use crate::person::Person;
 use crate::shared::{BINDS, HEAP, PAGE, Room, buffer, now, ring, room};
 
 /// The thread's stack. Every page of it is there from the start. A signature needs
-/// most of what is used.
-pub const STACK: u64 = 512 << 10;
+/// most of what is used. The test build also makes the keys that it signs with,
+/// for which some 600 KiB go by.
+pub const STACK: u64 = if cfg!(aspis_test_build) {
+    1 << 20
+} else {
+    512 << 10
+};
 /// Its slots: a session for each kept one, and a few.
 const SLOTS: u64 = 96;
 /// The process's exit code if the thread can't start.
@@ -108,6 +113,7 @@ struct To {
 static GIVEN: Handoff<Given> = Handoff::new();
 
 /// Makes the thread, and lets it run.
+#[inline(never)]
 pub fn start(p: &mut Process<'_, '_>, first: CSlot) -> Ends {
     let (Some((tasks, takes)), Some((says, done))) = (TASKS.split(), DONE.split()) else {
         panic!("another thread has the rings");

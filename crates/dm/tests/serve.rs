@@ -1189,10 +1189,10 @@ fn programs_that_die_at_any_call() {
     );
 }
 
-/// dm's program has these tables (`programs/dm/src/pads.rs`).
+/// dm's program has these tables (`programs/dm/src/served.rs`).
 #[test]
 fn the_programs_tables_have_room_for_the_root_servers_session() {
     let need = Tables::for_limits(&LIMITS_WITH_OFFER).unwrap();
     let is = [need.grants, need.accounts, need.badges, need.cells];
-    assert_eq!(is, [16, 18, 84, 136]);
+    assert_eq!(is, [16, 18, 85, 136]);
 }
