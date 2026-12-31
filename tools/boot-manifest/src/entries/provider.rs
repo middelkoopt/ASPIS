@@ -77,9 +77,8 @@ const LIVENESS_MS: u32 = 110_000;
 /// How long it may take over the `stop` of a shutdown. It has nothing to
 /// finish: a try is stored before it is checked, and a login that nobody heard
 /// of is none. So a check of a passphrase that is under way ends with the
-/// process. All servers' stops have to fit into their phase
-/// ([`crate::table::PHASES_MS`]), and more than this wouldn't, beside those of
-/// the servers that a login needs.
+/// process. The servers' phase of a table that has it grows by this
+/// ([`crate::table::phases_of`]).
 const STOPS_MS: u32 = 2_000;
 
 /// The provider, for these programs. Each has a grant on it with its role.

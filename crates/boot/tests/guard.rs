@@ -312,7 +312,8 @@ fn short(scale: u32) -> Kind {
     Kind::Generic { most }
 }
 
-/// A shutdown that takes all of its 240 s is never reset, on any hardware.
+/// A shutdown that takes all of its 240 s is never reset, on any hardware that
+/// takes its usual time.
 /// Hardware that takes the long time is asked once.
 #[test]
 fn the_longest_shutdown_is_never_reset() {
@@ -346,8 +347,9 @@ fn the_longest_shutdown_is_never_reset() {
 }
 
 /// Wherever a shutdown hangs, the hardware resets the node: at the end at the
-/// latest, on any hardware, but for the time of the call that armed it. With
-/// hardware that takes the long time that is the end itself, once it is armed.
+/// latest, on any hardware that takes its usual time, but for the time of the call
+/// that armed it. With hardware that takes the long time that is the end itself,
+/// once it is armed.
 #[test]
 fn a_hang_at_every_place_ends_in_a_reset() {
     let m = longest();
@@ -512,6 +514,24 @@ fn the_longest_step_is_the_longest() {
     assert_eq!(passes(&of(33_501, 512)), Err(Reason::OutlastsWatchdog));
     assert_eq!(passes(&of(1_000, 33_000)), Ok(()));
     assert_eq!(passes(&of(1_000, 33_001)), Err(Reason::OutlastsWatchdog));
+}
+
+/// Hardware that refuses its usual time too, as a watchdog of 32 bits at 1 GHz
+/// does, is off in the whole boot, and nobody asks it in a shutdown. If one begins
+/// before the boot has disarmed it, both times are tried once, and no more.
+#[test]
+fn hardware_that_refuses_its_usual_time_is_left_alone() {
+    let mut guard = Guard::new(LONGEST_MS, USUAL.into(), 1, START);
+    let mut asked = Vec::new();
+    while let Next::Call(call) = guard.next(START) {
+        assert!(asked.len() < MOST_STEPS, "calls without end");
+        asked.push(call.ms);
+        assert_eq!(guard.went(call, START, Answer::Refused), None);
+    }
+    let half = ((LONGEST_MS + SPARE_MS) / 2) as u32;
+    assert_eq!(asked, [half, USUAL]);
+    // The loop took the one word that it is given up.
+    assert_eq!(guard.next(START + 100_000), Next::Nothing);
 }
 
 /// After the end nobody is asked, and near it the time is what is left.

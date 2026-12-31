@@ -10,16 +10,20 @@
 //!
 //! - **The end is fixed when the shutdown begins:** the longest that it may
 //!   take, and [`SPARE_MS`] more. A shutdown that hangs is reset there, on any
-//!   hardware.
+//!   hardware that takes the usual time below.
 //! - **The hardware waits for two of the times that it is armed with,** and then
 //!   resets the node. So the first call arms it for half of what is left to the
 //!   end. Once it takes that, nobody asks it again.
 //! - **Hardware that can't count so far** refuses. A generic watchdog of
-//!   revision 0 counts 32 bits, 68 s at 62.5 MHz and 4 s at 1 GHz. Then it is
-//!   armed for its usual time, the manifest's, and armed anew before a step once
-//!   a quarter of that has passed. As soon as half of what is left to the end is
-//!   no longer than the usual time, it is armed for that half, and nobody asks it
-//!   again.
+//!   revision 0 counts 32 bits, 68 s at 62.5 MHz. Then it is armed for its usual
+//!   time, the manifest's, and armed anew before a step once a quarter of that has
+//!   passed. As soon as half of what is left to the end is no longer than the
+//!   usual time, it is armed for that half, and nobody asks it again.
+//! - **Hardware that refuses its usual time too is off in the whole boot,** the
+//!   shutdown included: it was disarmed when the node started
+//!   ([`crate::watchdog`]), and nobody asks it here. So it is with production's
+//!   60 s where 32 bits are 4 s, at 1 GHz, or where the deadline scale makes 120 s
+//!   of them. On such a node nothing resets a shutdown that hangs.
 //! - **Every call is `arm`, and none is `pet`,** which would start the usual time
 //!   again. So a hung shutdown ends no later on this hardware than on the other.
 //! - **A bad driver costs [`CALLS_MS`] in all,** however it is bad. At first it is
@@ -201,7 +205,8 @@ impl Guard {
                 }
                 return first.then_some(call.ms);
             }
-            // Its usual time it took when the node started.
+            // Its usual time it took when the node started. If it didn't, the boot
+            // may not have disarmed it yet: then this ends the asking.
             Answer::Refused => {
                 self.most = self.usual;
                 ms > self.usual
