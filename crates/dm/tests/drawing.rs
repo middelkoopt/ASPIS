@@ -108,6 +108,30 @@ fn small_things_send_little() {
     w.stage.desk.close(stage::DM, surface).unwrap();
     w.hear(stage::Heard::Ended(surface));
     w.rest();
+    // The most that each may send, of the pad's surface and of the root's: changes,
+    // operations and octets. A full page of long rows is 34 rows, and no picture of
+    // the whole screen ever goes over.
+    let most: [[(u64, u64, u64); 2]; 12] = [
+        [(1, 8, 250), (0, 0, 0)],
+        [(1, 8, 120), (0, 0, 0)],
+        [(1, 80, 2_500), (0, 0, 0)],
+        [(1, 6, 120), (0, 0, 0)],
+        [(1, 6, 120), (0, 0, 0)],
+        [(1, 240, 6_500), (0, 0, 0)],
+        [(1, 240, 6_500), (0, 0, 0)],
+        [(0, 0, 0), (1, 90, 1_100)],
+        [(1, 6, 120), (1, 12, 200)],
+        [(0, 0, 0), (1, 60, 800)],
+        [(0, 0, 0), (1, 10, 150)],
+        [(0, 0, 0), (1, 12, 150)],
+    ];
+    assert_eq!(all.len(), most.len());
+    for (nth, (sent, most)) in all.iter().zip(&most).enumerate() {
+        for (is, may) in [(sent.0, most[0]), (sent.1, most[1])] {
+            let fits = is.0 <= may.0 && is.1 <= may.1 && is.2 <= may.2;
+            assert!(fits, "the change {nth} sent {is:?}, and may send {may:?}");
+        }
+    }
     let line = all[0].0;
     // One row comes, one goes, and the group of all rows moves.
     assert_eq!(all[0], ((1, line.1, line.2), (0, 0, 0)));
