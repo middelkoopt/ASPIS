@@ -30,7 +30,11 @@ const WITHIN_MS: u32 = 20_000;
 const LIVENESS_MS: u32 = 100_000;
 const _: () = assert!(LIVENESS_MS as u64 > 2 * 2 * LONGEST_MS);
 /// How long it may take over the `stop` of a shutdown. It has nothing to save.
-const STOPS_MS: u32 = 3_000;
+///
+/// It stops with the devices' drivers, after its clients and before the PCIe
+/// driver, whose client it is. That phase has just this second left. So the
+/// longest shutdown stays as it was, 118 s in a table with Display SVG.
+const STOPS_MS: u32 = 1_000;
 
 /// The driver. **It starts in its turn, and not because its device was found,**
 /// as the other functions' drivers do: whoever draws waits for it, on a machine
@@ -62,8 +66,10 @@ pub fn virtio_gpu() -> Entry {
             vec![allows(pci::ID, pci::META.major, None)],
         )
         .route("log", Resource::LogWrite)
+        // What the kernel draws on, which the device copies, and who draws there.
+        .route("framebuffer", Resource::Framebuffer)
         .route("boot_framebuffer", Resource::BootFramebuffer)
-        .stops(StopPhase::Server)
+        .stops(StopPhase::Device)
         .ready_within_ms(WITHIN_MS)
         .may_be_late()
         .lifecycle()

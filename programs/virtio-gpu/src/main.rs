@@ -15,6 +15,11 @@
 //! ([`aspis_driver::worker`]) serves, to which the interrupts' eventcount is
 //! bound.
 //!
+//! **Until somebody claims the output it shows the kernel's console,** which is on
+//! the framebuffer that the firmware set up. The device copies that ten times a
+//! second. A run that starts after a claim shows a black screen instead: what the
+//! kernel drew there is old.
+//!
 //! **It draws nothing of its own, but for a dark screen** when its client has
 //! been gone for 30 s and nobody has claimed the output again
 //! ([`aspis_display::Dark`]).
@@ -49,7 +54,7 @@ use aspis_session::Turn;
 use aspis_virtio_gpu::link::SHAPE;
 use aspis_virtio_gpu::modes::{MODES, Mode};
 use aspis_virtio_gpu::pointer::SIDE;
-use aspis_virtio_gpu::screen::Ended;
+use aspis_virtio_gpu::screen::{Ended, MIRROR_MS};
 use aspis_virtio_gpu::{FORMAT, Fail as Failed, Gpu, SHARE};
 use idl_rt::cap::{CapArg, CapIn};
 use idl_rt::channel::{Ctx, Fail, Request, Responder};
@@ -163,6 +168,10 @@ impl display::Server for Call<'_, '_> {
         _: &Ctx<'a, CSlot>,
         _: methods::outputs::Request<'a>,
     ) -> Answer<'a, methods::outputs::Reply<'a>> {
+        #[cfg(aspis_test_build)]
+        if let Some(output) = &mut self.driver.output {
+            output.outside().says_what_it_used();
+        }
         let mode = self.driver.output.as_ref().and_then(Gpu::mode);
         self.list = mode.map(|m| types::Output {
             number: OUTPUT,
@@ -390,10 +399,18 @@ fn open<'c>(p: &mut Process<'c, '_>, bell: CSlot) -> Option<Output<'c>> {
     };
     let port = Port::new(p, Some(device.device()));
     let first = first_mode(p, &port);
-    let output = match Gpu::start(device, port, first) {
+    let mut output = match Gpu::start(device, port, first) {
         Ok(o) => o,
         Err(why) => ended(why),
     };
+    // The kernel's console, or black.
+    let shown = match output.mirror() {
+        Ok(false) => output.darken(),
+        shown => shown.map(|_| ()),
+    };
+    if let Err(why) = shown {
+        ended(why);
+    }
     p.ready();
     match (output.mode(), output.modes(OUTPUT)) {
         (Some(mode), Ok(all)) => {
@@ -417,12 +434,14 @@ fn serve(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
     };
     // A start leaves nothing on the screen.
     let mut dark = Dark::new(false, now_ms());
+    // When the kernel's console is to be copied again.
+    let mut mirror = Some(0);
     let mut buf = [0; MAX_INLINE];
     loop {
         // A device that keeps a command of the pointer's may never interrupt
         // again.
         let pointer = driver.output.as_mut().and_then(Gpu::due);
-        let due = [pointer, dark.due()].into_iter().flatten().min();
+        let due = [pointer, dark.due(), mirror].into_iter().flatten().min();
         let due = due.map(|ms| p.caller.timing.counts(ms.saturating_mul(1_000_000)));
         match server.turn_until(&mut driver, &mut buf, due) {
             Turn::Message | Turn::Advance(_) | Turn::TimedOut => {}
@@ -435,6 +454,11 @@ fn serve(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
         let (core, _) = server.split();
         let mut done = output.settle(|badge| core.knows(badge));
         done = done.and_then(|()| output.look());
+        if done.is_ok() && mirror.is_some_and(|at| at <= now_ms()) {
+            done = output.mirror().map(|shown| {
+                mirror = shown.then(|| now_ms() + MIRROR_MS);
+            });
+        }
         dark.look(output.owner().is_some(), now_ms());
         // The device does it all at once, so one strip is the screen.
         if dark.strip(0, now_ms()).is_some() {

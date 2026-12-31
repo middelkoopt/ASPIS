@@ -7,18 +7,21 @@
 
 #[cfg(aspis_test_build)]
 use aspis_boot::env;
-#[cfg(aspis_test_build)]
-use aspis_display::PAGE;
-use aspis_display::{BUFFERS, NotMapped, StillMapped};
+use aspis_display::{BUFFERS, NotMapped, PAGE, StillMapped};
 use aspis_driver::lent::LentCount;
 use aspis_driver::net::Events as _;
 use aspis_driver::virtio::IO_BASE;
-use aspis_driver::{Calls, Log, Process};
+use aspis_driver::{Calls, Log, Process, say};
 use aspis_rt::interfaces::boot_framebuffer::v1 as boot_framebuffer;
 use aspis_rt::interfaces::device::v1 as device;
 use aspis_rt::interfaces::memory::v1 as memory;
+#[cfg(aspis_test_build)]
+use aspis_rt::interfaces::sched_context::v1 as sched_context;
+#[cfg(aspis_test_build)]
+use aspis_rt::kernel::SchedContext;
 use aspis_rt::kernel::{BootFramebuffer, Device, Memory};
 use aspis_rt::slots::CSlot;
+use aspis_virtio_gpu::link::PAGES;
 use aspis_virtio_gpu::modes::Mode;
 use aspis_virtio_gpu::screen::Outside;
 use idl_rt::kernel::Slot;
@@ -40,6 +43,11 @@ const NOT_A_BUFFER: u64 = 1 << 9 | 1 << 11 | 1 << 12 | 1 << 13;
 /// has for them.
 const WINDOW_AT: u64 = IO_BASE + 4 * 1024 * 1024;
 
+/// Where the framebuffer that the kernel draws on is there, behind what the driver
+/// shares with the device. It fits if it has up to 3.7 MiB, as one of 1024x768
+/// does.
+const KERNELS_AT: u64 = IO_BASE + PAGES * PAGE;
+
 /// A client's memory, and where the device sees it.
 struct Held {
     memory: CSlot,
@@ -53,6 +61,9 @@ pub struct Port<'c> {
     device: Option<Device>,
     /// The kernel's console, if the firmware set up a framebuffer.
     console: Option<BootFramebuffer>,
+    /// The size of that, and where it begins in its first page, if the device
+    /// reads it.
+    kernels: Option<(Mode, u64)>,
     held: [Option<Held>; BUFFERS],
     /// The frames that reached the screen, and those whose buffer is free
     /// again.
@@ -62,6 +73,9 @@ pub struct Port<'c> {
     /// device's own trace against that.
     #[cfg(aspis_test_build)]
     pub says_frames: bool,
+    /// The main thread's context, whose processor time a test build says.
+    #[cfg(aspis_test_build)]
+    main: u64,
 }
 
 impl<'c> Port<'c> {
@@ -69,17 +83,50 @@ impl<'c> Port<'c> {
         // A route to what the machine hasn't is left out of CAPS (ADR 0073,
         // rule 5).
         let console = p.start.cap("boot_framebuffer");
+        let console = console.map(|c| BootFramebuffer::from(Slot(c)));
+        let pixels = p.start.cap("framebuffer").map(|c| Memory::from(Slot(c)));
+        let kernels = match (&device, &console, &pixels) {
+            (Some(device), Some(console), Some(pixels)) => {
+                let kernels = gives_kernels(device, console, pixels);
+                if kernels.is_none() {
+                    say!(p, "the kernel's console can't be shown on this device");
+                }
+                kernels
+            }
+            _ => None,
+        };
         Port {
             caller: p.caller,
             log: p.log(),
             device,
-            console: console.map(|c| BootFramebuffer::from(Slot(c))),
+            console,
+            kernels,
             held: [const { None }; BUFFERS],
             presented: LentCount::make(p),
             released: LentCount::make(p),
             #[cfg(aspis_test_build)]
             says_frames: env::get(p.start.environment(), "says-frames").is_some(),
+            #[cfg(aspis_test_build)]
+            main: p.start.block.self_.main_sc,
         }
+    }
+
+    /// The processor time that both threads have had since the process started, as
+    /// `bootfb` says it: for whoever measures the driver from outside. The kernel
+    /// adds to it when a thread leaves its core, so the call under way isn't in
+    /// it.
+    #[cfg(aspis_test_build)]
+    pub fn says_what_it_used(&self) {
+        let [worker, _] = aspis_driver::worker::made();
+        let used = |context: u64| {
+            let context = SchedContext::from(Slot(context));
+            let counts = sched_context::Calls::consumed(&context).unwrap_or(0);
+            aspis_rt::time::to_nanos(counts).unwrap_or(0) / 1_000
+        };
+        let (calls, waits) = (used(worker), used(self.main));
+        self.log.say(format_args!(
+            "measured: processor time: calls {calls} us, beside them {waits} us"
+        ));
     }
 
     /// In how many pieces the device finds the buffer at `place`.
@@ -111,9 +158,41 @@ impl<'c> Port<'c> {
         }
     }
 
+    /// Where the device finds one of its own addresses.
+    fn reach(&self, io: u64) -> Option<(u64, u64)> {
+        let r = device::Calls::resolve(self.device(), io).ok()?;
+        Some((r.device_address, r.contiguous))
+    }
+
     fn at(&self, place: usize) -> Option<&Held> {
         self.held.get(place)?.as_ref()
     }
+}
+
+/// Lets the device read the framebuffer that the kernel draws on, for as long as
+/// this run lives. None if the device has no picture of its form, or no room.
+fn gives_kernels(
+    device: &Device,
+    console: &BootFramebuffer,
+    pixels: &Memory,
+) -> Option<(Mode, u64)> {
+    let i = boot_framebuffer::Calls::info(console).ok()?;
+    let mode = Mode {
+        width: i.width,
+        height: i.height,
+    };
+    let is_plain = i.format == boot_framebuffer::types::PixelFormat::BGRX8888
+        && i.stride == i.width
+        && i.width > 0
+        && i.height > 0;
+    let end = i.offset.checked_add(mode.octets())?;
+    let pages = end.div_ceil(PAGE);
+    if !is_plain || end > i.octets || KERNELS_AT + pages * PAGE > WINDOW_AT {
+        return None;
+    }
+    let access = device::types::Access::READ;
+    let mapped = device::Calls::map(device, pixels.slot(), KERNELS_AT, 0, pages, access);
+    mapped.ok().map(|_| (mode, i.offset))
 }
 
 impl Outside for Port<'_> {
@@ -130,6 +209,17 @@ impl Outside for Port<'_> {
             Err(e) if matches!(e.app(), Some(Refused::InvalidArgument(_))) => None,
             Err(e) => panic!("the kernel's claim: {e:?}"),
         }
+    }
+
+    fn kernels(&mut self) -> Option<Mode> {
+        let (mode, _) = self.kernels?;
+        let r = boot_framebuffer::Calls::state(self.console.as_ref()?).ok()?;
+        (r == boot_framebuffer::types::State::KERNEL).then_some(mode)
+    }
+
+    fn find_kernels(&mut self, at: u64) -> Option<(u64, u64)> {
+        let (_, offset) = self.kernels?;
+        self.reach(KERNELS_AT + offset + at)
     }
 
     fn pages(&mut self, memory: &Option<CSlot>) -> Option<u64> {
@@ -205,8 +295,7 @@ impl Outside for Port<'_> {
     }
 
     fn find(&mut self, place: usize, at: u64) -> Option<(u64, u64)> {
-        let r = device::Calls::resolve(self.device(), self.at(place)?.io + at).ok()?;
-        Some((r.device_address, r.contiguous))
+        self.reach(self.at(place)?.io + at)
     }
 
     fn presented(&mut self, _: u64) {
