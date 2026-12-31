@@ -11572,6 +11572,8 @@ fn need(r: &Run) -> Need {
 const MEASURES: &[(&str, &str)] = &[
     ("authz-full", "how long the largest sets take"),
     ("display-speed", "how long the driver copies"),
+    ("dm", "how long dm runs in a minute at rest"),
+    ("dm-hang", "how soon dm answers while a shell loops"),
     ("entropy-load", "how soon eight clients are answered"),
     ("entropy-load-1-core", "how soon eight clients are answered"),
     ("pdp-limits", "how long each piece of a question takes"),
