@@ -28,7 +28,7 @@
 //! | 16 | A condition's entry isn't of class `once`: a condition ends with its run, so whoever waits would have to look in time. Nor is one that others have a grant or an offered session of: after its clean exit nothing starts it again, and they could never start |
 //! | 17 | In a shutdown, no entry stops after one that it has a grant or an offered session of. One with `last` never stops |
 //! | 18 | At most 4 routes give the root server's interface for shutdown: `root_interface` and `power_key` count together |
-//! | 19 | A shutdown's phases end, and those that no request shortens have some time |
+//! | 19 | A shutdown's phases, and the root server's own work beside them, take at most [`LONGEST_MS`] before the deadline scale. The phases that no request shortens have some time |
 //! | 20 | The questions of a shutdown's phase fit in its time |
 //! | 21 | An entry with the phase `secrets` has `never_debug`, so its memory is cleared. One with `last` hasn't: the shutdown would end it while others still use it |
 //! | 22 | What the entries with `never_debug` may hold has a bound, since a shutdown ends their jobs |
@@ -76,7 +76,7 @@ use crate::manifest::types::{
     Class, Condition, Entry, Grant, Jobs, Manifest, Name, Resource, Served, Share as EntryShare,
     Start, StopPhase, Wait,
 };
-use crate::shutdown::{self, Phase};
+use crate::shutdown::{self, LONGEST_MS, Phase, WORK_MS};
 use crate::supervise::{MAX_RESTARTS, waits_ms};
 use aspis_interfaces::LOCAL;
 use aspis_interfaces::aspis::lifecycle::v1 as lifecycle;
@@ -183,10 +183,6 @@ pub const TRUSTED_ROLE: u32 = 2;
 
 /// The routes that may give the root server's interface, `aspis.root`.
 pub const MAX_ROOT_HOLDERS: usize = 4;
-/// The most time that one phase of a shutdown may have, and that all may
-/// have together, in milliseconds before the deadline scale.
-pub const MAX_PHASE_MS: u32 = 120_000;
-pub const MAX_PHASES_MS: u64 = 300_000;
 /// The least time for the phases that stop devices and clear secrets.
 pub const MIN_KEPT_PHASE_MS: u32 = 500;
 /// The most pages that the entries with `never_debug` may hold together,
@@ -194,7 +190,7 @@ pub const MIN_KEPT_PHASE_MS: u32 = 500;
 /// 96 MiB are the display server's limit (C45a), of which it borrows nearly all,
 /// and only for the pictures of the windows that are there. With each of its
 /// limits reached it has 82 MiB, which took up to 4.0 s to clear in QEMU on the
-/// development machine. [`WORK_MS`](crate::shutdown::WORK_MS) has room for that
+/// development machine. [`WORK_MS`] has room for that
 /// beside the other servers'. **Whoever raises this looks at that one again.**
 ///
 /// Production's servers with the key service, the display server and the two
@@ -489,7 +485,7 @@ pub enum Reason {
     /// `power_key`.
     TooManyRootHolders,
     // Rule 19.
-    /// A phase passes [`MAX_PHASE_MS`], or all of them [`MAX_PHASES_MS`].
+    /// With [`WORK_MS`], the phases pass [`LONGEST_MS`].
     LongPhase,
     /// Phase 7 or 8 is under [`MIN_KEPT_PHASE_MS`].
     ShortPhase,
@@ -724,7 +720,7 @@ impl fmt::Display for Reason {
             ManagerOfOnce => "is a manager, and a task that ends",
             StopsAfter => "stops after an entry that it uses, in a shutdown",
             TooManyRootHolders => "is past the 4 routes for the root server's interface",
-            LongPhase => "has a phase of a shutdown over 120 s, or over 300 s of them",
+            LongPhase => "has a shutdown that could take over 240 s",
             ShortPhase => "gives a shutdown under 500 ms to stop devices or to clear secrets",
             StopsTooLong => "takes its phase of a shutdown past the phase's time",
             SecretsNotCleared => "stops with the secrets, and isn't marked never_debug",
@@ -1776,9 +1772,8 @@ fn stops(m: &Manifest<'_>, rows: &Rows<'_>) -> Result<(), Refusal> {
 /// Rules 19 and 20: a shutdown's times.
 fn phases(m: &Manifest<'_>) -> Result<(), Refusal> {
     let times = shutdown::times(m);
-    if times.iter().any(|&ms| ms > MAX_PHASE_MS)
-        || times.iter().copied().map(u64::from).sum::<u64>() > MAX_PHASES_MS
-    {
+    let all = times.iter().copied().map(u64::from).sum::<u64>();
+    if all + WORK_MS > LONGEST_MS {
         return Err(whole(Reason::LongPhase));
     }
     for phase in Phase::ALL {

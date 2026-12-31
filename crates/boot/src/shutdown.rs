@@ -55,6 +55,12 @@ use crate::manifest::consts::PHASES;
 use crate::manifest::types::{Entry, Manifest, StopPhase};
 use crate::{ENTRIES, PerEntry};
 
+/// The longest that a shutdown may take from its beginning to the power, before
+/// the deadline scale: all phases and [`WORK_MS`]. No manifest passes that needs
+/// more ([`crate::check`], rule 19). It is a limit and no aim: a table's phases
+/// have what its servers need.
+pub const LONGEST_MS: u64 = 240_000;
+
 /// What the steps themselves may take beside the questions, before the
 /// scale: a job's stop for each entry, the ends of the jobs with secrets,
 /// and a log line for each step. Nearly all of it is the clearing of memory. In
@@ -79,11 +85,12 @@ use crate::{ENTRIES, PerEntry};
 /// each on a busy laptop, on a machine that is 1.6 times slower, would be 19.1 s
 /// together, which leaves less than a second.
 ///
-/// The watchdog waits for half of the longest shutdown and of 30 s more, twice
-/// (`programs/root-server/src/supervise.rs`). Hardware that can't count so far
-/// has its usual 60 s, twice. So the phases and this have to stay below 120 s,
-/// and with the display server's table they come to 118.
+/// **So a production image with both needs 40 s here,** for twice the longest
+/// again. [`LONGEST_MS`] has room for that: a test of `tools/boot-manifest` has
+/// the sums. Whoever adds the second of the two to production's table changes
+/// this.
 pub const WORK_MS: u64 = 20_000;
+
 /// How long the end of an entry's jobs may take, in milliseconds, before a line
 /// says that the clear was slow: half a second, and 1 ms for each page that
 /// its service and cache jobs may hold. The storage server's 2,048 pages took
@@ -383,7 +390,8 @@ impl Order {
 
     /// The most time that the shutdown may take from its beginning to
     /// [`Step::Power`], in milliseconds: the phases', cut by the request,
-    /// and [`WORK_MS`]. The watchdog must wait longer than this (C73).
+    /// and [`WORK_MS`]. That is [`LONGEST_MS`] at the most, times the scale. The
+    /// watchdog must wait longer than this (C73).
     pub fn longest_ms(&self) -> u64 {
         self.longest
     }

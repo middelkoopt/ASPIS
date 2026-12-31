@@ -1466,23 +1466,28 @@ fn a_shutdown_takes_the_boot_threads_share() {
     assert!(used.admit(boot, 1, 10_000).is_err());
 }
 
+/// The phases and the root server's own work together take 240 s at the most.
+/// That is a constant here, and not the crate's: whoever changes that one looks
+/// at this test, and at what the project owner allowed.
 #[test]
 fn rule_19_the_phases_times() {
+    use aspis_boot::shutdown::{LONGEST_MS, Stops, WORK_MS};
+    assert_eq!(LONGEST_MS, 240_000);
+    // What the phases may have together.
+    let most = 240_000 - u32::try_from(WORK_MS).expect("it fits");
     // Nobody is asked to stop.
     let quiet = with(GATE, |e| (e.lifecycle, e.liveness_ms) = (false, None));
     let m = |ms: [u32; 9]| with_phases(quiet.clone(), ms);
     passes(&m([0, 0, 0, 0, 0, 0, 500, 500, 0]));
-    passes(&m([0, 60_000, 119_000, 120_000, 0, 0, 500, 500, 0]));
     let long = whole(Reason::LongPhase);
-    assert_eq!(
-        refusal(&m([0, 60_000, 119_000, 120_000, 0, 0, 500, 500, 1])),
-        long
-    );
     for phase in 0..9 {
         let mut ms = [1_000; 9];
-        ms[phase] = 120_000;
-        passes(&m(ms));
-        ms[phase] = 120_001;
+        // One phase may have all that the others leave it.
+        ms[phase] = most - 8_000;
+        let longest = m(ms);
+        passes(&longest);
+        assert_eq!(Stops::of(&longest, 1).begin(None, 0).longest_ms(), 240_000);
+        ms[phase] += 1;
         assert_eq!(refusal(&m(ms)), long, "phase {}", phase + 1);
         ms[phase] = 499;
         if phase == 6 || phase == 7 {
@@ -1491,6 +1496,8 @@ fn rule_19_the_phases_times() {
             passes(&m(ms));
         }
     }
+    // No sum overflows.
+    assert_eq!(refusal(&m([u32::MAX; 9])), long);
 }
 
 #[test]
