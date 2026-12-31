@@ -17,7 +17,7 @@ use aspis_call::{
     loans::Loan,
 };
 use aspis_dm::{
-    errands::{Cause, Errands, Outcome, What},
+    errands::{Cause, Errands, Groups, Outcome, Wanted, What},
     limits::{ASK, PROGRAMS, QUESTIONS},
     pads::{For, Pads},
     serve::{
@@ -502,7 +502,7 @@ impl<const BUF: usize> Holder<BUF> {
     /// Asks for a session of an interface. The copy lies in a slot of its own.
     fn session(&mut self, interface: u8) -> Result<(CSlot, u16), String> {
         let req = methods::session::Request {
-            object: None,
+            object: Some([interface + 100; 32]),
             interface: [interface; 32],
             major: 1,
             minimum_minor: 0,
@@ -846,7 +846,18 @@ fn a_shell_gets_a_session_by_way_of_dm() {
     assert_eq!(s.session(1), later);
     let heard = s.k.count(points).unwrap();
     assert_eq!(s.session(1), later);
-    assert!(matches!(p.work(Ok(3)), Some(What::Bind(_))));
+    // dm asks for just what the shell asked for, and for nothing of its own choice.
+    let Some(What::Bind(asked)) = p.work(Ok(3)) else {
+        panic!("nothing is bound");
+    };
+    let wanted = Wanted {
+        object: Some([101; 32]),
+        interface: [1; 32],
+        major: 1,
+        minimum_minor: 0,
+        groups: Groups::new(["read"]),
+    };
+    assert_eq!(asked, wanted);
     assert!(s.k.count(points).unwrap() > heard);
     let (cap, minor) = s.session(1).unwrap();
     assert_eq!(minor, 3);
