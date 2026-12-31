@@ -35,7 +35,8 @@ use crate::{second, waker};
 pub const PAGE: u64 = 4096;
 
 /// The thread's stack, of which a page has memory only once it is used.
-pub const STACK: u64 = 256 << 10;
+/// No run has used more than 207 KiB, so a third is free.
+pub const STACK: u64 = 320 << 10;
 /// How much of it is overwritten after a turn: a line was on it, if one came.
 const WIPED: usize = 16 << 10;
 
