@@ -4,7 +4,7 @@
 # 0036. QEMU configuration, the test framework and test builds
 
 - **Status:** Accepted
-- **Date:** 2026-11-25, updated 2026-12-30
+- **Date:** 2026-11-25, updated 2026-12-31
 
 ## Context
 
@@ -203,7 +203,7 @@ The project owner decided on 2026-11-25: two configurations on every change and 
      - `cargo xtask matrix` adds `screen-full`, with every limit reached and a shutdown that has to clear all of it, `screen-keys`, where each letter reaches the surface that has the keys and no other, `screen-dark`, in which Display SVG isn't started again and `bootfb` paints the screen black, `screen-still`, in which `bootfb` is started again under a picture that nobody changes and that is still there after 45 seconds, and `screen` and `screen-restarts` on 8 cores of the second configuration. With the devices it adds:
        - `screen-gone`: the window manager ends for good. The screen is black, and 30 seconds later it has one fixed sentence and nothing else, whatever is typed;
        - `screen-input-restart`: a driver ends while a key is held. No key stays down, the window hears that input was lost, and the next run of the driver goes on;
-       - `screen-echo`: how long 20 letters take from the driver to the screen, while nothing else happens and while another client scrolls. The run says the middle one and the worst, and fails only if one took over a second;
+       - `screen-echo`: how long 20 letters take from the driver to the screen, while nothing else happens, while another client scrolls by giving each row another text, and while it scrolls by moving a group. The run says the middle one and the worst of each, and fails if one took over a second or a letter is missing;
        - `full-screen`: every server that a node has so far, with Display SVG at all its limits and both drivers, and a shutdown by the power key. It says how long the shutdown's own work took ([0081](0081-shutdown-reboot-and-power.md), Consequences).
      - **`screen-times` and `full-screen-echo` run only by their names.** They measure. The second is `screen-echo` on the node of `full-screen`, and the key service searches for primes on the same core until it has the node's first key, which may be before the letters are all typed.
      - `cargo xtask run --window --show-screen` boots the image of `screen-typing`, for a person to type and point at.
