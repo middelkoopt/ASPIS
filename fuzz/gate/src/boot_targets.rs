@@ -278,7 +278,7 @@ pub fn run(data: &[u8], checker: Checker) -> Vec<&'static str> {
 /// Whether the entry is for a test build alone: it reads the log, and is neither
 /// the display server nor the node manager.
 fn for_tests(e: &Entry<'_>) -> bool {
-    !["display-svg", "node"].contains(&&*e.executable)
+    !["display-svg", "node-manager"].contains(&&*e.executable)
         && e.routes.iter().any(|r| r.resource == Resource::LogRead)
 }
 
@@ -533,7 +533,7 @@ fn lookers(entries: &[Entry<'_>], flavor: Flavor) {
         assert!(mine <= 1, "the log twice for one entry");
         match &*e.executable {
             "display-svg" => screen += mine,
-            "node" => node += mine,
+            "node-manager" => node += mine,
             _ => others += mine,
         }
         status += of(Resource::Status);
@@ -1192,7 +1192,7 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
     e.push(reads("second"));
     add("too-many-log-readers", TEST, &manifest_of(e));
     let mut e = entries();
-    e.extend(["display-svg", "node"].map(|program| {
+    e.extend(["display-svg", "node-manager"].map(|program| {
         let mut e = reads(program);
         e.executable = program.into();
         e

@@ -28,7 +28,7 @@ use crate::table::{Entry, Resource, StopPhase, Thread, allows, condition};
 /// node down or set its clock.
 pub const NODE: &str = "node";
 /// Its executable's name.
-const PROGRAM: &str = "node-manager";
+pub const PROGRAM: &str = "node-manager";
 /// The endpoint that it serves people on.
 pub const ENDPOINT: &str = "node";
 /// The role of its grant on the policy decision point, whose questions are

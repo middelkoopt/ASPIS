@@ -267,9 +267,10 @@ pub const DISK_KEY_PROGRAM: &str = "storage-server";
 pub const SLOT_KEY_PROGRAM: &str = "key-service";
 /// The executables that may read the log in every build (rule 41), each in one
 /// entry: the display server, which shows it on the console, and the node
-/// manager, which shows it to people who may see it. A test of
-/// `tools/boot-manifest` compares the names.
-pub const LOG_READERS: [&str; 2] = ["display-svg", "node"];
+/// manager, which shows it to people who may see it. These are the names of the
+/// programs, and not of their entries. A test of `tools/boot-manifest` compares
+/// them.
+pub const LOG_READERS: [&str; 2] = ["display-svg", "node-manager"];
 /// The exit status of the storage server's run if there is nothing for it in
 /// this boot: it was given no page, and the disk has no place for a store. The
 /// root server then goes on without it ([`crate::plan`]). To every other

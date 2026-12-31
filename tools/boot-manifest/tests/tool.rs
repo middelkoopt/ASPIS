@@ -425,20 +425,26 @@ fn what_a_shutdown_may_take_in_all() {
     // last but for the cores. What it refuses first is what the provider may
     // hold: `MAX_CLEARED_PAGES` has to grow with that entry.
     let m = manifest(login());
-    let inputs = Inputs {
-        executable: &|_| true,
-        cores: Cores::Online(MAX_CORES),
-        flavor: Flavor::Test,
-        spawn: None,
+    let why = |m: &Manifest<'_>, flavor| {
+        let inputs = Inputs {
+            executable: &|_| true,
+            cores: Cores::Online(MAX_CORES),
+            flavor,
+            spawn: None,
+        };
+        check(m, &inputs).map(drop).map_err(|e| e.reason)
     };
-    let why = |m: &Manifest<'_>| check(m, &inputs).map(drop).map_err(|e| e.reason);
-    assert_eq!(why(&m), Err(Reason::TooMuchToClear));
+    assert_eq!(why(&m, Flavor::Test), Err(Reason::TooMuchToClear));
     let small = |e: Entry| match e.is(provider::PROVIDER) {
         true => e.pages(1_024, 1_024),
         false => e,
     };
     let m = manifest(login().into_iter().map(small).collect());
-    assert_eq!(why(&m), Ok(()));
+    // In a production build too: the node manager is one of the two programs that
+    // may read the log there.
+    for flavor in [Flavor::Production, Flavor::Test] {
+        assert_eq!(why(&m, flavor), Ok(()), "{flavor:?}");
+    }
 }
 
 /// What a shutdown may have to clear with every server that a node has so far,
@@ -1871,7 +1877,7 @@ fn display_svgs_row() {
     let reads = |e: &types::Entry<'_>| e.routes.iter().any(|r| r.resource == Resource::LogRead);
     assert!(reads(&e) && e.never_debug);
     // It and the node manager are the programs that may read the log in production.
-    assert_eq!(LOG_READERS, [DISPLAY_SVG, node::NODE]);
+    assert_eq!(LOG_READERS, [&*e.executable, node::PROGRAM]);
 
     let shares: Vec<_> = e.jobs.shares.iter().collect();
     let [share] = &shares[..] else {
