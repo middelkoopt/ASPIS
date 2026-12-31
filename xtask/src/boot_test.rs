@@ -11414,9 +11414,13 @@ xtask: once the bar says so, press F12, and Enter when the pad is ready. Then cl
 xtask: and type. F1 to F11 are the window manager's, and F12 leads to the pad again.
 xtask: this is a test image: type no real passphrase.";
 
-/// The same with the image of the runs `gpu-screen` and `gpu-pointer`, whose window
-/// manager does what a person tries, on a machine with a virtio GPU, unless the
-/// person wants none.
+/// What `--show-screen` boots: the image of the runs `screen-typing` and
+/// `gpu-pointer`. It has the drivers of the keyboard and of the tablet, and a
+/// window manager that waits for a person's keys. That of `gpu-screen` has neither.
+const PERSONS: Images = Images::ScreenInput;
+
+/// The same with [`PERSONS`], whose window manager does what a person tries, on a
+/// machine with a virtio GPU, unless the person wants none.
 ///
 /// - **The size** that was asked for is the GPU's. The firmware's screen keeps
 ///   [`qemu::FIRMWARES_SIZE`], and GRUB is told no size that it lacks.
@@ -11424,7 +11428,7 @@ xtask: this is a test image: type no real passphrase.";
 ///   person who gives that argument decides it.
 pub fn show_screen(o: &mut qemu::Options) {
     persons_machine(o);
-    show(o, Images::GpuScreen);
+    show(o, PERSONS);
     eprintln!("{SCREEN_SAYS}");
 }
 
@@ -13065,6 +13069,18 @@ mod tests {
         assert_eq!(old, (false, firmwares(), halts.into()));
         let own = made(&format!("{shown}|--args|test.on-panic=exit"));
         assert_eq!(own, (true, firmwares(), "test.on-panic=exit".into()));
+    }
+
+    /// The person's keys and clicks reach the image that `--show-screen` boots, and
+    /// it has the GPU's driver. The run with the pointer on the GPU has the same one.
+    #[test]
+    fn a_persons_image() {
+        let has = |entry| PERSONS.programs().iter().any(|p| p.name == entry);
+        assert!(has("virtio-input") && has("virtio-gpu") && has("bootfb"));
+        let same = ["screen-typing", "gpu-pointer"];
+        for r in RUNS.iter().filter(|r| same.contains(&r.name)) {
+            assert_eq!(r.images, PERSONS, "{}", r.name);
+        }
     }
 
     /// The jobs of CI, which run a shard each, together run every row once: a
