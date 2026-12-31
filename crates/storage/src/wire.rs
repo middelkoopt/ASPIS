@@ -128,7 +128,11 @@ pub const LIMITS: Limits = Limits {
         floor: 0,
         max: 0,
     },
-    badges_per_session: 4,
+    // One session with the counters is for every server that has any: the root
+    // server's own copy, the key service's, the authorization service's, the
+    // provider's and the name service's. One is left for a server that starts
+    // again before its last run's copy is gone.
+    badges_per_session: 6,
     cells_per_badge: 8,
     marks_per_badge: 0,
     streams_per_session: 0,
