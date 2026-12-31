@@ -3,8 +3,9 @@
 
 //! How long things take: from a change to the frame that shows it, and from the
 //! attention key to the pad, first while nothing else happens and then among the
-//! floods. Each 20 times: the middle one and the worst, on the clock. After each
-//! series the test build of Display SVG says what its threads did meanwhile
+//! floods. Each 20 times: the middle one and the worst, on the clock. And first,
+//! what 100 places of the pointer cost. After each series the test build of
+//! Display SVG says what its threads did meanwhile
 //! (`programs/display-svg/src/meter.rs`), and the display's driver.
 //! `xtask/src/letters.rs` puts the three together, with a line for each series.
 //!
@@ -29,6 +30,10 @@ use crate::surface::{Got, Surface, Told};
 use crate::{PAGE_ROOM, ROOM, expected};
 
 const TIMES: usize = 20;
+const PLACES: u32 = 100;
+/// More than a frame with an arrow in it takes under emulation, so that no place
+/// is left out.
+const PLACE_MS: u64 = 40;
 
 /// A window full of text, as a terminal has it: 43 rows of 128 letters.
 pub const TERMINAL: Rect = [0, 34, 1024, 700];
@@ -56,7 +61,7 @@ const FRAMES: [u32; 2] = [10, 12];
 /// Where the windows lie so that each covers a part of the other, and a place in
 /// each that the other leaves free.
 const OVERLAP: [Rect; 2] = [[440, 260, 340, 220], [560, 360, 340, 220]];
-const FREE_IN: [(i32, i32); 2] = [(460, 280), (880, 560)];
+const FREE_IN: [(u32, u32); 2] = [(460, 280), (880, 560)];
 /// How far a window goes in one step.
 const STEP: (u32, u32) = (13, 5);
 
@@ -179,16 +184,11 @@ fn windows(p: &Process<'_, '_>, picture: &mut Picture<'_, ROOM>) {
         ops.extend(stands(frame, at));
     }
     expected(change(&mut picture.root, &ops));
-    // The first window has the focus. The mouse goes to a corner first, since
-    // nobody knows where it is.
-    let mut mouse = (0, 0);
-    expected(picture.keyboard.moves(-4_000, -4_000));
+    // The first window has the focus.
     let mut heard = None;
     series(p, picture, "a click that raises a window", |picture, n| {
         let raised = 1 - n % 2;
-        let (x, y) = FREE_IN[raised];
-        picture.keyboard.moves(x - mouse.0, y - mouse.1)?;
-        mouse = (x, y);
+        picture.keyboard.points(FREE_IN[raised])?;
         sleep_ms(REST_MS);
         let numbers = [picture.a.number, picture.b.number];
         let (l, shown) = (
@@ -216,9 +216,10 @@ fn windows(p: &Process<'_, '_>, picture: &mut Picture<'_, ROOM>) {
     });
     // Nobody says when that is on the screen but Display SVG's test build. This
     // is how long the driver's call takes.
-    series(p, picture, "the pointer's movement", |picture, _| {
+    series(p, picture, "the pointer's movement", |picture, n| {
+        let ((x, y), n) = (FREE_IN[0], n as u32 + 1);
         let from = now_us();
-        picture.keyboard.moves(-9, -4)?;
+        picture.keyboard.points((x - 9 * n, y - 4 * n))?;
         Ok(now_us() - from)
     });
 }
@@ -233,6 +234,27 @@ fn stands(frame: u32, at: Rect) -> Vec<Op<'static>> {
     ops
 }
 
+/// A hundred places of the pointer, each on the screen before the next, and what
+/// that takes: nothing tells a client of a pointer that moved, so it is in what the
+/// servers say after it.
+fn places(p: &Process<'_, '_>, picture: &mut Picture<'_, ROOM>) {
+    say!(p, "next: {PLACES} places of the pointer");
+    let (width, height) = picture.screen.size;
+    // The first one takes the text cursor away.
+    expected(picture.keyboard.points((0, 0)));
+    expected(asks(picture));
+    for n in 1..=PLACES {
+        let place = (n * (width - 1) / PLACES, n * (height - 1) / PLACES);
+        expected(picture.keyboard.points(place));
+        sleep_ms(PLACE_MS);
+    }
+    expected(asks(picture));
+    say!(
+        p,
+        "time: {PLACES} places of the pointer: what the servers say"
+    );
+}
+
 #[inline(never)]
 pub fn times(p: &mut Process<'_, '_>) -> u64 {
     let first = |_: &Process<'_, '_>, w: &mut Surface<'_, ROOM>| w.draws(&window(0)).map(|_| ());
@@ -245,6 +267,9 @@ pub fn times(p: &mut Process<'_, '_>) -> u64 {
     expected(picture.opens());
     p.ready();
 
+    // Before the series, so that the servers' answers behind it are theirs
+    // (`xtask/src/letters.rs`).
+    places(p, &mut picture);
     let last = ROWS;
     series(p, &mut picture, "a letter in a full row", |_, n| {
         let text = row_of(99, LETTERS - TIMES + n);

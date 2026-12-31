@@ -77,7 +77,7 @@ impl<'p, const BUF: usize> Picture<'p, BUF> {
         pad.draws(&ops)?;
         Ok(Picture {
             screen,
-            keyboard: Keyboard::new(p),
+            keyboard: Keyboard::new(p, (width, height)),
             root,
             pad,
             a,

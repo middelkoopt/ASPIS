@@ -9,7 +9,7 @@ use aspis_call::stream::StreamEntry;
 use aspis_driver::process::Log;
 use aspis_driver::{Process, limit, opts};
 use aspis_interfaces::aspis::input::source::v1::{
-    self as source, types::Event as Input, types::Lights,
+    self as source, types::Area, types::Event as Input, types::Lights, types::Range,
 };
 use aspis_interfaces::aspis::screen::v1::{self as screen, errors::Error, methods, types};
 use aspis_log::fixed;
@@ -25,13 +25,14 @@ use crate::surface::{Ends, Got, Listening, Lost, Patience, Surface, is_over};
 use types::LimitKind;
 pub use types::SurfaceKind as Kind;
 
-/// HID's page of keys, and F12 in it, which is the attention key.
-const KEYBOARD: u16 = 7;
-const F12: u16 = 0x45;
-/// Its page of axes, with a mouse's two, and that of buttons.
+/// HID's page of axes, and a pointer's two.
 const AXES: u16 = 1;
 const X: u16 = 0x30;
 const Y: u16 = 0x31;
+/// HID's page of keys, and F12 in it, which is the attention key.
+const KEYBOARD: u16 = 7;
+const F12: u16 = 0x45;
+/// Its page of buttons.
 const BUTTONS: u16 = 9;
 /// F24, with which this program asks a test build of Display SVG for what it
 /// measured.
@@ -288,16 +289,18 @@ fn name(e: &CallError<'_, Error<'_>>) -> &'static str {
     }
 }
 
-/// A keyboard with a mouse, as their driver would hand them in. A table with real
-/// drivers gives this program no grant for one, and then it can press nothing.
+/// A keyboard that has a tablet too, as their driver would hand them in. A table
+/// with real drivers gives this program no grant for one, and then it can press
+/// nothing.
 pub struct Keyboard<'p> {
     client: Option<source::Client<Session<'p, Rt>>>,
     sequence: u64,
 }
 
 impl<'p> Keyboard<'p> {
-    /// As [`Screen::open`], since both grants are on the same server.
-    pub fn new(p: &Process<'p, '_>) -> Self {
+    /// As [`Screen::open`], since both grants are on the same server. `size` is the
+    /// screen's, each of whose pixels is a place of the tablet's.
+    pub fn new(p: &Process<'p, '_>, size: (u32, u32)) -> Self {
         if p.start.cap("input").is_none() {
             return Keyboard {
                 client: None,
@@ -307,25 +310,32 @@ impl<'p> Keyboard<'p> {
         let mut binder = Binder::new(p.caller, p.named("input"));
         let patience = Patience::new();
         loop {
-            if let Ok(keyboard) = Keyboard::opened(&mut binder) {
+            if let Ok(keyboard) = Keyboard::opened(&mut binder, size) {
                 return keyboard;
             }
             patience.wait("the keyboard's server");
         }
     }
 
-    fn opened(binder: &mut Binder<'p, Rt>) -> Got<Self> {
+    fn opened(binder: &mut Binder<'p, Rt>, (width, height): (u32, u32)) -> Got<Self> {
         let want = Want::all(&source::META, "test-screen");
         let mut client = match binder.bind(&want, limit()) {
             Ok(channel) => source::Client { channel },
             Err(NotBound::Call(_)) => return Err(Lost),
             Err(e) => panic!("no session for keys: {e:?}"),
         };
+        let to = |side: u32| Range {
+            min: 0,
+            max: side.saturating_sub(1) as i32,
+        };
         let req = source::methods::describe::Request {
             keyboard: true,
             pointer: true,
             lights: Lights(0),
-            area: None,
+            area: Some(Area {
+                x: to(width),
+                y: to(height),
+            }),
             unknown_: Unknown::default(),
         };
         match client.describe(&opts(), req) {
@@ -361,16 +371,16 @@ impl<'p> Keyboard<'p> {
         Ok(())
     }
 
-    /// Moves the mouse by so many pixels.
-    pub fn moves(&mut self, x: i32, y: i32) -> Got<()> {
+    /// Has the pointer at this pixel.
+    pub fn points(&mut self, (x, y): (u32, u32)) -> Got<()> {
         self.submits(&[(X, x), (Y, y)].map(|(usage, value)| Input {
             page: AXES,
             usage,
-            value,
+            value: value as i32,
         }))
     }
 
-    /// The mouse's first button goes down, or up.
+    /// The tablet's first button goes down, or up.
     pub fn button(&mut self, down: bool) -> Got<()> {
         self.submits(&[Input {
             page: BUTTONS,

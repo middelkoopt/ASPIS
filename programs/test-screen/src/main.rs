@@ -241,6 +241,9 @@ fn busy(p: &mut Process<'_, '_>) -> u64 {
             break;
         }
         last = expected(picture.root.draws(&[set(FREE, ink(color))]));
+        // Among the frames the pointer moves, so it is there at the end.
+        let place = (last % u64::from(width / 2)) as u32;
+        expected(picture.keyboard.points((place, height / 2)));
     }
     say!(p, "after {} changes the kernel panics", last - first);
     aspis_rt::testing::panic_kernel();

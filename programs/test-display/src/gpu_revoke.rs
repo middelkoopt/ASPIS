@@ -14,8 +14,8 @@
 //! frame takes. The rounds' answers are counted, and no number of them is
 //! wrong: how many are cut is a matter of the host's speed.
 //!
-//! The second run presents one frame after the other, until the boot monitor
-//! stops it wherever it is. The third one draws as if nothing had been.
+//! The second run presents one frame after the other, with a pointer that moves
+//! among them, until the boot monitor or a shutdown stops it wherever it is. The third one draws as if nothing had been.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -32,7 +32,7 @@ use idl_rt::kernel::Slot;
 
 use crate::display::{Display, LONG, Why};
 use crate::gpu::{bgrx, claimed, show};
-use crate::look::{FIRST, LARGE, POISON, pixel, plain};
+use crate::look::{FIRST, HOT, LARGE, POINTER, POISON, pixel, plain};
 use crate::screen::{Canvas, Size};
 use crate::thread::{self, Share};
 
@@ -194,10 +194,15 @@ fn without_a_pause(p: &mut Process<'_, '_>, display: &mut Display<'_, LONG>) -> 
         canvas.draw(size.height, |_, _| bgrx(plain(n)));
         canvas.import(display, &canvas.memory)
     });
+    let image = [0xff; (POINTER * POINTER * 4) as usize];
+    let set = display.set_pointer(Some(&image), POINTER, HOT);
+    assert_eq!(set, Ok(()), "the pointer");
     p.ready();
     let mut count = 0;
     loop {
         for buffer in buffers {
+            let x = (count % 1_000) as u32;
+            assert_eq!(display.move_pointer((x, x / 2), true), Ok(()));
             if let Err(e) = display.present(buffer, &[size.whole()]) {
                 panic!("frame {count}: {e:?}");
             }
