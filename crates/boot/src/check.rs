@@ -208,9 +208,9 @@ pub const MIN_KEPT_PHASE_MS: u32 = 500;
 pub const MAX_CLEARED_PAGES: u64 = (160 << 20) / kmem::PAGE_SIZE;
 /// The same in a test build, 288 MiB, for a node on which people log in (C38,
 /// C46a; the boot test's table `login-window`): that one has the realm's provider
-/// too, whose limit is 104 MiB, dm with 29 and a shell with 4, each with the row
-/// that production is to have. **What production allows then isn't decided.** What
-/// is cleared is what they have touched, and not their limits: 64 MiB of the
+/// too, whose limit is 104 MiB, dm with 27 and four shells with 4 each, all with the
+/// rows that production is to have. **What production allows then isn't decided.**
+/// What is cleared is what they have touched, and not their limits: 64 MiB of the
 /// provider's for a hash, and of the display server's what the windows need. The
 /// boot test measures it against [`WORK_MS`](crate::shutdown::WORK_MS).
 pub const MAX_CLEARED_PAGES_OF_TESTS: u64 = (288 << 20) / kmem::PAGE_SIZE;
@@ -757,7 +757,7 @@ impl fmt::Display for Reason {
             StopsTooLong => "takes its phase of a shutdown past the phase's time",
             SecretsNotCleared => "stops with the secrets, and isn't marked never_debug",
             LastCleared => "is marked never_debug, and only the power may end it in a shutdown",
-            TooMuchToClear => "passes the 160 MiB that a shutdown clears",
+            TooMuchToClear => "passes what a shutdown may clear: 160 MiB, and 288 in a test build",
             GivesLifecycle => "gets a session to stop a server, which only the root server may do",
             TooManyPrefixes => "has more than 8 path prefixes",
             BadPrefix => "has a path prefix that isn't a clean path of up to 48 octets",
