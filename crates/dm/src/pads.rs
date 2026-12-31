@@ -17,7 +17,9 @@
 //! key, make dm's memory grow, or have a pad drawn more often than
 //! [`DRAWS`](crate::limits::DRAWS) in a second.
 //!
-//! **When a run ends** ([`ended`](Pads::ended)), dm says so in the pad. If a
+//! **When a run ends** ([`ended`](Pads::ended)), dm says so in the pad, and, if no
+//! other shell takes the pad over, in how long at most the next one starts
+//! ([`next`](crate::next)). If a
 //! change was open, dm says that nobody knows whether it happened (ADR 0065,
 //! rule 5). Lines that were typed ahead aren't run by the next program: whoever
 //! typed them counted on the one before.
@@ -43,6 +45,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     limits::{CHANGE, DRAW_EVERY, LEAST_LINE, PADS, PAGE, PROGRAMS, TITLE, WRITES},
+    next::Shells,
     rate::Meter,
     typed::{Key, Keys, Typed, WrongNumber},
 };
@@ -351,6 +354,7 @@ pub struct Pads {
     opened: u64,
     /// The number of the pad that was drawn last.
     drew: u32,
+    shells: Shells,
 }
 
 /// What a line counts against [`WRITES`].
@@ -645,7 +649,7 @@ impl Pads {
     /// Makes this session its program's current one. The place of a new run is
     /// returned, and whatever anybody has of the eventcount there is an earlier
     /// run's.
-    pub fn open(&mut self, by: By, shell: bool) -> Result<Option<usize>, Refusal> {
+    pub fn open(&mut self, now: u64, by: By, shell: bool) -> Result<Option<usize>, Refusal> {
         let place = match self.place(by.program) {
             Some(place) => {
                 match self.runs.get(place).copied().flatten() {
@@ -653,7 +657,7 @@ impl Pads {
                     Some(now) if now.by.session > by.session => return Err(Refusal::NotCurrent),
                     _ => {}
                 }
-                self.end(place);
+                self.end(now, place);
                 place
             }
             None => {
@@ -661,6 +665,9 @@ impl Pads {
                 free.ok_or(Refusal::TooManyPrograms)?
             }
         };
+        if shell {
+            self.shells.began(now, by.program);
+        }
         self.opened += 1;
         if let Some(run) = self.runs.get_mut(place) {
             *run = Some(Run {
@@ -677,22 +684,37 @@ impl Pads {
 
     /// The program is gone: all its sessions have ended. Its pad stays, and
     /// says so.
-    pub fn ended(&mut self, program: Program) {
+    pub fn ended(&mut self, now: u64, program: Program) {
         if let Some(place) = self.place(program) {
-            self.end(place);
+            let left = self.end(now, place);
             self.pair();
+            if let Some(says) = self.next_shell(now)
+                && let Some(pad) = left.and_then(|number| self.get_mut(number))
+                && pad.whose == For::Shell
+                && pad.run.is_none()
+            {
+                pad.dm(&says);
+            }
         }
     }
 
-    fn end(&mut self, place: usize) {
-        let Some(run) = self.runs.get_mut(place).and_then(Option::take) else {
-            return;
-        };
-        if let Has::Pad(number) = run.has
-            && let Some(pad) = self.get_mut(number)
-        {
-            pad.leave(run.shell);
+    /// dm's words on when the next shell starts, if it knows.
+    pub fn next_shell(&self, now: u64) -> Option<String> {
+        self.shells.says(now)
+    }
+
+    /// Returns the pad that the run leaves.
+    fn end(&mut self, now: u64, place: usize) -> Option<u32> {
+        let run = self.runs.get_mut(place).and_then(Option::take)?;
+        if run.shell {
+            let done = matches!(run.has, Has::Closed(_));
+            self.shells.ended(now, run.by.program, done);
         }
+        let Has::Pad(number) = run.has else {
+            return None;
+        };
+        self.get_mut(number)?.leave(run.shell);
+        Some(number)
     }
 
     /// Gives each pad without a program to the one that has waited longest for

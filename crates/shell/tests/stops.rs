@@ -266,7 +266,7 @@ fn a_shell_that_dies_in_a_change_leaves_it_unknown() {
         let there = made(&mut desk);
         let unknown = its(&all).iter().find_map(|l| l.strip_prefix("?? crd "));
         let ends = dms(&all);
-        assert_eq!(ends.last(), Some(&"The shell has ended."));
+        assert_eq!(ends[ends.len() - 2..], ["The shell has ended.", NEXT]);
         let is_said =
             ends.contains(&"It may or may not have happened. The shell ended before it said.");
         assert_eq!(is_said, unknown.is_some());
@@ -297,6 +297,9 @@ fn a_shell_that_dies_in_a_change_leaves_it_unknown() {
     assert_eq!(phases, all, "{said:?}");
 }
 
+/// What dm says of the next run after the first end in a row.
+const NEXT: &str = "The next shell starts in at most 2 seconds.";
+
 /// A command that loops and calls nobody.
 #[test]
 fn a_loop_ends_with_the_shell_two_seconds_after_the_stop() {
@@ -314,7 +317,7 @@ fn a_loop_ends_with_the_shell_two_seconds_after_the_stop() {
     assert!((3_000..3_020).contains(&(at - began)), "{}", at - began);
     let all = desk.transcript();
     let ahead = "This line was typed ahead, and it wasn't run.";
-    assert_eq!(dms(&all), [ahead, "The shell has ended."]);
+    assert_eq!(dms(&all), [ahead, "The shell has ended.", NEXT]);
     // Another run has the same pad, and nothing of the one before.
     desk.start();
     desk.run();

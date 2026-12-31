@@ -335,7 +335,7 @@ fn no_program_writes_a_line_that_looks_like_dms() {
         .count();
     assert!(count >= kinds.len(), "{others:?}");
     // And dm says so itself.
-    w.with(|_, cx| cx.pads.ended(1));
+    w.with(|_, cx| cx.pads.ended(0, 1));
     w.rest();
     let all = pad(&w, 1);
     let dms = all.iter().filter(|p| !p.text.is_empty() && is_dms(&all, p));

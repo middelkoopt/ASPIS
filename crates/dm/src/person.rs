@@ -160,10 +160,18 @@ pub struct Person {
     chosen: usize,
     /// Who is logged in.
     name: String,
+    /// dm ended, and whoever was there has to hear what is gone.
+    lost: bool,
     asks: u64,
     ask: Option<Ask>,
 }
 
+/// What a dm says that isn't the first one, in two lines: nobody else can. The
+/// shells ended with the last one, in the middle of whatever they did.
+const LOST: [&str; 2] = [
+    "dm has started again, and all windows are gone. If a command was",
+    "changing something, that may or may not have happened.",
+];
 const NOT_SO: &str = "That isn't right. Press F12 and try again.";
 const NOT_TYPED: &str = "A passphrase has no such character.";
 const LOOKING: &str = "One moment.";
@@ -202,9 +210,15 @@ impl Person {
             form: Form::new(),
             chosen: 0,
             name: String::new(),
+            lost: false,
             asks: 0,
             ask: None,
         }
+    }
+
+    /// This dm isn't the node's first. The pad says so until somebody is there.
+    pub fn has_started_again(&mut self) {
+        self.lost = true;
     }
 
     pub fn up(&self) -> Up {
@@ -258,6 +272,7 @@ impl Person {
     pub fn begin(&mut self) -> bool {
         let begins = self.up == Up::Trial;
         if begins {
+            self.lost = false;
             self.up = Up::Windows;
             self.form = Form::new();
         }
@@ -299,6 +314,7 @@ impl Person {
         if self.up == Up::LogIn {
             // Without memory the bar has no name.
             self.name = one_line(name.as_bytes(), PERSON).map_or(String::new(), |l| l.text);
+            self.lost = false;
         }
         self.up = Up::Windows;
         self.form = Form::new();
@@ -508,6 +524,11 @@ impl Person {
                     cursor = self.form.asked.is_none().then(|| pad.cell(row, before));
                 }
                 pad.line(9, self.form.says);
+            }
+        }
+        if self.lost && matches!(self.up, Up::Trial | Up::LogIn) {
+            for (row, text) in (7..).zip(LOST) {
+                pad.line(row, text);
             }
         }
         (pad.scene, cursor)

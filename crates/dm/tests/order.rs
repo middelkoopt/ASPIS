@@ -351,7 +351,7 @@ fn a_slow_dm_does_the_same_as_a_quick_one() {
             let mut w = new();
             // Then dm asks nothing. What is typed ahead of a question is dropped
             // by a slow one alone (`nothing_typed_ahead_answers_a_question`).
-            w.pads.ended(1);
+            w.pads.ended(0, 1);
             w.rest();
             w
         });

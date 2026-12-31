@@ -431,7 +431,7 @@ impl Shared {
         self.dm(|p| {
             let program = p.pads.programs()[0].expect("the shell's place");
             let session = u64::MAX;
-            p.pads.open(By { program, session }, true).unwrap();
+            p.pads.open(0, By { program, session }, true).unwrap();
         });
     }
 

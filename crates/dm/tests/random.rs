@@ -251,7 +251,7 @@ impl Run {
                 session: self.sessions,
             };
             self.programs.retain(|p| p.program != program);
-            self.w.pads.open(by, true).unwrap();
+            self.w.pads.open(now, by, true).unwrap();
             if self.rng.one_in(3) {
                 // Refused if no pad is free.
                 let _ = self.w.pads.set_mode(by, Mode::Keys);
@@ -275,7 +275,7 @@ impl Run {
                 let _ = self.w.pads.set_mode(by, mode);
             }
             3 => {
-                self.w.pads.ended(by.program);
+                self.w.pads.ended(now, by.program);
                 self.programs.retain(|p| *p != by);
             }
             4 => {

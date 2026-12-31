@@ -190,7 +190,7 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
                 // Nothing happens any more once dm says that the shell has ended.
                 let _ = thread::Calls::suspend(&its);
                 watch.leave();
-                waker::end(main, 0)
+                waker::end(main, UNENDING)
             }
         };
         match server.turn_until(&mut Alive, &mut buf, until) {
@@ -199,6 +199,11 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
         }
     }
 }
+
+/// The process's exit code after a line that didn't end. A shell that was done
+/// exits with 0, and the next run comes at once. This is a failure, after which
+/// each next run waits longer (`aspis_boot::again`).
+const UNENDING: u64 = 4;
 
 /// Overwrites what a line was in, on its way to the second thread.
 pub fn wipe(buf: &mut [u8; MAX_INLINE]) {

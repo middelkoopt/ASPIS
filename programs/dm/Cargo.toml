@@ -35,6 +35,8 @@ test-person = ["dep:aspis-test-tree"]
 # All that can be tested on the host: the windows, the pads, the questions of
 # whoever is logged in, and the server.
 aspis-dm.workspace = true
+# The environment, which says which run this is.
+aspis-boot.workspace = true
 # How a picture's changes are written down.
 aspis-display-svg = { path = "../../crates/display-svg" }
 aspis-svg.workspace = true

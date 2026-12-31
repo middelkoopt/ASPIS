@@ -33,7 +33,7 @@ const SHELL: By = By {
 fn one() -> (Pads, u32) {
     let mut pads = Pads::new();
     let pad = pads.create(For::Shell, SIZE).unwrap();
-    pads.open(SHELL, true).unwrap();
+    pads.open(0, SHELL, true).unwrap();
     (pads, pad)
 }
 
@@ -87,9 +87,9 @@ fn there_are_so_many_and_no_more() {
     pads.close(3);
     assert_eq!(pads.create(For::Shell, SIZE), Ok(PADS as u32 + 1));
     for program in 0..PROGRAMS as u16 {
-        pads.open(by(program, 1), true).unwrap();
+        pads.open(0, by(program, 1), true).unwrap();
     }
-    let more = pads.open(by(99, 1), true);
+    let more = pads.open(0, by(99, 1), true);
     assert_eq!(more, Err(Refusal::TooManyPrograms));
 }
 
@@ -98,7 +98,7 @@ fn there_are_so_many_and_no_more() {
 fn a_shell_waits_for_its_first_pad() {
     let mut pads = Pads::new();
     assert_eq!(pads.state(SHELL), Err(Refusal::NotCurrent));
-    let place = pads.open(SHELL, true).unwrap();
+    let place = pads.open(0, SHELL, true).unwrap();
     assert_eq!(pads.state(SHELL), Ok(None));
     assert_eq!(write(&mut pads, SHELL, "x"), Err(Refusal::NoPad));
     assert_eq!(pads.next_wake(), None);
@@ -112,10 +112,10 @@ fn a_shell_waits_for_its_first_pad() {
         (number, SIZE.columns, SIZE.rows + 1, false)
     );
     // A pad for one program isn't any shell's.
-    pads.open(by(2, 2), true).unwrap();
+    pads.open(0, by(2, 2), true).unwrap();
     pads.create(For::Program(7), SIZE).unwrap();
     assert_eq!(pads.state(by(2, 2)), Ok(None));
-    pads.open(by(7, 3), false).unwrap();
+    pads.open(0, by(7, 3), false).unwrap();
     assert!(pads.state(by(7, 3)).unwrap().is_some());
 }
 
@@ -124,23 +124,23 @@ fn a_shell_waits_for_its_first_pad() {
 fn only_a_shell_gets_a_shells_pad() {
     let mut pads = Pads::new();
     pads.create(For::Shell, SIZE).unwrap();
-    pads.open(by(5, 1), false).unwrap();
+    pads.open(0, by(5, 1), false).unwrap();
     assert_eq!(pads.state(by(5, 1)), Ok(None));
 }
 
 #[test]
 fn a_newer_session_takes_over() {
     let (mut pads, number) = one();
-    assert_eq!(pads.open(SHELL, true), Ok(None));
+    assert_eq!(pads.open(0, SHELL, true), Ok(None));
     write(&mut pads, SHELL, "before").unwrap();
     pads.changing(SHELL, b"crd lab/x").unwrap();
     let newer = by(1, 5);
-    assert_eq!(pads.open(newer, true), Ok(Some(0)));
+    assert_eq!(pads.open(0, newer, true), Ok(Some(0)));
     for refused in [
         write(&mut pads, SHELL, "late").err(),
         pads.state(SHELL).err(),
         pads.read(SHELL, 0).err(),
-        pads.open(SHELL, true).err(),
+        pads.open(0, SHELL, true).err(),
     ] {
         assert_eq!(refused, Some(Refusal::NotCurrent));
     }
@@ -173,22 +173,23 @@ fn the_next_shell_goes_on_in_the_same_pad() {
     pads.with(number, |p| p.type_text("begun"))
         .unwrap()
         .unwrap();
-    pads.ended(1);
+    pads.ended(0, 1);
     let ended = pad(&pads, number);
     assert_eq!(
-        last(ended, 5),
+        last(ended, 6),
         [
             (Who::Person, "$ ld".into()),
             (Who::Person, "$ dlf y".into()),
             (Who::Person, "$ dlf z".into()),
             dm("These lines were typed ahead, and they weren't run."),
             dm("The shell has ended."),
+            dm("The next shell starts in at most 2 seconds."),
         ]
     );
     assert_eq!((ended.title(), ended.mode()), ("", Mode::Line));
     assert!(!ended.has_program());
     let next = by(2, 9);
-    pads.open(next, true).unwrap();
+    pads.open(0, next, true).unwrap();
     let state = pads.state(next).unwrap().unwrap();
     assert_eq!((state.number, state.waiting, state.stops), (number, 0, 0));
     assert_eq!(read(&mut pads, next, 0), (0, None));
@@ -324,7 +325,7 @@ fn a_flood_is_held_back() {
     let count = (0..99).take_while(|_| pads.replace(SECOND, SHELL, first, &[]).is_ok());
     assert!(count.count() <= 32);
     // The next run has no burst of its own.
-    pads.open(by(1, 2), true).unwrap();
+    pads.open(0, by(1, 2), true).unwrap();
     let held = pads.write(SECOND, by(1, 2), &batch);
     assert!(matches!(held, Err(Refusal::HeldBack { .. })));
 }
@@ -349,7 +350,7 @@ fn each_pad_is_drawn_so_often_and_in_turn() {
     let (mut pads, first) = one();
     let second = pads.create(For::Shell, SIZE).unwrap();
     let quiet = pads.create(For::Shell, SIZE).unwrap();
-    pads.open(by(2, 2), true).unwrap();
+    pads.open(0, by(2, 2), true).unwrap();
     let mut drawn = vec![];
     for ms in 0..1_000 {
         let now = ms * MILLISECOND;
@@ -557,7 +558,7 @@ fn a_closed_pad_is_gone() {
     let other = pads.create(For::Shell, SIZE).unwrap();
     assert!(pads.state(SHELL).unwrap().unwrap().closed);
     let next = by(1, 2);
-    pads.open(next, true).unwrap();
+    pads.open(0, next, true).unwrap();
     assert_eq!(pads.state(next).unwrap().unwrap().number, other);
     pads.close_all();
     assert_eq!(pads.iter().len(), 0);

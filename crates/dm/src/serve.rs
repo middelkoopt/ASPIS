@@ -221,12 +221,13 @@ impl<'d, C: Clone + PartialEq + 'static, Q, A: Around<C>> PadServer<'d, C, Q, A>
         &mut self,
         core: &Core<C, U, GRANTS, ACCOUNTS, N, S, CELLS, MARKS>,
     ) {
+        let now = self.around.now();
         for (place, program) in self.pads.programs().into_iter().enumerate() {
             let payer = self.payers.get(place).copied().flatten();
             if let (Some(program), Some(payer)) = (program, payer)
                 && !core.registry().has_session(payer, PAD)
             {
-                self.pads.ended(program);
+                self.pads.ended(now, program);
                 self.errands.forget(program);
             }
         }
@@ -486,7 +487,8 @@ impl<C: Clone + PartialEq + 'static, Q, A: Around<C>> pad::Server for On<'_, '_,
     ) -> Answer<'a, methods::open::Reply<'a>> {
         let (by, session) = (self.by(), self.host.session());
         let shell = is_shell(&session.granted);
-        let new = self.server.pads.open(by, shell).map_err(refused)?;
+        let now = self.server.around.now();
+        let new = self.server.pads.open(now, by, shell).map_err(refused)?;
         if let Some(place) = new {
             // Nobody else hears of this run, and it isn't asked about what the
             // run before it wanted.

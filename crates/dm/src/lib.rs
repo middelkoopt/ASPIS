@@ -6,6 +6,7 @@
 //!
 //! - [`pads`]: the pads, the programs that run in them, and what each may do.
 //! - [`typed`]: the keys of a program that takes them itself.
+//! - [`next`]: in how long the next shell starts.
 //! - [`errands`]: what dm asks of managers for whoever is logged in, on a
 //!   second thread, so that the first never waits.
 //! - [`heard`]: what Display SVG tells, read, and handed on.
@@ -44,6 +45,7 @@ pub mod keys;
 pub mod limits;
 pub mod line;
 pub mod look;
+pub mod next;
 pub mod order;
 pub mod pads;
 pub mod paint;

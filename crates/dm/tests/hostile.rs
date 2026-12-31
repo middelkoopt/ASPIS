@@ -189,12 +189,28 @@ impl World {
     }
 
     /// The run of a program is over: what its pad says then.
-    fn ends(&mut self, n: usize, reached: &mut Reached) {
+    fn ends(&mut self, n: usize, taken_over: bool, reached: &mut Reached) {
         self.programs[n].open = false;
         let Some(pad) = self.plain.iter_mut().find(|p| p.program == Some(n)) else {
             return;
         };
-        let real = last(self.pads.get(pad.number).unwrap(), 60);
+        let shown = self.pads.get(pad.number).unwrap();
+        let mut real = last(shown, 60);
+        // When the next shell starts is said last, and only where one is missed. After
+        // a newer session of the shell itself none is to start: it may have gone to
+        // an older pad.
+        let is_next = |(who, line): &(Who, String)| {
+            *who == Who::Dm && line.starts_with("The next shell starts in at most ")
+        };
+        if real.last().is_some_and(is_next) {
+            assert!(pad.whose == For::Shell && self.programs[n].shell && !shown.has_program());
+            real.pop();
+            reached.add("the next shell");
+        } else {
+            let missed = pad.whose == For::Shell && !shown.has_program();
+            assert!(!missed || taken_over);
+        }
+        assert!(!real.last().is_some_and(is_next));
         let who = if self.programs[n].shell {
             "shell"
         } else {
@@ -248,12 +264,14 @@ impl World {
         let was_open = self.programs[n].open;
         assert!(
             self.pads
-                .open(by, self.programs[n].shell)
+                .open(self.now, by, self.programs[n].shell)
                 .unwrap()
                 .is_some()
         );
         if was_open {
-            self.ends_quietly(n, reached);
+            // The next run may be in the pad already, and has written nothing.
+            reached.add("taken over");
+            self.ends(n, true, reached);
         }
         self.opened += 1;
         let p = &mut self.programs[n];
@@ -269,13 +287,6 @@ impl World {
             mine: None,
         };
         self.pair();
-    }
-
-    /// As [`ends`](Self::ends). The next run may be in the pad already, and has
-    /// written nothing.
-    fn ends_quietly(&mut self, n: usize, reached: &mut Reached) {
-        reached.add("taken over");
-        self.ends(n, reached);
     }
 
     /// The pad of a program, if a call on it would be taken.
@@ -346,8 +357,8 @@ impl World {
                     self.open(n, reached);
                 } else if rng.one_in(4) {
                     let program = self.programs[n].by.program;
-                    self.pads.ended(program);
-                    self.ends(n, reached);
+                    self.pads.ended(self.now, program);
+                    self.ends(n, false, reached);
                     self.pair();
                 }
                 pad
@@ -751,6 +762,7 @@ fn no_program_gets_out_of_its_pad() {
             "too many lines",
             "typed ahead",
             "unknown",
+            "the next shell",
             "written",
         ],
     );

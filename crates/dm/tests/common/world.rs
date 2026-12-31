@@ -245,7 +245,7 @@ impl World {
             program,
             session: self.sessions,
         };
-        self.with(|_, cx| cx.pads.open(by, true).unwrap());
+        self.with(|_, cx| cx.pads.open(0, by, true).unwrap());
         self.rest();
         by
     }

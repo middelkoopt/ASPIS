@@ -253,6 +253,11 @@ impl Dm {
         Self::of(display, screen, console, Person::closed())
     }
 
+    /// dm ended, and this is another one. The first pad says what is gone.
+    pub fn has_started_again(&mut self) {
+        self.person.has_started_again();
+    }
+
     /// Display SVG had to be opened again: it has no surface of before, and its
     /// screen is locked. The pads and what is in them stay.
     pub fn reopened<D: Display, S>(
@@ -875,8 +880,12 @@ impl Dm {
         self.end_search(pad);
         match cx.pads.act(pad, action, &mut self.copied) {
             Some(Ok(Done::Searches)) => self.search = Some(pad),
-            Some(Ok(Done::Stop)) if cx.pads.get(pad).is_some_and(|p| !p.has_program()) => {
-                self.say_so("Nothing runs in this pad.");
+            // dm's own answer, at once: the program may take a while, or be stuck.
+            Some(Ok(Done::Stop)) => {
+                self.say_so(match cx.pads.get(pad).is_some_and(|p| p.has_program()) {
+                    true => "What runs in this pad is told to stop.",
+                    false => "Nothing runs in this pad.",
+                });
             }
             Some(Err(why)) => self.say_so(refused(why)),
             _ => {}
@@ -1185,6 +1194,9 @@ impl Dm {
         }
         if cx.pads.get(pad).is_some_and(|p| !p.has_program()) {
             self.say_so(NO_SHELL);
+            if let Some(says) = cx.pads.next_shell(cx.now) {
+                self.say_so(&says);
+            }
         }
     }
 

@@ -6,6 +6,7 @@
 
 use alloc::vec::Vec;
 
+use aspis_boot::env;
 use aspis_crypto::stack;
 use aspis_dm::ahead;
 use aspis_dm::dm::{Cx, Dm};
@@ -90,7 +91,11 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
             None => panic!("no screen"),
         }
     };
-    let dm = person::dm(&mut glass, size, console);
+    let mut dm = person::dm(&mut glass, size, console);
+    let run = env::get(p.start.environment(), env::RUN);
+    if run.is_some_and(|run| run != b"1") {
+        dm.has_started_again();
+    }
     let mut worker = Worker {
         dm,
         glass,

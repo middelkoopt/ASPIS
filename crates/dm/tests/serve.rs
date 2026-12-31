@@ -914,8 +914,12 @@ fn a_program_that_ended() {
             "It may or may not have happened. The shell ended before it said.".into(),
         ),
         (Who::Dm, "The shell has ended.".into()),
+        (
+            Who::Dm,
+            "The next shell starts in at most 2 seconds.".into(),
+        ),
     ];
-    assert_eq!(p.last(pad, 3), want);
+    assert_eq!(p.last(pad, 4), want);
     p.dm(|p| assert_eq!(p.errands.questions(), 0));
     let next = p.program(2, ALL);
     let mut next: Holder = Holder::new(&next);
@@ -928,7 +932,7 @@ fn a_session_that_is_closed() {
     let mut p = Place::new();
     let (_process, s, pad) = shell(&mut p, 1);
     drop(s);
-    assert_eq!(p.last(pad, 1), [(Who::Dm, "The shell has ended.".into())]);
+    assert_eq!(p.last(pad, 2)[0], (Who::Dm, "The shell has ended.".into()));
 }
 
 /// A program was killed, nobody has ended its session yet, and it runs again.
