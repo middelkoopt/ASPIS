@@ -3,9 +3,9 @@
 
 # ASPIS on a Raspberry Pi 4 without UEFI
 
-These scripts make an SD card that a Raspberry Pi 400 starts ASPIS from ([0006](../../docs/decisions/0006-uefi-boot-image.md), rule 6). They are for a Mac.
+These scripts make an SD card that a Raspberry Pi 4 starts ASPIS from ([0006](../../docs/decisions/0006-uefi-boot-image.md), rule 6). They are for a Mac.
 
-**Tried on one Raspberry Pi 400 alone.** Its bootloader is the release of 2026-10-30, with settings of our own. Not tried: a Raspberry Pi 4 B, and a board with the settings that it is sold with.
+**Tried on two boards** on 2026-12-30: a Raspberry Pi 400, and a Raspberry Pi 4 Model B Rev 1.5 with 2 GB. Not tried: a bootloader with the settings that a board is sold with.
 
 ## What starts what
 
@@ -52,6 +52,26 @@ brew install aarch64-elf-gcc make mtools
 
 **If nothing comes,** the first messages are on the serial port at pins 8 and 10 of the header (115200 baud, 3.3 V): the firmware's, Trusted Firmware-A's and the loader's. If the bootloader itself says that it finds nothing to boot, it may be too old for a card like this, or have other settings. Raspberry Pi Imager writes a card that updates it.
 
+## The bootloader's settings
+
+The Pi's bootloader keeps its settings in the board's EEPROM. A card needs none of these. For work on ASPIS they are of use:
+
+```ini
+[all]
+BOOT_UART=1
+BOOT_ORDER=0x31
+[partition=62]
+BOOT_ORDER=0xf3
+PARTITION=0
+```
+
+- **`BOOT_UART=1`:** the bootloader logs on the header's serial port.
+- **`BOOT_ORDER=0x31`,** read from the right: the SD card, then wait on USB for Raspberry Pi's `rpiboot`.
+- **`[partition=62]`:** there is no such partition. `reboot usb` in the boot monitor, and `u` at the bench, leave that number for the bootloader, which then waits on USB though a card is in. The section comes last, since it goes on to the end.
+- **`ASPIS_PASSPHRASE=...`** in `[all]` opens the store without a person ([0110](../../docs/decisions/0110-a-console-on-a-serial-line-and-the-unlock-service.md), rule 5, proposed). Whoever has the board can read it.
+
+Raspberry Pi OS shows the settings with `rpi-eeprom-config`, and changes them with `sudo rpi-eeprom-config --edit`. Keep a copy of the old ones first. Our Raspberry Pi 400 has these settings with `SIGNED_BOOT=1`, `BOOT_ORDER=0xf31` and `MAX_RESTARTS=0`, and got them with the tools of Raspberry Pi's `usbboot`.
+
 ## The bench
 
 `bench/` is a program in C that runs in place of ASPIS, to learn a device before its driver is written. No part of it is in ASPIS's images, and CI doesn't build it. On the card it is the recovery system: it starts if neither system does. It is a serial port too, `/dev/cu.usbmodemaspisbench1`, and what a key does it says itself.
@@ -62,5 +82,5 @@ brew install aarch64-elf-gcc make mtools
 
 - **The USB number, `1209:0001`, is for private tests** (pid.codes). ASPIS needs one of its own before anything with this port is released.
 - **Nothing is checked before ASPIS's loader** unless the board asks for signatures: `SIGNED_BOOT=1` in the bootloader's settings, and `SIGN_KEY` for `bootimg.sh`. The loader always checks the initial image.
-- **`reboot usb`** in the boot monitor is for a bootloader with a setting for it, `[partition=62]`, which starts the board over USB. Without that setting it wasn't tried.
+- **`reboot usb`** in the boot monitor is for a bootloader with a setting for it, `[partition=62]` ([above](#the-bootloaders-settings)). Without it `reboot usb` wasn't tried.
 - **A new system for a card that has a store** needs more than is here: these scripts write a whole card.
