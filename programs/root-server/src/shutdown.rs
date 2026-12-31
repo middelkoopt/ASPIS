@@ -27,9 +27,10 @@
 //! **Why a shutdown ends when every server hangs.** W waits for two things
 //! alone: a call with a deadline, and an operation of the kernel's on a job,
 //! which what the job owns bounds. If W hangs all the same, the watchdog resets
-//! the node: W has it armed before each step ([`supervise::Watch`]). Its stack is resident and its share is
-//! admitted, so no other program can hold it up. An answer can't either: W
-//! deletes any capability that comes with one, unread.
+//! the node: before its steps W has it armed for that ([`supervise::Watch`]).
+//! W's stack is resident and its share is admitted, so no other program can hold
+//! it up. An answer can't either: W deletes any capability that comes with one,
+//! unread.
 //!
 //! **A server that ends in its `stop` holds nothing up.** Its call would wait
 //! until the deadline all the same, since a fault leaves a thread where it
