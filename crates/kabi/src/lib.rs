@@ -421,6 +421,8 @@ pub mod call {
     pub const BOOT_FRAMEBUFFER_STATE: u16 = 0x1103;
     /// info.
     pub const BOOT_FRAMEBUFFER_INFO: u16 = 0x1104;
+    /// on_panic.
+    pub const BOOT_FRAMEBUFFER_ON_PANIC: u16 = 0x1105;
 
     // Block 0x12, aspis.kernel.device_memory, and block 0x13,
     // aspis.kernel.job_memory, have none: their methods are memory's and
@@ -456,7 +458,7 @@ pub mod call {
     pub const POWER_SYSTEM_RESET: u16 = 0x1602;
 
     /// Every call number, in number order.
-    pub const ALL: [u16; 114] = [
+    pub const ALL: [u16; 115] = [
         ENDPOINT_SEND,
         ENDPOINT_NB_SEND,
         ENDPOINT_CALL,
@@ -560,6 +562,7 @@ pub mod call {
         BOOT_FRAMEBUFFER_RETIRE,
         BOOT_FRAMEBUFFER_STATE,
         BOOT_FRAMEBUFFER_INFO,
+        BOOT_FRAMEBUFFER_ON_PANIC,
         DEVICE_SETUP,
         DEVICE_MAKE_DEVICE,
         DEVICE_NARROW,
@@ -797,6 +800,12 @@ pub const METHODS: &[Method] = &[
     m(BOOT_FRAMEBUFFER, 2, "retire", Call(BOOT_FRAMEBUFFER_RETIRE)),
     m(BOOT_FRAMEBUFFER, 3, "state", Call(BOOT_FRAMEBUFFER_STATE)),
     m(BOOT_FRAMEBUFFER, 4, "info", Call(BOOT_FRAMEBUFFER_INFO)),
+    m(
+        BOOT_FRAMEBUFFER,
+        5,
+        "on_panic",
+        Call(BOOT_FRAMEBUFFER_ON_PANIC),
+    ),
     m(DEVICE_MEMORY, 1, "map", Call(MEMORY_MAP)),
     m(JOB_MEMORY, 1, "lend", Call(JOB_LEND)),
     m(JOB_MEMORY, 2, "lend_memory", Call(JOB_LEND)),
@@ -974,6 +983,7 @@ pub const NEEDS: &[(u16, &str, u8)] = {
         (BOOT_FRAMEBUFFER, "retire", WRITE),
         (BOOT_FRAMEBUFFER, "state", READ),
         (BOOT_FRAMEBUFFER, "info", READ),
+        (BOOT_FRAMEBUFFER, "on_panic", WRITE),
     ]
 };
 

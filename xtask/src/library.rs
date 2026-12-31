@@ -883,7 +883,8 @@ mod tests {
         // rule 3), job memory and the log ring, at 1.1 since the
         // give-to-store call and the write method (C19a; ADR 0074, rule 3;
         // ADR 0042, rule 5), the endpoint, at 1.1 since the calls-only mark
-        // (C18; ADR 0054, rule 2), and the CNode and untyped memory, at 1.2
+        // (C18; ADR 0054, rule 2), the boot framebuffer, at 1.1 since the steps
+        // for a panic (C48), and the CNode and untyped memory, at 1.2
         // since their `kind` names the device (C20a; ADR 0075, rule 3) and
         // the power object (C72; ADR 0081, rule 1); and each entry the
         // table holds has a minor.
@@ -894,6 +895,7 @@ mod tests {
             (kabi::iface::ADDRESS_SPACE, 1),
             (kabi::iface::JOB_MEMORY, 1),
             (kabi::iface::LOG_RING, 1),
+            (kabi::iface::BOOT_FRAMEBUFFER, 1),
             (kabi::iface::CNODE, 2),
             (kabi::iface::UNTYPED, 2),
         ] {

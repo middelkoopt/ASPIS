@@ -17,7 +17,7 @@ use aspis_kfuzz::program::{
     Choice, Fill, Flags, MAX_RECORDS, Mode, Op, Program, Record, SUPERVISOR,
 };
 use aspis_kfuzz::rows::{self, Class};
-use aspis_kfuzz::table::{METHODS, MethodId, Type};
+use aspis_kfuzz::table::{METHODS, Method, MethodId, Type};
 use common::{At, encoded};
 use idl_rt::kernel::{Bounded, Bytes, Text, Words, buffer, decode_span};
 
@@ -77,7 +77,7 @@ r12 x2 thread/configure_space(on thread-spare, cnode r7.0, space victim-space)
 r13 x1 job/take_back(on job-victims, unit pages, amount 4)
 r14 x2 untyped/retype(on untyped-other, type wait_set, size_bits 9, root pool, node_index 0, node_depth 0, offset r14.0, count 3)
 ";
-const GOLDEN_HASH: u64 = 0xeae6_a7b6_0ac8_32c3;
+const GOLDEN_HASH: u64 = 0xdc9b_8dbf_0e8a_3d83;
 
 /// A golden seed gives a golden program. A finding's report holds a seed
 /// and an index, so a change here means that older reports no longer give
@@ -104,7 +104,7 @@ fn every_call_comes_up() {
     let mut choices = BTreeSet::new();
     let (mut modes, mut flags) = (BTreeSet::new(), [0u64; 2]);
     let (mut interrupts, mut supervised, mut all) = (0, 0, 0);
-    const PROGRAMS: u64 = 1500;
+    const PROGRAMS: u64 = 1600;
     for p in programs(3, PROGRAMS) {
         let h = p.header();
         modes.extend(h.modes.map(|m| m as u8));
@@ -307,7 +307,9 @@ fn a_typed_fill_is_what_the_method_takes() {
         taken * 8 > all * 6 && taken * 20 < all * 19,
         "{taken} of {all} texts are a user record's"
     );
-    let takes = METHODS.iter().filter(|m| m.buffer_in()).count();
+    // The supervisor's calls, which must be refused, have no such fill.
+    let is_typed = |m: &&Method| m.buffer_in() && rows::class(m) != Class::Global;
+    let takes = METHODS.iter().filter(is_typed).count();
     assert_eq!(seen.len(), takes, "{seen:?}");
 }
 

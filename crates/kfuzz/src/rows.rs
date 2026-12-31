@@ -700,6 +700,15 @@ pub static ROWS: &[Row] = &[
     row(BOOT_FRAMEBUFFER, "retire", Global, 0, &[]),
     row(BOOT_FRAMEBUFFER, "state", Free, 1, &[]),
     row(BOOT_FRAMEBUFFER, "info", Free, 1, &[]),
+    // What the whole machine does in a panic, and only for a display device's
+    // registers, which the pool has none of.
+    row(
+        BOOT_FRAMEBUFFER,
+        "on_panic",
+        Global,
+        0,
+        &[("offset", Range(0, 0xfff)), ("value", Any)],
+    ),
     row(
         DEVICE_MEMORY,
         "map",

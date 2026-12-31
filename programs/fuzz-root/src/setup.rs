@@ -295,6 +295,12 @@ fn retire_screen(tally: &mut Tally, fb: &BootFramebuffer) {
         }
         (a, b) => panic!("can't claim the boot framebuffer twice: {a:?}, then {b:?}"),
     }
+    // A list without a step, which needs no device. Nobody left one before.
+    let r = Calls::on_panic(fb, Slot(0), Slot(0), &[]);
+    note(tally, ("boot_framebuffer", "on_panic"), &r);
+    if let Err(e) = r {
+        panic!("can't take the steps for a panic away: {e:?}");
+    }
     for _ in 0..2 {
         let r = Calls::retire(fb);
         note(tally, ("boot_framebuffer", "retire"), &r);

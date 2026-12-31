@@ -422,6 +422,7 @@ pub fn run(t: Tcb, number: u16, cx: &Cx) -> bool {
         BOOT_FRAMEBUFFER_RETIRE => crate::framebuffer::retire(t, &x),
         BOOT_FRAMEBUFFER_STATE => crate::framebuffer::read_state(t, &x),
         BOOT_FRAMEBUFFER_INFO => crate::framebuffer::info(t, &x),
+        BOOT_FRAMEBUFFER_ON_PANIC => crate::framebuffer::on_panic(t, &x),
         // aspis.kernel.device (ADR 0075, rules 2 and 3; C20a).
         DEVICE_SETUP => long(t, device::setup(t, x[0], x[1], &mut budget())),
         DEVICE_MAKE_DEVICE => long(

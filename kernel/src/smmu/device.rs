@@ -397,6 +397,12 @@ fn device(dev: &Cap) -> Result<Dev, Status> {
     Ok(d)
 }
 
+/// Whether the kernel's IOMMU translates what the device `dev` reads and writes
+/// (C48).
+pub fn is_translated(dev: &Cap) -> Result<bool, Status> {
+    Ok(header(Dev::of(dev)?).stream.is_some())
+}
+
 /// `map` (`kvm::dma::map`): memory for the device `dev` to reach.
 pub fn map<P: Pending>(
     dev: &Cap,

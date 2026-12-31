@@ -56,6 +56,7 @@ use kmem::layout;
 use kmem::memmap::{Classified, Region, RegionKind};
 use kmem::table::{FrameSource, MapError, Tables};
 use kmem::{BLOCK_2M, PAGE_SIZE};
+use phys::DirectMem;
 
 /// A static the kernel writes during boot and reads afterwards.
 ///
@@ -158,6 +159,9 @@ struct State {
     /// The enabled SMMUs' registers, likewise (C20a).
     smmu: [(u64, u64, u64); devices::MAX_SMMUS],
     smmu_len: usize,
+    /// The place in the device window for the registers that a panic writes to
+    /// last ([`map_panic_registers`]).
+    panic_registers: u64,
     report: Report,
 }
 
@@ -182,6 +186,7 @@ static STATE: BootCell<State> = BootCell::new(State {
     gic_len: 0,
     smmu: [(0, 0, 0); devices::MAX_SMMUS],
     smmu_len: 0,
+    panic_registers: 0,
     report: Report {
         untyped_bytes: 0,
         ram_pieces: 0,
@@ -416,6 +421,9 @@ pub fn init(info_range: (u64, u64), info: &BootInfo<'_>, fdt: Option<&fdt::Fdt<'
         *at = (s.base, size, va);
         smmu_len += 1;
     }
+    let panic_registers = window
+        .reserve(&t, &mut src, kvm::steps::MAX_PAGES as u64)
+        .unwrap_or_else(|e| map_failed("the panic path's registers", e));
 
     // Each core's slot in the per-core window (C12): its entry stack, its
     // scheduler data, its start record and its emergency stack, for every
@@ -493,6 +501,7 @@ pub fn init(info_range: (u64, u64), info: &BootInfo<'_>, fdt: Option<&fdt::Fdt<'
         gic_len,
         smmu,
         smmu_len,
+        panic_registers,
         report: Report {
             direct_map_bytes: c.direct_map_rw().map(|(s, e)| e - s).sum::<u64>()
                 + c.direct_map_ro().map(|(s, e)| e - s).sum::<u64>(),
@@ -736,6 +745,50 @@ pub fn device_va(pa: u64, size: u64) -> Option<u64> {
         .chain(&s.smmu[..s.smmu_len])
         .find(|&&(base, len, _)| base <= pa && end <= base + len)
         .map(|&(base, _, va)| va + (pa - base))
+}
+
+/// Maps the pages of a display device's registers for the panic path, one after
+/// another, at the address that it returns (C48; `kvm::steps`). None before
+/// [`init`], and for more pages than there is room for.
+///
+/// No lock, and no memory: the tables are there since the boot, and only the panic
+/// path writes these entries, once. They were invalid until now, so no TLB holds
+/// them.
+pub fn map_panic_registers(pages: impl Iterator<Item = u64>) -> Option<u64> {
+    /// The tables are there.
+    struct NoMore;
+    impl FrameSource for NoMore {
+        fn table(&mut self) -> Option<u64> {
+            None
+        }
+    }
+    let s = state();
+    if s.panic_registers == 0 {
+        return None;
+    }
+    let t = Tables::new(&DirectMem, s.root, Half::Kernel);
+    for (i, pa) in pages.enumerate() {
+        if i >= kvm::steps::MAX_PAGES {
+            return None;
+        }
+        let va = s.panic_registers + i as u64 * PAGE_SIZE;
+        kernel_map::map_page_device(&t, &mut NoMore, va, pa).ok()?;
+    }
+    // The entries reach the walker, and this core uses them from here on.
+    arch::dsb_ishst();
+    arch::isb();
+    Some(s.panic_registers)
+}
+
+/// Unmaps what [`map_panic_registers`] mapped, after a test. No kernel does that.
+#[cfg(aspis_test_build)]
+pub fn unmap_panic_registers() {
+    let s = state();
+    let t = Tables::new(&DirectMem, s.root, Half::Kernel);
+    let len = kvm::steps::MAX_PAGES as u64 * PAGE_SIZE;
+    let r = t.unmap(s.panic_registers, len, &mut |_, _| ());
+    assert!(r.is_ok(), "{r:?}");
+    arch::flush_all();
 }
 
 /// The device tree, through the direct map: for the bring-up of the other

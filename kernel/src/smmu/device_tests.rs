@@ -155,6 +155,7 @@ pub fn steps(f: Mmio) {
         aliases,
         mappings,
         the_boots_objects,
+        the_panics_steps,
         the_last_capability,
         revokes,
         a_job_ends,
@@ -422,6 +423,151 @@ fn the_boots_objects(sc: &mut Scratch) {
     assert!(there >= 5, "{there} boot objects");
     to_end(|| cap::delete_with(s, &mut every()));
     assert_eq!(last_sent(), STOP);
+}
+
+/// What a display driver leaves for a panic (C48; `kvm::steps`): what is refused,
+/// that a refused call leaves the list as it was, and what the panic path does with
+/// it. The registers are those of QEMU's clock, whose match register is only a
+/// number while its interrupt is off, and takes and gives any size.
+fn the_panics_steps(sc: &mut Scratch) {
+    use crate::framebuffer::{on_panic, put_back, tell_the_device};
+    use crate::ipc::testkit as ipc;
+    use kipc::msg::buffer::BUFFER_WORDS;
+    use kvm::steps::Late;
+    const CLOCK: u64 = 0x901_0000;
+    const MATCH: u64 = 4;
+    const NONE: u64 = 0;
+    let screen = cboot::root_slot(cboot::BOOT_FRAMEBUFFER);
+    let mut clock = None;
+    cboot::for_each_untyped(|s, c| {
+        if matches!(c, Cap::Untyped { base, device: true, .. } if base == CLOCK) {
+            clock = Some(s);
+        }
+    });
+    let (Some(piece), false) = (clock, cap::cap(screen).is_null()) else {
+        crate::uart::write("  (no clock's registers, or no framebuffer: skipped)\n");
+        return;
+    };
+    sc.dev = Some(piece);
+    let registers = vm::device(sc, 12);
+    let (dev, _) = device(sc, RID);
+    let (ec, _) = ec_obj(sc);
+    let empty = sc.take();
+    let reader = ipc::copy_with(sc, screen, Rights::READ);
+    let half = ipc::copy_with(sc, registers, Rights::READ);
+    let [reader, half, registers, dev, ec, empty] =
+        [reader, half, registers, dev, ec, empty].map(|s| sc.addr_of(s));
+    let screen = cboot::address(cboot::BOOT_FRAMEBUFFER, 0);
+    let s = crate::sched::testkit::space(sc);
+    let (thread, t) = ipc::idle_thread_in(sc, s, 10);
+    let (_, pa) = ipc::give_buffer(sc, s, thread, 0);
+    let (_, bare) = ipc::idle_thread(sc, 10);
+    let call = |t, target, registers, dev, steps: &[[u64; 3]]| {
+        let words = core::iter::once(steps.len() as u64).chain(steps.iter().copied().flatten());
+        for (w, at) in words.zip((BUFFER_WORDS..).step_by(8)) {
+            ipc::set_buf(pa, at, w);
+        }
+        on_panic(t, &[target, registers, dev, 0, 0, 0, 0, 0]);
+        ipc::status(t).0
+    };
+    let run = || {
+        let r = tell_the_device();
+        crate::mm::unmap_panic_registers();
+        r
+    };
+    // The kinds of step, by number.
+    let (w8, w16, w32, wait) = (1, 2, 3, 4);
+    assert_eq!(run(), None, "nobody left a list");
+    let first = [
+        [MATCH, 0x1122_3344, w32],
+        [MATCH, 0x44, wait],
+        [MATCH, 0x255, w16],
+        [MATCH, 0x55, wait],
+        [MATCH, 0x5a, w8],
+        [MATCH, 0x5a, wait],
+    ];
+    assert_eq!(call(t, screen, registers, dev, &first), Status::Ok);
+    let one = [[MATCH, 1, w8]];
+    for (what, r, want) in [
+        (
+            "an eventcount",
+            call(t, ec, registers, dev, &one),
+            Status::WrongKind,
+        ),
+        (
+            "a reader",
+            call(t, reader, registers, dev, &one),
+            Status::MissingRight,
+        ),
+        (
+            "no buffer",
+            call(bare, screen, registers, dev, &one),
+            Status::InvalidArgument,
+        ),
+        (
+            "no registers",
+            call(t, screen, empty, dev, &one),
+            Status::InvalidCapability,
+        ),
+        (
+            "other registers",
+            call(t, screen, dev, dev, &one),
+            Status::WrongKind,
+        ),
+        (
+            "read-only registers",
+            call(t, screen, half, dev, &one),
+            Status::MissingRight,
+        ),
+        (
+            "no device",
+            call(t, screen, registers, empty, &one),
+            Status::InvalidCapability,
+        ),
+        (
+            "another device",
+            call(t, screen, registers, ec, &one),
+            Status::WrongKind,
+        ),
+        (
+            "past the registers",
+            call(
+                t,
+                screen,
+                registers,
+                dev,
+                &[[MATCH, 1, w8], [PAGE_SIZE, 1, w8]],
+            ),
+            Status::InvalidArgument,
+        ),
+        (
+            "too many",
+            call(t, screen, registers, dev, &[[MATCH, 1, w8]; 39]),
+            Status::InvalidArgument,
+        ),
+    ] {
+        assert_eq!(r, want, "{what}");
+        assert_eq!(run(), Some(Ok(())), "{what} left the first list");
+    }
+    // A wait that ends keeps what comes after it from being written.
+    let late = [[MATCH, 7, w8], [MATCH, 8, wait], [MATCH, 9, w8]];
+    assert_eq!(call(t, screen, registers, dev, &late), Status::Ok);
+    let from = crate::timer::now();
+    assert_eq!(run(), Some(Err(Late { step: 1 })));
+    let took = (crate::timer::now() - from) / (crate::timer::frequency() / 1_000);
+    assert!((100..2_000).contains(&took), "{took} ms");
+    let still = [[MATCH, 7, wait]];
+    assert_eq!(call(t, screen, registers, dev, &still), Status::Ok);
+    assert_eq!(run(), Some(Ok(())));
+    // The most steps, and none at all, which needs neither capability.
+    assert_eq!(
+        call(t, screen, registers, dev, &[[MATCH, 0, w8]; 38]),
+        Status::Ok
+    );
+    assert_eq!(run(), Some(Ok(())));
+    assert_eq!(call(t, screen, NONE, NONE, &[]), Status::Ok);
+    assert_eq!(run(), None);
+    put_back();
 }
 
 /// Through GICv2m, whose vectors are every device's, one device's
@@ -719,6 +865,8 @@ fn untranslated(sc: &mut Scratch) {
     let d = Dev(base(s));
     assert_eq!(dma::header(&KStore, d).map(|h| h.stream), Some(None));
     assert_eq!(device::live_streams(), 0);
+    // So the panic path tells it nothing (`the_panics_steps`).
+    assert_eq!(device::is_translated(&cap::cap(s)), Ok(false));
     let mo = vm::anonymous(sc, 4);
     let a = MapArgs {
         io: IO_BASE,

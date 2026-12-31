@@ -39,20 +39,36 @@
 //! - **info** (0x1104), the read right: x1 to x6 the width, the height and
 //!   the stride in pixels, the format, the first pixel's offset in the
 //!   memory object, and where the framebuffer ends there.
+//! - **on_panic** (0x1105), the write right: keeps a list of register steps of
+//!   a display device, whose words are in the caller's IPC buffer, from its
+//!   buffer words on: how many, and three a step (`kvm::steps`). x1 the device
+//!   memory, with the read and write rights, and x2 the device. The kernel
+//!   copies the list. None of the capabilities is kept.
+//!
+//! **What on_panic is for** (C48; ADR 0042, rules 6 and 7). A screen may show
+//! something else than the framebuffer's memory: a virtio-gpu's shows pictures
+//! that the device has. So its driver leaves a few writes to the device's
+//! registers, which make it show that memory. The panic path makes them last
+//! ([`tell_the_device`]), with its report out everywhere and the other cores
+//! stopped. So a list that hangs, or that faults, loses nothing.
 //!
 //! **Locks.** The calls and the console run under the kernel lock, so a
 //! claim falls between two records, never inside one. The panic path takes
 //! no lock: it reads the state, one atomic, after it has stopped the other
-//! cores.
+//! cores. The steps are kept in two places, and a call writes the one that isn't
+//! in force, then says which is, so the panic path finds the old list or the new
+//! one, whole.
 
 use crate::ipc::buffer::{write_word, written};
+use crate::mmio;
 use crate::sched::object::Tcb;
 use crate::syscall::{results, status};
 use bootinfo::{Framebuffer, PAGE_SIZE, pixel_format};
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use kcap::cap::Cap;
 use kcap::rights::Rights;
 use kipc::msg::{self, Status};
+use kvm::steps::{Late, List, Registers, WAIT_MS, WORDS};
 
 /// Who draws (module docs). The values are the interface's `state`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -272,6 +288,110 @@ fn shape() -> [u64; INFO_WORDS] {
     core::array::from_fn(|i| INFO[i].load(Ordering::Relaxed))
 }
 
+/// The steps, in one of two places, and which is in force: its number and one, or
+/// 0 for none. Written under the kernel lock (module docs).
+static STEPS: [[AtomicU64; WORDS]; 2] = [const { [const { AtomicU64::new(0) }; WORDS] }; 2];
+static IN_FORCE: AtomicUsize = AtomicUsize::new(0);
+
+/// The rights that `on_panic` needs on the registers.
+const BOTH: Rights = Rights::READ.union(Rights::WRITE);
+
+/// `boot_framebuffer/on_panic` (module docs).
+pub fn on_panic(t: Tcb, x: &[u64; 8]) {
+    let r = (|| {
+        object(t, x[0], Rights::WRITE)?;
+        let pa = match crate::ipc::object::ipc(t).buf_pa {
+            0 => return Err(Status::InvalidArgument),
+            pa => pa,
+        };
+        let word =
+            |i: u64| crate::ipc::buffer::read_word(pa, msg::buffer::BUFFER_WORDS + i * msg::WORD);
+        let count = word(0);
+        if count == 0 {
+            IN_FORCE.store(0, Ordering::Release);
+            return Ok(());
+        }
+        let (base, bits) = match crate::ipc::syscall::lookup(t, x[1])?.1 {
+            Cap::DeviceMemory { rights, .. } if !rights.contains(BOTH) => {
+                return Err(Status::MissingRight);
+            }
+            Cap::DeviceMemory { base, bits, .. } => (base, bits),
+            _ => return Err(Status::WrongKind),
+        };
+        let device = crate::ipc::syscall::lookup(t, x[2])?.1;
+        if !crate::smmu::device::is_translated(&device)? {
+            return Err(Status::Unavailable);
+        }
+        let list = List::read(count, |i| word(1 + i), base, 1 << bits)?;
+        // Nobody reads the other place: the panic path is the only reader, and
+        // it stops the cores first.
+        let place = usize::from(IN_FORCE.load(Ordering::Relaxed) == 1);
+        for (to, w) in STEPS[place].iter().zip(list.words()) {
+            to.store(*w, Ordering::Relaxed);
+        }
+        IN_FORCE.store(place + 1, Ordering::Release);
+        Ok(())
+    })();
+    status(t, r);
+}
+
+/// The registers of the list's pages, where the kernel mapped them.
+struct Mapped {
+    va: u64,
+    /// When the steps began, in counts.
+    since: u64,
+}
+
+impl Mapped {
+    /// The address of the register at `at`. `List::read` holds each step to its
+    /// page, and this once more to the pages that are mapped.
+    fn address(&self, at: u64) -> u64 {
+        assert!(at < kvm::steps::MAX_PAGES as u64 * PAGE_SIZE);
+        self.va + at
+    }
+}
+
+impl Registers for Mapped {
+    fn write8(&mut self, at: u64, value: u8) {
+        // SAFETY: a register of a device, in a page that `tell_the_device`
+        // mapped as device memory, read-write, at a multiple of its size
+        // (`List::read`). No memory of the kernel's lies there.
+        unsafe { mmio::write8(self.address(at), value) }
+    }
+
+    fn write16(&mut self, at: u64, value: u16) {
+        // SAFETY: as for `write8`.
+        unsafe { mmio::write16(self.address(at), value) }
+    }
+
+    fn write32(&mut self, at: u64, value: u32) {
+        // SAFETY: as for `write8`.
+        unsafe { mmio::write32(self.address(at), value) }
+    }
+
+    fn read8(&mut self, at: u64) -> u8 {
+        // SAFETY: as for `write8`.
+        unsafe { mmio::read8(self.address(at)) }
+    }
+
+    fn late(&mut self) -> bool {
+        core::hint::spin_loop();
+        crate::timer::now().wrapping_sub(self.since) > crate::timer::frequency() / 1_000 * WAIT_MS
+    }
+}
+
+/// Makes the steps that a display driver left, for the panic path alone, at its
+/// very end (module docs). None without a list. It takes no lock and no memory.
+pub fn tell_the_device() -> Option<Result<(), Late>> {
+    let kept = STEPS.get(IN_FORCE.load(Ordering::Acquire).checked_sub(1)?)?;
+    let list = List::from_words(core::array::from_fn(|i| kept[i].load(Ordering::Relaxed)));
+    let va = crate::mm::map_panic_registers(list.pages())?;
+    // The report's pixels, before the device is told to read them.
+    crate::irq::dsb_sy();
+    let since = crate::timer::now();
+    Some(list.run(&mut Mapped { va, since }))
+}
+
 /// Whether the boot information has a framebuffer.
 #[cfg(aspis_test_build)]
 pub fn present() -> bool {
@@ -282,6 +402,7 @@ pub fn present() -> bool {
 /// a test build has it.
 #[cfg(aspis_test_build)]
 pub fn put_back() {
+    IN_FORCE.store(0, Ordering::Release);
     STATE.store(State::Kernel as u8, Ordering::Release);
 }
 

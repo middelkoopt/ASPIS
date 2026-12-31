@@ -932,3 +932,10 @@ stub! {
     {},
     { width = x1, height = x2, stride = x3, format = x4, offset = x5, octets = x6 },
 }
+// The steps are in the IPC buffer.
+stub! {
+    kil_boot_framebuffer_v1_on_panic, BOOT_FRAMEBUFFER_ON_PANIC,
+    boot_framebuffer_v1::on_panic, Plain, mirror(false, false),
+    { x1 = registers, x2 = device },
+    {},
+}

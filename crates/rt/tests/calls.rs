@@ -804,6 +804,22 @@ fn interrupts_log_framebuffer_and_clock() {
     sweep!(seen, boot_framebuffer_v1::retire, T, [], f.retire());
     sweep!(seen, boot_framebuffer_v1::state, T, [], f.state());
     sweep!(seen, boot_framebuffer_v1::info, T, [], f.info());
+    // Minor 1.1: the steps for a panic, in the buffer (C48).
+    let step = boot_framebuffer::plain::Step {
+        offset: 0x1014,
+        value: 7,
+        action: boot_framebuffer::types::Action::AWAIT8,
+    };
+    sweep!(
+        seen,
+        boot_framebuffer_v1::on_panic,
+        T,
+        [1, 2],
+        f.on_panic(Slot(1), Slot(2), &[step])
+    );
+    for (i, word) in [1, 0x1014, 7, 4].into_iter().enumerate() {
+        assert_eq!(p.page().read_word(BUFFER_WORDS + 8 * i), word);
+    }
     use clock::Calls as _;
     sweep!(seen, clock_v1::now, 0, [], Clock::now());
     sweep!(seen, clock_v1::frequency, 0, [], Clock::frequency());

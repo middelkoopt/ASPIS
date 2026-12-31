@@ -77,7 +77,7 @@ pub mod syscall;
 mod tests;
 mod v2m;
 
-pub use arch::Mmio;
+pub use arch::{Mmio, dsb_sy};
 pub use state::reserve;
 
 use crate::mm::BootCell;

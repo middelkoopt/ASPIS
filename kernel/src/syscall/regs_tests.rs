@@ -162,6 +162,7 @@ const ROWS: &[(u16, u16, [Src; 8])] = &[
     (iface::BOOT_FRAMEBUFFER, abi::boot_framebuffer_v1::retire::INDEX, [T, Z, Z, Z, Z, Z, Z, Z]),
     (iface::BOOT_FRAMEBUFFER, abi::boot_framebuffer_v1::state::INDEX, [T, Z, Z, Z, Z, Z, Z, Z]),
     (iface::BOOT_FRAMEBUFFER, abi::boot_framebuffer_v1::info::INDEX, [T, Z, Z, Z, Z, Z, Z, Z]),
+    (iface::BOOT_FRAMEBUFFER, abi::boot_framebuffer_v1::on_panic::INDEX, [T, W(0), W(1), Z, Z, Z, Z, Z]),
     (iface::DEVICE, abi::device_v1::setup::INDEX, [T, W(0), Z, Z, Z, Z, Z, Z]),
     (iface::DEVICE, abi::device_v1::make_device::INDEX, [T, W(0), W(1), W(2), W(3), Z, Z, Z]),
     (iface::DEVICE, abi::device_v1::narrow::INDEX, [T, W(0), W(1), W(2), Z, Z, Z, Z]),

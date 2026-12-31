@@ -625,7 +625,9 @@ pub fn panicked() -> bool {
 /// `panic_region`). Then the panic path stops every
 /// other core with the stop SGI (ADR 0052, rule 4), one precomputed
 /// write, and gives them a bounded time to stop. After that it makes sure
-/// of the report in the region. A test build then prints each core's
+/// of the report in the region. Last of all, with the report everywhere, it
+/// makes the steps that a display driver left, which have the device show the
+/// framebuffer (`framebuffer::tell_the_device`; C48). A test build then prints each core's
 /// recent system calls on the UART (C71; `testing::ring`), and first
 /// returns to a test that expects this panic (`testing::catch`).
 #[panic_handler]
@@ -715,6 +717,7 @@ fn panic(p: &PanicInfo<'_>) -> ! {
     // Read after the stop: a display driver on another core may have moved
     // it since the panic began.
     let screen = framebuffer::state();
+    let mut drawn = false;
     #[cfg(aspis_test_build)]
     let mut said = "panic: there is no screen\n";
     if screen == framebuffer::State::Retired {
@@ -738,6 +741,7 @@ fn panic(p: &PanicInfo<'_>) -> ! {
                 }
             });
             c.write_str("\nThe node has stopped. The report is also on the serial console.");
+            drawn = true;
             #[cfg(aspis_test_build)]
             {
                 said = "panic: on the screen\n";
@@ -747,6 +751,21 @@ fn panic(p: &PanicInfo<'_>) -> ! {
     // For `cargo xtask test`, which then looks at the picture.
     #[cfg(aspis_test_build)]
     uart::write(said);
+    // Nothing comes after this that a panic needs: a device that hangs the bus,
+    // or a fault, which ends in `panic while panicking`, loses nothing.
+    let told = if drawn {
+        framebuffer::tell_the_device()
+    } else {
+        None
+    };
+    #[cfg(aspis_test_build)]
+    uart::write(match told {
+        None => "panic: no driver left steps for its device\n",
+        Some(Ok(())) => "panic: the display's device was told to show it\n",
+        Some(Err(_)) => "panic: the display's device didn't answer in time\n",
+    });
+    #[cfg(not(aspis_test_build))]
+    let _ = told;
 
     #[cfg(aspis_test_build)]
     panic_region::testing::reset_if_asked();

@@ -9,8 +9,11 @@ edition 2026;
 //! The states only go forward: `kernel`, `claimed`, `retired`. The pixels
 //! are in the framebuffer's memory object, which this capability doesn't
 //! give. A machine without a framebuffer has no such capability.
+//!
+//! Minor 1.1 (C48) adds what a display driver leaves for a panic, for a screen
+//! that shows something else than the framebuffer's memory.
 
-[id(aspis.kernel.boot_framebuffer), object_id(reserved(0x0111)), version(1.0), kernel]
+[id(aspis.kernel.boot_framebuffer), object_id(reserved(0x0111)), version(1.1), kernel]
 interface boot_framebuffer {
     /// No capability at an address the call names, or the lookup failed.
     [refused]
@@ -28,6 +31,10 @@ interface boot_framebuffer {
     /// An argument out of range, or a state the call can't act on.
     [refused]
     error invalid_argument = 7;
+
+    /// No IOMMU that the kernel drives stands before the device.
+    [since(1.1), refused]
+    error unavailable = 14;
 
     /// Who draws on the boot framebuffer (ADR 0042, rule 6).
     enum state: u8 {
@@ -87,6 +94,31 @@ interface boot_framebuffer {
         on_screen: bool,
     }
 
+    /// What a step of `on_panic` does.
+    [since(1.1)]
+    enum action: u8 {
+        /// Writes the value's low octet.
+        write8 = 1,
+        /// Writes the value's low two octets.
+        write16 = 2,
+        /// Writes the value.
+        write32 = 3,
+        /// Reads the octet until it is the value. All such steps of a list
+        /// wait for at most 100 ms, together. The list ends where the time does.
+        await8 = 4,
+    }
+
+    /// A step of `on_panic`, in the registers' little-endian order.
+    [since(1.1), closed]
+    struct step {
+        /// Where, from the start of the device memory: a multiple of the
+        /// octets that the step touches.
+        offset: u64,
+        /// What is written or waited for. It fits into those octets.
+        value: u32,
+        action: action,
+    }
+
     /// Claims the display: the kernel stops drawing its console, and writes
     /// the console's state into the caller's IPC buffer. A caller with no
     /// IPC buffer gets invalid_argument.
@@ -120,4 +152,25 @@ interface boot_framebuffer {
     /// the object's first `octets` octets.
     [requires(read), readonly]
     @4 info() -> (width: u32, height: u32, stride: u32, format: pixel_format, offset: u64, octets: u64) error(invalid_capability, wrong_kind, missing_right);
+
+    /// Leaves the kernel what it writes to a display device's registers at
+    /// the very end of a panic, after the report is on the serial line, in the
+    /// panic region and in the framebuffer. So a device that shows another
+    /// picture can be told to show the framebuffer's, which the kernel draws the
+    /// report in unless the state is retired. Then it leaves the registers
+    /// alone too.
+    ///
+    /// The kernel knows nothing of the device. It checks the steps now and
+    /// copies them. They lie in at most 4 pages of `registers`, for which the
+    /// caller needs both rights. `device` is the device that these are the
+    /// registers of: what it can reach afterward is what is mapped for it. The
+    /// kernel doesn't check that the two belong together. A device with no
+    /// IOMMU before it is refused `unavailable`.
+    ///
+    /// A later call replaces the list. One without a step takes it away, and
+    /// looks at neither `registers` nor `device`. The list stays when the caller
+    /// ends or its capabilities go, and is made then too, if nobody replaced it.
+    /// A caller with no IPC buffer gets invalid_argument.
+    [since(1.1), requires(write)]
+    @5 on_panic(registers: slot<aspis.kernel.device_memory/1>, device: slot<aspis.kernel.device/1>, steps: seq<step, 38>) error(invalid_capability, wrong_kind, missing_right, invalid_argument, unavailable);
 }

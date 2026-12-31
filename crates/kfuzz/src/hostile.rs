@@ -157,7 +157,8 @@ pub fn breaks(m: &Method) -> &'static [(&'static str, Break)] {
             ("destination", FULL),
         ],
         (INTERRUPT_CONTROL, "its_setup") => &[("target", WRONG), ("memory", WRONG)],
-        (BOOT_FRAMEBUFFER, "claim" | "retire") => &[("target", WRONG)],
+        // `on_panic`'s other operands aren't looked at for a list without a step.
+        (BOOT_FRAMEBUFFER, "claim" | "retire" | "on_panic") => &[("target", WRONG)],
         (DEVICE, "setup") => &[
             ("target", WRONG),
             ("memory", WRONG),

@@ -111,6 +111,7 @@ fn the_classes_fit_the_kernel() {
             "interrupt_control/its_setup",
             "boot_framebuffer/claim",
             "boot_framebuffer/retire",
+            "boot_framebuffer/on_panic",
             "device_memory/map",
             "job_memory/give_root",
             "device/setup",

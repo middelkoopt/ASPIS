@@ -10,7 +10,9 @@
 //! - the direct map: usable RAM and the root server's image (C17b, kept
 //!   writable) read-write, and the kept ranges (the kernel image, the
 //!   initial image and the boot information) read-only, never executable;
-//! - the device window: the UART, then the boot framebuffer;
+//! - the device window: the UART, then the boot framebuffer, and at its end the
+//!   panic path's place for a display device's registers, which nothing maps until
+//!   a panic ([`map_page_device`]);
 //! - the per-core window: each core's entry stack and scheduler data, page
 //!   by page, above an unmapped guard (C12; `crate::sched::percore`).
 //!
@@ -115,6 +117,17 @@ pub fn map_page_rw(
     map(t, src, (va, pa, PAGE_SIZE), MemType::Normal, RW)
 }
 
+/// Maps one page at `va` to `pa`, device memory, as [`map_page_rw`] does RAM: one of
+/// a display device's registers, in a panic (C48).
+pub fn map_page_device(
+    t: &Tables<'_, impl PhysMem>,
+    src: &mut impl FrameSource,
+    va: u64,
+    pa: u64,
+) -> Result<(), MapError> {
+    map(t, src, (va, pa, PAGE_SIZE), MemType::Device, RW)
+}
+
 /// Maps the direct map: usable RAM and the kept writable ranges read-write,
 /// the kept ranges read-only (ADR 0048, rule 4).
 /// Neither is ever executable.
@@ -170,5 +183,22 @@ impl DeviceWindow {
         map(t, src, (va, start, end - start), mem, RW)?;
         self.next = next;
         Ok(va + (pa - start))
+    }
+
+    /// Room for `pages` pages that nothing maps yet, whose tables are there
+    /// already: mapping them later takes no memory. Before the switch to these
+    /// tables only, since what is mapped here for a moment is in no TLB then.
+    pub fn reserve(
+        &mut self,
+        t: &Tables<'_, impl PhysMem>,
+        src: &mut impl FrameSource,
+        pages: u64,
+    ) -> Result<u64, MapError> {
+        let len = pages * PAGE_SIZE;
+        let va = self.map(t, src, (0, len), MemType::Device)?;
+        match t.unmap(va, len, &mut |_, _| ()) {
+            Ok(n) if n == pages => Ok(va),
+            r => panic!("the panic path's place can't be emptied: {r:?}"),
+        }
     }
 }
