@@ -7067,7 +7067,9 @@ const ENTROPY_BUS: Run = Run {
             "early: its request prefix is tagged",
             "the condition gate holds",
         ),
-        ("started virtio-rng run 1", "the condition gate holds"),
+        // The driver serves after this line of its own. The root server's line
+        // about its start may come later than the gate.
+        ("virtio-rng: ready: ", "the condition gate holds"),
     ],
     reject: &[
         " panicked: ",
