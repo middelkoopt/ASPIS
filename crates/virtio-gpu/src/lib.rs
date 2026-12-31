@@ -238,7 +238,23 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
         })?;
         given?;
         self.gone = None;
-        Ok(self.screen.outside.claim())
+        let console = self.screen.outside.claim();
+        // The next call says it if the device fails in this.
+        Self::even_so(self.try_to(|g| g.screen.refresh()))?;
+        Ok(console)
+    }
+
+    /// Shows the kernel's console as it is now, while nobody has claimed the
+    /// output and the kernel draws. Whether it did. The program calls it every
+    /// [`screen::MIRROR_MS`] until it says no.
+    pub fn mirror(&mut self) -> Result<bool, Ended> {
+        self.screen.link().begins();
+        let mut shown = true;
+        self.quietly(|g| {
+            shown = g.screen.mirror()?;
+            Ok(())
+        })?;
+        Ok(shown)
     }
 
     /// `import_buffer`: `memory` has `height` rows of `width` pixels, a row

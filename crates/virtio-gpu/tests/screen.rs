@@ -91,7 +91,7 @@ fn what_the_device_does_for_a_frame() {
 /// picture at every command of the device's.
 #[test]
 fn honest_runs() {
-    let seen = std::sync::Mutex::new([0u32; 3]);
+    let seen = std::sync::Mutex::new([0u32; 4]);
     each(2_000, |r| {
         let mut script = vec![0; 80 + r.below(300) as usize];
         for o in &mut script {
@@ -101,15 +101,108 @@ fn honest_runs() {
         let s = play(&script);
         assert_eq!((s.gone, s.ended), (0, 0));
         let mut all = seen.lock().unwrap();
-        for (to, from) in all.iter_mut().zip([s.frames, s.lost, s.moves]) {
+        for (to, from) in all.iter_mut().zip([s.frames, s.lost, s.moves, s.mirrors]) {
             *to = to.saturating_add(from);
         }
     });
-    let [frames, lost, moves] = *seen.lock().unwrap();
+    let [frames, lost, moves, mirrors] = *seen.lock().unwrap();
     assert!(
-        frames > 5_000 && lost > 200 && moves > 2_000,
-        "{frames} {lost} {moves}"
+        frames > 5_000 && lost > 200 && moves > 2_000 && mirrors > 1_000,
+        "{frames} {lost} {moves} {mirrors}"
     );
+}
+
+/// Until the first frame the screen has what the kernel draws, also what it draws
+/// just before the claim. Then its picture is gone from the device.
+#[test]
+fn the_kernels_console_until_the_first_frame() {
+    for scattered in [false, true] {
+        let mut b = Bench::small();
+        b.world.borrow_mut().scattered = scattered;
+        let mut console = Picture::new(80, 31, 0x0014_181f);
+        let memory = b.kernels(&console);
+        b.did();
+        assert_eq!(b.gpu.mirror(), Ok(true));
+        assert!(b.screen().as_ref() == Some(&console));
+        let all = (0, 0, 80, 31);
+        // 9,920 octets in three pages.
+        let entries = if scattered { 3 } else { 1 };
+        let first = [
+            Did::Create(1, 80, 31),
+            Did::Attach(1, entries),
+            Did::Transfer(1, all),
+            Did::SetScanout(1),
+            Did::Flush(1, all),
+        ];
+        assert_eq!(b.did(), first);
+        // It draws a line, and the next look has it.
+        console.fill(&rect(0, 5, 60, 1), |x, _| x);
+        b.write(memory, &console);
+        assert_eq!(b.gpu.mirror(), Ok(true));
+        assert_eq!(b.did(), [Did::Transfer(1, all), Did::Flush(1, all)]);
+        assert!(b.screen().as_ref() == Some(&console));
+        // Another one right before the claim.
+        console.fill(&rect(0, 9, 60, 1), |x, _| 2 * x);
+        b.write(memory, &console);
+        let by = owner(1, 1);
+        assert_eq!(b.gpu.claim(by, 0), Ok(Some("the kernel's")));
+        assert!(b.screen().as_ref() == Some(&console));
+        // The kernel draws no more, and nothing is copied.
+        b.did();
+        assert_eq!(b.gpu.mirror(), Ok(false));
+        assert_eq!(b.did(), []);
+
+        let (_, buffer) = b.client(by, 0x10);
+        assert!(b.screen().as_ref() == Some(&console));
+        assert_eq!(b.back(|d| d.resources()), 3);
+        b.did();
+        assert_eq!(b.gpu.present(by.badge, 0, buffer, [whole(SMALL)]), Ok(1));
+        let did = b.did();
+        assert_eq!(did[did.len() - 2..], [Did::Detach(1), Did::Unref(1)]);
+        assert_eq!(b.screen(), Some(Picture::of(SMALL, 0x10)));
+        assert_eq!(b.back(|d| d.resources()), 2);
+        assert_eq!(b.gpu.mirror(), Ok(false));
+    }
+}
+
+/// A run that starts after a claim, or without a framebuffer of the kernel's, has
+/// no console to show. What it shows is black.
+#[test]
+fn no_console_after_a_claim() {
+    let mut b = Bench::small();
+    b.kernels(&Picture::new(80, 31, 0x55));
+    b.world.borrow_mut().console = None;
+    b.did();
+    assert_eq!(b.gpu.mirror(), Ok(false));
+    assert_eq!(b.did(), []);
+    b.gpu.darken().unwrap();
+    assert_eq!(b.screen(), Some(Picture::of(SMALL, 0)));
+    assert_eq!(Bench::small().gpu.mirror(), Ok(false));
+    // Nor is there one if the device has no memory for it.
+    let mut b = Bench::start(Some(SMALL), |d| d.most = 1_000).unwrap();
+    b.kernels(&Picture::new(80, 31, 0x55));
+    assert_eq!(b.gpu.mirror(), Ok(false));
+}
+
+/// Another mode while the kernel's console is there, and a claim that ends before
+/// its first frame.
+#[test]
+fn the_console_goes_with_a_mode_and_in_the_dark() {
+    for dark in [false, true] {
+        let mut b = Bench::start(None, |_| {}).unwrap();
+        b.kernels(&Picture::new(80, 31, 0x55));
+        assert_eq!(b.gpu.mirror(), Ok(true));
+        let by = owner(1, 1);
+        b.gpu.claim(by, 0).unwrap();
+        if dark {
+            b.gpu.settle(|_| false).unwrap();
+            b.gpu.darken().unwrap();
+        } else {
+            b.gpu.set_mode(by.badge, 0, 1280, 800).unwrap();
+        }
+        assert_eq!(b.screen(), Some(Picture::of(b.mode(), 0)));
+        assert_eq!(b.back(|d| d.resources()), 1);
+    }
 }
 
 /// The client takes its memory away at each step of a frame. The screen keeps

@@ -17,6 +17,11 @@
 //! more after the copy. If it is gone, the picture is destroyed, and nobody has
 //! seen it.
 //!
+//! **Until the first frame it shows what the kernel draws** ([`Screen::mirror`]).
+//! The kernel's console is on the framebuffer that the firmware set up, which is
+//! another screen. The device copies that memory by itself into a picture of its
+//! own, again and again, and nobody draws anything twice.
+//!
 //! **Memory goes back only after the device has let go of it:** it has
 //! answered that it forgets the pages, or it was reset. If it can't be reset
 //! either, the memory isn't given back at all, and the run is over.
@@ -45,6 +50,9 @@ pub const WINDOW: u64 = 12 * 1024 * 1024;
 /// A device that fails twice in this time isn't started anew by this run.
 pub const AGAIN_MS: u64 = 60_000;
 
+/// How often the kernel's console is copied, in milliseconds.
+pub const MIRROR_MS: u64 = 100;
+
 /// What the logic needs of the program around it, besides the device. A place
 /// is a number below [`BUFFERS`].
 pub trait Outside {
@@ -56,6 +64,15 @@ pub trait Outside {
     /// The kernel stops drawing its console. Returns the console's state if it
     /// drew until this call.
     fn claim(&mut self) -> Option<Self::Console>;
+
+    /// The size of the framebuffer that the kernel draws its console on, if the
+    /// device can read that: row after row without a gap, in this driver's
+    /// format. None once anybody has claimed the display.
+    fn kernels(&mut self) -> Option<Mode>;
+
+    /// Where the device finds the octet `at` of that framebuffer, as
+    /// [`Outside::find`].
+    fn find_kernels(&mut self, at: u64) -> Option<(u64, u64)>;
 
     /// The pages of `memory`, if the device can read it: it is anonymous, no
     /// clone, and not destroyed.
@@ -188,6 +205,9 @@ pub struct Screen<D, O> {
     pictures: [Option<Picture>; RESOURCES],
     /// Which one is on the screen.
     front: Option<usize>,
+    /// The picture of the kernel's console, and its size. It is there until
+    /// another one is on the screen.
+    mirror: Option<(Resource, Mode)>,
     /// The number of the last resource.
     last: Resource,
     health: Health,
@@ -205,6 +225,7 @@ impl<D: Device<2>, O: Outside> Screen<D, O> {
             window: Window::default(),
             pictures: [None; RESOURCES],
             front: None,
+            mirror: None,
             last: 0,
             health: Health::Works,
             failed: None,
@@ -258,6 +279,7 @@ impl<D: Device<2>, O: Outside> Screen<D, O> {
         self.link.device().failed(&why);
         self.pictures = [None; RESOURCES];
         self.front = None;
+        self.mirror = None;
         let now = self.link.now();
         let before = self.failed.replace(now);
         self.health = if before.is_some_and(|b| now.saturating_sub(b) < AGAIN_MS) {
@@ -370,7 +392,7 @@ impl<D: Device<2>, O: Outside> Screen<D, O> {
             if picture.buffer.is_some() {
                 batch.push(Command::Detach(resource));
             }
-            if !self.list(place, mode) {
+            if !self.list(mode, |outside, at| outside.find(place, at)) {
                 self.lost(place)?;
                 return Err(NotShown::Lost);
             }
@@ -436,17 +458,72 @@ impl<D: Device<2>, O: Outside> Screen<D, O> {
             },
         ]))?;
         self.front = Some(n);
-        Ok(())
+        let Some((mirror, _)) = self.mirror.take() else {
+            return Ok(());
+        };
+        self.send(&Batch::from([
+            Command::Detach(mirror),
+            Command::Unref(mirror),
+        ]))
     }
 
-    /// Makes the list of where the device finds the buffer at `place`.
-    fn list(&mut self, place: usize, mode: Mode) -> bool {
+    /// Shows what the kernel has drawn, if it still draws. Whether it did. Nobody
+    /// has claimed the output then, so no other picture is there.
+    pub fn mirror(&mut self) -> Result<bool, Down> {
+        let Some(mode) = self.outside.kernels() else {
+            return Ok(false);
+        };
+        if self.mirror.is_some_and(|(_, m)| m == mode) {
+            self.refresh()?;
+            return Ok(true);
+        }
+        let Some(resource) = self.create(Format::Bgrx, mode)? else {
+            return Ok(false);
+        };
+        if !self.list(mode, |outside, at| outside.find_kernels(at)) {
+            self.send(&Batch::from([Command::Unref(resource)]))?;
+            return Ok(false);
+        }
+        let (entries, rect) = (self.link.listed(), whole(mode));
+        self.send(&Batch::from([
+            Command::Attach { resource, entries },
+            Command::Transfer {
+                resource,
+                rect,
+                offset: 0,
+            },
+            Command::SetScanout { resource, rect },
+            Command::Flush { resource, rect },
+        ]))?;
+        self.mirror = Some((resource, mode));
+        Ok(true)
+    }
+
+    /// Copies the kernel's console once more, if it is on the screen: after a
+    /// claim nobody draws there any more, and this is the last of it.
+    pub fn refresh(&mut self) -> Result<(), Down> {
+        let Some((resource, mode)) = self.mirror else {
+            return Ok(());
+        };
+        let rect = whole(mode);
+        self.send(&Batch::from([
+            Command::Transfer {
+                resource,
+                rect,
+                offset: 0,
+            },
+            Command::Flush { resource, rect },
+        ]))
+    }
+
+    /// Makes the list of where the device finds a picture of this size.
+    fn list(&mut self, mode: Mode, find: impl Fn(&mut O, u64) -> Option<(u64, u64)>) -> bool {
         /// The longest entry, of whole pages.
         const LONGEST: u64 = u32::MAX as u64 / PAGE * PAGE;
         let (mut at, all) = (0, mode.octets());
         self.link.clear_list();
         while at < all {
-            let Some((address, octets)) = self.outside.find(place, at) else {
+            let Some((address, octets)) = find(&mut self.outside, at) else {
                 return false;
             };
             let part = octets.min(all - at).min(LONGEST);
@@ -528,6 +605,7 @@ impl<D: Device<2>, O: Outside> Screen<D, O> {
     /// Shows nothing at all.
     pub fn off(&mut self) -> Result<(), Down> {
         self.front = None;
+        self.mirror = None;
         self.send(&Batch::from([Command::SetScanout {
             resource: 0,
             rect: Rect::default(),

@@ -42,6 +42,8 @@ pub use edid::EDID;
 pub const PAGE: usize = 4096;
 /// Where the device has the window for the clients' buffers.
 const BASE: u64 = 0x1_0040_0000;
+/// And where the kernel's framebuffer is.
+const KERNELS: u64 = 0x1_0020_0000;
 /// Where scattered pages are, for a machine without an IOMMU.
 const FRAMES: u64 = 0x4000_0000;
 
@@ -117,6 +119,9 @@ pub struct World {
     /// The kernel's console, until somebody claims.
     pub console: Option<&'static str>,
     pub maps: u32,
+    /// The framebuffer that the kernel draws on, until somebody claims: its size,
+    /// and which memory it is.
+    pub kernels: Option<(Mode, usize)>,
 }
 
 impl World {
@@ -125,8 +130,15 @@ impl World {
         if self.scattered {
             let n = usize::try_from(address.checked_sub(FRAMES)?).ok()? / PAGE;
             let (memory, page) = (n / 4096, 4095 - n % 4096);
-            let there = self.mappings.iter().flatten().any(|m| m.1 == memory);
+            let kernels = self.kernels.is_some_and(|(_, m)| m == memory);
+            let there = kernels || self.mappings.iter().flatten().any(|m| m.1 == memory);
             return there.then_some((memory, page));
+        }
+        if let Some((mode, m)) = self.kernels
+            && let Some(from) = address.checked_sub(KERNELS)
+            && from < mode.octets()
+        {
+            return Some((m, from as usize / PAGE));
         }
         self.mappings.iter().flatten().find_map(|&(at, m, pages)| {
             let from = address.checked_sub(BASE + at)?;
@@ -144,6 +156,12 @@ impl World {
             }
         }
     }
+}
+
+/// Where a page of a memory is without an IOMMU: far from its neighbors.
+fn scattered(memory: usize, at: u64) -> u64 {
+    let n = memory as u64 * 4096 + 4095 - at / PAGE as u64;
+    FRAMES + n * PAGE as u64
 }
 
 /// The world as the driver has it.
@@ -171,6 +189,21 @@ impl Outside for Port {
 
     fn claim(&mut self) -> Option<&'static str> {
         self.0.borrow_mut().console.take()
+    }
+
+    fn kernels(&mut self) -> Option<Mode> {
+        let w = self.0.borrow();
+        w.kernels.filter(|_| w.console.is_some()).map(|(m, _)| m)
+    }
+
+    fn find_kernels(&mut self, at: u64) -> Option<(u64, u64)> {
+        let w = self.0.borrow();
+        let (mode, memory) = w.kernels?;
+        assert!(at < mode.octets());
+        match w.scattered {
+            true => Some((scattered(memory, at), PAGE as u64)),
+            false => Some((KERNELS + at, mode.octets() - at)),
+        }
     }
 
     fn pages(&mut self, memory: &usize) -> Option<u64> {
@@ -223,8 +256,7 @@ impl Outside for Port {
         let (from, memory, pages) = w.mappings[place]?;
         assert!(at.is_multiple_of(PAGE as u64) && at < pages * PAGE as u64);
         if w.scattered {
-            let n = memory as u64 * 4096 + 4095 - at / PAGE as u64;
-            return Some((FRAMES + n * PAGE as u64, PAGE as u64));
+            return Some((scattered(memory, at), PAGE as u64));
         }
         Some((BASE + from + at, pages * PAGE as u64 - at))
     }
@@ -785,6 +817,19 @@ impl Bench {
             .import(by.badge, memory, PixelFormat::BGRX8888, size)
     }
 
+    /// The firmware set up a framebuffer of this size, and the kernel draws on it.
+    /// Returns its memory.
+    pub fn kernels(&mut self, picture: &Picture) -> usize {
+        let mode = Mode {
+            width: picture.width,
+            height: picture.height,
+        };
+        let memory = self.memory(mode.octets());
+        self.write(memory, picture);
+        self.world.borrow_mut().kernels = Some((mode, memory));
+        memory
+    }
+
     /// A claim and a buffer, whose picture has one color.
     pub fn client(&mut self, by: Owner<u8>, color: u32) -> (usize, u32) {
         self.gpu.claim(by, 0).unwrap();
@@ -878,6 +923,7 @@ pub struct Seen {
     pub gone: u32,
     pub ended: u32,
     pub moves: u32,
+    pub mirrors: u32,
 }
 
 /// One client: what it draws, and what it has.
@@ -927,7 +973,27 @@ pub fn play(octets: &[u8]) -> Seen {
             return seen;
         }
     };
-    let ended = go(&mut b, &mut s, lies, &mut seen);
+    // The kernel's console before the first claim, of another size.
+    let mut shown = None;
+    if kind & 32 != 0 {
+        let mut console = Picture::new(70, 31, 0x0014_181f);
+        console.fill(&rect(3, 4, 40, 9), |x, y| x + 100 * y);
+        b.kernels(&console);
+        b.back(|d| d.allowed = Some(vec![console.clone()]));
+        for _ in 0..s.below(4) {
+            match b.gpu.mirror() {
+                Ok(is) => assert!(is || lies, "the kernel's console isn't there"),
+                Err(_) => {
+                    assert!(lies, "an honest device ends a run");
+                    seen.ended = 1;
+                    return seen;
+                }
+            }
+            seen.mirrors += 1;
+        }
+        shown = Some(console);
+    }
+    let ended = go(&mut b, &mut s, lies, &mut seen, shown);
     if ended.is_err() {
         assert!(lies, "an honest device ends a run");
         seen.ended = 1;
@@ -935,12 +1001,17 @@ pub fn play(octets: &[u8]) -> Seen {
     seen
 }
 
-fn go(b: &mut Bench, s: &mut Script<'_>, lies: bool, seen: &mut Seen) -> Result<(), Ended> {
+fn go(
+    b: &mut Bench,
+    s: &mut Script<'_>,
+    lies: bool,
+    seen: &mut Seen,
+    // The whole picture that may be on the screen already.
+    mut shown: Option<Picture>,
+) -> Result<(), Ended> {
     let mode = b.mode();
     let mut session = 0;
     let mut client: Option<Client> = None;
-    // The whole frame that is on the screen, if one is.
-    let mut shown: Option<Picture> = None;
     // The pointer as the client has it.
     let mut image: Option<(Vec<u8>, u32, (u32, u32))> = None;
     let mut place = ((0, 0), false);

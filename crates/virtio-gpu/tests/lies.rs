@@ -127,6 +127,42 @@ fn one_at_each_step() {
     }
 }
 
+/// One while the kernel's console is shown, at each step. It is there again at the
+/// next look, and the claim and the first frame go well after it.
+#[test]
+fn one_while_the_console_is_shown() {
+    let console = Picture::new(80, 31, 0x55);
+    let mut again = 0;
+    for (lie, must) in LIES {
+        for at in 1..=14 {
+            let mut b = Bench::start(Some(SMALL), |_| {}).unwrap();
+            b.kernels(&console);
+            b.did();
+            b.back(|d| d.lies.push((at, lie)));
+            for _ in 0..4 {
+                assert_eq!(b.gpu.mirror(), Ok(true), "{lie:?} at {at}");
+            }
+            // The five of the first picture, two for each later one.
+            let resets = b.did().iter().filter(|d| **d == Did::Reset).count();
+            let expected = match must {
+                true => usize::from(at <= 11)..=usize::from(at <= 11),
+                false => 0..=1,
+            };
+            assert!(expected.contains(&resets), "{lie:?} at {at}: {resets}");
+            again += resets;
+            b.back(|d| d.lies.clear());
+            assert_eq!(b.gpu.mirror(), Ok(true), "{lie:?} at {at}");
+            assert!(b.screen().as_ref() == Some(&console), "{lie:?} at {at}");
+            let by = owner(1, 1);
+            let (_, id) = b.client(by, 7);
+            let all = rect(0, 0, SMALL.width, SMALL.height);
+            assert_eq!(b.gpu.present(by.badge, 0, id, [all]), Ok(1));
+            assert_eq!(b.screen(), Some(Picture::of(SMALL, 7)));
+        }
+    }
+    assert!(again > 100, "{again}");
+}
+
 /// One that is slow with everything, but just in time for each command. No call
 /// takes the sum of it all.
 #[test]
