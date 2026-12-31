@@ -625,15 +625,16 @@ fn last_line(all: &str, done: &Done, not_run: usize) -> Result<String, String> {
     let alone = match &done.alone[..] {
         [] => String::new(),
         names => format!(
-            ", but {} of them only when made again alone, after a missed time limit: {}",
+            ", but {} {} only when made again alone, after a missed time limit: {}",
             names.len(),
+            if names.len() == 1 { "boot" } else { "boots" },
             names.join(", ")
         ),
     };
     match not_run {
         0 => Ok(format!("{all} passed{alone}")),
         n => Err(format!(
-            "{all}: what was run passed{alone}, and {n} NOT RUN, so this is no pass"
+            "{all}: what was run passed{alone}. NOT RUN: {n}, so this is no pass"
         )),
     }
 }
@@ -954,11 +955,11 @@ mod tests {
             |failed: &[&str], alone: &[&str], n| last_line("it all", &done(failed, alone), n);
         assert_eq!(line(&[], &[], 0), Ok("it all passed".into()));
         let twice = line(&[], &["boot test a", "boot test b"], 0).unwrap();
-        assert!(twice.starts_with("it all passed, but 2 of them only when made again alone"));
+        assert!(twice.starts_with("it all passed, but 2 boots only when made again alone"));
         assert!(twice.ends_with(": boot test a, boot test b"));
         let few = line(&[], &["boot test a"], 1).unwrap_err();
         assert!(
-            few.contains("1 NOT RUN") && few.contains("boot test a"),
+            few.contains("NOT RUN: 1") && few.contains("boot test a"),
             "{few}"
         );
         for n in [0, 3] {
