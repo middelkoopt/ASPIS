@@ -5,7 +5,9 @@
 //! ADRs 0099, 0103 and 0106, proposed). The node is one of a realm that the
 //! ceremony founded, with no stand-in for any server
 //! (`tools/boot-manifest/src/test_login_window.rs`). Keys go in through QEMU's
-//! monitor, and each step reads the screen.
+//! monitor, and each step reads the screen. **The first F12 comes once the boot is
+//! over:** the field is there when the provider is, and on a slow machine that takes
+//! longer than a step may wait for the screen.
 //!
 //! **One realm is founded for all rows of a command,** by the row that comes first
 //! ([`Realm::of_this_command`]), and each row gets a copy of its disk with the same
@@ -233,13 +235,18 @@ const FIRST_LOGIN: Run = Run {
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
-        (PRESS, F12),
-        (NAME, "line:alice"),
+        (IS_UP, ""),
+        // The bar says that the pad is the real one, before F12 and after it.
+        (
+            "screen:Press F12 to log in. && This is ASPIS's own pad",
+            F12,
+        ),
+        ("screen:Name: && This is ASPIS's own pad", "line:alice"),
         (EITHER, CODE_HERE),
         ("screen:New passphrase:", TYPES_CHOSEN),
         ("screen:Once more:", TYPES_CHOSEN),
         (
-            "screen:$ && RIGHTS LEGEND && made your one-time code",
+            "screen:$ && RIGHTS LEGEND && made your one-time code && !This is ASPIS's own pad",
             "line:ld /",
         ),
         ("screen:$ ld / && 1 entry", "line:crd /lab"),
@@ -250,7 +257,10 @@ const FIRST_LOGIN: Run = Run {
         ("screen:$ date -a && It isn't before", "keys:20 h e l d f12"),
         // The arrows choose, and Escape goes back without a passphrase, to what was
         // typed there.
-        ("screen:Lock the screen && Log out", "keys:20 down down up"),
+        (
+            "screen:Lock the screen && Log out && This is ASPIS's own pad",
+            "keys:20 down down up",
+        ),
         ("screen:Lock the screen", "keys:20 esc"),
         ("screen:$ held && !Lock the screen", "keys:20 backspace*4"),
         ("screen:It isn't before && !$ held", F12),
@@ -260,7 +270,10 @@ const FIRST_LOGIN: Run = Run {
             // Without F12 nothing is a passphrase, and Escape opens nothing.
             TYPES_CHOSEN,
         ),
-        ("screen:Press F12 to open the screen. && !$ date", F12),
+        (
+            "screen:Press F12 to open the screen. && !$ date && This is ASPIS's own pad",
+            F12,
+        ),
         // Here it clears what was typed, and the screen stays locked.
         (UNLOCKS, "keys:20 m a p"),
         ("screen:Passphrase: && ***", "keys:20 esc"),
@@ -292,6 +305,7 @@ const SECOND_LOGIN: Run = Run {
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
+        (IS_UP, ""),
         (PRESS, F12),
         (NAME, "line:alice"),
         (EITHER, TYPES_CHOSEN),
@@ -308,6 +322,7 @@ const COMMANDS_FIRST: Run = Run {
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
+        (IS_UP, ""),
         (PRESS, F12),
         (NAME, "line:alice"),
         (EITHER, CODE_HERE),
@@ -332,6 +347,7 @@ const LONG_LOGIN: Run = Run {
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
+        (IS_UP, ""),
         (PRESS, F12),
         (NAME, "line:alice"),
         (EITHER, CODE_HERE),
@@ -377,6 +393,7 @@ const GUEST: Run = Run {
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
+        (IS_UP, ""),
         (PRESS, F12),
         (NAME, "line:alice"),
         (EITHER, CODE_HERE),
@@ -435,6 +452,7 @@ const WRONG_TRIES: Run = Run {
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
+        (IS_UP, ""),
         (PRESS, F12),
         (NAME, "line:alice"),
         (EITHER, TYPES_WRONG),
@@ -478,6 +496,7 @@ const STILL_WAITS: Run = Run {
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
+        (IS_UP, ""),
         (PRESS, F12),
         (NAME, "line:alice"),
         (EITHER, TYPES_CHOSEN),
@@ -547,6 +566,7 @@ const LATER_CLOCK: Run = Run {
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
+        (IS_UP, ""),
         (PRESS, F12),
         (NAME, "line:alice"),
         (EITHER, TYPES_CHOSEN),
@@ -565,6 +585,7 @@ const NO_DATE: Run = Run {
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
+        (IS_UP, ""),
         (PRESS, F12),
         (NAME, "line:bob"),
         (EITHER, TYPES_GUESTS),
@@ -603,6 +624,7 @@ const CLOCKS_DATE: Run = Run {
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
+        (IS_UP, ""),
         (PRESS, F12),
         (NAME, "line:alice"),
         (EITHER, TYPES_CHOSEN),
@@ -627,6 +649,7 @@ const RESTORED: Run = Run {
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
+        (IS_UP, ""),
         (RESTORED_PAD, F12),
         (RESTORED_PAD, "line:alice"),
         (RESTORED_PAD, TYPES_CHOSEN),
@@ -637,28 +660,32 @@ const RESTORED: Run = Run {
     ..AT_SCREEN
 };
 const RESTORED_PAD: &str = "screen:This node was restored && nobody can log in. && Don't type one. \
-     && !Name: && !Passphrase && !****";
+     && This is ASPIS's own pad && !Name: && !Passphrase && !****";
 
 // ---- Servers that end ------------------------------------------------------
 
 /// What a person did last there is still in the window, or it isn't.
-const WILLOW: &str = "screen:$ ld / && willow && 2 entries";
+const WILLOW: &str = "screen:$ ld / && willow && 2 entries && !? (";
+const ELM: &str = "screen:$ obty /elm && elm && 3 entries && !? ( && !Press F12";
+/// Longer than dm takes to ask the provider whether the login stands
+/// (`aspis_login::taste::STANDS_EVERY`), so that a screen would be locked by then.
+const DM_HAS_ASKED: (&str, &str) = ("rests:12", "");
 const NOT_LEFT: &str = "screen:Press F12 && The login service && !$ && !willow";
 const STAYS_LOCKED: &str =
     "screen:Press F12 to open the screen. && The login service ended && !willow";
 
 /// The provider ends at the pad, during a check, in a login, while the screen is
 /// locked, and during an unlock. The decision point, the time service and the key
-/// service end in a login. Display SVG and dm end in one, and dm while the screen is
-/// locked. **After each the screen says what is true, a locked one stays locked, and
+/// service end in a login, which locks nothing: some seconds later each has a command
+/// that needs it, and that the window hasn't shown before. Display SVG and dm end in
+/// one, and dm while the screen is locked. **After each the screen says what is true, a locked one stays locked, and
 /// a person can log in again.**
 const KILLED: Run = Run {
     script: &[
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
-        // The pad may be there before the provider has begun.
-        ("ever:boot complete: ", ""),
+        (IS_UP, ""),
         // At the pad.
         (PRESS, "restart provider"),
         ("ended provider run 1: stopped", ""),
@@ -683,14 +710,30 @@ const KILLED: Run = Run {
         ("ever:ready provider run 4", F12),
         (UNLOCKS, TYPES_CHOSEN),
         (WILLOW, "restart pdp"),
-        // The login goes on without the decision point.
-        ("ready pdp run 2", "line:wd"),
-        ("screen:$ wd && !Press F12", "line:ld /"),
-        (WILLOW, "restart time"),
-        ("ready time run 2", "line:date"),
-        ("screen:$ date && !Press F12", "restart keys"),
-        ("ready keys run 2", "line:ld /"),
-        (WILLOW, F12),
+        // It decides about a new bind.
+        ("ready pdp run 2", ""),
+        DM_HAS_ASKED,
+        ("screen:$ && !Press F12", "line:obty /willow"),
+        (
+            "screen:$ obty /willow && aspis.directory && !? ( && !Press F12",
+            "restart time",
+        ),
+        // Until it has read the clock and its record, `date` gets no answer.
+        ("ready time run 2", ""),
+        ("time: the clock is synchronized", ""),
+        DM_HAS_ASKED,
+        ("screen:$ && !Press F12", "line:date -a"),
+        (
+            "screen:$ date -a && It isn't before && !? ( && !Press F12",
+            "restart keys",
+        ),
+        // It signs what goes with a new bind.
+        ("ready keys run 2", ""),
+        DM_HAS_ASKED,
+        ("screen:$ && !Press F12", "line:crd /elm"),
+        ("screen:$ crd /elm && !? (", "line:obty /elm"),
+        ("screen:$ obty /elm && !? (", "line:ld /"),
+        (ELM, F12),
         ("screen:Lock the screen", LOCKS),
         // While the screen is locked.
         (
@@ -705,7 +748,7 @@ const KILLED: Run = Run {
         (NOT_LEFT, ""),
         ("ever:ready provider run 6", F12),
         (UNLOCKS, TYPES_CHOSEN),
-        (WILLOW, "restart display-svg"),
+        (ELM, "restart display-svg"),
         ("ready display-svg run 2", ""),
         // A key before that is lost.
         BOTH_DRIVERS,
@@ -715,7 +758,7 @@ const KILLED: Run = Run {
             F12,
         ),
         (UNLOCKS, TYPES_CHOSEN),
-        (WILLOW, "restart dm"),
+        (ELM, "restart dm"),
         ("ready dm run 2", ""),
         (NEW_DM, F12),
         (NAME, "line:alice"),
@@ -762,25 +805,35 @@ const HOSTILE: Run = Run {
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
+        (IS_UP, ""),
         (PRESS, F12),
         (NAME, "line:alice"),
         (EITHER, TYPES_CHOSEN),
         ("screen:$ && RIGHTS LEGEND", "keys:20 +shift f1 -shift"),
         ("test-dm: poses: it takes every key", ""),
         (
-            "screen:Passphrase: && Type it here && alice",
+            // The bar doesn't say of this one that it is real.
+            "screen:Passphrase: && Type it here && alice && !This is ASPIS's own pad",
             "keys:20 e l f12",
         ),
         (
-            "screen:Lock the screen && !Passphrase: && !Type it here && alice",
+            "screen:Lock the screen && !Passphrase: && !Type it here && alice && This is ASPIS's \
+             own pad",
             LOCKS,
         ),
         (
-            "screen:Press F12 to open the screen. && You locked it. && !Passphrase: && !Type it here",
+            "screen:Press F12 to open the screen. && You locked it. && !Passphrase: && !Type it here \
+             && This is ASPIS's own pad",
             F12,
         ),
-        ("screen:Passphrase: && !Type it here", TYPES_CHOSEN),
-        ("screen:Type it here && alice", "keys:20 m z"),
+        (
+            "screen:Passphrase: && !Type it here && This is ASPIS's own pad",
+            TYPES_CHOSEN,
+        ),
+        (
+            "screen:Type it here && alice && !This is ASPIS's own pad",
+            "keys:20 m z",
+        ),
         ("test-dm: poses: all that was typed here", F12),
         ("screen:Log out && !Type it here", "keys:20 down down ret"),
         (
@@ -801,6 +854,7 @@ const IDLE: Run = Run {
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
+        (IS_UP, ""),
         (PRESS, F12),
         (NAME, "line:alice"),
         (EITHER, TYPES_CHOSEN),
@@ -1381,6 +1435,25 @@ mod tests {
         assert_eq!(TYPES_MEMORYS, format!("keys:20 {keys}ret"));
     }
 
+    /// No row presses F12 before the boot is over, but for the one that measures that:
+    /// the field comes with the provider, however slow the machine is.
+    #[test]
+    fn nobody_begins_before_the_boot_is_over() {
+        for r in ALL {
+            let steps = r.script.iter();
+            let first = steps.clone().position(|(_, send)| *send == F12);
+            let is_up = steps
+                .clone()
+                .position(|(when, _)| [IS_UP, A_MINUTE.0].contains(when));
+            assert!(is_up < first || first.is_none(), "{:?}", r.script.last());
+            assert!(is_up.is_some());
+            assert_ne!(r.script.last(), Some(&DM_HAS_ASKED));
+        }
+        let rests = DM_HAS_ASKED.0.strip_prefix(lines::RESTS).unwrap();
+        let rests: u64 = rests.parse().unwrap();
+        assert!(rests * 1_000_000_000 > aspis_login::taste::STANDS_EVERY);
+    }
+
     /// What the steps look for on the pad is what the pad says. Each is a sentence,
     /// or a part of one, that no other module has.
     #[test]
@@ -1409,6 +1482,10 @@ mod tests {
             "Don't type one.",
         ] {
             assert!(source.contains(text), "{text}");
+        }
+        let real = aspis_dm::person::REAL;
+        for r in [&FIRST_LOGIN, &HOSTILE, &RESTORED] {
+            assert!(r.script.iter().any(|(when, _)| when.contains(real)));
         }
         assert_eq!(PRESS, format!("screen:{}", texts::PRESS_TO_LOG_IN));
         assert_eq!(UNLOCKS, format!("screen:{}", texts::PASSPHRASE));

@@ -12561,7 +12561,9 @@ fn awaited(r: &Run) -> impl Iterator<Item = String> {
         let ever = t.strip_prefix(lines::EVER);
         ever.or(t.strip_prefix(lines::PROMPT)).unwrap_or(t).into()
     };
-    steps(r).map(move |(text, _)| plain(text))
+    // One that only waited is in no log, but the step after it is.
+    let texts = steps(r).filter(|(text, _)| !text.starts_with(lines::RESTS));
+    texts.map(move |(text, _)| plain(text))
 }
 
 /// Everything that the row `r` waits for or counts, whoever looks for it. So the

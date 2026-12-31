@@ -356,6 +356,10 @@ pub const PEER: &str = "peer:";
 /// while the script was at another.
 pub const EVER: &str = "ever:";
 
+/// What a step's text is that waits for nothing but time: so many seconds after the
+/// step before it.
+pub const RESTS: &str = "rests:";
+
 /// What a step's text begins with that waits for the screen instead of the UART:
 /// texts that dm's windows must show, with ` && ` between them, all in one
 /// picture, or after a `!` must not ([`is_on`]). The next picture must be the
@@ -504,6 +508,11 @@ impl Script {
             self.from = seen.len();
         } else if let Some(when) = when.strip_prefix(EVER) {
             seen.find(when)?;
+        } else if let Some(seconds) = when.strip_prefix(RESTS) {
+            let seconds = seconds.parse().unwrap_or_else(|e| panic!("{when}: {e}"));
+            if at.saturating_sub(self.since) < Duration::from_secs(seconds) {
+                return None;
+            }
         } else if let Some((when, _)) = on_screen(when) {
             let line = format!("{SHOWN}{when}\n");
             let found = seen.get(self.from..)?.find(&line)?;
@@ -898,6 +907,22 @@ mod tests {
         s.next_due("a\n", SCREEN_WITHIN);
         assert_eq!(s.overdue(SCREEN_WITHIN * 2), None);
         assert_eq!(s.overdue(SCREEN_WITHIN * 3), Some("screen:b"));
+    }
+
+    /// A step may wait for time alone, which counts from the step before it.
+    #[test]
+    fn a_step_may_rest() {
+        let s = Duration::from_secs;
+        let steps = [("a", ""), ("rests:12", ""), ("b", "c")];
+        let mut script = Script::new(pairs(&steps), s(60));
+        assert_eq!(script.next_due("a\nb\n", s(100)), None);
+        assert_eq!(script.next_due("a\nb\n", s(111)), None);
+        assert_eq!(script.waits_for(), Some("rests:12"));
+        assert_eq!((script.looks_for(), script.overdue(s(111))), (None, None));
+        assert_eq!(
+            script.next_due("a\nb\n", s(112)),
+            Some(Send::Line("c\n".into()))
+        );
     }
 
     /// A prompt is answered once, where it waits, and never by a line that is
