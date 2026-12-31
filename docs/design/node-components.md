@@ -486,7 +486,7 @@ This is what a first login on one node takes of four cores, with production's sh
 
 **It doesn't fit on three.** There all of core 3 falls on core 0, which would have 120.5%, with the network server or without it. So Display SVG's row asks for four cores, and a node with fewer leaves it out and keeps the kernel's console.
 
-**The boot tests have a node that does all of it** (2026-12-31): the table `login-window`, with four shells and dm's real row. Its cores have 59.7%, 87.0%, 97.0% and 57.0%. It has no network server, no `network-time`, no watchdog and no power key. **With dm's 25% core 2 has no room for the network server's 16%,** not even if the key service keeps its 4%. So production has to move something before it gets dm.
+**The boot tests have a node that does all of it** (2026-12-31): the table `login-window`, with four shells and dm's real row. Its cores have 59.7%, 87.0%, 97.0% and 57.0%. It has no network server, no `network-time`, no watchdog and no power key. **With dm's 25% core 2 has no room for the network server's 16%,** not even if the key service keeps its 4%. **And core 1 has no room for more than 10% on top:** the provider's share twice as large, which would halve the time of a login, brings it to 97%. So production has to move something before it gets dm.
 
 **If dm stays on core 2,** one of these gives way, or both. Neither is done:
 

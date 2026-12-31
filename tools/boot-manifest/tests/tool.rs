@@ -919,6 +919,12 @@ fn a_place_in_the_table_is_the_real_one() {
     assert_eq!(seen, 2);
 }
 
+/// A document whose numbers a test holds to the tables.
+fn document(name: &str) -> String {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+    std::fs::read_to_string(docs.join(name)).expect(name)
+}
+
 fn programs_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../programs")
 }
@@ -2341,25 +2347,45 @@ fn the_login_windows_table() {
     }
     let all: Vec<_> = m.entries.iter().collect();
     let four = sums(&all, 4);
-    println!("Four cores, in thousandths, and 20 more on core 0 for a test's monitor: {four:?}");
-    assert!(four[2] <= 970, "{four:?}");
+    // In thousandths, and 20 more on core 0 for a test's monitor. Section 5 of
+    // node-components.md quotes them.
+    assert_eq!(four, [597, 870, 970, 570]);
+    let percent = |core: &u64| format!("{}.{}%", core / 10, core % 10);
+    let mut quoted: Vec<_> = four.iter().map(percent).collect();
+    let last = quoted.pop().expect("four");
+    let quoted = format!("Its cores have {} and {last}.", quoted.join(", "));
+    assert!(
+        document("design/node-components.md").contains(&quoted),
+        "{quoted}"
+    );
 }
 
 /// Only the node with the provider and the screen may have more to clear than
 /// production, and how much is said here.
 #[test]
 fn only_a_login_window_clears_more_than_production_may() {
+    let clears =
+        |e: &types::Entry<'_>| service_limit(e) - (1u64 << e.jobs.service_piece_bits) / 4_096;
     for table in Table::ALL {
         let m = table.manifest();
         let secret = m.entries.iter().filter(|e| e.never_debug);
-        let all: u64 = secret
-            .map(|e| service_limit(&e) - (1u64 << e.jobs.service_piece_bits) / 4_096)
-            .sum();
+        let all: u64 = secret.map(|e| clears(&e)).sum();
         if matches!(table, Table::LoginWindow | Table::LoginHostile) {
-            println!("{}: {all} pages, {} MiB", table.name(), all / 256);
             assert!(all > MAX_CLEARED_PAGES && all <= MAX_CLEARED_PAGES_OF_TESTS);
         } else {
             assert!(all <= MAX_CLEARED_PAGES, "{}: {all}", table.name());
+        }
+        if table == Table::LoginWindow {
+            // ADR 0081 quotes these, in whole MiB.
+            let mib = |name: &str| clears(&find(&m, name)) / 256;
+            let (provider, display, dm) = (mib("provider"), mib("display-svg"), mib("dm"));
+            let quoted = format!(
+                "their limits together are {}: the provider's {provider}, Display SVG's {display}, \
+                 dm's {dm} and",
+                all / 256
+            );
+            let record = document("decisions/0081-shutdown-reboot-and-power.md");
+            assert!(record.contains(&quoted), "{quoted}");
         }
     }
 }
