@@ -1101,14 +1101,17 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
         ("restart-bound", DRIVER, |e| {
             e.restart_bound = Some(aspis_boot::supervise::DEFAULT_BOUND);
         }),
+        // It serves something, since a question comes at an endpoint.
         ("never-given-up", DRIVER, |e| {
-            e.lifecycle = true;
+            e.serves = seq(vec![served("main", 100)]);
+            (e.lifecycle, e.stop_within_ms) = (true, 200);
             e.liveness_ms = Some(20_000);
             e.never_given_up = true;
         }),
         ("shell", DRIVER, |e| {
             e.executable = s("shell");
-            e.lifecycle = true;
+            e.serves = seq(vec![served("main", 100)]);
+            (e.lifecycle, e.stop_within_ms) = (true, 200);
             e.liveness_ms = Some(20_000);
             e.never_given_up = true;
         }),
