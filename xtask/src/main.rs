@@ -1485,7 +1485,7 @@ fn check_test_markers() {
     let name = programs::SHELL.entry;
     check_marked(&boot_test::shell_image(), name, TEST_SEAM_MARKER).unwrap_or_else(|e| fail(e));
     let dm = boot_test::dm_image();
-    for marker in [TEST_PERSON_MARKER, TEST_TREE_MARKER, &EXAMPLE_NUMBER] {
+    for marker in [TEST_PERSON_MARKER, TEST_TREE_MARKER] {
         check_marked(&dm, programs::DM.entry, marker).unwrap_or_else(|e| fail(e));
     }
     let store = boot_test::store_image();

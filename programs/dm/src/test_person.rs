@@ -48,8 +48,9 @@ static PLANTED_CHARS: [char; 9] = ['7', '@', 'p', 'l', 'a', 'n', 't', 'e', 'd'];
 
 /// `cargo xtask check-production` looks for these words in what ships.
 pub fn begins(log: &Log) {
-    // It reads them, so that they stay in the program.
-    core::hint::black_box((&PLANTED, &PLANTED_CHARS));
+    // It reads them, so that they stay in the program. The first says that it
+    // has the keys that everybody has.
+    core::hint::black_box((&aspis_test_tree::MARKER, &PLANTED, &PLANTED_CHARS));
     fixed!(
         log,
         NOTICE,
