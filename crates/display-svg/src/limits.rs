@@ -133,12 +133,13 @@ pub const KEYS_HEAP: usize = 4 * MIB;
 // units, takes about a second there.
 //
 // With its check, the copies and the frame, a letter typed into a row of 128 is
-// 7 units, a row of text 36 and a window of 1024 by 700 full of text that
-// scrolls 1,420.
+// 20 units, a row of text 25, and a window of 1024 by 700 full of text that
+// scrolls by a line 310 to 350. It was some 1,400 before what only moves was
+// moved.
 //
 // The attention key waits for the turn under way, then for the root document
 // with the pad, 730 units, and then for the driver. When it is quiet that takes
-// 54 to 63 ms, or 99 at the most, and among the dearest clients 165 ms, or 293.
+// 35 ms, or 79 at the most, and among the dearest clients 174 ms, or 235.
 // The goal of 100 ms is missed there. Of that the turn under way, mostly the
 // check of a batch, is 45 ms on average, and no smaller budget makes it shorter,
 // since a check is done in one piece.

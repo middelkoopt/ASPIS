@@ -12,9 +12,14 @@
 //! 4 ms of processor time, however small it is: the call, the wake-ups, the
 //! event that says that it was shown, and the end of its stack, which is wiped.
 //! With 5% of a core that was the longest part of everything: a row of text took
-//! 45 ms. With 14% it takes 5 ms, or 46 when the budget is just spent, and a
-//! window of 1024 by 700 that scrolls 91 ms, or 129. There the thread that draws
-//! takes the most, 21 to 23 ms of its processor time.
+//! 45 ms. With 14% it takes 4 ms, and a window of 1024 by 700 that scrolls by a
+//! line 33 to 43 ms, or 85 when a budget is just spent. There the thread that
+//! draws takes the most, 7 to 10 ms of its processor time.
+//!
+//! **Twice the period was tried,** with the same shares. One line that scrolls
+//! took 14 ms then, but ten without a rest as long as before, and the attention
+//! key among floods 210 ms, not 174. On Apple's hypervisor, where every frame
+//! fits its budget anyway, that was 50 ms, not 27.
 
 /// The endpoint, as the boot manifest names it.
 pub const ENDPOINT: &str = "main";

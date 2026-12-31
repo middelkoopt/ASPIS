@@ -128,7 +128,7 @@ Three things shaped it:
     | A text that scrolled by one line | 0.7 to 0.9 ms, and 0.2 to 0.4 ms for the copy |
     | One unit of work | 0.006 to 0.012 ms |
 
-    **The drawing meets the goal, and so does the way to the glass, in the middle.** Through Display SVG, whose thread that draws has 35% of a core, a whole screen is shown 72 to 85 ms after the change that made it, and at worst after 107, `bootfb`'s copy included. That took 24 to 26 ms of processor time, all the threads together (2026-12-26). `bootfb` has 30% of a core in that test. No other machine was measured. The boots log these numbers and no test judges them.
+    **The drawing meets the goal, and so does the way to the glass, in the middle.** Through Display SVG, whose thread that draws has 35% of a core, a whole screen is shown 49 ms after the change that made it, and at worst after 74, `bootfb`'s copy included. That took 14 ms of processor time, all the threads together (2026-12-30). `bootfb` has 30% of a core in that test. No other machine was measured. The boots log these numbers and no test judges them.
 
 ### What is still owed
 
