@@ -59,6 +59,37 @@ struct Installed {
     count: usize,
 }
 
+impl Installed {
+    /// Checks a library's table, and records its entries' versions.
+    fn read(bytes: &'static [u8]) -> Result<Installed, Error> {
+        let t = Table::read(bytes)?;
+        let mut lib = Installed {
+            bytes,
+            interfaces: [0; MAX_ENTRIES],
+            served: [const {
+                VersionRange {
+                    major: 0,
+                    highest_minor: 0,
+                }
+            }; MAX_ENTRIES],
+            count: 0,
+        };
+        // The first MAX_ENTRIES entries' versions; zip stops there.
+        for (e, (i, s)) in t
+            .entries()
+            .zip(lib.interfaces.iter_mut().zip(lib.served.iter_mut()))
+        {
+            *i = e.interface;
+            *s = VersionRange {
+                major: e.major,
+                highest_minor: e.minor,
+            };
+            lib.count += 1;
+        }
+        Ok(lib)
+    }
+}
+
 static LIBRARY: Once<Installed> = Once::new();
 
 /// Installs the library mapped at `base`, after checking its entry table.
@@ -81,30 +112,7 @@ pub unsafe fn install(base: *const u8) -> Result<(), InstallError> {
     // SAFETY: the caller's promise: readable to the code segment's end,
     // which the header gives, for the life of the process, unchanged.
     let bytes: &'static [u8] = unsafe { core::slice::from_raw_parts(base, h.code_end as usize) };
-    let t = Table::read(bytes).map_err(InstallError::Table)?;
-    let mut lib = Installed {
-        bytes,
-        interfaces: [0; MAX_ENTRIES],
-        served: [const {
-            VersionRange {
-                major: 0,
-                highest_minor: 0,
-            }
-        }; MAX_ENTRIES],
-        count: 0,
-    };
-    // The first MAX_ENTRIES entries' versions; zip stops there.
-    for (e, (i, s)) in t
-        .entries()
-        .zip(lib.interfaces.iter_mut().zip(lib.served.iter_mut()))
-    {
-        *i = e.interface;
-        *s = VersionRange {
-            major: e.major,
-            highest_minor: e.minor,
-        };
-        lib.count += 1;
-    }
+    let lib = Installed::read(bytes).map_err(InstallError::Table)?;
     LIBRARY.set(lib).map_err(|_| InstallError::Twice)
 }
 
@@ -181,4 +189,42 @@ pub(crate) fn function(
     })?;
     // The library's own pointer, so the function's keeps its provenance.
     Ok(Some(l.bytes.as_ptr().wrapping_add(at)))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test may panic")]
+mod tests {
+    use super::*;
+    use aspis_kil_format::{Spec, write};
+
+    /// The quick way to an entry gives what the search does, for each entry of a
+    /// table that is longer than the record, and for what it lacks. A host never
+    /// calls a function, so no other test would see a wrong one.
+    #[test]
+    fn the_recorded_place_is_the_entrys() {
+        let specs: std::vec::Vec<Spec> = (0..MAX_ENTRIES as u16 + 3)
+            .map(|i| Spec {
+                interface: 10 + i / 2,
+                major: 1 + i % 2,
+                minor: i,
+                flags: 0,
+                functions: &[0, 0x3000],
+            })
+            .collect();
+        let mut octets = std::vec![0; 0x4000];
+        write(&mut octets, &specs, 0x3000, 0x4000).unwrap();
+        let l = &Installed::read(std::vec::Vec::leak(octets)).unwrap();
+        assert_eq!(l.count, MAX_ENTRIES);
+        let t = Table::trusted(l.bytes).unwrap();
+        for interface in 0..50 {
+            for major in 0..4 {
+                let found = entry(l, &t, interface, major);
+                assert_eq!(found, t.find(interface, major), "{interface} {major}");
+                let is_there = specs
+                    .iter()
+                    .find(|s| (s.interface, s.major) == (interface, major));
+                assert_eq!(found.map(|e| e.minor), is_there.map(|s| s.minor));
+            }
+        }
+    }
 }
