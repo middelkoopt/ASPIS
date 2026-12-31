@@ -43,7 +43,7 @@ These come from the project brief and aren't re-decided here:
 | [0003](0003-hybrid-post-quantum-cryptography.md) | Hybrid post-quantum cryptography | Accepted | 2026-11-24, updated 2026-12-25 |
 | [0004](0004-network-transparency-and-failure.md) | Network transparency: scope and failure semantics | Accepted | 2026-11-24, updated 2026-12-24 |
 | [0005](0005-single-level-store.md) | Single-level store as the primary I/O model | Accepted | 2026-11-24 |
-| [0006](0006-uefi-boot-image.md) | Boot: a UEFI PE32+ image loaded by GRUB | Accepted | 2026-11-24, updated 2026-12-23 |
+| [0006](0006-uefi-boot-image.md) | Boot: a UEFI PE32+ image loaded by GRUB | Accepted | 2026-11-24, updated 2026-12-31 |
 | [0007](0007-initial-hardware-targets.md) | Initial hardware targets: QEMU `virt`, then Raspberry Pi 4 | Accepted | 2026-11-24 |
 | [0008](0008-mpl-2.0-license.md) | License: MPL-2.0 | Accepted | 2026-11-24, updated 2026-12-24 |
 | [0009](0009-text-as-graphics-console.md) | Console: text as graphics from the first kernel message | Accepted | 2026-11-24 |

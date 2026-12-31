@@ -4,7 +4,7 @@
 # 0006. Boot: a UEFI PE32+ image loaded by GRUB
 
 - **Status:** Accepted
-- **Date:** 2026-11-24, updated 2026-12-23
+- **Date:** 2026-11-24, updated 2026-12-31
 
 ## Context
 
@@ -37,7 +37,7 @@ GRUB's `chainloader` loads any EFI image. ([Research §4.1](../research/aegis-do
 ## Consequences
 
 - One image boots under GRUB, from the firmware boot manager, or on U-Boot boards that implement UEFI.
-- ASPIS depends on UEFI. Boards without UEFI firmware need U-Boot's UEFI layer.
+- ASPIS depends on UEFI. Boards without UEFI firmware need U-Boot's UEFI layer. The Raspberry Pi is an exception: it may start ASPIS without UEFI (the project owner, 2026-12-30). How it does isn't decided here (C63 in the [build plan](../design/build-plan.md)).
 - The PE header and load-option handling need care, and future GRUB releases could change the loader's requirements.
 - Secure Boot needs a signed image (through shim or our own key). GRUB 2.14's shim loader protocol and TPM 2.0 support feed into the measured-boot design.
 
