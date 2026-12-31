@@ -55,6 +55,9 @@
 //!   that restarts itself, in order or by its watchdog (C73). They have the
 //!   device manager and the watchdog's driver as a production image has them,
 //!   but for a timeout of 5 s, or no watchdog, and no PCIe driver.
+//! - [`Table::StopsLong`] and [`Table::StopsLonger`]: the same node, whose
+//!   shutdown takes longer than its watchdog waits, and whose watchdog refuses a
+//!   longer time than its usual one: 5 s, and production's 60 s.
 //! - [`Table::PdpServes`]: the policy decision point, what it needs, and a
 //!   client that asks every kind of question (`crate::test_pdp`; C32).
 //! - [`Table::PdpEnds`]: the same program, alone, under eight names (C26a). The
@@ -198,6 +201,8 @@ pub enum Table {
     Loop,
     Watched,
     Unwatched,
+    StopsLong,
+    StopsLonger,
     Servers,
     PdpServes,
     PdpEnds,
@@ -243,14 +248,14 @@ pub enum Table {
     Login,
 }
 
-/// The phases of a shutdown of 14 s: 3 s for the servers, 2 s for the
+/// The phases of a shutdown of 12 s: 3 s for the servers, 2 s for the
 /// devices and 1 s for each other, of which storage has three.
 const SHORT: Phases = [
     1_000, 1_000, 3_000, 1_000, 1_000, 1_000, 2_000, 1_000, 1_000,
 ];
 
 impl Table {
-    pub const ALL: [Table; 77] = [
+    pub const ALL: [Table; 79] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -285,6 +290,8 @@ impl Table {
         Table::Loop,
         Table::Watched,
         Table::Unwatched,
+        Table::StopsLong,
+        Table::StopsLonger,
         Table::Servers,
         Table::PdpServes,
         Table::PdpEnds,
@@ -366,6 +373,8 @@ impl Table {
             Table::Loop => "loop",
             Table::Watched => "watched",
             Table::Unwatched => "unwatched",
+            Table::StopsLong => "stops-long",
+            Table::StopsLonger => "stops-longer",
             Table::Servers => "servers",
             Table::PdpServes => "pdp-serves",
             Table::PdpEnds => "pdp-ends",
@@ -451,6 +460,8 @@ impl Table {
             Table::Loop => vec![storms()],
             Table::Watched => vec![doing("last", "last", 2)],
             Table::Unwatched => vec![dies()],
+            Table::StopsLong => stops_long(3, LONG_STOP_MS),
+            Table::StopsLonger => stops_long(2, LONGER_STOP_MS),
             Table::Servers => servers(),
             Table::PdpServes => test_pdp::serves_clients(),
             Table::PdpRestore => test_pdp::restore_clients(),
@@ -546,7 +557,21 @@ impl Table {
             Table::NamesKeptSlow => test_names::table(100_000, self.whole()),
             Table::Loop | Table::Watched => {
                 let clients = self.whole().into_iter().map(|(_, e)| e);
-                watched().into_iter().chain(clients).collect()
+                watched(WATCH_MS).into_iter().chain(clients).collect()
+            }
+            Table::StopsLong | Table::StopsLonger => {
+                let (usual, most) = match self {
+                    Table::StopsLong => (WATCH_MS, WATCH_MS),
+                    // What 32 bits count at QEMU's 62.5 MHz.
+                    _ => (devices::WATCHDOG_MS, 68_000),
+                };
+                let refuses = |e: Entry| match e.is(WATCHDOG) {
+                    true => e.env("MOST_MS", most.to_string()),
+                    false => e,
+                };
+                let clients = self.whole().into_iter().map(|(_, e)| e);
+                let watched = watched(usual).into_iter().map(refuses);
+                watched.chain(clients).collect()
             }
             Table::Servers => {
                 let clients = self.whole().into_iter().map(|(_, e)| e);
@@ -712,6 +737,8 @@ impl Table {
             Table::Hang => servers(LONG_FAULTY_MS + 3_000),
             Table::Press | Table::KeyTwice => servers(DEAF_MS),
             Table::Due => servers(SLOW_MS),
+            Table::StopsLong => servers(3 * LONG_STOP_MS.1),
+            Table::StopsLonger => servers(2 * LONGER_STOP_MS.1),
             Table::Loop | Table::Watched | Table::Unwatched | Table::KeyWaits => SHORT,
         }
     }
@@ -1430,11 +1457,36 @@ const _: () = {
 };
 
 /// The watchdog's driver, and the device manager that asks for it.
-fn watched() -> [Entry; 2] {
+fn watched(timeout_ms: u32) -> [Entry; 2] {
     [
         devices::device_manager().ready_within_ms(WATCH_MS),
-        devices::watchdog().critical().watches(WATCH_MS),
+        devices::watchdog().critical().watches(timeout_ms),
     ]
+}
+
+/// After how long each server of [`Table::StopsLong`] finishes, and its deadline.
+/// Three of them take 15 s, and the hardware waits for 10. The deadline is under
+/// what one step may take with a watchdog of 5 s, 7.25 s
+/// (`aspis_boot::guard::longest_step_ms`).
+const LONG_STOP_MS: (u32, u32) = (5_000, 7_000);
+/// The same of [`Table::StopsLonger`]: two of them take 140 s, and the hardware
+/// waits for 120.
+const LONGER_STOP_MS: (u32, u32) = (70_000, 80_000);
+const _: () = assert!(3 * LONG_STOP_MS.0 > 2 * WATCH_MS);
+const _: () = assert!(2 * LONGER_STOP_MS.0 > 2 * devices::WATCHDOG_MS);
+
+/// So many servers that each take their time to finish, and an entry that asks
+/// for a shutdown. **It gives a test as the reason:** after a request of a
+/// person's the next boot says nothing of the last (`aspis_boot::reboots::ends`).
+fn stops_long(servers: usize, (after, within): (u32, u32)) -> Vec<(&'static str, Entry)> {
+    let slow = ["slow-1", "slow-2", "slow-3"].into_iter().take(servers);
+    let slow = slow.zip(1..);
+    let slow = slow.map(|(name, core)| {
+        stopping(name, core, "finishes", after, within).with(|e| e.env("TURN_MS", "0"))
+    });
+    let off = doing("off", "asks", 0);
+    let off = off.with(|e| e.on_request().route("power", Resource::RootInterface));
+    slow.chain([off]).collect()
 }
 
 /// Production's entries without `network-time`, which has a table of its own

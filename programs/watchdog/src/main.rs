@@ -13,6 +13,9 @@
 //!
 //! **If the manifest says that it watches the node** ([`WATCHES`]), it offers
 //! the root server a session, which arms the watchdog and pets it.
+//!
+//! A test build can be told to refuse a long time ([`most`]), as hardware does
+//! that can't count so far.
 
 #![no_std]
 #![no_main]
@@ -50,6 +53,30 @@ const OFFER: u16 = aspis_boot::check::WATCHDOG_OFFER.0;
 
 struct Watchdog {
     device: Gwdt<Mmio, Mmio>,
+    /// The longest time that it takes, in milliseconds.
+    #[cfg(aspis_test_build)]
+    most: u64,
+}
+
+/// The longest time that a test's watchdog takes (C72, C73; the boot test's rows
+/// `shutdown-long` and those after it). QEMU's takes every one, and a generic
+/// watchdog of revision 0 does not.
+#[cfg(aspis_test_build)]
+mod most {
+    use aspis_driver::Process;
+
+    /// The mark of a driver that has this, which `cargo xtask check-production`
+    /// refuses in a production image.
+    #[used]
+    static MARKER: [u8; 19] = *b"ASPIS-WATCHDOG-MOST";
+
+    /// The entry's variable `MOST_MS`, or no limit without it.
+    pub fn of(p: &Process<'_, '_>) -> u64 {
+        match p.text("MOST_MS") {
+            "" => u64::MAX,
+            ms => ms.parse().expect("MOST_MS is a number"),
+        }
+    }
 }
 
 no_streams!(Watchdog);
@@ -79,6 +106,12 @@ impl watchdog::Server for Watchdog {
         req: arm::Request<'a>,
     ) -> Result<arm::Reply<'a>, Fail<'a, Error<'a>>> {
         let unknown_ = Unknown::default();
+        #[cfg(aspis_test_build)]
+        if u64::from(req.timeout_ms) > self.most {
+            return Err(Fail::app(Error::OutOfRange(detail::OutOfRange {
+                unknown_,
+            })));
+        }
         match self.device.arm(req.timeout_ms) {
             Ok(actual_ms) => Ok(arm::Reply {
                 actual_ms,
@@ -140,7 +173,12 @@ fn run(p: &mut Process<'_, '_>) -> u64 {
         "ready: the watchdog is {}",
         if armed { "armed already" } else { "not armed" }
     );
-    server::serve(&mut server, &mut Watchdog { device })
+    let mut watchdog = Watchdog {
+        device,
+        #[cfg(aspis_test_build)]
+        most: most::of(p),
+    };
+    server::serve(&mut server, &mut watchdog)
 }
 
 fn main(start: &mut Start<'_>) -> u64 {

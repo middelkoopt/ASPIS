@@ -831,6 +831,10 @@ const EARLY_OFF_MARKER: &[u8] = b"ASPIS-EARLY-OFF";
 /// memory server has cut off (C73; the same file).
 const LEAVE_CUT_OFF_MARKER: &[u8] = b"ASPIS-LEAVE-CUT-OFF";
 
+/// The mark of a watchdog's driver that can be told to refuse a long time (C73;
+/// `programs/watchdog/src/main.rs`).
+const WATCHDOG_MOST_MARKER: &[u8] = b"ASPIS-WATCHDOG-MOST";
+
 /// The marker of the weak cost for a guess of a passphrase (C22;
 /// `aspis_seal::cost::WEAK_COST_MARKER`), which the boot stub's test build
 /// carries in a loaded section: a disk that it locks can be opened by
@@ -946,13 +950,14 @@ pub const STD_MARKER: &[u8] = b"ASPIS-STD-1";
 
 /// The markers of the programs, which are in an `initfs.img` and in no
 /// kernel image.
-const PROGRAM_MARKERS: [&[u8]; 22] = [
+const PROGRAM_MARKERS: [&[u8]; 23] = [
     RT_TEST_MARKER,
     MONITOR_MARKER,
     PANIC_MARKER,
     HANG_MARKER,
     EARLY_OFF_MARKER,
     LEAVE_CUT_OFF_MARKER,
+    WATCHDOG_MOST_MARKER,
     DISK_KEY_MARKER,
     SEED_HOOK_MARKER,
     AUTHORITY_MARKER,
@@ -980,8 +985,8 @@ const STUB_MARKERS: [&[u8]; 1] = [WEAK_COST_MARKER];
 /// ([`RT_TEST_MARKER`]), the boot monitor's ([`MONITOR_MARKER`]), those of its
 /// `panic` and `hang` ([`PANIC_MARKER`], [`HANG_MARKER`]), the early
 /// shutdown's ([`EARLY_OFF_MARKER`]), that of a cut-off that is left alone
-/// ([`LEAVE_CUT_OFF_MARKER`]), the known disk key's
-/// ([`DISK_KEY_MARKER`]), the seed hook's ([`SEED_HOOK_MARKER`]), the test
+/// ([`LEAVE_CUT_OFF_MARKER`]), that of a watchdog that refuses a long time
+/// ([`WATCHDOG_MOST_MARKER`]), the known disk key's ([`DISK_KEY_MARKER`]), the seed hook's ([`SEED_HOOK_MARKER`]), the test
 /// authority's ([`AUTHORITY_MARKER`]), the test node's ([`TEST_NODE_MARKER`]),
 /// the argument that a known key comes from ([`TEST_RANDOM`]), the weak cost's
 /// ([`WEAK_COST_MARKER`]), the fixed hash key's ([`FIXED_KEY_MARKER`]), the
@@ -994,7 +999,7 @@ const STUB_MARKERS: [&[u8]; 1] = [WEAK_COST_MARKER];
 /// test, and of a shell with a test's lines ([`TEST_SEAM_MARKER`]), and that of
 /// a provider that ends where a test asks for it ([`PROVIDER_DIES_MARKER`]):
 /// production images hold none of them.
-const TEST_MARKERS: [&[u8]; 29] = [
+const TEST_MARKERS: [&[u8]; 30] = [
     b"ASPIS-TEST-BUILD",
     b"ASPIS-TEST-TRAP!",
     b"ASPIS-USER-TESTS",
@@ -1007,6 +1012,7 @@ const TEST_MARKERS: [&[u8]; 29] = [
     HANG_MARKER,
     EARLY_OFF_MARKER,
     LEAVE_CUT_OFF_MARKER,
+    WATCHDOG_MOST_MARKER,
     DISK_KEY_MARKER,
     SEED_HOOK_MARKER,
     AUTHORITY_MARKER,

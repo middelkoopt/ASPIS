@@ -165,6 +165,11 @@ enum Images {
     Watched,
     /// A critical entry, and no watchdog.
     Unwatched,
+    /// A shutdown that takes longer than the watchdog waits, which refuses a
+    /// longer time than its usual one (C72, C73).
+    StopsLong,
+    /// The same with production's usual time.
+    StopsLonger,
     /// Production's own table but for `network-time`, and clients of its
     /// servers (C73).
     Servers,
@@ -438,6 +443,8 @@ impl Images {
             Images::Loop => "loop",
             Images::Watched => "watched",
             Images::Unwatched => "unwatched",
+            Images::StopsLong => "stops-long",
+            Images::StopsLonger => "stops-longer",
             Images::Servers => "servers",
             Images::PdpServes => "pdp-serves",
             Images::PdpEnds => "pdp-ends",
@@ -504,7 +511,9 @@ impl Images {
             Images::NamesKept | Images::NamesKeptSlow | Images::NamesFull | Images::NamesLate => {
                 programs::NAMES_KEPT_TEST
             }
-            Images::Loop | Images::Watched => programs::BOOT_TEST_WATCHDOG,
+            Images::Loop | Images::Watched | Images::StopsLong | Images::StopsLonger => {
+                programs::BOOT_TEST_WATCHDOG
+            }
             Images::Servers => programs::SERVERS_TEST,
             Images::Key => programs::POWER_KEY_TEST,
             Images::PdpEnds | Images::PdpLimits | Images::PdpTimes => programs::PDP_TEST,
@@ -2791,6 +2800,97 @@ const HUNG_SHUTDOWN: Run = Run {
     end: End::Reset(FAILURE),
     off_within_s: 60,
     ..EMPTY
+};
+
+/// A shutdown that takes longer than the hardware waits, on a watchdog that
+/// refuses every time but its usual 5 s (C72, C73; ADR 0081, rule 4). Three
+/// servers finish after 5 s each, and the hardware would reset the node after
+/// 10. So the root server has the watchdog armed again before the steps, and the
+/// shutdown ends in order.
+const SHUTDOWN_LONG: Run = Run {
+    name: "shutdown-long",
+    images: Images::StopsLong,
+    require: &[
+        ARMED,
+        "shutdown: off, reason 6 (a test), asked for by off; it takes 50000 ms at the most",
+        "user:1: the watchdog is armed for 5000 ms, for the shutdown",
+        "3 finished, 0 unfinished, 0 no answer, 0 bad answer, 0 not running; ",
+    ],
+    order: &[
+        (ARMED, " ms, for the shutdown"),
+        ("shutdown: slow-3: finished", "shutdown: slow-2: finished"),
+        ("shutdown: slow-2: finished", "shutdown: slow-1: finished"),
+    ],
+    reject: &[SILENT, "isn't armed for", "isn't asked again"],
+    times: &[(STARTS, 1), (" ms, for the shutdown", 1)],
+    script: &[(ARMED, "start off")],
+    look: Some(|seen| took_at_least(seen, 15_000)),
+    end: End::Off(TEST),
+    off_within_s: 40,
+    ..EMPTY
+};
+
+/// The same shutdown, whose thread hangs in the middle. The hardware resets the
+/// node, though it was armed again, and the next boot says that the last one ended
+/// without a word.
+const SHUTDOWN_LONG_HANGS: Run = Run {
+    name: "shutdown-long-hangs",
+    require: &[
+        "shutdown: off, reason 6 (a test), asked for by off; ",
+        "user:1: the watchdog is armed for 5000 ms, for the shutdown",
+        "shutdown: slow-3: finished",
+    ],
+    order: &[
+        ("shutdown: slow-3: finished", "the shutdown's thread hangs"),
+        ("the shutdown's thread hangs", SILENT),
+    ],
+    reject: &[
+        "shutdown: slow-1: ",
+        "power: off",
+        "power: reset",
+        "isn't armed for",
+        "isn't asked again",
+    ],
+    script: &[
+        (ARMED, "start off"),
+        ("shutdown: phase 3 servers", "hang runner"),
+        ("the shutdown's thread hangs", ""),
+        (ARMED, ""),
+    ],
+    times: &[(ARMED, 2), (SILENT, 1), (" ms, for the shutdown", 1)],
+    look: None,
+    end: End::Boots {
+        boots: 2,
+        after: SILENT,
+        expect: ARMED,
+    },
+    off_within_s: 0,
+    // The second boot's watchdog is petted: its two timeouts are over.
+    linger_ms: 11_000,
+    ..SHUTDOWN_LONG
+};
+
+/// The same as [`SHUTDOWN_LONG`] in real times: a watchdog of 60 s that takes 68
+/// at the most, as one with 32 bits does at 62.5 MHz, and two servers that take 70
+/// s each.
+const SHUTDOWN_LONGER: Run = Run {
+    name: "shutdown-longer",
+    images: Images::StopsLonger,
+    when: When::Nightly,
+    require: &[
+        "shutdown: off, reason 6 (a test), asked for by off; it takes 189000 ms at the most",
+        "user:1: the watchdog is armed for 60000 ms, for the shutdown",
+        "2 finished, 0 unfinished, 0 no answer, 0 bad answer, 0 not running; ",
+    ],
+    order: &[("shutdown: slow-2: finished", "shutdown: slow-1: finished")],
+    script: &[(
+        "the watchdog is armed for 60000 ms, by watchdog run 1",
+        "start off",
+    )],
+    look: Some(|seen| took_at_least(seen, 140_000)),
+    limit_s: 400,
+    off_within_s: 200,
+    ..SHUTDOWN_LONG
 };
 
 /// The boot thread hangs in each boot. After three resets by the hardware the
@@ -5708,6 +5808,10 @@ const RUNS: &[Run] = &[
     PANIC_RESET,
     HUNG_SHUTDOWN,
     WATCHDOG_LOOP,
+    // Shutdowns that take longer than the watchdog waits.
+    SHUTDOWN_LONG,
+    SHUTDOWN_LONG_HANGS,
+    SHUTDOWN_LONGER,
     // Production's servers under load.
     SERVERS,
     Run {
@@ -10885,6 +10989,8 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::Loop
         | Images::Watched
         | Images::Unwatched
+        | Images::StopsLong
+        | Images::StopsLonger
         | Images::Servers
         | Images::PdpServes
         | Images::PdpEnds
@@ -12178,6 +12284,20 @@ fn slot_key(images: Images, in_order: bool, seen: &str) -> Option<String> {
     lines::missing(seen, &[], &order).or_else(|| lines::counted(seen, &times))
 }
 
+/// The shutdown says itself how long it took, and that is no less than this: a
+/// row that ends in order for lack of a long shutdown shows nothing.
+fn took_at_least(seen: &str, ms: u64) -> Result<(), String> {
+    let took = seen.lines().find_map(|l| {
+        let (_, rest) = l.split_once("shutdown: ")?;
+        rest.split_once(" ms, ")?.0.parse::<u64>().ok()
+    });
+    match took {
+        Some(n) if n >= ms => Ok(()),
+        Some(n) => Err(format!("the shutdown took {n} ms, not {ms}")),
+        None => Err("the shutdown doesn't say how long it took".into()),
+    }
+}
+
 /// Whether a run ended as it should, and showed what its row says.
 fn judge_end(r: &Run, status: i32, seen: &str) -> Result<(), String> {
     let want = match r.end {
@@ -12487,12 +12607,28 @@ mod tests {
         }
     }
 
-    /// The two rows that look for a shutdown's longest time have the phases' of
+    #[test]
+    fn a_long_shutdown_says_how_long_it_took() {
+        let line = "user:1: shutdown: 15234 ms, 12 of them for its own work; 3 finished\n";
+        let before = "user:1: shutdown: off, reason 6 (a test); it takes 50000 ms at the most\n";
+        let seen = [before, line].concat();
+        assert_eq!(took_at_least(&seen, 15_234), Ok(()));
+        assert!(took_at_least(&seen, 15_235).is_err());
+        assert!(took_at_least(before, 0).is_err());
+    }
+
+    /// The rows that look for a shutdown's longest time have the phases' of
     /// their table, or what a hurried one leaves of them, and the root server's
     /// own work.
     #[test]
     fn a_shutdowns_longest_time_is_the_root_servers() {
-        for (name, phases) in [("power-off", 13_500), ("power-now", 4_000)] {
+        let rows = [
+            ("power-off", 13_500),
+            ("power-now", 4_000),
+            ("shutdown-long", 9_000 + 3 * 7_000),
+            ("shutdown-longer", 9_000 + 2 * 80_000),
+        ];
+        for (name, phases) in rows {
             let r = RUNS.iter().find(|r| r.name == name).unwrap();
             let longest = phases + aspis_boot::shutdown::WORK_MS;
             let says = format!("; it takes {longest} ms at the most");

@@ -68,7 +68,7 @@ pub fn watched() -> Vec<Entry> {
 /// long again, and it resets the node (ADR 0082, rule 7). It is as long as the
 /// root server's longest wait in one step, which is a `mint` at an entry that
 /// may take a minute to get ready, and a reset takes twice as long.
-const WATCHDOG_MS: u32 = 60_000;
+pub const WATCHDOG_MS: u32 = 60_000;
 
 fn all(watchdog: Entry) -> Vec<Entry> {
     vec![
