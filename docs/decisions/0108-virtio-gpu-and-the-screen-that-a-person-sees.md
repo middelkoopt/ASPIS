@@ -121,7 +121,7 @@ Under QEMU's emulation of the processor:
 | The whole screen | 80 (35–85), 111 | 37 (35–68), 133 | 59 (56–91), 176 |
 | F12, until the pad is there | 63 (55–75), 109 | 36 (34–65), 132 | 34 (32–38), 70 |
 
-On the hypervisor of macOS, with a trial merge of this branch and the one that makes ASPIS run there, which isn't in `main` yet:
+On the hypervisor of macOS, with the drawing as it was on 2026-12-30:
 
 | | `bootfb`, 1024 × 768 | virtio-gpu, 1024 × 768 | virtio-gpu, 1920 × 1080 |
 |---|---|---|---|
@@ -132,6 +132,20 @@ On the hypervisor of macOS, with a trial merge of this branch and the one that m
 | A window of 1024 × 700 that scrolls | 2.3 (2.2–3.1), 3.4 | 2.5 (2.2–3.4), 5.0 | 3.1 (2.6–3.8), 25 |
 | The whole screen | 1.7 (1.4–1.7), 2.0 | 1.7 (1.4–2.0), 27 | 2.9 (2.6–3.5), 6.3 |
 | F12, until the pad is there | 1.4 (1.1–1.5), 1.7 | 1.4 (1.2–2.1), 28 | 2.5 (2.1–3.2), 5.7 |
+
+**Since 2026-12-31 Display SVG draws less,** and moves the pixels of text that only moved ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), Consequences). The same rows on the hypervisor then, in 5 runs at a load of 2 to 5:
+
+| | `bootfb`, 1024 × 768 | virtio-gpu, 1024 × 768 | virtio-gpu, 1920 × 1080 |
+|---|---|---|---|
+| A letter, from the key to the screen | 0.6 (0.6–0.8), 78 | 0.7 (0.6–0.8), 25 | 0.7 (0.7–1.1), 25 |
+| The same, while another client scrolls | 4.9 (1.1–14), 189 | 0.8 (0.7–1.2), 40 | 1.3 (1.2–4.0), 46 |
+| A letter, from the client's change on | 0.4 (0.4–0.5), 1.4 | 0.5 (0.5–1.2), 42 | 0.6 (0.5–2.4), 124 |
+| A row of 128 letters | 0.5 (0.4–1.0), 1.5 | 0.6 (0.6–1.1), 13 | 0.6 (0.5–2.5), 4.4 |
+| A window of 1024 × 700 that scrolls | 0.9 (0.9–2.1), 3.6 | 1.0 (1.0–1.3), 3.6 | 1.4 (1.2–2.0), 4.8 |
+| The whole screen | 0.8 (0.8–1.4), 2.5 | 0.8 (0.8–1.1), 26 | 1.6 (1.3–3.2), 4.5 |
+| F12, until the pad is there | 0.7 (0.7–1.2), 2.2 | 0.8 (0.7–1.5), 3.4 | 1.7 (1.0–2.6), 4.0 |
+
+So the drawing brought more there than the driver. What follows compares the two drivers in the numbers of 2026-12-30.
 
 - **The hypervisor makes the screen fast, and the driver doesn't.** At 1024 × 768, large changes are some 20 to 45 times as fast there, with either driver.
 - **On the hypervisor this driver brings no speed.** At the same size single changes take as long as with `bootfb`, or 0.1 to 0.2 ms longer, because each command leaves the virtual machine.
