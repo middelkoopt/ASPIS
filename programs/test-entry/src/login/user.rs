@@ -25,7 +25,7 @@ use core::cell::RefCell;
 use aspis_interfaces::aspis::login::v1::types::Ending;
 use aspis_session::shown::NotShown;
 use aspis_test_tree::MARKER;
-use idl_rt::rpc::v1::types::{SessionEnd, TokenProblem};
+use idl_rt::rpc::v1::types::TokenProblem;
 
 use super::{
     NAME,
@@ -42,7 +42,7 @@ use crate::{
         By, WAIT_MS,
         names::Names,
         now,
-        p_buys::{Open, READ, wanted},
+        p_buys::{Open, READ, is_revoked, wanted},
         shows::{self, Dated, Shows, since},
     },
     sleep_ms, stay,
@@ -291,12 +291,14 @@ fn whole<'p>(p: &mut Process<'p, '_>, user: &mut User<'p>, epoch: u64) {
         assert!(!by.is_over(), "the new tree never comes");
         sleep_ms(50);
     };
-    assert_eq!(why, SessionEnd::REVOKED);
+    assert!(is_revoked(why), "her open session: {why:?}");
     let ms = since(began);
     say!(
         p,
         "ann is suspended, and her open session ended after {ms} ms"
     );
+    let again = user.buyer.binds(&wanted, &mut newer).err();
+    assert_eq!(again, Some("no_such_object"), "she gets another session");
     // The provider reads the tree by itself.
     let by = By::ms(WAIT_MS);
     let why = loop {
@@ -478,6 +480,17 @@ fn undated<'p>(p: &mut Process<'p, '_>, user: &mut User<'p>, epoch: u64) {
     );
     user.names.has(p, epoch);
     user.gives(p);
+    // The decision point asks for the date every five seconds as long as there
+    // is none, and until then a token gives no right.
+    let began = now();
+    let by = By::ms(WAIT_MS);
+    while let Err(e) = user.buyer.binds(&wanted(user.cast.thing, &READ), &mut old) {
+        assert_eq!(e, "no_such_object");
+        assert!(!by.is_over(), "the decision point never has the date");
+        sleep_ms(250);
+    }
+    let ms = since(began);
+    say!(p, "the token is good for a session after {ms} ms");
     user.binds(p, &mut old, "first");
 
     let later = i64::try_from(user.buyer.date()).unwrap_or(day) + LONGER_THAN_A_TOKEN;

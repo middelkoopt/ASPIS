@@ -33,13 +33,12 @@ use aspis_test_tree::{
     MARKER,
     tokens::{Program, SCOPES},
 };
-use idl_rt::rpc::v1::types::SessionEnd;
 
 use super::{
     By, WAIT_MS,
     names::Names,
     now,
-    p_buys::{Open, READ, wanted},
+    p_buys::{Open, READ, is_revoked, wanted},
     shows::{Shows, since},
 };
 use crate::{
@@ -219,7 +218,7 @@ fn first<'p>(p: &Process<'p, '_>, all: &mut Chain<'p>) {
         sleep_ms(50);
     };
     let ms = since(began);
-    assert_eq!(why, SessionEnd::REVOKED);
+    assert!(is_revoked(why), "ann's session: {why:?}");
     say!(
         p,
         "ann's right is taken away, and her session ends after {ms} ms: the set {made}"
@@ -271,7 +270,7 @@ fn each_starts_again<'p>(p: &Process<'p, '_>, all: &mut Chain<'p>) {
     // It isn't used before this: a use would ask in the manager's place.
     match old.looks() {
         Ok(_) => say!(p, "his session from before all of them goes on"),
-        Err(SessionEnd::REVOKED) => say!(p, "his session from before all of them ended"),
+        Err(why) if is_revoked(why) => say!(p, "his session from before all of them ended"),
         Err(why) => panic!("bob's old session: {why:?}"),
     }
 }
