@@ -65,11 +65,16 @@ pub const PRIORITY: u8 = 150;
 /// The entry's share, 10% of core 1, which the worker gets nearly whole. The
 /// driver moves no pixels, so a frame costs it the same at every size: some
 /// ten commands, and without an IOMMU a list of the buffer's pages.
+///
+/// Measured under emulation (`cargo xtask boot-test gpu-times`): 0.6 to 1.4 ms
+/// for a frame and 0.5 ms for a place of the pointer. So one period's budget holds
+/// a whole frame, also on a machine 1.6 times slower, whose frame would else wait
+/// for the next period.
 pub const SHARE: Share = Share {
     core: 1,
     whole: Budget {
-        budget_us: 1_000,
-        period_us: 10_000,
+        budget_us: 2_000,
+        period_us: 20_000,
     },
     priority: PRIORITY,
 };
