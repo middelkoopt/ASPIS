@@ -7,7 +7,9 @@ use crate::accel::{self, Accel};
 use crate::lines::{self, ANSWERED, Phrase, Room, Script, Send};
 use crate::link_peer::outside::{Outside, Servers};
 use crate::link_peer::{self, Check, Peer};
-use crate::{Flavor, build_dir, esp, fail, gdb, image, ppm::Ppm, source_date_epoch, way_out};
+use crate::{
+    Flavor, build_dir, esp, fail, gdb, image, ppm::Ppm, side_by_side, source_date_epoch, way_out,
+};
 use aspis_crypto::hash::Sha3_256;
 use std::{
     fs,
@@ -18,7 +20,10 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
-    sync::mpsc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -198,7 +203,8 @@ pub struct Options {
     /// Write the UART's lines to this file, not to our output (C71: the
     /// kernel-call fuzzer keeps each boot's log beside its findings).
     pub log: Option<PathBuf>,
-    /// The run directory's name under `build/`, in place of the one made
+    /// The run directory's name under `build/`, in place of the boot's own
+    /// (`side_by_side::here`), or for a boot of `run` in place of the one made
     /// from the images and the machine: so two runs at once of one
     /// configuration don't share an ESP image or a QMP socket.
     pub work: Option<String>,
@@ -931,7 +937,7 @@ impl Qemu {
             "xtask: the node still runs {} s after the power key",
             KEY_LIMIT.as_secs()
         );
-        124
+        missed()
     }
 
     /// Appends the UART lines that arrived since the last call.
@@ -1061,21 +1067,26 @@ pub fn start(o: &Options) -> Qemu {
     // A run with the gdbstub has a directory of its own port's, so a second
     // run at once with `--gdb-port` keeps its own ESP image, variables,
     // QMP socket and attach files.
-    let work = build_dir().join(o.work.clone().unwrap_or_else(|| {
-        format!(
-            "run-{}-{}-{}c-{}{}{}{}",
-            images.file_name().map_or_else(
-                || o.flavor.name().into(),
-                |n| n.to_string_lossy().into_owned()
-            ),
-            o.machine_name(),
-            o.smp,
-            o.memory,
-            if o.virtualization { "-el2" } else { "" },
-            if o.iommu { "" } else { "-noiommu" },
-            o.gdb.map_or_else(String::new, |p| format!("-gdb{p}"))
-        )
-    }));
+    let work = build_dir().join(
+        o.work
+            .clone()
+            .or_else(side_by_side::here)
+            .unwrap_or_else(|| {
+                format!(
+                    "run-{}-{}-{}c-{}{}{}{}",
+                    images.file_name().map_or_else(
+                        || o.flavor.name().into(),
+                        |n| n.to_string_lossy().into_owned()
+                    ),
+                    o.machine_name(),
+                    o.smp,
+                    o.memory,
+                    if o.virtualization { "-el2" } else { "" },
+                    if o.iommu { "" } else { "-noiommu" },
+                    o.gdb.map_or_else(String::new, |p| format!("-gdb{p}"))
+                )
+            }),
+    );
     fs::create_dir_all(&work).unwrap();
     let boot = esp::Boot {
         direct: o.direct,
@@ -1345,6 +1356,31 @@ fn within<T>(dir: &Path, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     done
 }
 
+/// Whether a run of this process missed a time limit, and whether one failed for
+/// anything else.
+static MISSED: AtomicBool = AtomicBool::new(false);
+static FAILED: AtomicBool = AtomicBool::new(false);
+
+/// Whether a missed limit is all that failed in this process, for whoever may
+/// make the boot again (`side_by_side`).
+pub fn only_missed_a_limit() -> bool {
+    MISSED.load(Ordering::Relaxed) && !FAILED.load(Ordering::Relaxed)
+}
+
+/// Says that something failed that no slow machine explains.
+pub fn failed_for_good() {
+    FAILED.store(true, Ordering::Relaxed);
+}
+
+/// How the kernel's panic report begins.
+const PANIC: &str = "KERNEL PANIC";
+
+/// Remembers it, and gives the status of such a run.
+pub fn missed() -> i32 {
+    MISSED.store(true, Ordering::Relaxed);
+    124
+}
+
 /// Boots and returns an exit status: that of the guest for a run without
 /// `--expect` ([`Options::ended`]), or 0 once the expected text appears.
 pub fn run(o: &Options) -> i32 {
@@ -1466,7 +1502,7 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
         if let Some(late) = script.overdue(started.elapsed()) {
             eprintln!("xtask: waited too long for \"{late}\" to answer");
             q.kill();
-            break 124;
+            break missed();
         }
         if let Some(r) = lines::any_of(&seen, &o.reject) {
             q.kill();
@@ -1519,7 +1555,7 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
                 q.kill();
                 let s = within.as_secs();
                 eprintln!("xtask: timed out {s} s after \"{text}\"");
-                break 124;
+                break missed();
             }
         }
         if let Some(deadline) = deadline
@@ -1530,7 +1566,7 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
             for a in o.also.iter().filter(|a| !seen.contains(a.as_str())) {
                 eprintln!("xtask: no \"{a}\"");
             }
-            break 124;
+            break missed();
         }
         const PAUSE: Duration = Duration::from_millis(50);
         // How long an answer to a key takes is measured.
@@ -1582,6 +1618,13 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
     {
         eprintln!("xtask: saw \"{r}\" at the end, which fails the run");
         status = 1;
+    }
+    if status != 0 {
+        let expected = o.expect.iter().chain(&o.require).any(|l| l.contains(PANIC));
+        let refused = lines::any_of(&seen, &o.reject).is_some();
+        if status != 124 || refused || !expected && seen.contains(PANIC) {
+            failed_for_good();
+        }
     }
     // The kernel's last lines may have come after the status.
     if status == 0

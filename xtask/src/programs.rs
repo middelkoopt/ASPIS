@@ -58,7 +58,7 @@ use aspis_elf::{PAGE, Plan, page_up};
 
 use super::{
     Code, FIXED_KEY_MARKER, Flavor, STD_MARKER, TEST_REALM_MARKER, build_dir, fail, has_marker,
-    program_loaded, root, rpc_peer, run_cmd, rustflags, source_date_epoch, std_lib,
+    program_loaded, root, rpc_peer, run_cmd, rustflags, side_by_side, source_date_epoch, std_lib,
 };
 
 /// The link flags every program's `build.rs` gives, one argument each,
@@ -1182,6 +1182,7 @@ pub fn apart(list: &[Program]) -> Vec<Vec<Program>> {
 /// the list's order, each followed by its dirty-tail copy if it has
 /// one, `build/<flavor>/programs/<copy's entry>.elf`.
 pub fn build(flavor: Flavor, list: &[Program]) -> Vec<Built> {
+    side_by_side::only_the_parent("build a program");
     let out = flavor.out().join("programs");
     fs::create_dir_all(&out).unwrap();
     if list.is_empty() {

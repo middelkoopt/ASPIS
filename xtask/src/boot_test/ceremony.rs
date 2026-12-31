@@ -141,6 +141,8 @@ const ASKS_AGAIN: Run = Run {
     script: &[(QUESTIONS, "poweroff")],
     ..LATER
 };
+/// The images of all of these boots.
+pub(super) const IMAGES: [Images; 3] = [Images::Founding, Images::Founded, Images::FoundedAsked];
 /// The end of a run that has questions.
 const QUESTIONS: &str = "Open questions: ";
 const NOTHING: &str = "There is no realm, and nothing was changed. ";
@@ -424,11 +426,18 @@ struct Place {
 }
 
 impl Place {
-    /// An empty directory.
+    /// The run's directory, with nothing of an earlier founding. The logs that
+    /// lie there are this boot's own (`side_by_side`).
     fn new(r: &Run) -> Result<Self, String> {
-        let dir = out().join(format!("run-{}", r.name));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let dir = side_by_side::dir(r.name);
+        let of = |e| format!("{}: {e}", dir.display());
+        fs::create_dir_all(&dir).map_err(of)?;
+        for file in fs::read_dir(&dir).map_err(of)? {
+            let file = file.map_err(of)?;
+            if !file.file_name().as_encoded_bytes().starts_with(b"log") {
+                fs::remove_file(file.path()).map_err(of)?;
+            }
+        }
         let names = Names::of(&dir.join(DISK))?;
         Ok(Self { dir, names })
     }
@@ -462,7 +471,7 @@ impl Place {
             inner: InQemu {
                 founding: made(Images::Founding),
                 everyday: made(Images::Founded),
-                work: format!("boot-test/run-{}", r.name),
+                work: side_by_side::work(r.name),
                 args: format!("{} {}", found::ARGS, r.args),
                 smp: r.smp,
                 config: r.config.into(),

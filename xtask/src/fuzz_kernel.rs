@@ -94,7 +94,8 @@ use aspis_kfuzz::program::{MAX_BYTES, Program};
 use aspis_kfuzz::rng::sub_seed;
 
 use crate::{
-    Flavor, build, build_dir, initfs, ksyms, programs, qemu, read_boot_manifest, root, symbolize,
+    Flavor, build, build_dir, initfs, ksyms, programs, qemu, read_boot_manifest, root,
+    side_by_side, symbolize,
 };
 
 /// `count` of `what`, as "1 boot" or "2 boots" ("try", "tries").
@@ -298,7 +299,10 @@ fn boot(m: &Machine, b: &Boot) -> Ran {
         args,
         images: Some(dir.clone()),
         log: Some(dir.join("uart.log")),
-        work: Some(format!("run-fuzz-kernel-{}", b.slot)),
+        work: Some(match side_by_side::here() {
+            Some(of) => format!("{of}/{}", b.slot),
+            None => format!("run-fuzz-kernel-{}", b.slot),
+        }),
         timeout: None,
         ..qemu::Options::default()
     };
@@ -330,6 +334,7 @@ fn boot(m: &Machine, b: &Boot) -> Ran {
             break;
         } else if start.elapsed() > Duration::from_secs(b.limit) {
             q.finish(&mut seen);
+            qemu::missed();
             return Ran {
                 end: End::Broken(format!("the boot took more than its {} s", b.limit)),
                 uart: seen,
@@ -1668,9 +1673,9 @@ fn run_regressions(c: &Common) -> bool {
 /// `cargo xtask test`'s boot of the fuzzer (ADR 0068, rules 11 and 13):
 /// the committed regressions and the golden programs, on
 /// `max-v3` with 4 cores, for a test build that is there. It is no
-/// fuzzing: the programs are fixed. True when it passed.
+/// fuzzing: the programs are fixed. True when it passed. [`build_for_test`] has
+/// built what it needs besides.
 pub fn regressions_for_test() -> bool {
-    programs::build(Flavor::Test, programs::KERNEL_FUZZ);
     let c = Common {
         machine: Machine {
             config: "max-v3".into(),
@@ -1683,6 +1688,11 @@ pub fn regressions_for_test() -> bool {
         seed: 0,
     };
     run_regressions(&c)
+}
+
+/// Builds the fuzzer's programs for [`regressions_for_test`].
+pub fn build_for_test() {
+    programs::build(Flavor::Test, programs::KERNEL_FUZZ);
 }
 
 /// The seed of the fixed programs every run of the regressions makes, and

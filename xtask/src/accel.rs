@@ -432,6 +432,19 @@ pub fn now() -> bool {
     state().now
 }
 
+/// Whether no machine of this command's can run a boot with this need.
+pub fn has_no_place(need: Need) -> bool {
+    matches!(place(machines(), need), Place::Nowhere(_))
+}
+
+/// [`begin`] for a boot that was counted before, and is made once more.
+pub fn begin_again(what: &str, config: &str, need: Need) {
+    let mut state = state();
+    let place = place(state.machines, need);
+    state.now = place == Place::Hypervisor;
+    eprintln!("xtask: again: {}", place.said(what, config));
+}
+
 /// Decides where the boot `what` runs, says so and counts it. Each
 /// `qemu::Options` that is made from here on is for that machine. `false` if it
 /// can't be run.
@@ -446,6 +459,17 @@ pub fn begin(what: &str, config: &str, need: Need) -> bool {
     }
     eprintln!("xtask: {}", place.said(what, config));
     !matches!(place, Place::Nowhere(_))
+}
+
+/// Has every boot of this process be on the hypervisor, or in emulation: its
+/// parent decided, for one boot (`side_by_side`).
+pub fn only(hvf: bool) {
+    let mut state = state();
+    state.now = hvf;
+    state.machines = match hvf {
+        true => Machines::Hypervisor,
+        false => Machines::Emulated,
+    };
 }
 
 /// Says at the end of a command how many boots ran where, and why there was no

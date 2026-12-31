@@ -306,6 +306,7 @@ pub fn lldb_case() -> Result<(), String> {
     let stderr = collected(&stderr);
     let output = || format!("LLDB's output:\n{stdout}\nLLDB's standard error:\n{stderr}");
     if !finished {
+        qemu::missed();
         return Err(format!(
             "LLDB didn't finish in {} s\n{}",
             LLDB_LIMIT.as_secs(),

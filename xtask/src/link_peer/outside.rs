@@ -21,7 +21,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use super::places::PACKET_MAX;
-use crate::{fuzz, qemu, run_cmd};
+use crate::{fuzz, qemu, run_cmd, side_by_side};
 
 /// How long after the end of its input it may take to end.
 const ENDS: Duration = Duration::from_secs(5);
@@ -39,6 +39,7 @@ pub struct Servers {
 
 /// Builds the program, before a run's time counts.
 pub fn build() {
+    side_by_side::only_the_parent("build the time servers");
     run_cmd(
         fuzz::cargo()
             .args(["build", "--locked", "--manifest-path", fuzz::MANIFEST])

@@ -71,12 +71,13 @@ use crate::login_memory;
 use crate::phrase::{self, FIXED, Secrets};
 use crate::ppm::Ppm;
 use crate::root_key;
+use crate::side_by_side::{self, Boot};
 use crate::slot::{self, Inside, Other};
 use crate::store_disk::{Change, Numbers, Unlocked, Volume};
 use crate::{
     Flavor, KEY_ENDS, KEY_ENDS_DISKLESS, KEY_ENDS_STORELESS, build, build_dir, esp, fail, image,
-    initfs, names_kept, notice, power, programs, qemu, read_boot_manifest, root, rpc_peer, screens,
-    store_disk, symbolize, typed, untouched_screen, whole_screen_report,
+    initfs, names_kept, notice, power, programs, qemu, read_boot_manifest, root, rpc_peer, run_cmd,
+    screens, store_disk, symbolize, typed, untouched_screen, whole_screen_report,
 };
 
 /// The images of a run, by what their boot manifest is.
@@ -10115,21 +10116,25 @@ fn out() -> PathBuf {
     build_dir().join("boot-test")
 }
 
-/// `cargo xtask boot-test [NAME...]`.
+/// `cargo xtask boot-test [NAME...]`. A name may also be one of the other boots
+/// of `cargo xtask test`, so that one that failed there can be made again.
 pub fn run(names: &[String]) {
     let known = || {
         let rows = RUNS.iter().map(|r| r.name);
         rows.chain(PRODUCTION.map(|(name, _)| name))
     };
-    if let Some(n) = names.iter().find(|n| known().all(|k| k != **n)) {
+    let is_known = |n: &String| known().any(|k| k == *n) || crate::is_another_boot(n);
+    if let Some(n) = names.iter().find(|n| !is_known(n)) {
         let known: Vec<&str> = known().collect();
         fail(format!("no run named {n}; there are {}", known.join(", ")));
     }
     build(Flavor::Test);
     let named = |name: &str| names.iter().any(|n| n == name);
     let all = |r: &Run| names.is_empty() && r.when != When::ByHand;
-    let mut failed = boot_all(|r| all(r) || named(r.name));
-    failed.extend(production_runs(|name| names.is_empty() || named(name)));
+    let mut boots = rows(|r| all(r) || named(r.name));
+    boots.extend(production_boots(|name| names.is_empty() || named(name)));
+    boots.extend(crate::other_boots_named(names));
+    let failed = side_by_side::run(&boots);
     accel::counted();
     if !failed.is_empty() {
         fail(format!("failed: {}", failed.join(", ")));
@@ -10141,19 +10146,38 @@ pub fn run(names: &[String]) {
 }
 
 /// The rows of every change, for `cargo xtask test`, after a test build: those
-/// of one shard, or all. Returns what failed.
-pub fn for_test(shard: Option<usize>) -> Vec<String> {
-    boot_all(|r| r.runs(When::Change, shard))
+/// of one shard, or all.
+pub fn for_test(shard: Option<usize>) -> Vec<Boot> {
+    rows(|r| r.runs(When::Change, shard))
 }
 
 /// The other rows, for `cargo xtask matrix`, after a test build: those of one
-/// shard, or all. Returns what failed.
-pub fn for_matrix(shard: Option<usize>) -> Vec<String> {
-    let mut failed = boot_all(|r| r.runs(When::Nightly, shard));
+/// shard, or all.
+pub fn for_matrix(shard: Option<usize>) -> Vec<Boot> {
+    let mut boots = rows(|r| r.runs(When::Nightly, shard));
     if shard.is_none_or(|i| i == PRODUCTION_SHARD) {
-        failed.extend(production_runs(|_| true));
+        boots.extend(production_boots(|_| true));
     }
-    failed
+    boots
+}
+
+/// Does the row or the production run `name` in this process, if it is one, and
+/// gives the words that are compared, or its name if it failed.
+pub fn one_boot(name: &str) -> Option<Result<Vec<String>, Vec<String>>> {
+    let row = RUNS.iter().find(|r| r.name == name);
+    let production = PRODUCTION.iter().find(|(n, _)| *n == name);
+    let done = match (row, production) {
+        (Some(r), _) => boot(r).map(|seen| {
+            let words = r.unlike.map_or(Vec::new(), |of| words_after(&seen, of));
+            words.into_iter().map(String::from).collect()
+        }),
+        (None, Some((_, run))) => run().map(|()| Vec::new()),
+        (None, None) => return None,
+    };
+    Some(done.map_err(|e| {
+        eprintln!("xtask: boot test {name}: {e}");
+        vec![format!("boot test {name}")]
+    }))
 }
 
 /// The runs of production images, nightly. They aren't among [`RUNS`]: a
@@ -10202,6 +10226,32 @@ fn need(r: &Run) -> Need {
     }
 }
 
+/// The rows that hold what they measure to a bound, or whose numbers are for
+/// people, each with what that is. Nothing else runs beside them. Those of
+/// [`When::ByHand`] all do.
+const MEASURES: &[(&str, &str)] = &[
+    ("authz-full", "how long the largest sets take"),
+    ("display-speed", "how long the driver copies"),
+    ("entropy-load", "how soon eight clients are answered"),
+    ("entropy-load-1-core", "how soon eight clients are answered"),
+    ("pdp-limits", "how long each piece of a question takes"),
+    ("pdp-sizes", "its longest turn"),
+    ("pdp-sizes-1-core", "its longest turn"),
+    ("pdp-sizes-8-cores", "its longest turn"),
+    ("pdp-times", "how long the slowest questions take"),
+    ("screen-echo", "how soon a letter is on the screen"),
+    ("screen-flood", "how soon the pad comes in a flood"),
+    ("store-pressure-1-core", "how long a large object takes"),
+];
+
+/// What the row `r` measures, if it does.
+fn measures(r: &Run) -> Option<&'static str> {
+    let mut rows = MEASURES.iter();
+    let named = rows.find(|(name, _)| *name == r.name);
+    let by_hand = (r.when == When::ByHand).then_some("all that it is there for");
+    named.map(|(_, what)| *what).or(by_hand)
+}
+
 /// How the names of two rows end that differ in their configuration alone.
 const ON_BOTH: [&str; 2] = ["-a72-v2", "-max-v3"];
 /// Why the first of them is emulated.
@@ -10210,32 +10260,34 @@ pub const FOR_THE_GICV2: &str = "it is there for the GICv2";
 /// The configuration of each run of [`PRODUCTION`].
 const PRODUCTION_CONFIG: &str = "a72-v2";
 
-/// Builds the production images and does those runs of [`PRODUCTION`] that
-/// `which` picks. Returns the names of those that failed.
-fn production_runs(which: impl Fn(&str) -> bool) -> Vec<String> {
-    let runs = PRODUCTION.into_iter().filter(|(name, _)| which(name));
-    let mut failed = Vec::new();
-    for (n, (name, run)) in runs.enumerate() {
-        if n == 0 {
-            build(Flavor::Production);
-        }
-        let need = accel::not_there(name).map_or(Need::Nothing, Need::Emulator);
-        if !accel::begin(&format!("boot test {name}"), PRODUCTION_CONFIG, need) {
-            continue;
-        }
-        let start = Instant::now();
-        match run() {
-            Ok(()) => {
-                let s = start.elapsed().as_secs_f32();
-                eprintln!("xtask: boot test {name} passed in {s:.1} s");
-            }
-            Err(e) => {
-                eprintln!("xtask: boot test {name}: {e}");
-                failed.push(format!("boot test {name}"));
-            }
-        }
+/// Those runs of [`PRODUCTION`] that `which` picks, with all that they need
+/// built.
+fn production_boots(which: impl Fn(&str) -> bool) -> Vec<Boot> {
+    let names = PRODUCTION.into_iter().map(|(name, _)| name);
+    let names: Vec<&str> = names.filter(|name| which(name)).collect();
+    if !names.is_empty() {
+        build(Flavor::Production);
     }
-    failed
+    if names.contains(&PRODUCTION_PROMPT) {
+        // For the disk that a test build makes ([`refuses_weak`]).
+        let programs = MADE.images.programs();
+        make(MADE.images, &programs::build(Flavor::Test, programs));
+    }
+    let boots = names.into_iter().map(|name| Boot {
+        name: name.into(),
+        what: format!("boot test {name}"),
+        config: PRODUCTION_CONFIG.into(),
+        need: accel::not_there(name).map_or(Need::Nothing, Need::Emulator),
+        // Two of them have a boot with 8.
+        cores: match name {
+            PRODUCTION_NO_DISK => 4,
+            _ => 8,
+        },
+        memory_mib: 1024,
+        alone: None,
+        unlike: None,
+    });
+    boots.collect()
 }
 
 /// What every boot of a node says that has nothing to store on: it goes on,
@@ -10309,7 +10361,7 @@ struct Node {
 
 impl Node {
     fn new(run: &str) -> Result<Self, String> {
-        let dir = format!("boot-test/run-{run}");
+        let dir = side_by_side::work(run);
         let work = build_dir().join(&dir);
         fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
         let disk = work.join("store.img");
@@ -10368,6 +10420,7 @@ impl Node {
         let ends_in_order = !o.ends_by_key.is_empty();
         let (status, seen) = qemu::run_capturing(&on_disk(o, &self.disk, None));
         if let Some(line) = phrase::shown(&seen, &phrases) {
+            qemu::failed_for_good();
             return Err(format!("line {line} of the log has a passphrase"));
         }
         if status != 0 {
@@ -10428,7 +10481,7 @@ fn production_prompt() -> Result<(), String> {
 /// the node off in order all the same (C72).
 fn production_no_disk() -> Result<(), String> {
     from_usb(qemu::Options {
-        work: Some(format!("boot-test/run-{PRODUCTION_NO_DISK}")),
+        work: Some(side_by_side::work(PRODUCTION_NO_DISK)),
         ..qemu::Options::default()
     })
 }
@@ -10515,10 +10568,6 @@ fn refuses_weak(images: &Path, dir: &str) -> Result<(), String> {
         dir: build_dir().join(dir),
         image: build_dir().join(dir).join("tests.img"),
     };
-    make(
-        made.images,
-        &programs::build(Flavor::Test, made.images.programs()),
-    );
     tests.blank();
     let seen = tests.boot(&made, 1)?;
     tests.look(1, &seen)?;
@@ -10548,11 +10597,16 @@ fn refuses_weak(images: &Path, dir: &str) -> Result<(), String> {
     }
 }
 
-/// Builds the images of the runs that `which` picks, boots each run, and
-/// returns what failed.
-fn boot_all(which: impl Fn(&Run) -> bool) -> Vec<String> {
+/// The rows that `which` picks, with all that they need built.
+fn rows(which: impl Fn(&Run) -> bool) -> Vec<Boot> {
     let runs: Vec<&Run> = RUNS.iter().filter(|r| which(r)).collect();
     let mut images: Vec<Images> = runs.iter().map(|r| r.images).collect();
+    let founds = |r: &&Run| matches!(r.store, Some(Store::Founds(_)));
+    if runs.iter().any(founds) {
+        images.extend(ceremony::IMAGES);
+        let mut tool = cargo();
+        run_cmd(tool.args(["build", "--locked", "--quiet", "-p", "first-login"]));
+    }
     images.sort_unstable();
     images.dedup();
     for i in images {
@@ -10561,30 +10615,32 @@ fn boot_all(which: impl Fn(&Run) -> bool) -> Vec<String> {
     if runs.iter().any(|r| r.servers.is_some()) {
         link_peer::outside::build();
     }
-    let mut failed = Vec::new();
-    let mut unlike: Vec<(&str, String)> = Vec::new();
-    for r in runs {
-        if !accel::begin(&format!("boot test {}", r.name), r.config, need(r)) {
-            continue;
-        }
-        let start = Instant::now();
-        let passed = boot(r).and_then(|seen| match r.unlike {
-            Some(before) => differ(&mut unlike, r.name, &seen, before),
-            None => Ok(()),
-        });
-        match passed {
-            Ok(()) => eprintln!(
-                "xtask: boot test {} passed in {:.1} s",
-                r.name,
-                start.elapsed().as_secs_f32()
-            ),
-            Err(e) => {
-                eprintln!("xtask: boot test {}: {e}", r.name);
-                failed.push(format!("boot test {}", r.name));
-            }
-        }
+    if runs.iter().any(|r| r.rpc.is_some()) {
+        rpc_peer::issue();
     }
-    failed
+    let replays = |s: Store| matches!(s, Store::AuthzPower | Store::FillsTree(_));
+    if runs.iter().any(|r| r.store.is_some_and(replays)) {
+        let mut tool = cargo();
+        run_cmd(tool.args(["build", "--locked", "--quiet", "-p", "authz-replay"]));
+    }
+    let boots = runs.into_iter().map(|r| Boot {
+        name: r.name.into(),
+        what: format!("boot test {}", r.name),
+        config: r.config.into(),
+        need: need(r),
+        cores: r.smp,
+        memory_mib: side_by_side::mib(r.memory),
+        alone: measures(r),
+        unlike: r.unlike,
+    });
+    boots.collect()
+}
+
+/// `cargo`, in the workspace.
+fn cargo() -> Command {
+    let mut c = Command::new(env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    c.current_dir(root());
+    c
 }
 
 /// The initial image of a boot with no entries, whose root server is every
@@ -10702,8 +10758,11 @@ pub fn founded_images() -> PathBuf {
     made(Images::Founded)
 }
 
+/// One boot has them from its parent, which makes them for all ([`rows`]).
 fn made(images: Images) -> PathBuf {
-    make(images, &images.build());
+    if !side_by_side::is_one_boot() {
+        make(images, &images.build());
+    }
     out().join(images.name())
 }
 
@@ -10729,6 +10788,7 @@ pub fn names_image() -> Vec<u8> {
 
 /// Puts one set of images in its directory, with its programs, `built`.
 fn make(images: Images, built: &[programs::Built]) {
+    side_by_side::only_the_parent("make an image");
     let dir = out().join(images.name());
     fs::create_dir_all(&dir).unwrap();
     fs::copy(Flavor::Test.out().join("aspis.efi"), dir.join("aspis.efi"))
@@ -10903,7 +10963,7 @@ fn options(r: &Run) -> qemu::Options {
         memory: r.memory.into(),
         args: format!("test.boot {}", r.args).trim_end().into(),
         images: Some(out().join(r.images.name())),
-        work: Some(format!("boot-test/run-{}", r.name)),
+        work: Some(side_by_side::work(r.name)),
         timeout: Some(limit(r, env::var_os("CI").is_some())),
         limit_from: (r.off_within_s > 0)
             .then(|| (request.into(), Duration::from_secs(r.off_within_s))),
@@ -10913,7 +10973,7 @@ fn options(r: &Run) -> qemu::Options {
         framebuffer: r.framebuffer,
         resolution: r.resolution.map(String::from),
         picture: r.picture.map(|check| qemu::Picture {
-            path: out().join(format!("run-{}", r.name)).join("screen.ppm"),
+            path: side_by_side::dir(r.name).join("screen.ppm"),
             check,
         }),
         keyboards: r.keyboards,
@@ -11021,27 +11081,6 @@ fn words_after<'s>(seen: &'s str, before: &str) -> Vec<&'s str> {
     let each = seen.split(before).skip(1);
     each.filter_map(|rest| rest.split_whitespace().next())
         .collect()
-}
-
-/// Whether each word that follows `before` in what the run `name` showed is
-/// another than all others, those of the runs in `known` too, which it joins.
-fn differ<'r>(
-    known: &mut Vec<(&'r str, String)>,
-    name: &'r str,
-    seen: &str,
-    before: &str,
-) -> Result<(), String> {
-    let words = words_after(seen, before);
-    if words.is_empty() {
-        return Err(format!("no word after {before}"));
-    }
-    for word in words {
-        if let Some((of, _)) = known.iter().find(|(_, w)| w == word) {
-            return Err(format!("{before}what it was in {of}"));
-        }
-        known.push((name, word.to_string()));
-    }
-    Ok(())
 }
 
 /// Whether each date that follows `before` in a server's line is one that a
@@ -11236,6 +11275,7 @@ impl Disk<'_> {
         // Also of a run that failed: its log is kept too.
         let of = |e| format!("boot {n}: {e}");
         if let Some(line) = phrase::shown(&seen, &phrase::phrases(FIXED)) {
+            qemu::failed_for_good();
             return Err(of(format!("line {line} of the log has a passphrase")));
         }
         judged.map_err(of)?;
@@ -11344,7 +11384,7 @@ impl Disk<'_> {
 /// Makes the disk of a run, boots it as often as `store` says, and looks at
 /// it after each boot. Gives what the last one showed.
 fn boot_store(r: &Run, store: Store) -> Result<String, String> {
-    let dir = out().join(format!("run-{}", r.name));
+    let dir = side_by_side::dir(r.name);
     fs::create_dir_all(&dir).unwrap();
     let disk = Disk {
         run: r,
@@ -11598,8 +11638,8 @@ fn authz_replay(
     let [realm] = words_after(seen, REALM_ID)[..] else {
         return Err("the client didn't say the realm's ID once".into());
     };
-    let mut c = Command::new(env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-    c.current_dir(root()).stdin(Stdio::piped());
+    let mut c = cargo();
+    c.stdin(Stdio::piped());
     c.args(["run", "--locked", "--quiet", "-p", "authz-replay", "--"]);
     c.arg(does).arg("--image").arg(image);
     c.args(["--first", &place.first.to_string()]);
@@ -12318,6 +12358,26 @@ mod tests {
         }
     }
 
+    /// Every row that is said to measure is there, once, and no name of a boot is
+    /// that of another, so none has another's directory.
+    #[test]
+    fn a_row_that_measures_is_a_run() {
+        for (i, (name, what)) in MEASURES.iter().enumerate() {
+            let row = RUNS.iter().find(|r| r.name == *name);
+            assert_eq!(row.and_then(measures), Some(*what), "{name}");
+            assert!(MEASURES[i + 1..].iter().all(|(n, _)| n != name), "{name}");
+        }
+        let by_hand = RUNS.iter().filter(|r| r.when == When::ByHand);
+        assert!(by_hand.clone().count() > 0);
+        assert!(by_hand.clone().all(|r| measures(r).is_some()));
+        assert!(measures(&EMPTY).is_none());
+        let rows = RUNS.iter().map(|r| r.name);
+        for name in rows.chain(PRODUCTION.map(|(name, _)| name)) {
+            let is_another = crate::is_another_boot(name) || name.starts_with(crate::MATRIX);
+            assert!(!is_another, "{name}");
+        }
+    }
+
     /// No press comes before the key's driver is ready, or before a driver
     /// that must finish then.
     #[test]
@@ -13023,7 +13083,11 @@ mod tests {
     #[test]
     fn a_random_word_comes_once() {
         let mut known = Vec::new();
-        let mut run = |name, seen| differ(&mut known, name, seen, "key ");
+        let mut run = |name, seen| {
+            let words = words_after(seen, "key ").into_iter().map(String::from);
+            let words: Vec<String> = words.collect();
+            side_by_side::differ(&mut known, name, &words, "key ")
+        };
         assert_eq!(run("a", "x: key 12 of it\r\nx: key 34 of it"), Ok(()));
         let e = Err("key what it was in b".into());
         assert_eq!(run("b", "x: key 56 of it\r\nx: key 56 of it"), e);

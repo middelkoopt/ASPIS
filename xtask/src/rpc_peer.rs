@@ -18,11 +18,14 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 use std::{env, fs, thread};
 
-use crate::{build_dir, fail, root, run_cmd, source_date_epoch};
+use crate::{build_dir, fail, root, run_cmd, side_by_side, source_date_epoch};
 
 /// The variable in which the network server's build finds the directory with
 /// the certificates.
 pub const DIR: &str = "ASPIS_TEST_IDENTITY_DIR";
+
+/// That directory, under `build/`.
+const ISSUED_TO: &str = "test-identity";
 
 /// How long the peer may take to say where it is. It is built by then.
 const STARTS: Duration = Duration::from_secs(60);
@@ -43,12 +46,16 @@ fn tool(command: &str) -> Command {
 }
 
 /// Issues the certificates, dated from the build's date, once for each run of
-/// xtask, and says where they are. Files that are the same already aren't
+/// xtask, and says where they are. One boot of a command only says that: its
+/// parent has issued them. Files that are the same already aren't
 /// written again, so that nothing is built again for them.
 pub fn issue() -> PathBuf {
     static ISSUED: OnceLock<PathBuf> = OnceLock::new();
+    if side_by_side::is_one_boot() {
+        return build_dir().join(ISSUED_TO);
+    }
     let issued = ISSUED.get_or_init(|| {
-        let dir = build_dir().join("test-identity");
+        let dir = build_dir().join(ISSUED_TO);
         fs::create_dir_all(&dir).unwrap_or_else(|e| fail(format!("{}: {e}", dir.display())));
         let mut issue = tool("issue");
         issue.args(["--built", &source_date_epoch(), "--to"]);
