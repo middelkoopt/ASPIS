@@ -304,10 +304,11 @@ fn the_policies_have_this_scope_and_no_other() {
     });
     assert_eq!(parsed(&text("administrators-directories")), directories);
 
+    let found_and = |name: &str| [DISCOVER, name].map(action);
     let people = json!({
         "effect": "permit",
         "principal": { "op": "in", "entity": group },
-        "action": { "op": "in", "entities": [DISCOVER, "aspis.people/1/@see"].map(action) },
+        "action": { "op": "in", "entities": found_and("aspis.people/1/@see") },
         "resource": { "op": "is", "entity_type": "aspis::people" },
         "conditions": [],
     });
@@ -316,7 +317,7 @@ fn the_policies_have_this_scope_and_no_other() {
     let me = json!({
         "effect": "permit",
         "principal": { "op": "All" },
-        "action": { "op": "in", "entities": [DISCOVER, "aspis.people/1/@me"].map(action) },
+        "action": { "op": "in", "entities": found_and("aspis.people/1/@me") },
         "resource": { "op": "is", "entity_type": "aspis::people" },
         "conditions": [{ "kind": "when", "body": is_person }],
     });
