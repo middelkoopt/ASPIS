@@ -344,8 +344,9 @@ pub const EVER: &str = "ever:";
 
 /// What a step's text begins with that waits for the screen instead of the UART:
 /// texts that dm's windows must show, with ` && ` between them, all in one
-/// picture, or after a `!` must not ([`is_on`]). [`SHOWN`] and the step's text
-/// then come as a line of their own.
+/// picture, or after a `!` must not ([`is_on`]). The next picture must be the
+/// same, so that nothing is still being drawn. [`SHOWN`] and the step's text then
+/// come as a line of their own.
 pub const SCREEN: &str = "screen:";
 pub const SHOWN: &str = "the screen shows: ";
 

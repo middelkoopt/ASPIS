@@ -9096,7 +9096,7 @@ const DM_LOOK: Run = Run {
             "keys:20 f1 c p ret",
         ),
         // 5: each key goes to the window that has the focus.
-        ("screen:pad0002", "keys:20 b i r c h"),
+        ("screen:pad0002 && !Command: cp", "keys:20 b i r c h"),
         ("screen:birch", "keys:20 f2 e l m"),
         (
             "screen:$ elm && birch && !pad0001",

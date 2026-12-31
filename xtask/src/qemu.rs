@@ -1585,6 +1585,7 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
     let mut keyed: Option<Instant> = None;
     let (mut looked, mut pictures) = (None::<Instant>, 0);
     let mut on_screen = Vec::new();
+    let mut last_picture = Vec::new();
     let cut_disk = o.cut.map(|_| {
         let disk = o.disk.as_deref().map(fs::File::open);
         match disk {
@@ -1699,14 +1700,19 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
             && looked.is_none_or(|at| at.elapsed() > LOOK_AGAIN)
         {
             match on_the_screen(&qmp, &q.work.join(format!("shown-{pictures}.ppm"))) {
-                Ok(lines) => {
+                Ok((lines, picture)) => {
+                    // What the step waits for may be there before the rest of
+                    // the same change is.
+                    let still = picture == last_picture;
+                    last_picture = picture;
                     let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
-                    if lines::is_on(&texts, want) {
+                    if still && lines::is_on(&texts, want) {
                         let line = format!("{}{want}\n", lines::SHOWN);
                         eprint!("xtask: {line}");
                         seen.push_str(&line);
                         pictures += 1;
                         looked = None;
+                        last_picture = Vec::new();
                         continue;
                     }
                     on_screen = lines;
@@ -1982,12 +1988,14 @@ fn take(qmp: &Path, p: &Picture) -> Result<(), String> {
 /// ([`lines::SCREEN`]).
 const LOOK_AGAIN: Duration = Duration::from_millis(150);
 
-/// Every line that dm's windows show now, from a picture that stays in `path`.
-fn on_the_screen(qmp: &Path, path: &Path) -> Result<Vec<screen_text::Line>, String> {
+/// Every line that dm's windows show now, from a picture that stays in `path`,
+/// and that picture.
+fn on_the_screen(qmp: &Path, path: &Path) -> Result<(Vec<screen_text::Line>, Vec<u8>), String> {
     screendump(qmp, path, None, "ppm")?;
     let file = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let letters = screen_text::Reader::built()?;
-    Ok(letters.find(&Ppm::parse(&file)?, &screen_text::OF_DM))
+    let lines = letters.find(&Ppm::parse(&file)?, &screen_text::OF_DM);
+    Ok((lines, file))
 }
 
 /// Saves the screen of this device, or the first one, through QMP, as `format`:
