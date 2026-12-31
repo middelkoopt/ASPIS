@@ -9,12 +9,11 @@
 //! part: the kernel holds each to its own budget. The main thread's is for
 //! the calls, the copier's for the pixels.
 
-use aspis_driver::worker::{EXTRA_REFILLS, Said, core_of};
+use aspis_driver::worker::{Budget, Said, core_of, share_of};
 use aspis_driver::{Process, limit};
 use aspis_interfaces::aspis::manager::v1::errors::Error;
 use aspis_rt::row_copier::RowCopier;
 use aspis_rt::thread::{Builder, Tls};
-use aspis_session::manager::Configure;
 
 /// The copier's priority, which is the main thread's
 /// (`tools/boot-manifest/src/entries/bootfb.rs`).
@@ -47,17 +46,15 @@ pub fn start(p: &mut Process<'_, '_>) -> RowCopier {
     };
     let share = p.text(SHARE).split_once('/');
     let share = share.and_then(|(b, t)| Some((b.parse().ok()?, t.parse().ok()?)));
-    let Some((budget, period)) = share else {
+    let Some((budget_us, period_us)) = share else {
         panic!("the entry doesn't say what the copier gets");
     };
+    let budget = Budget {
+        budget_us,
+        period_us,
+    };
     let given = core_of(CORE, |core| {
-        let share = Configure {
-            core,
-            budget,
-            period,
-            extra_refills: EXTRA_REFILLS,
-            badge: 0,
-        };
+        let share = share_of(core, budget);
         match p.manager().configure(&context, share, limit()) {
             Ok(()) => Said::Given,
             Err(e) => match e.app() {

@@ -534,8 +534,9 @@ fn waits_for_its_budget(
 /// refills, though it needs less than its share: what it used is merged into the
 /// refill that comes back last. With four it hardly waits. The shares are those
 /// of the display server's two threads and of the framebuffer's driver, in
-/// microseconds, with a frame's work in 8.3 ms (`EXTRA_REFILLS` in
-/// `crates/driver/src/worker.rs`).
+/// microseconds, with a frame's work in 8.3 ms. That the programs ask for four
+/// is held by `a_context_has_all_the_refills_that_fit` in
+/// `crates/driver/tests/worker.rs`.
 #[test]
 fn often_and_little_waits_with_two_refills() {
     for (share, parts, name) in [

@@ -3,8 +3,9 @@
 
 //! The two shares of an entry with a worker, and the core that they are on.
 
-use aspis_driver::worker::{Budget, IDLE, Said, Share, core_of};
+use aspis_driver::worker::{Budget, IDLE, Said, Share, core_of, share_of};
 use aspis_driver::{net, storage};
+use aspis_rt::thread::DEFAULT_SC_BITS;
 
 /// Together they are at most the whole, and less by under a part in 10,000.
 #[test]
@@ -43,6 +44,24 @@ fn a_share_for_a_main_thread_that_works() {
         period_us: 31_250,
     };
     assert_eq!(rest, eight);
+}
+
+/// A context has as many refills as fit in one of the usual size, which is four:
+/// a header of 192 octets and 16 for each (the kernel specification, K15). With
+/// two a thread that works a little and often waits for most of a period, though
+/// it has hardly run (`crates/ksched/tests/refill.rs`).
+#[test]
+fn a_context_has_all_the_refills_that_fit() {
+    let b = Budget {
+        budget_us: 2_800,
+        period_us: 20_000,
+    };
+    let c = share_of(3, b);
+    assert_eq!((c.core, c.budget, c.period, c.badge), (3, 2_800, 20_000, 0));
+    // The two that every context has aren't among the extra ones.
+    let refills = 2 + c.extra_refills;
+    assert_eq!(refills, ((1 << DEFAULT_SC_BITS) - 192) / 16);
+    assert_eq!(refills, 4);
 }
 
 /// As the root server answers, on a machine with so many cores online, when

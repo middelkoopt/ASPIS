@@ -6,7 +6,7 @@
 //! threads' shares.
 
 use aspis_call::limits::Timing;
-use aspis_driver::worker::{Budget, EXTRA_REFILLS, Said, core_of};
+use aspis_driver::worker::{Budget, Said, core_of, share_of};
 use aspis_driver::{Calls, Process, limit};
 use aspis_interfaces::aspis::manager::v1::errors::Error;
 use aspis_rt::exit::exit;
@@ -14,7 +14,6 @@ use aspis_rt::handoff::Handoff;
 use aspis_rt::id;
 use aspis_rt::slots::{CSlot, Slots};
 use aspis_rt::thread::{Builder, Tls};
-use aspis_session::manager::Configure;
 use aspis_session::{Caller, Rt, Space};
 
 use aspis_display_svg::shares::{CORE, DRAWING, Share};
@@ -87,18 +86,8 @@ pub fn start<T>(
 
 /// Gives its context its share, on the entry's core.
 fn share(p: &Process<'_, '_>, context: CSlot) {
-    let Budget {
-        budget_us,
-        period_us,
-    } = budget(DRAWING);
     let ask = |core| {
-        let share = Configure {
-            core,
-            budget: budget_us,
-            period: period_us,
-            extra_refills: EXTRA_REFILLS,
-            badge: 0,
-        };
+        let share = share_of(core, budget(DRAWING));
         match p.manager().configure(&context, share, limit()) {
             Ok(()) => Said::Given,
             Err(e) => match e.app() {
