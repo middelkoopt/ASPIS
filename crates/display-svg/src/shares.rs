@@ -12,9 +12,9 @@
 //! 3.4 ms of processor time, however small it is: the call, the wake-ups, the
 //! event that says that it was shown, and the end of its stack, which is wiped.
 //! With 5% of a core that was the longest part of everything: a row of text took
-//! 45 ms. With 14% it takes 4 ms, and a window of 1024 by 700 that scrolls by a
-//! line 7 to 27 ms, or 52 when a budget is just spent. The thread that draws
-//! takes 3 to 4 ms of its processor time for that.
+//! 45 ms. With 14% it takes 4 ms, or 24 in some boots, and a window of 1024 by
+//! 700 that scrolls by a line 7 to 28 ms, or 52 when a budget is just spent. The
+//! thread that draws takes 3 to 4 ms of its processor time for that.
 //!
 //! **Twice the period was tried,** with the same shares, when a frame still took
 //! 7 to 10 ms to draw. One line that scrolls took 14 ms then, not 43, but ten

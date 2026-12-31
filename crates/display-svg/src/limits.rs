@@ -139,10 +139,11 @@ pub const KEYS_HEAP: usize = 4 * MIB;
 //
 // The attention key waits for the turn under way, then for the root document
 // with the pad, 730 units, and then for the driver. When it is quiet that takes
-// 6 ms, or 47 at the most, and among the dearest clients 95 to 103 ms, or 200.
-// The goal of 100 ms is hardly met there. Of that the turn under way, mostly the
-// check of a batch, is 45 ms on average, and no smaller budget makes it shorter,
-// since a check is done in one piece.
+// 6 to 28 ms, or 51 at the most. Among the dearest clients it takes 95 to 115 ms
+// on a calm machine and 129 to 132 on one that does other work, or 202, so the
+// goal of 100 ms is missed there. Of that the turn under way, mostly the check of
+// a batch, is 45 ms on average, and no smaller budget makes it shorter, since a
+// check is done in one piece.
 
 /// Work between two looks at what waits. A click and the check of a batch wait
 /// no longer than that and one largest piece (`aspis_svg::work::LARGEST`).
