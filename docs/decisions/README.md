@@ -134,7 +134,7 @@ These come from the project brief and aren't re-decided here:
 | [0094](0094-the-realm-ceremony-on-one-node.md) | The realm ceremony on one node | Proposed | 2026-12-26, updated 2026-12-30 |
 | [0095](0095-admission-enrollment-and-the-rpc-ca.md) | Admission, enrollment and the RPC CA | Proposed | 2026-12-24, updated 2026-12-25 |
 | [0096](0096-logs-crash-records-and-health-on-one-node.md) | Logs, crash records and health on one node | Proposed | 2026-12-23, updated 2026-12-26 |
-| [0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) | A node's keys and disk are sealed under a passphrase | Proposed | 2026-12-23, updated 2026-12-26 |
+| [0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) | A node's keys and disk are sealed under a passphrase | Proposed | 2026-12-23, updated 2026-12-31 |
 | [0098](0098-encrypted-copies-of-crashed-servers.md) | Encrypted copies of crashed servers' memory | Proposed | 2026-12-23, updated 2026-12-26 |
 | [0099](0099-the-token-profile-and-login.md) | The token profile and login | Proposed | 2026-12-24, updated 2026-12-31 |
 | [0100](0100-input-from-keyboards-and-pointers.md) | Input from keyboards and pointers | Proposed | 2026-12-24, updated 2026-12-26 |

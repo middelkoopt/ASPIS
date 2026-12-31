@@ -4,7 +4,7 @@
 # 0097. A node's keys and disk are sealed under a passphrase
 
 - **Status:** Proposed
-- **Date:** 2026-12-23, updated 2026-12-26
+- **Date:** 2026-12-23, updated 2026-12-31
 
 ## Context
 
@@ -23,6 +23,8 @@ What was there before this record:
 - The whole disk is encrypted, now, and opened by that same passphrase.
 - There is no second way in, for now. **A forgotten passphrase loses everything on that node's disk.** The documents and the first prompt must say so.
 - No node restarts without a person. That follows from the first decision, and it was part of the question.
+
+**On 2026-12-30 the project owner allowed one exception:** a machine may keep the disk's passphrase in the settings of its own firmware or bootloader, a Raspberry Pi as well as others. A node on such a machine starts without a person. Claude reads that as a choice for each machine, off unless somebody makes it, and a machine without it asks as before. Whoever can read those settings can open the disk. **Nothing of it is built,** and where this record says that each start needs a person, it means a machine without that choice.
 
 **Everything else in this record is Claude's default,** and open to change: where the prompt runs, how the key is handed on, what a guess costs, what each disk leads to, and every number and text.
 
@@ -98,7 +100,7 @@ The choices, for the default that shapes all others:
 **What isn't built:**
 
 - **A change of the passphrase.** The prompt doesn't offer it. The project owner decided on 2026-12-24 that it comes in M4. The lock and the key service's slot must change in one write, so it comes with the key service, as the last step of the sealed slot. The library's prompt and the storage server's part exist, tested on the host. **Until it is built, a passphrase or a slot's key that got into the wrong hands can't be shut out:** only an erased disk helps (rule 10), and on a realm's founding node that ends the realm.
-- **A key service in production images.** The node's own keys are sealed under the passphrase in test images, which alone have that service so far ([0086](0086-key-records-and-the-key-service.md), rule 6, proposed). **No production image starts without asking for the passphrase,** which the project owner decided on 2026-12-26. Machines with a security chip may start by themselves later, by a decision of its own ([D172](../design/design-backlog.md#m4-a-founding-node-with-an-identity)).
+- **A key service in production images.** The node's own keys are sealed under the passphrase in test images, which alone have that service so far ([0086](0086-key-records-and-the-key-service.md), rule 6, proposed). **No production image starts without asking for the passphrase,** which the project owner decided on 2026-12-26, but for a machine that has it in its own settings (Context), once that is built. Machines with a security chip may start by themselves later, by a decision of its own ([D172](../design/design-backlog.md#m4-a-founding-node-with-an-identity)).
 - **`erase-node` for a real disk.** Each system tells a device's size in another way, and it needs a question that names the device.
 
 **Built in production images** (C22, December 2026). The image has the storage server, which draws the volume's key and all of its other random numbers from the entropy service, once the gate is open. So each start of a node that stores something needs a person. That a node stores, encrypts its disk and asks at each start follows from the project owner's decisions of 2026-12-22, above ([design backlog, D172](../design/design-backlog.md#m4-a-founding-node-with-an-identity)). How it is done, and what a node without a store does, are Claude's defaults. The boot test types a passphrase of that run alone at production images: a first start with each change, and at night a wrong try, a later start, and one each on 1 and 8 cores ([0036](0036-qemu-configuration-and-test-builds.md), rule 5).
