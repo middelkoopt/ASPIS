@@ -65,9 +65,9 @@ pub const LONGEST_MS: u64 = 240_000;
 /// What the steps themselves may take beside the questions, before the
 /// scale: a job's stop for each entry, the ends of the jobs with secrets,
 /// and a log line for each step. Nearly all of it is the clearing of memory. In
-/// QEMU on a busy laptop all of it took 3,712 to 5,733 ms on 4 cores, on a node
+/// QEMU on a busy laptop all of it took 3,712 to 6,067 ms on 4 cores, on a node
 /// with every server so far, and the display server with each of its limits
-/// reached (C45a, the boot test `full-screen`): 2,227 to 3,967 for that one's 82
+/// reached (C45a, the boot test `full-screen`): 2,227 to 3,972 for that one's 82
 /// MiB, up to 1,002 for the network server, 264 for the storage server and 247 for
 /// the key service, and the rest for the drivers of the boot disk and of the
 /// keys and the entropy service. Without the display server, all of it took up to

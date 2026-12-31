@@ -339,7 +339,7 @@ fn display_svgs_row_fits_beside_all_servers() {
 /// last steps, and of those since that have the time service, the IP server and
 /// the key service too, with other work on the machine. A longer time that
 /// somebody sees belongs here. Storage's was in a test image.
-const LONGEST_STOPS_MS: [(&str, u32); 11] = [
+const LONGEST_STOPS_MS: [(&str, u32); 12] = [
     ("keys", 953),
     ("network-time", 222),
     ("ip-server", 910),
@@ -347,6 +347,7 @@ const LONGEST_STOPS_MS: [(&str, u32); 11] = [
     ("names", 405),
     ("bootfb", 519),
     ("display-svg", 45),
+    ("virtio-gpu", 97),
     ("storage", 1_431),
     ("virtio-blk", 57),
     ("pcie", 327),
@@ -355,7 +356,7 @@ const LONGEST_STOPS_MS: [(&str, u32); 11] = [
 
 /// The most that a shutdown's own work took there beside those, in milliseconds,
 /// with the display server at each of its limits (the boot test `full-screen`).
-const LONGEST_WORK_MS: u64 = 5_733;
+const LONGEST_WORK_MS: u64 = 6_067;
 
 /// Every limit of a shutdown has room for a machine that is 1.6 times slower,
 /// three times over. So has each phase, for all who are asked in it. The work
