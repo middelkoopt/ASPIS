@@ -34,6 +34,12 @@ const USAGE: &str = "first-login take|taken|replay --image FILE --first SECTOR -
                      --node UUID --name NAME < KEY AND CODE; and for replay --log FILE --after \
                      OCTETS --seed N";
 
+/// How much later `taken` looks than `take`, in seconds. In `take` the provider
+/// lives through several minutes, with no time for whoever runs it. A date before
+/// its last login would be one that went back, and then it wants another key for
+/// its tokens.
+const LATER: i64 = 3_600;
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -93,7 +99,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
         "taken" => {
             whole(&was, &volume)?;
-            read(was, &volume)?.has_taken(&who, date)?;
+            read(was, &volume)?.has_taken(&who, date + LATER)?;
             println!("first-login: the code was used, and the passphrase is good");
         }
         "replay" => {
