@@ -307,7 +307,7 @@ jobs:
   # "Per change"), in two jobs that run at the same time. Both build every
   # target with the pinned cargo-fuzz and check the oracle. Then `replay`
   # replays every seed, regression and cached corpus input once (the corpora of
-  # all eleven nightly shards), and runs the ABNF differential's self-test and 300
+  # all twelve nightly shards), and runs the ABNF differential's self-test and 300
   # of its cases; and `change` fuzzes the targets the change selects for 60 s
   # each (600 s in all; each after its corpus load, which comes on top).
   # Findings are uploaded for 7 days: until the first release, fuzzing runs in
@@ -315,7 +315,7 @@ jobs:
   # stands for both.
   #
   # As one job it took 31 min for 49 targets, 18 of them for the fuzzing, in
-  # pull request 63's run of 2026-12-23. For 88 targets `replay` is estimated
+  # pull request 63's run of 2026-12-23. For 89 targets `replay` is estimated
   # at 23 min, and `change` at 45 if the fuzzing needs all of its own limit.
   # Pull request 68's run of 2026-12-24 took 17 and 25, with 80.
   fuzz:
@@ -419,6 +419,12 @@ jobs:
           path: build/fuzz/corpus
           key: fuzz-corpus-v2-s11-none
           restore-keys: fuzz-corpus-v2-s11-
+      - name: Fuzz corpus (shard 12)
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/fuzz/corpus
+          key: fuzz-corpus-v2-s12-none
+          restore-keys: fuzz-corpus-v2-s12-
       - if: matrix.part == 'replay'
         run: cargo xtask fuzz replay
       # The seed is the run number, printed, so `cargo xtask fuzz run

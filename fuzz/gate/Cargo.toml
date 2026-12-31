@@ -196,6 +196,12 @@ unicode-width = "0.2.3"
 # And its command language, for `words-line`, with the count of its steps.
 # Its slow models are in the crate's own tests too, and use the same two.
 aspis-words = { path = "../../crates/words", features = ["steps"] }
+# C48's display driver for a virtio GPU, for `virtio-gpu-answers`. The device
+# that lies is in the crate's own tests, which the target includes, with the
+# two crates that they use.
+aspis-virtio-gpu = { path = "../../crates/virtio-gpu" }
+aspis-display = { path = "../../crates/display" }
+aspis-driver = { path = "../../crates/driver" }
 fuzz-alloc = { path = "../alloc" }
 
 [dev-dependencies]

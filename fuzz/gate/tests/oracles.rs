@@ -5227,3 +5227,27 @@ fn words_line_reaches_each_kind() {
         assert!(kinds(name).contains(&want), "{name}: {:?}", kinds(name));
     }
 }
+
+/// `virtio-gpu-answers`' seeds reach every kind, and what they are named for.
+#[test]
+fn virtio_gpu_answers_reaches_each_kind() {
+    use fuzz_gate::virtio_gpu_target::{GPU_KINDS, GPU_MAX, virtio_gpu_kinds, virtio_gpu_seeds};
+    let mut reached = std::collections::HashSet::new();
+    for (name, seed) in virtio_gpu_seeds() {
+        assert!(seed.len() <= GPU_MAX, "{name}");
+        let kinds = virtio_gpu_kinds(&seed);
+        let wanted = match name.as_str() {
+            "revoked-0-0" | "revoked-8-0" => Some("lost"),
+            "pointer" => Some("moved"),
+            "edid" => Some("frame"),
+            _ => None,
+        };
+        if let Some(kind) = wanted {
+            assert!(kinds.contains(&kind), "{name}: {kinds:?}");
+        }
+        reached.extend(kinds);
+    }
+    for kind in GPU_KINDS {
+        assert!(reached.contains(kind), "{kind}");
+    }
+}

@@ -125,6 +125,7 @@ pub mod token_read_target;
 pub mod tree_model;
 pub mod tree_targets;
 pub mod verdict;
+pub mod virtio_gpu_target;
 pub mod words_target;
 pub mod x509_targets;
 
@@ -2529,6 +2530,26 @@ pub const WORDS_LINE: Target = Target {
     dict: dict::words_line,
 };
 
+/// Whatever a virtio GPU answers, and when, while clients draw (C48;
+/// [`virtio_gpu_target`]).
+pub const VIRTIO_GPU_ANSWERS: Target = Target {
+    name: "virtio-gpu-answers",
+    chunk: "C48",
+    adr: "0080; 0068, rules 4 and 5",
+    paths: &["crates/virtio-gpu", "crates/display", "crates/driver"],
+    extra_paths: &[],
+    max_len: virtio_gpu_target::GPU_MAX,
+    timeout_s: TIMEOUT_S,
+    rss_limit_mb: RSS_LIMIT_MB,
+    malloc_limit_mb: virtio_gpu_target::HEAP_MIB,
+    grammar: None,
+    run: virtio_gpu_target::virtio_gpu_answers,
+    kinds: virtio_gpu_target::GPU_KINDS,
+    kinds_of: virtio_gpu_target::virtio_gpu_kinds,
+    seeds: virtio_gpu_target::virtio_gpu_seeds,
+    dict: dict::virtio_gpu_answers,
+};
+
 /// Every gate target. A later trust-boundary parser joins with one row
 /// here, one file in `fuzz/fuzz_targets/` and one `[[bin]]`. C07's
 /// parsers are the four rows `idl-names`, `idl-front-end`, `idl-decode`
@@ -2572,8 +2593,9 @@ pub const WORDS_LINE: Target = Target {
 /// ([`raster_target`]) and `svg-operations` ([`svg_target`]), C45a's
 /// `surface-batch` ([`surface_target`]), C86's `input-events`
 /// ([`input_target`]), and C46's `pad-content` ([`pad_target`]) and
-/// `words-line` ([`words_target`]), which is last. The order matters: the nightly deals the rows out to its shards in
-/// turn ([`harness::in_shard`]), so a row inserted mid-table moves the rows
+/// `words-line` ([`words_target`]), and C48's `virtio-gpu-answers`
+/// ([`virtio_gpu_target`]), which is last. The order matters: the nightly
+/// deals the rows out to its shards in turn ([`harness::in_shard`]), so a row inserted mid-table moves the rows
 /// after it to other shards. Each shard restores every shard's corpus cache
 /// and keeps its own targets' directories, so a moved target keeps its
 /// corpus.
@@ -2666,16 +2688,18 @@ pub const TARGETS: &[Target] = &[
     INPUT_EVENTS,
     PAD_CONTENT,
     WORDS_LINE,
+    VIRTIO_GPU_ANSWERS,
 ];
 
 /// The nightly's fuzz shards: `.github/workflows/nightly.yml`'s fuzz
 /// matrix runs `--shard i/n` for i from 1 to this, and both workflows
 /// restore one corpus cache per shard (`tests/harness.rs` checks both
-/// files against it). Eleven, since M6's first targets, hold 8 of the 88
-/// targets each, so each gets 525 s inside its shard's 4,200 s budget; a shard past 8 targets fails `nightly_shards`, and a
-/// twelfth comes, at 89 targets (docs/design/call-language.md, "Seams for
+/// files against it). Twelve, since C48's `virtio-gpu-answers`, hold 8 or
+/// 7 of the 89 targets each, so each gets 525 s or the full 600 s inside its
+/// shard's 4,200 s budget; a shard past 8 targets fails `nightly_shards`, and a
+/// thirteenth comes, at 97 targets (docs/design/call-language.md, "Seams for
 /// later", `--shard`).
-pub const NIGHTLY_SHARDS: usize = 11;
+pub const NIGHTLY_SHARDS: usize = 12;
 
 /// The bins in `fuzz/Cargo.toml` that aren't gate targets: `build` runs
 /// them to check the fuzz build's oracle.

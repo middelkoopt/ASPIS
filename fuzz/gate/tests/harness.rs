@@ -873,6 +873,15 @@ fn a_change_selects_its_targets() {
     // C20b's PCIe driver logic, and its virtio library.
     assert_eq!(names(&["crates/pci/src/scan.rs"]), ["pci-config"]);
     assert_eq!(names(&["crates/virtio/src/queue.rs"]), ["virtio-device"]);
+    // C48's virtio GPU driver, with the device that lies in its tests, and the
+    // two crates that it stands on.
+    for file in ["virtio-gpu/src/screen.rs", "virtio-gpu/tests/common/mod.rs"]
+        .into_iter()
+        .chain(["display/src/lib.rs", "driver/tests/common/mod.rs"])
+    {
+        let file = format!("crates/{file}");
+        assert_eq!(names(&[&file]), ["virtio-gpu-answers"], "{file}");
+    }
     // C21's entropy service logic.
     assert_eq!(names(&["crates/entropy/src/pool.rs"]), ["entropy-core"]);
     // C45a's display server, with the model that its tests share, and its two
@@ -1317,8 +1326,9 @@ fn nightly_shards() {
     // 80, 8 each, and M6's first took the shards to 11, 8 each now: C37's
     // two to 82, C44's `raster-path` to 83, its `svg-operations` to 84,
     // C45a's `surface-batch` to 85, C86's `input-events` to 86, and C46's
-    // `pad-content` to 87 and `words-line` to 88. At 89 targets a shard would
-    // hold 9 (466 s), and a twelfth comes (docs/design/call-language.md,
+    // `pad-content` to 87 and `words-line` to 88, 8 each. C48's
+    // `virtio-gpu-answers` took it to 89, and the shards to 12, 8 or 7 each.
+    // At 97 targets a shard would hold 9 (466 s), and a thirteenth comes (docs/design/call-language.md,
     // "Seams for later", `--shard`).
     let shards = NIGHTLY_SHARDS;
     for i in 1..=shards {
@@ -1480,6 +1490,14 @@ fn coverage_is_counted_on_the_parsers() {
     );
     assert_eq!(dirs("pad-content"), ["crates/pad/src"]);
     assert_eq!(dirs("words-line"), ["crates/words/src"]);
+    assert_eq!(
+        dirs("virtio-gpu-answers"),
+        [
+            "crates/virtio-gpu/src",
+            "crates/display/src",
+            "crates/driver/src"
+        ]
+    );
     // C17a's kernel rows: their modules are generated into
     // aspis-interfaces' OUT_DIR, so they count idl-decode's crates.
     let kernel: Vec<_> = TARGETS

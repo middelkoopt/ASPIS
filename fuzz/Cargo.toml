@@ -690,3 +690,10 @@ path = "fuzz_targets/words-line.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "virtio-gpu-answers"
+path = "fuzz_targets/virtio-gpu-answers.rs"
+test = false
+doc = false
+bench = false

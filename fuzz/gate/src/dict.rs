@@ -1949,3 +1949,24 @@ pub fn words_line() -> Vec<Vec<u8>> {
     d.dedup();
     d
 }
+
+/// `virtio-gpu-answers`: a frame, a claim with a buffer, and each lie, as its
+/// steps.
+pub fn virtio_gpu_answers() -> Vec<Vec<u8>> {
+    let mut d = vec![
+        vec![0, 1],
+        vec![0, 1, 1],
+        vec![11, 0, 0],
+        vec![11, 1, 3, 4, 20, 10, 1, 0, 0, 0, 0],
+        vec![6, 1, 15, 15, 3, 4],
+        vec![7, 30, 20, 1],
+        vec![10, 255],
+    ];
+    for nth in 0..4 {
+        d.push(vec![4, nth]);
+        d.extend((0..12).map(|lie| vec![9, nth, lie]));
+    }
+    // Answers of the device, as `Lie::Type` has them.
+    d.extend([0x1100u32, 0x1101, 0x1104, 0x1200, 0x1205].map(|t| t.to_le_bytes().to_vec()));
+    d
+}
