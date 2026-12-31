@@ -7,6 +7,7 @@
 #![allow(dead_code)]
 
 pub mod boot;
+pub mod random;
 
 use aspis_boot::manifest::types::*;
 use aspis_object_id::well_known;

@@ -136,5 +136,9 @@ name = "shutdown"
 path = "tests/shutdown.rs"
 
 [[test]]
+name = "guard"
+path = "tests/guard.rs"
+
+[[test]]
 name = "prefixes"
 path = "tests/prefixes.rs"
