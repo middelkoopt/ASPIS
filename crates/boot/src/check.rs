@@ -198,11 +198,13 @@ pub const MIN_KEPT_PHASE_MS: u32 = 500;
 ///
 /// Production's servers with the key service, the display server and the two
 /// drivers of its keyboard and its tablet together may hold 136 MiB and 196
-/// pages. The rest, 23.2 MiB, is for the window manager. A test of
-/// `tools/boot-manifest` has the sum.
+/// pages. **The rest, 23.2 MiB, is too little for the window manager:** it, its four
+/// shells and the node manager may hold 46 MiB, so 22.8 are missing, before a login
+/// has its servers. No production image can have them all until that is settled. A
+/// test of `tools/boot-manifest` has the sums.
 ///
-/// The realm's provider doesn't fit beside them: it alone may hold 26,690 pages,
-/// which are 104 MiB. So this has to go up before production's table gets it.
+/// The realm's provider doesn't fit either: it alone may hold 26,690 pages, which
+/// are 104 MiB. So this has to go up before production's table gets it.
 pub const MAX_CLEARED_PAGES: u64 = (160 << 20) / kmem::PAGE_SIZE;
 
 /// The objects that a storage server may have open, each of which needs

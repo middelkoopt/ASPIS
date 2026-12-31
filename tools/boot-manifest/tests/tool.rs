@@ -481,11 +481,13 @@ fn what_a_shutdown_may_take_in_all() {
 }
 
 /// What a shutdown may have to clear with every server that a node has so far,
-/// and so what is left for the window manager's entry and those of a login. ADR
-/// 0081 and the comment on [`MAX_CLEARED_PAGES`] have the same numbers. Whoever
-/// adds an entry with secrets to this table corrects all three.
+/// and what the window manager's entries need beside that. **They don't fit,** so
+/// no production image can have them all before something changes. ADR 0081 and the
+/// comment on [`MAX_CLEARED_PAGES`] have the same numbers. Whoever adds an entry
+/// with secrets, or finds room, corrects all three.
 #[test]
-fn a_full_nodes_secrets_leave_room() {
+fn a_full_nodes_secrets_leave_too_little_for_the_window_manager() {
+    use boot_manifest::entries::{dm, node, shell};
     let m = Table::FullScreen.manifest();
     // As the check counts: what a service job may hold, the memory that a driver
     // keeps for its next run too, but not the job's piece.
@@ -499,6 +501,26 @@ fn a_full_nodes_secrets_leave_room() {
     assert_eq!(all, 136 * 256 + 196);
     // 23.2 MiB.
     assert_eq!(MAX_CLEARED_PAGES - all, 5_948);
+
+    // dm, its shells and the node manager, by their own rows. A login's servers come
+    // on top.
+    let mut windows = vec![dm::dm(), node::node_manager(1_000, 20_000)];
+    windows.extend(shell::shells(
+        shell::SHELLS,
+        dm::DM,
+        aspis_dm::shares::ENDPOINT,
+    ));
+    let windows = manifest(windows);
+    assert!(windows.entries.iter().all(|e| e.never_debug));
+    let one = |name| pages(find(&windows, name));
+    assert_eq!(
+        [dm::DM, node::NODE, shell::SHELL].map(one),
+        [6_912, 768, 1_024]
+    );
+    let more: u64 = windows.entries.iter().map(pages).sum();
+    // 46 MiB, so 22.8 MiB are missing.
+    assert_eq!(more, 46 * 256);
+    assert_eq!(all + more - MAX_CLEARED_PAGES, 5_828);
 }
 
 /// Who is asked whether it still takes calls, how often, and what the node
@@ -2906,17 +2928,13 @@ fn the_chain_runs_on_three_cores_and_more() {
     }
 }
 
-/// What a first login on one node takes of its cores: today's rows, and named
-/// guesses for the programs that have none yet.
+/// What a first login on one node takes of its cores, by today's rows.
 mod first_login {
     use super::*;
     use aspis_display_svg::shares::ENDPOINT;
     use entries::display_svg::{DISPLAY_SVG, display_svg};
-    use entries::{authz, bootfb, devices, keys, names, node, pdp, provider, shell};
+    use entries::{authz, bootfb, devices, dm, keys, names, node, pdp, provider, shell};
 
-    /// In thousandths of a core, on this core: the window system. **It is a
-    /// guess**, until it has a row. Whoever adds that takes this constant away.
-    const WINDOWS: (u16, u32) = (1, 100);
     /// The node manager's and the name service's, in microseconds of a period:
     /// 5% of core 1 each (the project owner, 2026-12-30). Production's name
     /// service, which checks nobody, has 1% of core 2 until then.
@@ -2933,12 +2951,6 @@ mod first_login {
 
     /// Those that production lacks, or has with a smaller share.
     pub fn more() -> Manifest<'static> {
-        let guess = |(name, (core, share)): (&str, (u16, u32))| {
-            let thread = Thread::on(core).priority(100);
-            Entry::server(name, "server").thread(thread.budget_us(share * 100, 100_000))
-        };
-        let guesses = [("dm", WINDOWS)];
-        let shells = shell::shells(shell::SHELLS, "dm", "pads");
         let input = |name| devices::virtio_input(name, 0, DISPLAY_SVG, ENDPOINT);
         let names = Thread::on(1).priority(names::NAMES_AT);
         let names = names.budget_us(FOR_PEOPLE.0, FOR_PEOPLE.1);
@@ -2950,11 +2962,12 @@ mod first_login {
             keys::server_with(SIGNS_US),
             authz::server(),
             pdp::pdp(authz::AUTHZ, authz::ENDPOINT),
+            dm::dm(),
             provider::provider(&[test_login::PAD]),
         ];
+        let shells = shell::shells(shell::SHELLS, dm::DM, aspis_dm::shares::ENDPOINT);
         let inputs = ["virtio-input-0", "virtio-input-1"].map(input);
-        let all = rows.into_iter().chain(shells).chain(inputs);
-        manifest(all.chain(guesses.map(guess)).collect())
+        manifest(rows.into_iter().chain(inputs).chain(shells).collect())
     }
 }
 
@@ -2978,12 +2991,18 @@ fn sums(entries: &[types::Entry<'_>], cores: usize) -> Vec<u64> {
     (0..cores).map(on).collect()
 }
 
-/// **A first login fits on four cores, and not on three.** Core 1 has the least
-/// left, or core 2 with the network server. On three, core 0 would have too much,
-/// so Display SVG's row asks for four. The test prints the sums, which are told
-/// and not held to, so that a row's share may change.
+/// **A first login fits on four cores, and not on three, but not with dm on the
+/// core that its row names.** That is core 2, for the boot test's tables, and there
+/// production has the key service and a larger share for the authorization service.
+/// So core 2 would have too much, with the network server and without it. Where dm
+/// goes is open. The other cores all fit, and so does everything with dm on core 0
+/// or 3. On three cores, core 0 would have too much, so Display SVG's row asks for
+/// four. The test prints the sums, which are told and not held to, so that a row's
+/// share may change.
+///
+/// **Whoever finds dm a core takes the exception away.**
 #[test]
-fn a_first_login_fits_on_four_cores() {
+fn a_first_login_fits_on_four_cores_but_for_dms_own() {
     let production = manifest(entries::production());
     let more = first_login::more();
     let is_there = |e: &types::Entry<'_>| more.entries.iter().any(|m| *m.name == *e.name);
@@ -2997,7 +3016,15 @@ fn a_first_login_fits_on_four_cores() {
         }
         let of_4 = sums(&all, 4);
         println!("Four cores {what} the network server, in thousandths: {of_4:?}");
-        assert!(of_4.iter().all(|&sum| sum <= 1_000), "{of_4:?}");
+        let dms = usize::from(aspis_dm::shares::CORE);
+        for (core, sum) in of_4.iter().enumerate() {
+            assert_eq!(*sum > 1_000, core == dms, "{of_4:?}");
+        }
+        let dm = [all.iter().find(|e| *e.name == *"dm").expect("dm").clone()];
+        let dm = sums(&dm, 4)[dms] - sums(&[], 4)[dms];
+        let fits = (0..4).filter(|&c| c != dms && of_4[c] + dm <= 1_000);
+        assert!(of_4[dms] - dm <= 1_000, "{of_4:?}");
+        assert_eq!(fits.collect::<Vec<_>>(), [0, 3], "{of_4:?}");
         let of_3 = sums(&all, 3);
         println!("Three cores: {of_3:?}");
         assert!(of_3[0] > 1_000, "{of_3:?}");
