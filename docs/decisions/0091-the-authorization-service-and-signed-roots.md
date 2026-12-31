@@ -4,7 +4,7 @@
 # 0091. The authorization service and signed roots
 
 - **Status:** Proposed
-- **Date:** 2026-12-26, updated 2026-12-30
+- **Date:** 2026-12-26, updated 2026-12-31
 
 ## Context
 
@@ -176,7 +176,7 @@ Options weighed:
 13. **The program, and where it runs.**
     - `programs/authz-server` runs at priority 130 on core 2, with 5 ms in 50. It has 576 pages: a heap and a stack of 512 KiB each, and its buffers. It takes six grants, and has 14 buffers of 12 KiB for long answers.
     - **It is ready before it knows whether there is a realm,** and says in `status` what it is doing. So no boot waits for a realm, a date or a key.
-    - It isn't critical, but where the provider is: that can't start without it ([0082](0082-supervision-of-system-servers.md), rules 1 and 2). So far that is in the boot test's table `login` alone. It starts again when it ends, and with the storage server, whose objects it maps. A page that doesn't come within 25 s ends it, and so does one that the disk can't read.
+    - It isn't critical, but where the provider is: that can't start without it ([0082](0082-supervision-of-system-servers.md), rules 1 and 2). So far that is in the boot test's tables of a login alone, `login`, `login-window` and `login-hostile`. It starts again when it ends, and with the storage server, whose objects it maps. A page that doesn't come within 25 s ends it, and so does one that the disk can't read.
     - **At each start it first has the storage server drop** what an earlier run changed and never committed. A write-back that the storage server doesn't finish is tried again, at most 8 times and as long as the turn has time.
     - Its random octets come from a generator of its own, which the entropy service seeds.
     - **It holds no secret key.** The key service signs, with a grant for the tree's key alone.
