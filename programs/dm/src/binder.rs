@@ -651,7 +651,8 @@ fn again(why: &NotShown) -> Option<u64> {
 /// As dm tells a program why there is no session.
 fn cause(why: &NotShown) -> Cause {
     match why {
-        NotShown::Nothing => Cause::Failed,
+        // The key service signs nothing now.
+        NotShown::Nothing => Cause::NoAnswer,
         NotShown::Short { .. } => Cause::NotServed,
         NotShown::Call { error, .. } => match *error {
             "bind_refused" | "token_rejected" => Cause::Denied,

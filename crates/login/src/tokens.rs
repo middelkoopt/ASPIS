@@ -242,7 +242,17 @@ impl Tokens {
             id: self.id(now),
         };
         let unsigned = spec.unsigned(public).ok()?;
-        let signature = key.sign(&unsigned.prehash()).ok()?;
+        let digest = unsigned.prehash();
+        let signature = match key.sign(&digest) {
+            Ok(signature) => signature,
+            // The key service may have started again, and the session is gone with the
+            // old one. Nobody has seen a proof, so it is asked once more, if it has the
+            // same key.
+            Err(NoKey) if key.public().ok()?.to_bytes()[..] == self.key[..] => {
+                key.sign(&digest).ok()?
+            }
+            Err(NoKey) => return None,
+        };
         self.proof = Zeroizing::new(unsigned.finish(&signature).ok()?.into_string());
         Some(Shown {
             access: Some(&self.access.text),
