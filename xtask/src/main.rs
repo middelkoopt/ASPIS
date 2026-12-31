@@ -2417,8 +2417,8 @@ fn other_boots(names: &[&str]) -> Vec<Boot> {
 pub fn other_boots_named(names: &[String]) -> Vec<Boot> {
     let names = names.iter().map(String::as_str);
     let names: Vec<&str> = names.filter(|name| boot_of(name).is_some()).collect();
-    let ships = [PRODUCTION_PLAIN, PRODUCTION_WITH_STORE, QUOTED_ARGUMENTS];
-    if names.iter().any(|name| ships.contains(name)) {
+    let mut boots = names.iter().filter_map(|name| boot_of(name));
+    if boots.any(|b| b.ships) {
         build(Flavor::Production);
     }
     other_boots(&names)
@@ -2506,6 +2506,14 @@ fn boot_of(name: &str) -> Option<Boot> {
         need,
         cores: 4,
         memory_mib: 1024,
+        // A boot that isn't here and should be fails (`side_by_side::has_built`).
+        ships: [
+            PRODUCTION_PLAIN,
+            PRODUCTION_WITH_STORE,
+            LLDB_ATTACHES,
+            QUOTED_ARGUMENTS,
+        ]
+        .contains(&name),
         alone: None,
         unlike: None,
     })
@@ -3268,6 +3276,7 @@ fn matrix(shard: Option<usize>) {
         },
         cores: o.smp,
         memory_mib: side_by_side::mib(&o.memory),
+        ships: false,
         alone: None,
         unlike: None,
     });
@@ -4939,6 +4948,31 @@ fn lint() {
 mod tests {
     use super::*;
     use aspis_elf::writer::{Writer, layout};
+
+    /// A command that makes one of these alone builds production's images first, or
+    /// it would boot those of an older build.
+    #[test]
+    fn what_boots_productions_images_says_so() {
+        for (name, ships) in [
+            (PRODUCTION_PLAIN, true),
+            (PRODUCTION_WITH_STORE, true),
+            (LLDB_ATTACHES, true),
+            (QUOTED_ARGUMENTS, true),
+            (TESTS_PLAIN, false),
+            (TESTS_WITH_PAGES, false),
+            (TESTS_ON_THE_HOST, false),
+            (FUZZ_REGRESSIONS, false),
+            (FORCED_PANIC, false),
+            (PANIC_CLAIMED, false),
+            (PANIC_RETIRED, false),
+            (CORRUPT_ROOT, false),
+            (NO_ROOT, false),
+            (NO_IOMMU[0], false),
+            (NO_IOMMU[1], false),
+        ] {
+            assert_eq!(boot_of(name).map(|b| b.ships), Some(ships), "{name}");
+        }
+    }
 
     #[test]
     fn a_test_run_is_both_halves_or_the_named_one() {

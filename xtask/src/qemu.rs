@@ -1062,6 +1062,7 @@ const FIRMWARE_WAITS: &str = "menu=on,splash-time=0";
 /// and prints how to use them (ADR 0061, rule 1; the `gdb` module).
 pub fn start(o: &Options) -> Qemu {
     let images = o.images.clone().unwrap_or_else(|| o.flavor.out());
+    side_by_side::has_built(o.flavor);
     let extra = extra();
     way_out::check(o, &images, &extra).unwrap_or_else(|e| fail(e));
     // A run with the gdbstub has a directory of its own port's, so a second

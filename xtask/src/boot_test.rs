@@ -10294,6 +10294,7 @@ fn production_boots(which: impl Fn(&str) -> bool) -> Vec<Boot> {
             _ => 8,
         },
         memory_mib: 1024,
+        ships: true,
         alone: None,
         unlike: None,
     });
@@ -10640,6 +10641,7 @@ fn rows(which: impl Fn(&Run) -> bool) -> Vec<Boot> {
         need: need(r),
         cores: r.smp,
         memory_mib: side_by_side::mib(r.memory),
+        ships: false,
         alone: measures(r),
         unlike: r.unlike,
     });

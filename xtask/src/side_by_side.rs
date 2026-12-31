@@ -32,10 +32,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::accel::{self, Need};
-use crate::{build_dir, fail, qemu};
+use crate::{Flavor, build_dir, fail, qemu};
 
-/// The command that is one boot: its name, its accelerator, and the file for its
-/// result. Nobody types it.
+/// The command that is one boot: its name, its accelerator, what is built for it
+/// ([`BUILT`]), and the file for its result. Nobody types it.
 pub const COMMAND: &str = "one-boot";
 
 /// One boot, for the parent.
@@ -52,6 +52,9 @@ pub struct Boot {
     /// The most cores and MiB of memory that a machine of it has.
     pub cores: u32,
     pub memory_mib: u64,
+    /// Whether it boots production's images too, which its command must build
+    /// first. A boot that does and doesn't say so fails ([`has_built`]).
+    pub ships: bool,
     /// Why it runs with no other beside it, if so: it measures.
     pub alone: Option<&'static str>,
     /// The text that comes before words which must differ among all boots of
@@ -157,8 +160,12 @@ fn judged(status: ExitStatus, result: Option<&str>) -> Result<Said, String> {
     }
 }
 
-/// The boot that this process is, if it is one.
-static ONE_BOOT: OnceLock<String> = OnceLock::new();
+/// The boot that this process is, if it is one, and whether its parent has built
+/// production's images for it.
+static ONE_BOOT: OnceLock<(String, bool)> = OnceLock::new();
+
+/// How the parent says that: the test build alone, or production's too.
+const BUILT: [&str; 2] = ["test", "both"];
 
 /// Whether this process is one boot of a parent's.
 pub fn is_one_boot() -> bool {
@@ -167,7 +174,21 @@ pub fn is_one_boot() -> bool {
 
 /// The directory of the boot that this process is, as [`work`] names it.
 pub fn here() -> Option<String> {
-    ONE_BOOT.get().map(|name| work(name))
+    ONE_BOOT.get().map(|(name, _)| work(name))
+}
+
+/// Ends this process if it is one boot, and boots a flavor that its parent didn't
+/// build for it ([`Boot::ships`]). What lies there then is from an older build, or
+/// nothing.
+pub fn has_built(flavor: Flavor) {
+    if let Some((name, false)) = ONE_BOOT.get()
+        && flavor == Flavor::Production
+    {
+        fail(format!(
+            "{name} boots production's images, and the table of boots doesn't say so \
+             (`Boot::ships`)"
+        ));
+    }
 }
 
 /// Ends this process if it is one boot. What is built is shared by all boots, so
@@ -181,10 +202,10 @@ pub fn only_the_parent(does: &str) {
 /// The command [`COMMAND`]: does `boot`, which gives the words that are compared
 /// or the names of what failed.
 pub fn one(args: &[String], boot: impl FnOnce(&str) -> Result<Vec<String>, Vec<String>>) -> ! {
-    let [name, accel, result] = args else {
+    let [name, accel, built, result] = args else {
         fail(format!("{COMMAND} is for xtask itself"));
     };
-    ONE_BOOT.get_or_init(|| name.clone());
+    ONE_BOOT.get_or_init(|| (name.clone(), built == BUILT[1]));
     accel::only(match accel.as_str() {
         "hvf" => true,
         "tcg" => false,
@@ -452,6 +473,7 @@ impl<'b> Running<'b> {
         let this = std::env::current_exe().unwrap_or_else(|e| fail(format!("xtask: {e}")));
         let mut c = Command::new(this);
         c.args([COMMAND, &boot.name, if hvf { "hvf" } else { "tcg" }]);
+        c.arg(BUILT[usize::from(boot.ships)]);
         c.arg(&result).stdin(Stdio::piped());
         let log = (!live).then(|| of.join("log"));
         if let Some(log) = &log {
@@ -815,6 +837,7 @@ mod tests {
             need: Need::Nothing,
             cores,
             memory_mib,
+            ships: false,
             alone: alone.then_some("it measures"),
             unlike: None,
         }
