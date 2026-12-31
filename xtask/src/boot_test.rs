@@ -10204,6 +10204,8 @@ const PROMPT_LIMIT: u64 = 900;
 /// row needs nothing here.
 ///
 /// - **A row in [`accel::NOT_THERE`]** needs the emulator.
+/// - **[`FOR_THE_ITS`]** stays emulated, since the hypervisor's machine has no
+///   Interrupt Translation Service (ITS). Its other half goes there then.
 /// - **One of a pair,** whose names end with [`ON_BOTH`], is there twice for the
 ///   two configurations. The one with the GICv2, which is the Raspberry Pi 4's,
 ///   stays emulated. On the hypervisor both would be the same boot. If the other
@@ -10214,11 +10216,15 @@ fn need(r: &Run) -> Need {
     if let Some(why) = accel::not_there(r.name) {
         return Need::Emulator(why);
     }
+    if r.name == FOR_THE_ITS {
+        return Need::Rather("it is there for the ITS");
+    }
     let [first, second] = ON_BOTH;
     let pair = r.name.strip_suffix(first).map(|of| format!("{of}{second}"));
     let is_there = |name: &str| {
         let mut rows = RUNS.iter();
-        accel::not_there(name).is_none() && rows.any(|o| o.name == name && o.when == r.when)
+        let goes_there = accel::not_there(name).is_none() && name != FOR_THE_ITS;
+        goes_there && rows.any(|o| o.name == name && o.when == r.when)
     };
     match pair {
         Some(other) if is_there(&other) => Need::Rather(FOR_THE_GICV2),
@@ -10254,6 +10260,10 @@ fn measures(r: &Run) -> Option<&'static str> {
 
 /// How the names of two rows end that differ in their configuration alone.
 const ON_BOTH: [&str; 2] = ["-a72-v2", "-max-v3"];
+/// The row whose PCIe driver has its interrupts through the ITS: several functions
+/// at once, and drivers that start again. It is the only one of a change's that a
+/// Mac runs so.
+const FOR_THE_ITS: &str = "devices-pci-max-v3";
 /// Why the first of them is emulated.
 pub const FOR_THE_GICV2: &str = "it is there for the GICv2";
 
@@ -12340,18 +12350,23 @@ mod tests {
     #[test]
     fn a_pair_has_one_row_on_each_machine() {
         let row = |name: &str| RUNS.iter().find(|r| r.name == name).unwrap();
-        for of in ["empty", "main", "devices", "devices-pci", "faults"] {
+        for of in ["empty", "main", "devices", "faults"] {
             let [first, second] = ON_BOTH.map(|end| row(&format!("{of}{end}")));
             assert_eq!(need(first), Need::Rather(FOR_THE_GICV2), "{of}");
             assert_eq!(need(second), Need::Nothing, "{of}");
             assert_eq!([first.config, second.config], ["a72-v2", "max-v3"]);
         }
+        // The one that is there for the ITS changes places with its other half.
+        assert!(matches!(need(row(FOR_THE_ITS)), Need::Rather(_)));
+        assert_eq!(row(FOR_THE_ITS).config, "max-v3");
+        assert_eq!(need(row("devices-pci-a72-v2")), Need::Nothing);
         for name in ["store", "keys-purposes", "memory-a72-v2", "main-1-core"] {
             assert_eq!(need(row(name)), Need::Nothing, "{name}");
         }
         for r in RUNS {
             match need(r) {
                 Need::Nothing => {}
+                Need::Rather(_) if r.name == FOR_THE_ITS => {}
                 Need::Rather(_) => assert_eq!(r.config, "a72-v2", "{}", r.name),
                 Need::Emulator(why) => assert_eq!(accel::not_there(r.name), Some(why)),
             }
