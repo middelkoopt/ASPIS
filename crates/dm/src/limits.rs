@@ -110,6 +110,9 @@ pub const CHANGE: usize = 3 * consts::MAX_CHANGE as usize;
 pub const QUESTIONS: usize = 8;
 /// Sessions that are bound before a program asks for them.
 pub const AHEAD: usize = 8;
+/// How long after a login each of them is asked for that isn't there: at once,
+/// and again for a node whose servers have only just started.
+pub const AHEAD_AT: [u64; 3] = [0, 10 * SECOND, 30 * SECOND];
 /// What dm itself has to ask.
 pub const OWN_QUESTIONS: usize = 4;
 /// Sessions of the person who is logged in that dm keeps for the next question.

@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use aspis_boot::check::{
-    Cores, Flavor, Inputs, LOG_READERS, MAX_CLEARED_PAGES, MAX_CORES, MAX_PAGES, Reason, check,
-    service_limit,
+    Cores, Flavor, Inputs, LOG_READERS, MAX_CLEARED_PAGES, MAX_CLEARED_PAGES_OF_TESTS, MAX_CORES,
+    MAX_PAGES, Reason, check, service_limit,
 };
 use aspis_boot::manifest::types::{self, Manifest, OnLate};
 use aspis_boot::shutdown::{LONGEST_MS, WORK_MS, times};
@@ -33,7 +33,8 @@ use boot_manifest::table::{
 use boot_manifest::test_entries::{COUNTER_ID, FORGED, PDP, PROGRAM, STORE_ID, Table};
 use boot_manifest::{
     Programs, entries, record, record_but, test_chain, test_devices, test_display, test_dm,
-    test_input, test_login, test_pdp, test_people, test_rpc, test_screen, test_shell,
+    test_input, test_login, test_login_window, test_pdp, test_people, test_rpc, test_screen,
+    test_shell,
 };
 use idl_rt::view::Seq;
 
@@ -153,7 +154,8 @@ fn who_holds_secrets_is_never_debugged() {
                     "screen-input",
                     "full-screen",
                     "dm",
-                    "dm-clients"
+                    "dm-clients",
+                    "login-window"
                 ]
             );
             continue;
@@ -169,19 +171,17 @@ fn who_holds_secrets_is_never_debugged() {
                     "gpu-screen",
                     "full-screen",
                     "dm",
-                    "dm-clients"
+                    "dm-clients",
+                    "login-window"
                 ]
             );
             continue;
         }
         if *program == entries::shell::SHELL {
-            // The boot test's alone, until there is a login.
-            assert_eq!(tables, ["shell", "shell-node", "dm", "dm-clients"]);
-            continue;
-        }
-        if *program == entries::dm::DM {
-            // Until there is a login, nobody has a session to give it.
-            assert_eq!(tables, ["dm", "dm-clients"]);
+            assert_eq!(
+                tables,
+                ["shell", "shell-node", "dm", "dm-clients", "login-window"]
+            );
             continue;
         }
         if *program == entries::ceremony::PROGRAM {
@@ -190,8 +190,12 @@ fn who_holds_secrets_is_never_debugged() {
             continue;
         }
         if *program == entries::provider::PROVIDER {
-            // The table `login` alone, until a realm can be founded.
-            assert_eq!(tables, ["login"]);
+            // The boot test's alone, until a realm that lasts can be founded.
+            assert_eq!(tables, ["login", "login-window"]);
+            continue;
+        }
+        if *program == entries::dm::DM {
+            assert_eq!(tables, ["dm", "dm-clients", "login-window"]);
             continue;
         }
         assert!(tables.len() > 1, "{program} is in no table");
@@ -401,9 +405,9 @@ fn a_shutdowns_limits_fit_the_times_that_were_measured() {
 }
 
 /// What a shutdown may take in all, before the deadline scale: production's
-/// today, the boot tests' largest, and that of a production image with all that a
-/// login needs. ADR 0081 has the same numbers. A step of a phase that grows shows
-/// here.
+/// today, that of a node with every server but a login's, that of the node on whose
+/// screen people log in, and that of a production image with all that a login
+/// needs. ADR 0081 has the same numbers. A step of a phase that grows shows here.
 ///
 /// The last one isn't a table yet. It is every server that a node has so far,
 /// with the display server, and the authorization service, the policy decision
@@ -449,14 +453,17 @@ fn what_a_shutdown_may_take_in_all() {
     let with_login = phases(&login());
     assert_eq!((with_login, with_login + WORK_MS), (112_000, 132_000));
     assert_eq!(LONGEST_MS - (with_login + WORK_MS), 108_000);
+    let people = phases(&Table::LoginWindow.entries());
+    assert_eq!(people, with_login);
     // With twice the longest that the work may take with the display server's
     // memory and the provider's: see the comment on `WORK_MS`.
     let more_work = 40_000;
     assert_eq!(LONGEST_MS - (with_login + more_work), 88_000);
 
     // Its questions fit in their phases, by the real check, which counts them
-    // last but for the cores. What it refuses first is what the provider may
-    // hold: `MAX_CLEARED_PAGES` has to grow with that entry.
+    // last but for the cores. What it refuses first in production is what the
+    // provider may hold: `MAX_CLEARED_PAGES` has to grow with that entry. A test
+    // build may have more to clear.
     let m = manifest(login());
     let why = |m: &Manifest<'_>, flavor| {
         let inputs = Inputs {
@@ -467,7 +474,8 @@ fn what_a_shutdown_may_take_in_all() {
         };
         check(m, &inputs).map(drop).map_err(|e| e.reason)
     };
-    assert_eq!(why(&m, Flavor::Test), Err(Reason::TooMuchToClear));
+    assert_eq!(why(&m, Flavor::Production), Err(Reason::TooMuchToClear));
+    assert_eq!(why(&m, Flavor::Test), Ok(()));
     let small = |e: Entry| match e.is(provider::PROVIDER) {
         true => e.pages(1_024, 1_024),
         false => e,
@@ -1031,6 +1039,30 @@ fn a_server_has_room_for_its_grants() {
     }
 }
 
+/// Each server that storage offers its counters to has a copy of one session,
+/// and the root server has the session itself. A copy too many is refused at the
+/// boot, and that server never started. One is left for a server that starts
+/// again.
+#[test]
+fn the_counters_are_for_every_server_that_has_any() {
+    let room = usize::from(aspis_storage::wire::LIMITS.badges_per_session);
+    let mut most = 0;
+    for t in Table::ALL {
+        let m = t.manifest();
+        let entries = m.entries.iter();
+        let has = |e: &types::Entry<'_>| {
+            let offers = e.routes.iter().filter_map(|r| r.offer);
+            offers.filter(|o| *o.by == *"storage").count()
+        };
+        most = most.max(entries.map(|e| has(&e)).sum());
+    }
+    assert_eq!(most, 4, "the most copies in one table");
+    assert!(
+        most + 2 <= room,
+        "{most} copies, and room for {room} badges"
+    );
+}
+
 /// The name service, the manifest's checks and the boot test's table mean the
 /// same grant by the role that leads to `//`, and by the one that leads to `/`
 /// without a token.
@@ -1131,10 +1163,10 @@ fn the_storage_server_draws_from_the_entropy_service() {
     }
     // Production's, `store-start`, the four with stored names, `servers`,
     // `key`, `full`, `full-screen`, `nts-kept`, the key service's four, the
-    // authorization service's two, `chain`, `login`, dm's two, the two in which
-    // the name service checks people and the ceremony's three; and those that
+    // authorization service's two, `chain`, `login`, dm's two, `login-window`, the
+    // two in which the name service checks people and the ceremony's three; and those that
     // measure, with the time service's `time-kept`.
-    assert_eq!((with, without), (26, 5));
+    assert_eq!((with, without), (27, 5));
 }
 
 /// The key service's row (C25; ADR 0086): what a node with its keys can't do
@@ -1227,7 +1259,7 @@ fn the_key_services_row() {
         assert_eq!(is("SEQUENCE"), Some(&b"1"[..]));
         assert_eq!(is("NO_TEST_AUTHORITY"), Some(&b"1"[..]));
     }
-    assert_eq!(seen, 13);
+    assert_eq!(seen, 14);
 }
 
 /// The authorization service's row (C30a): that no production image has it,
@@ -1547,6 +1579,8 @@ fn a_grant_for_each_purpose() {
     let want = [
         ("login", "provider".into(), token),
         ("login", "user".into(), session),
+        ("login-window", "dm".into(), session),
+        ("login-window", "provider".into(), token),
     ];
     assert_eq!(seen, want);
 }
@@ -2121,28 +2155,69 @@ fn bad_programs_come_after_every_shell() {
     }
 }
 
-/// dm's row: every right that it has, and nothing of the log but its own lines.
-/// The console's text comes to it as a surface of Display SVG's.
+/// dm's two rows: every right that it has, and nothing of the log but its own
+/// lines. The console's text comes to it as a surface of Display SVG's. **Where
+/// people log in it waits for nobody but the screen and the time.**
 #[test]
-fn dms_row() {
+fn dms_rows() {
+    use aspis_dm::shares::{BINDER, BINDER_OF_TRIAL};
+
+    dms_row(
+        Table::Dm,
+        BINDER_OF_TRIAL,
+        &[
+            "screen of display-svg",
+            "time of time",
+            "names of names",
+            "node of node",
+        ],
+        &[],
+    );
+    dms_row(
+        Table::LoginWindow,
+        BINDER,
+        &[
+            "screen of display-svg",
+            "time of time",
+            "login of provider",
+            "key of keys",
+            "names of names",
+            "node of node",
+            "people of provider",
+        ],
+        &["login", "key", "names", "node", "people"],
+    );
+    let m = Table::LoginWindow.manifest();
+    let e = find(&m, entries::dm::DM);
+    let grant = |name: &str| e.grants.iter().find(|g| *g.name == *name).expect("a grant");
+    // It is a program of the provider's, and has the key for sessions.
+    let programs = find(&m, entries::provider::PROVIDER).environment;
+    let programs = env::get(&programs, "PROGRAMS").expect("the programs");
+    let programs = std::str::from_utf8(programs).expect("a text");
+    assert_eq!(programs, entries::dm::PROGRAM.to_string());
+    assert_eq!(grant("login").role, Some(entries::dm::PROGRAM.role));
+    let session = aspis_interfaces::aspis::keys::record::v1::types::Purpose::SESSION;
+    assert_eq!(grant("key").role, Some(session.0.into()));
+    // Where a person's tokens are shown they may be longer than a message.
+    let shows = e.grants.iter().filter(|g| g.shows_credentials);
+    let shows: Vec<_> = shows.map(|g| g.name.to_string()).collect();
+    assert_eq!(shows, ["names", "node", "people"]);
+}
+
+fn dms_row(table: Table, binder: aspis_dm::shares::Share, has: &[&str], without: &[&str]) {
     use aspis_dm::shares as of_dm;
 
-    let m = Table::Dm.manifest();
+    let m = table.manifest();
     let e = find(&m, entries::dm::DM);
     let grants = e
         .grants
         .iter()
         .map(|g| format!("{} of {}", &*g.name, &*g.manager));
     let grants: Vec<_> = grants.collect();
-    assert_eq!(
-        grants,
-        [
-            "screen of display-svg",
-            "time of time",
-            "names of names",
-            "node of node",
-        ]
-    );
+    assert_eq!(grants, has);
+    let starts = e.grants.iter().filter(|g| g.start_without);
+    let starts: Vec<_> = starts.map(|g| g.name.to_string()).collect();
+    assert_eq!(starts, without);
     let routes: Vec<_> = e.routes.iter().map(|r| r.resource).collect();
     assert_eq!(routes, [Resource::LogWrite]);
     assert!(e.never_debug && !e.critical);
@@ -2152,7 +2227,7 @@ fn dms_row() {
     };
     assert_eq!(
         (share.core, share.budget_us, share.period_us),
-        (of_dm::CORE, of_dm::WHOLE_US, of_dm::PERIOD_US)
+        (of_dm::CORE, of_dm::whole_us(binder), of_dm::PERIOD_US)
     );
     // Both arenas fit into what it may have.
     let heap: usize = of_dm::HEAP.iter().sum();
@@ -2201,6 +2276,80 @@ fn dms_table_is_one_node() {
         assert_eq!(e.fewest_cores, 4);
     }
     assert!(m.entries.len() <= 32);
+}
+
+/// The node on whose screen people log in: **every server is a real one**, each
+/// with the row that production has or is to have, but for what the module's text
+/// names. Three of them are told which node it is, and no store has an authority
+/// of a test's.
+#[test]
+fn the_login_windows_table() {
+    use entries::{authz, keys, provider, time};
+
+    let m = Table::LoginWindow.manifest();
+    assert!(m.entries.len() <= 32, "{}", m.entries.len());
+    let stand_ins = m
+        .entries
+        .iter()
+        .filter(|e| e.executable.starts_with("test-"));
+    assert_eq!(stand_ins.count(), 0);
+    let variable = |entry: &str, name: &str| {
+        let e = find(&m, entry);
+        env::get(&e.environment, name).map(|v| String::from_utf8(v.to_vec()).expect("text"))
+    };
+    assert_eq!(
+        variable("storage", "NO_TEST_AUTHORITY").as_deref(),
+        Some("1")
+    );
+    assert_eq!(variable("storage", "AUTHORITY"), None);
+    for argument in test_login_window::ARGUMENTS {
+        let mut parts = argument.split('.');
+        assert_eq!(parts.next(), Some("root"));
+        let entry = parts.next().expect("an entry");
+        // The argument says it, and nothing else.
+        assert_eq!(variable(entry, "test-node"), None, "{entry}");
+        assert_eq!(parts.next(), Some("test-node"));
+    }
+    // Without the provider nobody can log in, and it needs these.
+    for name in [
+        time::TIME,
+        authz::AUTHZ,
+        PDP,
+        provider::PROVIDER,
+        keys::KEYS,
+        "storage",
+    ] {
+        assert!(find(&m, name).critical, "{name}");
+    }
+    for name in [entries::dm::DM, "shell", "node", "names"] {
+        assert!(!find(&m, name).critical, "{name}");
+    }
+    for cores in 1..=MAX_CORES {
+        assert_eq!(checked(&m, cores, Flavor::Test), Ok(()), "{cores} cores");
+    }
+    let all: Vec<_> = m.entries.iter().collect();
+    let four = sums(&all, 4);
+    println!("Four cores, in thousandths, and 20 more on core 0 for a test's monitor: {four:?}");
+    assert!(four[2] <= 970, "{four:?}");
+}
+
+/// Only the node with the provider and the screen may have more to clear than
+/// production, and how much is said here.
+#[test]
+fn only_a_login_window_clears_more_than_production_may() {
+    for table in Table::ALL {
+        let m = table.manifest();
+        let secret = m.entries.iter().filter(|e| e.never_debug);
+        let all: u64 = secret
+            .map(|e| service_limit(&e) - (1u64 << e.jobs.service_piece_bits) / 4_096)
+            .sum();
+        if table == Table::LoginWindow {
+            println!("{}: {all} pages, {} MiB", table.name(), all / 256);
+            assert!(all > MAX_CLEARED_PAGES && all <= MAX_CLEARED_PAGES_OF_TESTS);
+        } else {
+            assert!(all <= MAX_CLEARED_PAGES, "{}: {all}", table.name());
+        }
+    }
 }
 
 /// The threads that a display client makes itself get what its row leaves
@@ -2899,8 +3048,8 @@ fn the_chain_runs_on_three_cores_and_more() {
     }
     // That is this table's own choice, `login` needs one more, `node`,
     // `shell-node` and the two in which the name service checks people ask for
-    // two, and `dm`'s two for the four of its screen. The row says nothing of
-    // cores, and with the stand-in one is enough elsewhere.
+    // two, and `dm`'s two and `login-window` for the four of their screen. The row
+    // says nothing of cores, and with the stand-in one is enough elsewhere.
     let choose = [
         Table::Chain,
         Table::Login,
@@ -2910,6 +3059,7 @@ fn the_chain_runs_on_three_cores_and_more() {
         Table::NamesPeopleSlow,
         Table::Dm,
         Table::DmClients,
+        Table::LoginWindow,
     ];
     for t in Table::ALL.into_iter().filter(|t| !choose.contains(t)) {
         let m = t.manifest();
@@ -2991,14 +3141,14 @@ fn sums(entries: &[types::Entry<'_>], cores: usize) -> Vec<u64> {
     (0..cores).map(on).collect()
 }
 
-/// **A first login fits on four cores, and not on three, but not with dm on the
-/// core that its row names.** That is core 2, for the boot test's tables, and there
-/// production has the key service and a larger share for the authorization service.
-/// So core 2 would have too much, with the network server and without it. Where dm
-/// goes is open. The other cores all fit, and so does everything with dm on core 0
-/// or 3. On three cores, core 0 would have too much, so Display SVG's row asks for
-/// four. The test prints the sums, which are told and not held to, so that a row's
-/// share may change.
+/// **A first login fits on four cores, and not on three. With the network server
+/// too, dm can't stay on the core that its row names.** That is core 2, for the
+/// boot test's tables, and there production has the key service, a larger share for
+/// the authorization service, and the network server. Where dm goes is open. The
+/// other cores all fit, and so does everything with dm on core 0 or 3. On three
+/// cores, core 0 would have too much, so Display SVG's row asks for four. The test
+/// prints the sums, which are told and not held to, so that a row's share may
+/// change.
 ///
 /// **Whoever finds dm a core takes the exception away.**
 #[test]
@@ -3018,7 +3168,8 @@ fn a_first_login_fits_on_four_cores_but_for_dms_own() {
         println!("Four cores {what} the network server, in thousandths: {of_4:?}");
         let dms = usize::from(aspis_dm::shares::CORE);
         for (core, sum) in of_4.iter().enumerate() {
-            assert_eq!(*sum > 1_000, core == dms, "{of_4:?}");
+            let too_much = what == "with" && core == dms;
+            assert_eq!(*sum > 1_000, too_much, "{of_4:?}");
         }
         let dm = [all.iter().find(|e| *e.name == *"dm").expect("dm").clone()];
         let dm = sums(&dm, 4)[dms] - sums(&[], 4)[dms];

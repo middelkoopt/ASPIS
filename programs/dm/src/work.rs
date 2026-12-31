@@ -10,9 +10,10 @@ use aspis_boot::env;
 use aspis_crypto::stack;
 use aspis_dm::ahead;
 use aspis_dm::dm::{Cx, Dm};
-use aspis_dm::limits::{BATCH, DATE, NO_DATE};
+use aspis_dm::limits::{AHEAD_AT, BATCH, DATE, NO_DATE};
 use aspis_driver::{Process, sleep_ms};
 use aspis_log::fixed;
+use aspis_login::pad::{Call, What};
 use aspis_rt::buffer::Page;
 use aspis_rt::slots::CSlot;
 use aspis_rt::untyped::Object;
@@ -20,7 +21,7 @@ use aspis_rt::window::Copier;
 use aspis_session::{Long, Rt, Space, Turn};
 use zeroize::Zeroize;
 
-use crate::binder::{self, Done, Ends, Task};
+use crate::binder::{self, Done, Ends, Heard, Task};
 use crate::glass::Glass;
 use crate::person;
 use crate::served::{self, Both, Runtime, TURN};
@@ -51,6 +52,23 @@ struct Clock {
     shows_at: u64,
 }
 
+/// The sessions that dm asks for before a shell does.
+struct Ahead {
+    since: u64,
+    /// How often they were asked for.
+    asked: usize,
+    /// Whether the console's window was opened, if it is to be. **Once:** whoever
+    /// closes it doesn't get it back.
+    has_log: bool,
+}
+
+impl Ahead {
+    /// When they are asked for next.
+    fn next(&self) -> Option<u64> {
+        Some(self.since.saturating_add(*AHEAD_AT.get(self.asked)?))
+    }
+}
+
 struct Worker<'s> {
     dm: Dm,
     glass: Glass<'s>,
@@ -58,8 +76,10 @@ struct Worker<'s> {
     both: Both<'s>,
     ends: Ends,
     clock: Clock,
-    /// Whether the usual sessions were asked for since the login.
-    ahead: bool,
+    /// Of the login that there is.
+    ahead: Option<Ahead>,
+    /// A call of the pad's for which there was no room.
+    call: Option<Call>,
     kernel: Rt,
     space: &'s Space,
 }
@@ -109,7 +129,8 @@ pub fn run(p: &mut Process<'_, '_>, bell: CSlot) -> ! {
             ask_at: 0,
             shows_at: 0,
         },
-        ahead: false,
+        ahead: None,
+        call: None,
         kernel: caller.kernel,
         space: caller.space,
     };
@@ -161,11 +182,13 @@ impl Worker<'_> {
         }
         self.tells_time();
         let next = self.with(|dm, cx| dm.turn(cx));
-        self.binds_ahead();
+        self.gives_calls();
+        let ahead = self.binds_ahead();
         self.gives_jobs();
         self.both.0.ring();
         let due = [
             next,
+            ahead,
             self.both.0.errands.next_time(),
             Some(self.clock.shows_at),
             (!self.clock.is_asked).then_some(self.clock.ask_at),
@@ -197,6 +220,12 @@ impl Worker<'_> {
     // ---- The other thread ------------------------------------------------
 
     fn takes_answers(&mut self) {
+        while let Some(heard) = self.ends.heard.receive() {
+            self.with(|dm, cx| match heard {
+                Heard::Said(number, said) => dm.answered(cx, number, said),
+                Heard::Over(login, over) => dm.is_over(cx, login, over),
+            });
+        }
         while let Some(done) = self.ends.done.receive() {
             let Done {
                 number,
@@ -223,6 +252,23 @@ impl Worker<'_> {
         }
     }
 
+    /// What the pad asks goes to the other thread. **A try that nobody waits for
+    /// any more isn't made,** if it hasn't gone yet.
+    fn gives_calls(&mut self) {
+        while let Some(call) = self.call.take().or_else(|| self.dm.next_call()) {
+            let is_try = matches!(call.what, What::LogIn { .. } | What::First { .. });
+            if is_try && !self.dm.waits_for(call.number) {
+                continue;
+            }
+            // If there is no room, the answer to another call wakes this thread.
+            self.call = self.ends.calls.send(call).err();
+            ring(&self.kernel, self.ends.bell);
+            if self.call.is_some() {
+                break;
+            }
+        }
+    }
+
     fn gives_jobs(&mut self) {
         while let Some(job) = self.both.0.next_job(now()) {
             let Some(to) = self.space.alloc() else {
@@ -234,16 +280,36 @@ impl Worker<'_> {
         }
     }
 
-    /// Has the sessions bound that nearly every shell asks for first.
-    fn binds_ahead(&mut self) {
+    /// Has the sessions bound that nearly every shell asks for first, and opens the
+    /// console's window for whoever may see the log. When it has something to do
+    /// next.
+    fn binds_ahead(&mut self) -> Option<u64> {
         let errands = &mut *self.both.0.errands;
-        let is_new = errands.is_logged_in() && !self.ahead;
-        self.ahead = errands.is_logged_in();
-        if is_new {
-            for wanted in ahead::all() {
+        if !errands.is_logged_in() {
+            self.ahead = None;
+            return None;
+        }
+        let now = now();
+        // A trial has that window from its start.
+        let is_trial = self.dm.person().is_trial();
+        let ahead = self.ahead.get_or_insert(Ahead {
+            since: now,
+            asked: 0,
+            has_log: is_trial,
+        });
+        if ahead.next().is_some_and(|at| at <= now) {
+            ahead.asked += 1;
+            let log = (!ahead.has_log).then(ahead::log);
+            for wanted in ahead::all().chain(log) {
                 let _ = errands.expect(wanted);
             }
         }
+        let next = ahead.next();
+        if !ahead.has_log && errands.has(&ahead::log()) {
+            ahead.has_log = true;
+            self.dm.opens_log();
+        }
+        next
     }
 
     // ---- The time --------------------------------------------------------

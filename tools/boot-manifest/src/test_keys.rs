@@ -35,7 +35,7 @@ use crate::test_entries::PROGRAM;
 
 /// The variable that leaves the storage server without a test's authority
 /// (`programs/storage-server/src/main.rs`).
-const NO_TEST_AUTHORITY: &str = "NO_TEST_AUTHORITY";
+pub const NO_TEST_AUTHORITY: &str = "NO_TEST_AUTHORITY";
 
 /// What the key service's sessions get here in 50 ms, in microseconds: three
 /// times production's 4%, so that a run is shorter.
@@ -148,6 +148,11 @@ pub fn waits() -> Vec<(&'static str, Entry)> {
         ("dry", dry),
         ("waits", with_keys("waits", 4_000).on_request()),
     ]
+}
+
+/// The key service with the share that the sessions of these tests need.
+pub fn for_sessions() -> Entry {
+    server_with(SERVER_US)
 }
 
 /// The servers, and then the clients.

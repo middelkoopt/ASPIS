@@ -35,7 +35,7 @@ use aspis_interfaces::aspis::pad::v1 as pad;
 use crate::entries::{
     devices,
     display_svg::DISPLAY_SVG,
-    dm::{DM, dm},
+    dm::{DM, of_trial},
     entropy, memory, net,
     node::node_manager,
     pdp, shell, storage, time,
@@ -94,7 +94,7 @@ fn node(shells: usize) -> Vec<Entry> {
         with_screen(pdp::pdp(TREE, TREE)),
         with_screen(people(FASTER)),
         with_screen(node_manager(SHARE.0, SHARE.1)).env("test-node", founder()),
-        dm(),
+        of_trial(),
     ]);
     all.extend(shell::shells(shells, DM, PADS).into_iter().map(with_screen));
     all

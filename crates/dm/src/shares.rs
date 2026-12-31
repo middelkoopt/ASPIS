@@ -36,17 +36,25 @@ pub const WAKER: Share = Share {
     period_us: PERIOD_US,
     priority: 120,
 };
-/// The one that binds for whoever is logged in. Nearly all that it does is a
-/// signature for each bind.
+/// The one that logs people in, and binds for whoever is logged in. The key
+/// service signs for it, and the provider hashes, so it mostly waits.
 pub const BINDER: Share = Share {
-    budget_us: 1_600,
+    budget_us: 600,
     period_us: PERIOD_US,
     priority: 110,
 };
+/// The same in a trial, where nobody logs in and this thread makes and signs the
+/// tokens itself.
+pub const BINDER_OF_TRIAL: Share = Share {
+    budget_us: 1_600,
+    ..BINDER
+};
 
-/// The entry's share, for all of its threads: 30% of a core. At rest it uses
-/// next to nothing of it.
-pub const WHOLE_US: u32 = WORKER.budget_us + WAKER.budget_us + BINDER.budget_us;
+/// The entry's share, for all of its threads: 25% of a core, and 30% for a trial.
+/// At rest it uses next to nothing of it.
+pub const fn whole_us(binder: Share) -> u32 {
+    WORKER.budget_us + WAKER.budget_us + binder.budget_us
+}
 
 /// The heaps, in octets: the worker's, for the pads and the pictures of the
 /// windows, and the binder's. The main thread has none. A page is taken when it is

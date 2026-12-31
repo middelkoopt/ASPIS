@@ -146,6 +146,13 @@
 //!                         administrator of a realm whose keys everybody has.
 //!                         It says what to press. The disk is new at each
 //!                         start. No time limit unless --timeout gives one
+//! --login                 with --window: boot a trial realm on whose screen
+//!                         you log in, with a name and a one-time code or a
+//!                         passphrase. It is founded the first time, and kept
+//!                         in build/login-realm. Everybody has its keys. It
+//!                         says what to type. No time limit unless --timeout
+//!                         gives one
+//! --new-realm             with --login: erase that realm, and found another
 //! --ask-passphrase        the terminal is the node's serial line, so that you
 //!                         can type the disk's passphrase; Ctrl-C ends the
 //!                         run, and there is no time limit unless --timeout
@@ -196,6 +203,7 @@ mod lines;
 mod link_peer;
 mod log_lint;
 mod login_memory;
+mod login_window;
 mod names_kept;
 mod notice;
 mod phrase;
@@ -319,7 +327,11 @@ fn main() {
             if opts.dm {
                 eprintln!("{}", boot_test::DM_BUILDS);
             }
-            build(opts.flavor);
+            // It builds by itself. Nobody else has the realm as long as it runs.
+            let _realm = opts.login.then(|| login_window::show(&mut opts));
+            if !opts.login {
+                build(opts.flavor);
+            }
             if opts.show_keys {
                 boot_test::show_keys(&mut opts);
             }
@@ -956,6 +968,9 @@ const TEST_SEAM_MARKER: &[u8] = b"ASPIS-TEST-SEAM!";
 /// The marker of a dm that lets whoever sits at the screen be an administrator
 /// (C46a; `programs/dm/src/test_person.rs`), at its start.
 const TEST_PERSON_MARKER: &[u8] = b"ASPIS-TEST-DM-PERSON!";
+/// That of a dm which a kernel argument tells which node it is on
+/// (`programs/dm/src/login.rs`).
+const TEST_DM_NODE_MARKER: &[u8] = b"ASPIS-TEST-DM-NODE!";
 
 /// The marker of the realm's provider (C38; `programs/provider`). It isn't test
 /// code. But no production image may have it as long as ASPIS has no enterprise
@@ -973,7 +988,7 @@ pub const STD_MARKER: &[u8] = b"ASPIS-STD-1";
 
 /// The markers of the programs, which are in an `initfs.img` and in no
 /// kernel image.
-const PROGRAM_MARKERS: [&[u8]; 24] = [
+const PROGRAM_MARKERS: [&[u8]; 25] = [
     RT_TEST_MARKER,
     MONITOR_MARKER,
     PANIC_MARKER,
@@ -998,6 +1013,7 @@ const PROGRAM_MARKERS: [&[u8]; 24] = [
     TEST_SEAM_MARKER,
     PROVIDER_DIES_MARKER,
     TEST_PERSON_MARKER,
+    TEST_DM_NODE_MARKER,
 ];
 
 /// The markers of the boot stub, which are in `aspis.efi` alone.
@@ -1021,10 +1037,11 @@ const STUB_MARKERS: [&[u8]; 1] = [WEAK_COST_MARKER];
 /// ([`TEST_TREE_MARKER`]), that of the server that logs what is typed
 /// ([`TEST_INPUT_MARKER`]), that of a display server that takes keys from a
 /// test, and of a shell with a test's lines ([`TEST_SEAM_MARKER`]), that of a
-/// provider that ends where a test asks for it ([`PROVIDER_DIES_MARKER`]), and
-/// that of a dm whose windows anybody may open ([`TEST_PERSON_MARKER`]):
-/// production images hold none of them.
-const TEST_MARKERS: [&[u8]; 31] = [
+/// provider that ends where a test asks for it ([`PROVIDER_DIES_MARKER`]), that
+/// of a dm whose windows anybody may open ([`TEST_PERSON_MARKER`]), and that of
+/// one which an argument tells its node ([`TEST_DM_NODE_MARKER`]): production
+/// images hold none of them.
+const TEST_MARKERS: [&[u8]; 32] = [
     b"ASPIS-TEST-BUILD",
     b"ASPIS-TEST-TRAP!",
     b"ASPIS-USER-TESTS",
@@ -1056,6 +1073,7 @@ const TEST_MARKERS: [&[u8]; 31] = [
     TEST_SEAM_MARKER,
     PROVIDER_DIES_MARKER,
     TEST_PERSON_MARKER,
+    TEST_DM_NODE_MARKER,
 ];
 
 /// The octets of 1.3.6.1.4.1.32473 in an object identifier: the enterprise
@@ -1488,6 +1506,12 @@ fn check_test_markers() {
     let dm = boot_test::dm_image();
     for marker in [TEST_PERSON_MARKER, TEST_TREE_MARKER] {
         check_marked(&dm, programs::DM.entry, marker).unwrap_or_else(|e| fail(e));
+    }
+    let dm = boot_test::login_window_image();
+    let name = programs::DM.entry;
+    check_marked(&dm, name, TEST_DM_NODE_MARKER).unwrap_or_else(|e| fail(e));
+    if check_marked(&dm, name, TEST_PERSON_MARKER).is_ok() {
+        fail("the dm of the image login-window lets anybody in");
     }
     let store = boot_test::store_image();
     check_storage(&store).unwrap_or_else(|e| fail(e));
@@ -4888,6 +4912,7 @@ fn lint() {
                 groups.push(vec![programs::TEST_ENTRY_CHAIN]);
                 groups.push(vec![programs::TEST_DM_KEYS]);
                 groups.push(vec![programs::TEST_ENTRY_LOGIN]);
+                groups.push(vec![programs::DM_TRIAL]);
             }
             groups
                 .into_iter()

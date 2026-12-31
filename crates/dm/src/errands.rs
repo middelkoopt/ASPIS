@@ -367,10 +367,16 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
         fits
     }
 
+    /// Whether a session like this is there. It says that whoever is logged in was
+    /// allowed to have it.
+    pub fn has(&self, wanted: &Wanted) -> bool {
+        self.kept.iter().any(|k| k.wanted.is_like(wanted))
+    }
+
     /// The next one of those that isn't there yet.
     fn next_ahead(&mut self) -> Option<Wanted> {
         while let Some(wanted) = self.ahead.pop_front() {
-            if !self.kept.iter().any(|k| k.wanted.is_like(&wanted)) {
+            if !self.has(&wanted) {
                 return Some(wanted);
             }
         }

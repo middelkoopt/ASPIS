@@ -17,7 +17,7 @@ use aspis_rt::window::{Area, Shared};
 use idl_rt::kernel::Slot;
 
 use crate::shared::{BINDS, HEAP, PAGE, WORKS, now};
-use crate::{binder, work};
+use crate::{person, work};
 
 /// Of the binder: the slots of its context and its stack.
 static BINDER: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
@@ -40,7 +40,7 @@ pub struct Measures {
 
 impl Measures {
     pub fn new(p: &mut Process<'_, '_>) -> Measures {
-        let pages = work::STACK.max(binder::STACK) / PAGE;
+        let pages = work::STACK.max(person::STACK) / PAGE;
         let main = p.start.block.self_.main_sc;
         Measures {
             log: p.log(),
@@ -69,7 +69,7 @@ impl Measures {
         );
         let deep = [
             self.deepest(workers, work::STACK),
-            self.deepest(stack, binder::STACK),
+            self.deepest(stack, person::STACK),
         ];
         let heap = HEAP.inner();
         fixed!(

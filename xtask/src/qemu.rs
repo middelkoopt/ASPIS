@@ -188,6 +188,11 @@ pub struct Options {
     /// Boot the test image with dm, a shell and what its commands ask
     /// (`boot_test::show_dm`), for a person at the window.
     pub dm: bool,
+    /// Boot a trial realm on whose screen a person logs in
+    /// (`login_window::show`), for a person at the window.
+    pub login: bool,
+    /// Erase that realm first, and found another.
+    pub new_realm: bool,
     /// Boot a whole disk image, with a partition table and an empty store
     /// partition of so many MiB (the `image` module), not the ESP alone.
     pub gpt: Option<u64>,
@@ -308,6 +313,8 @@ impl Default for Options {
             show_keys: false,
             show_screen: false,
             dm: false,
+            login: false,
+            new_realm: false,
             gpt: None,
             disk: None,
             usb: false,
@@ -389,6 +396,8 @@ impl Options {
                 "--show-screen" => o.show_screen = true,
                 "--no-gpu" => o.no_gpu = true,
                 "--dm" => o.dm = true,
+                "--login" => o.login = true,
+                "--new-realm" => o.new_realm = true,
                 "--ask-passphrase" => o.ask_passphrase = true,
                 // `--store-size` implies `--gpt`, whichever comes first.
                 "--gpt" => {
@@ -434,6 +443,7 @@ impl Options {
             (o.show_keys, "--show-keys", "show-keys"),
             (o.show_screen, "--show-screen", "screen-typing"),
             (o.dm, "--dm", "dm"),
+            (o.login, "--login", "login-window"),
         ] {
             if !shows {
                 continue;
@@ -449,7 +459,16 @@ impl Options {
                 (o.images.is_some(), "--images"),
                 (o.show_keys && o.show_screen, "--show-screen"),
                 (o.dm && what != "--dm", "--dm"),
-                (o.dm && o.smp < 4, "--smp with fewer than 4"),
+                (o.login && what != "--login", "--login"),
+                (
+                    o.login && o.gpt.is_some(),
+                    "--gpt or --store-size: its disk is the realm's",
+                ),
+                (
+                    o.login && o.disk_serial.is_some(),
+                    "--disk-serial: the node would take that for another machine",
+                ),
+                ((o.dm || o.login) && o.smp < 4, "--smp with fewer than 4"),
             ] {
                 if given {
                     return Err(format!(
@@ -458,8 +477,8 @@ impl Options {
                 }
             }
             // The first logs what is typed, the second has a stand-in for the
-            // window manager, and in the third nobody logs in. So all are test
-            // builds.
+            // window manager, in the third nobody logs in, and the fourth has a
+            // realm with keys that everybody has. So all are test builds.
             o.flavor = Flavor::Test;
         }
         if o.no_gpu && !o.show_screen {
@@ -469,6 +488,12 @@ impl Options {
             && let Some(size) = &o.resolution
         {
             screens_size(size, o.no_gpu)?;
+        }
+        if o.new_realm && !o.login {
+            return Err(
+                "--new-realm erases the trial realm of --login, so it needs --window --login"
+                    .into(),
+            );
         }
         if o.dm {
             // The names are kept in the node's store.
@@ -2391,6 +2416,39 @@ mod tests {
                 "--dm --window --smp 2",
                 "can't take --smp with fewer than 4",
             ),
+        ] {
+            let e = parse(args).unwrap_err();
+            assert!(e.contains(why), "{args}: {e}");
+        }
+    }
+
+    /// And the one on which a person logs in, whose disk is its own.
+    #[test]
+    fn people_log_in_at_a_window_alone() {
+        let parse = |s: &str| {
+            let args: Vec<String> = s.split_whitespace().map(String::from).collect();
+            Options::try_parse(&args)
+        };
+        let o = parse("--window --login").unwrap();
+        assert!(o.login && o.window && !o.new_realm && !o.ask_passphrase);
+        assert_eq!((o.flavor, o.gpt, o.disk), (Flavor::Test, None, None));
+        assert!(parse("--login --new-realm --window").unwrap().new_realm);
+        // Whoever wants to type the disk's passphrase too may.
+        let o = parse("--window --login --ask-passphrase").unwrap();
+        assert!(o.login && o.ask_passphrase);
+        for (args, why) in [
+            ("--login", "needs --window"),
+            ("--login", "boot-test login-window`"),
+            ("--login --window --disk a.img", "can't take --disk"),
+            ("--images a --window --login", "can't take --images"),
+            ("--dm --window --login", "can't take --login"),
+            ("--login --window --show-keys", "can't take --login"),
+            ("--login --window --gpt", "can't take --gpt"),
+            ("--login --window --store-size 16", "can't take --gpt"),
+            ("--login --window --disk-serial A-1", "another machine"),
+            ("--login --window --smp 2", "with fewer than 4"),
+            ("--window --new-realm", "needs --window --login"),
+            ("--window --dm --new-realm", "needs --window --login"),
         ] {
             let e = parse(args).unwrap_err();
             assert!(e.contains(why), "{args}: {e}");

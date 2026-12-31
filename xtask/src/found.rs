@@ -116,6 +116,7 @@ pub fn run(args: &[String]) {
         args: ARGS.into(),
         smp: 4,
         config: "a72-v2".into(),
+        hvf: false,
         work: WORK.into(),
         store_mib: STORE_MIB,
         write_log: None,
@@ -344,6 +345,8 @@ pub struct InQemu {
     pub args: String,
     pub smp: u32,
     pub config: String,
+    /// Whether the hypervisor runs it, and not emulation.
+    pub hvf: bool,
     /// The run's directory, below the build's.
     pub work: String,
     /// How large the store's partition is, in MiB.
@@ -369,6 +372,7 @@ impl InQemu {
         qemu::start(&qemu::Options {
             flavor: Flavor::Test,
             config: self.config.clone(),
+            hvf: self.hvf,
             smp: self.smp,
             args: self.args.clone(),
             images: Some(self.founding.clone()),
@@ -637,8 +641,8 @@ fn new_key() -> Result<PrivateKey, String> {
     PrivateKey::from_bytes(&octets).map_err(|e| format!("a new key: {e:?}"))
 }
 
-/// The file that says that a founding runs.
-struct Lock {
+/// The file that says that a founding runs, or a node on its disk.
+pub struct Lock {
     path: PathBuf,
     /// Closing it gives the lock back.
     _file: File,
@@ -646,7 +650,7 @@ struct Lock {
 
 impl Lock {
     /// `busy` says why not, if somebody has it.
-    fn take(path: &Path, busy: &str) -> Result<Self, String> {
+    pub fn take(path: &Path, busy: &str) -> Result<Self, String> {
         let of = |e: io::Error| format!("{}: {e}", path.display());
         // Whoever had it before may delete the file between the opening and
         // the locking.

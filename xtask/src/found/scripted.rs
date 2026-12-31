@@ -5,8 +5,11 @@
 //! are shown:** the two secrets that they type back are those that they read in
 //! the text.
 //!
-//! They keep both secrets, for a test to look for. So no command that a person
-//! starts has this one: only the boot test and this module's own tests do.
+//! **They keep both secrets,** for a test to look for. So `cargo xtask found`, whose
+//! realm is a person's own, never has this one. The boot test does, and this
+//! module's own tests, and `cargo xtask run --window --login` (`login_window`): its
+//! realm is for trying the login out, everybody has its keys, and a person has to be
+//! told the code.
 
 use std::path::PathBuf;
 
@@ -36,6 +39,9 @@ pub struct Scripted {
     /// What was shown once: the recovery key and the code, as they were
     /// written.
     pub secrets: Option<[Zeroizing<String>; 2]>,
+    /// Only the node's steps go to the terminal: a person who didn't ask for a
+    /// founding has nothing to do about the rest.
+    pub says_steps_alone: bool,
     /// Whether the secrets are shown now.
     is_shown: bool,
     tries: [u32; 5],
@@ -54,6 +60,7 @@ impl Scripted {
             asked: 0,
             told: String::new(),
             secrets: None,
+            says_steps_alone: false,
             is_shown: false,
             tries: [0; 5],
         }
@@ -113,7 +120,11 @@ impl Person for Scripted {
     fn tell(&mut self, text: &str) -> Result<(), Stopped> {
         self.told += text;
         self.told += "\n";
-        eprintln!("found: {text}");
+        if !self.says_steps_alone {
+            eprintln!("found: {text}");
+        } else if text.trim_start().starts_with("step ") {
+            eprintln!("xtask: {text}");
+        }
         Ok(())
     }
 

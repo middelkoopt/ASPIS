@@ -68,7 +68,12 @@ pub const AS_PRODUCTION: (u16, u32) = (names::CORE, 100_000);
 /// - **It starts without that service and without the time service,** which come
 ///   after it, and whose failures leave a node with its names.
 /// - It starts again by itself, and people bind anew.
-pub fn people((core, period_us): (u16, u32)) -> Entry {
+pub fn people(share: (u16, u32)) -> Entry {
+    checks_people(share).env("test-node", FOUNDER)
+}
+
+/// The same without the variable that says which node this is.
+pub fn checks_people((core, period_us): (u16, u32)) -> Entry {
     let read = allows(time::ID, time::META.major, Some(&["read"]));
     let groups = &["decide", "follow", "place"][..];
     let decides_and_places = allows(pdp::ID, pdp::META.major, Some(groups));
@@ -94,7 +99,6 @@ pub fn people((core, period_us): (u16, u32)) -> Entry {
         )
         .start_without()
         .env("SERVICES", SERVICES)
-        .env("test-node", FOUNDER)
 }
 
 const TRUSTED: &str = "t-names";

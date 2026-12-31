@@ -491,3 +491,16 @@ fn dm_binds_ahead_what_the_first_commands_need() {
     }
     assert_eq!(asked, ahead);
 }
+
+/// dm asks for the node's log as the command does. So whoever may type it sees
+/// the console's window, and nobody else.
+#[test]
+fn dm_asks_for_the_log_as_the_command_does() {
+    let mut desk = Desk::new();
+    desk.line("logs");
+    let log = aspis_dm::ahead::log();
+    let groups: Vec<String> = log.groups.unwrap().iter().map(String::from).collect();
+    // It also asks for the time.
+    let given = desk.shared.given.borrow();
+    assert_eq!(given.first(), Some(&(log.interface, groups)));
+}

@@ -1,13 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The thread that asks managers, so that no window ever waits for one: it binds
-//! for whoever is logged in, copies and closes sessions, and asks for the date.
-//! It does one job after another, and what comes next is decided by
-//! `aspis_dm::errands`, on the worker.
+//! The thread that asks others, so that no window ever waits for one: it makes the
+//! calls of the login pad, binds for whoever is logged in, copies, renews and
+//! closes sessions, and asks for the date. It does one thing after another:
+//!
+//! 1. what the pad asks, so that nobody at a pad waits behind a window's bind;
+//! 2. what the login itself needs: new tokens, and whether it still stands;
+//! 3. a job, in the order that `aspis_dm::errands` decides on the worker;
+//! 4. a renewal of one session.
 //!
 //! **Who is logged in** is [`crate::person`]'s: what a manager is shown comes from
 //! there and from nowhere else. Without anybody no manager is asked.
+//!
+//! **A session lasts as long as the token that it was bound with,** at most ten
+//! minutes, and so does each copy that a shell has. So the ones that dm keeps are
+//! renewed in time, and a command that runs for hours doesn't end in the middle.
 //!
 //! **A session that goes to a program** is copied into a slot that the worker gave
 //! with the job: each thread's slots are its own.
@@ -17,12 +25,14 @@ use alloc::vec::Vec;
 use aspis_call::MAX_INLINE;
 use aspis_call::limits::Timing;
 use aspis_dm::errands::{Cause, Job, Outcome, Wanted, What};
-use aspis_dm::shares::{BINDER, CORE};
+use aspis_dm::shares::CORE;
 use aspis_driver::worker::{Budget, core_of, said};
 use aspis_driver::{Calls, Process, limit};
 use aspis_interfaces::aspis::{
     base::v1 as base, directory::v1 as directory, node::v1 as node, people::v1 as people,
 };
+use aspis_login::pad::Call;
+use aspis_login::said::{Over, Said};
 use aspis_rt::exit::exit;
 use aspis_rt::handoff::{Handoff, Receiver, Ring, Sender};
 use aspis_rt::id;
@@ -31,25 +41,20 @@ use aspis_rt::thread::{Builder, Tls};
 use aspis_rt::untyped::Object;
 use aspis_rt::window::{Area, Copier};
 use aspis_session::manager::Configure;
-use aspis_session::shown::{BODY_LEN, NotShown};
-use aspis_session::{Caller, Kernel as _, Long, Rt, Session, Space, TokenBinder, Until, Want};
+use aspis_session::shown::{BODY_LEN, Bound, Lasts, NotShown};
+use aspis_session::{
+    Caller, Kernel as _, Long, Prover, Rt, Session, Space, TokenBinder, Until, Want,
+};
 use aspis_time::client::Time;
 use idl_rt::channel::CapOps;
+use idl_rt::meta::InterfaceMeta;
 use idl_rt::rpc::v1::{errors::Error as RpcError, types::TokenProblem};
 use idl_rt::view::Str;
 
-use crate::budget;
-use crate::person::Person;
+use crate::person::{self, Person, STACK};
 use crate::shared::{BINDS, HEAP, PAGE, Room, buffer, now, ring, room};
+use crate::{BINDS as SHARE, budget};
 
-/// The thread's stack. Every page of it is there from the start. A signature needs
-/// most of what is used. The test build also makes the keys that it signs with,
-/// for which some 600 KiB go by.
-pub const STACK: u64 = if cfg!(aspis_test_build) {
-    1 << 20
-} else {
-    512 << 10
-};
 /// Its slots: a session for each kept one, and a few.
 const SLOTS: u64 = 96;
 /// The process's exit code if the thread can't start.
@@ -59,6 +64,13 @@ const MILLISECOND: u64 = 1_000_000;
 /// How long it waits before it asks a manager again that can't say yet: one that
 /// has no date, or whose own servers aren't there yet.
 const AGAIN: [u64; 2] = [10 * MILLISECOND, 500 * MILLISECOND];
+/// A session is renewed so long before its end. The tokens are renewed when half
+/// of their time is over, five minutes before theirs, so there is a new one then.
+const RENEWS: u64 = 120_000 * MILLISECOND;
+/// The least time between two renewals of a session, whatever a manager says.
+const RENEWS_AGAIN: u64 = 10_000 * MILLISECOND;
+/// How long a renewal may take.
+const RENEWAL: u64 = 5_000 * MILLISECOND;
 
 /// A job, with the slot for a session that a program gets.
 pub struct Task {
@@ -78,12 +90,24 @@ pub struct Done {
     pub date: Option<Option<(i64, u64)>>,
 }
 
+/// What the pad hears.
+pub enum Heard {
+    /// The answer to the call of this number.
+    Said(u64, Said),
+    /// This login is over.
+    Over(u64, Over),
+}
+
 const PLACES: usize = 4;
 static TASKS: Ring<Task, PLACES> = Ring::new();
 static DONE: Ring<Done, PLACES> = Ring::new();
+static CALLS: Ring<Call, PLACES> = Ring::new();
+static HEARD: Ring<Heard, PLACES> = Ring::new();
 
-/// The worker's ends, and the bell that says that there is a task.
+/// The worker's ends, and the bell that says that there is a task or a call.
 pub struct Ends {
+    pub calls: Sender<'static, Call, PLACES>,
+    pub heard: Receiver<'static, Heard, PLACES>,
     pub tasks: Sender<'static, Task, PLACES>,
     pub done: Receiver<'static, Done, PLACES>,
     pub bell: CSlot,
@@ -94,11 +118,16 @@ struct Given {
     timing: Timing,
     tasks: Receiver<'static, Task, PLACES>,
     done: Sender<'static, Done, PLACES>,
+    calls: Receiver<'static, Call, PLACES>,
+    heard: Sender<'static, Heard, PLACES>,
+    person: person::Given,
     /// The worker's bell, and its own.
     bells: [CSlot; 2],
     time: CSlot,
     names: To,
     node: To,
+    /// Nobody can be asked about people in a trial.
+    people: Option<To>,
     /// How often the entry has run on this node.
     run: u64,
 }
@@ -118,18 +147,27 @@ pub fn start(p: &mut Process<'_, '_>, first: CSlot) -> Ends {
     let (Some((tasks, takes)), Some((says, done))) = (TASKS.split(), DONE.split()) else {
         panic!("another thread has the rings");
     };
+    let (Some((calls, takes_calls)), Some((hears, heard))) = (CALLS.split(), HEARD.split()) else {
+        panic!("another thread has the pad's rings");
+    };
     let bell = p.make(Object::Eventcount);
-    let mut to = |name| To {
-        grant: p.named(name),
+    let to = |p: &mut Process<'_, '_>, grant| To {
+        grant,
         room: room(p, BODY_LEN as u64),
         answers: p.addresses(1),
     };
-    let (names, node) = (to("names"), to("node"));
+    let [names, node] = ["names", "node"].map(|name| {
+        let grant = p.named(name);
+        to(p, grant)
+    });
+    let people = p.start.cap("people").and_then(|cap| p.start.slot(cap));
+    let people = people.map(|grant| to(p, grant));
+    let person = person::Given::new(p);
     let block = &p.start.block;
     let builder = Builder::new(block.self_, 0)
         .stack(STACK)
         .resident()
-        .priority(BINDER.priority, BINDER.priority)
+        .priority(SHARE.priority, SHARE.priority)
         .tls(Tls::of(&block.main_thread));
     let pages = match builder.span() {
         Ok(n) => n.div_ceil(PAGE),
@@ -155,17 +193,27 @@ pub fn start(p: &mut Process<'_, '_>, first: CSlot) -> Ends {
         timing: p.caller.timing,
         tasks: takes,
         done: says,
+        calls: takes_calls,
+        heard: hears,
+        person,
         bells: [first, bell],
         time: p.named("time"),
         names,
         node,
+        people,
         run: u64::from(p.run),
     };
     assert!(GIVEN.put(given).is_ok(), "a second binder");
     if let Err(e) = made.bind_and_resume() {
         panic!("can't start the binder: {e:?}");
     }
-    Ends { tasks, done, bell }
+    Ends {
+        calls,
+        heard,
+        tasks,
+        done,
+        bell,
+    }
 }
 
 /// Gives its context its share, on the worker's core.
@@ -173,7 +221,7 @@ fn share(p: &Process<'_, '_>, context: CSlot) {
     let Budget {
         budget_us,
         period_us,
-    } = budget(BINDER);
+    } = budget(SHARE);
     let ask = |core| {
         let share = Configure {
             core,
@@ -199,10 +247,14 @@ extern "C" fn thread(_: u64) -> ! {
         timing,
         mut tasks,
         mut done,
-        bells: [first, own],
+        calls,
+        heard,
+        person,
+        bells,
         time,
         names,
         node,
+        people,
         run,
     } = given;
     assert!(HEAP.inner().claim(BINDS), "no heap to bind with");
@@ -226,34 +278,114 @@ extern "C" fn thread(_: u64) -> ! {
         caller: &caller,
         names: binder(names),
         node: binder(node),
+        people: people.map(binder),
         time: Time::new(&caller, time),
-        person: Person::new(run),
+        person: Person::new(&caller, person, run),
+        calls,
+        heard,
+        bells,
         kept: Vec::new(),
     };
+    let [first, own] = bells;
     loop {
         let count = kernel.count(own).unwrap_or(0);
-        while let Some(task) = tasks.receive() {
+        binds.pad();
+        if let Some(task) = tasks.receive() {
             let Ok(()) = done.send(binds.does(task)) else {
                 panic!("no room for what came of a job");
             };
             ring(&kernel, first);
+            continue;
         }
-        let _ = kernel.wait_count(own, count.saturating_add(1), None);
+        if binds.renews() {
+            continue;
+        }
+        let until = binds.next().map(|at| timing.counts(at));
+        let _ = kernel.wait_count(own, count.saturating_add(1), until);
     }
+}
+
+/// Which of the managers it is.
+#[derive(Clone, Copy)]
+enum Of {
+    Names,
+    Node,
+    People,
+}
+
+/// A session of whoever is logged in.
+struct Kept<'s> {
+    session: Session<'s, Rt, { MAX_INLINE }>,
+    of: Of,
+    object: [u8; 32],
+    interface: &'static InterfaceMeta,
+    lasts: Option<Lasts>,
+    /// When it is renewed, if it ends by itself.
+    renew_at: Option<u64>,
 }
 
 struct Binds<'c, 's> {
     caller: &'c Calls<'s>,
     names: TokenBinder<'s, Rt>,
     node: TokenBinder<'s, Rt>,
+    people: Option<TokenBinder<'s, Rt>>,
     time: Time<'s, Rt>,
-    person: Person,
-    /// The sessions of whoever is logged in, whose names on the worker are their
-    /// slots here.
-    kept: Vec<Session<'s, Rt, { MAX_INLINE }>>,
+    person: Person<'s>,
+    calls: Receiver<'static, Call, PLACES>,
+    heard: Sender<'static, Heard, PLACES>,
+    /// The worker's bell, and its own.
+    bells: [CSlot; 2],
+    /// Their names on the worker are their slots here.
+    kept: Vec<Kept<'s>>,
 }
 
-impl Binds<'_, '_> {
+impl<'s> Binds<'_, 's> {
+    // ---- The pad ---------------------------------------------------------
+
+    /// All that the pad asks, and what the login needs. It comes before every
+    /// bind, and between two tries of one.
+    fn pad(&mut self) {
+        while let Some(call) = self.calls.receive() {
+            if let Some((number, said)) = self.person.does(call) {
+                self.tells(Heard::Said(number, said));
+            }
+        }
+        let Binds {
+            person,
+            time,
+            caller,
+            ..
+        } = self;
+        let over = person.turn(|| {
+            let until = caller.timing.counts(now().saturating_add(RENEWAL));
+            Some(time.now(until).ok()?.time.seconds())
+        });
+        if let Some((login, over)) = over {
+            self.tells(Heard::Over(login, over));
+        }
+    }
+
+    /// The worker takes these in each of its passes, so there is room soon.
+    fn tells(&mut self, heard: Heard) {
+        let [first, _] = self.bells;
+        let kernel = self.caller.kernel;
+        while !self.heard.has_room() {
+            ring(&kernel, first);
+            let at = now().saturating_add(AGAIN[0]);
+            let _ = kernel.sleep_until(self.caller.timing.counts(at));
+        }
+        let _ = self.heard.send(heard);
+        ring(&kernel, first);
+    }
+
+    /// When something is due though nobody rings.
+    fn next(&self) -> Option<u64> {
+        let renewals = self.kept.iter().filter_map(|k| k.renew_at);
+        renewals.chain(self.person.next()).min()
+    }
+
+    // ---- Jobs ------------------------------------------------------------
+
     fn does(&mut self, task: Task) -> Done {
         let Task { job, to } = task;
         let until = self.caller.timing.counts(job.deadline);
@@ -309,7 +441,7 @@ impl Binds<'_, '_> {
 
     fn place(&self, session: CSlot) -> Option<usize> {
         let mut all = self.kept.iter();
-        all.position(|s| s.cap().address == session.address)
+        all.position(|k| k.session.cap().address == session.address)
     }
 
     /// The date, in seconds since 1970, and when it was so.
@@ -322,7 +454,7 @@ impl Binds<'_, '_> {
     /// Another copy of a session, for a program.
     fn copy(&mut self, session: CSlot, to: CSlot, until: u64) -> Option<()> {
         let at = self.place(session)?;
-        let session = self.kept.get_mut(at)?;
+        let session = &mut self.kept.get_mut(at)?.session;
         let cap = *session.cap();
         let copy = session.dup(&cap, Until::At(until).deadline()).ok()?;
         let Caller { kernel, space, .. } = self.caller;
@@ -342,11 +474,13 @@ impl Binds<'_, '_> {
             return Outcome::Refused(Cause::NotServed);
         };
         let is_nodes = Some(object) == self.person.object(&node::ID);
-        let is_node = interface.id == node::ID || interface.id == base::ID && is_nodes;
-        if interface.id == people::ID {
-            // Nobody serves it before there is a login.
-            return Outcome::Refused(Cause::NotServed);
-        }
+        let of = match interface.id {
+            people::ID if self.people.is_none() => return Outcome::Refused(Cause::NotServed),
+            people::ID => Of::People,
+            node::ID => Of::Node,
+            base::ID if is_nodes => Of::Node,
+            _ => Of::Names,
+        };
         let groups: Vec<Str<'_>> = wanted
             .groups
             .iter()
@@ -360,37 +494,38 @@ impl Binds<'_, '_> {
             label: "dm",
         };
         let kernel = self.caller.kernel;
-        let bound = loop {
-            let tried = match self.date(until) {
-                Some((date, _)) => {
-                    let binder = if is_node {
-                        &mut self.node
-                    } else {
-                        &mut self.names
-                    };
-                    match self.person.shows(date) {
-                        Some(shows) => binder.bind(&want, shows, Until::At(until)),
-                        None => return Outcome::Refused(Cause::Denied),
-                    }
-                }
-                None => Err(NOT_YET),
-            };
-            match tried {
+        let [_, own] = self.bells;
+        let Bound { session, lasts } = loop {
+            let count = kernel.count(own).unwrap_or(0);
+            let shown = self.with(of, until, |binder, shows| {
+                binder.bind(&want, shows, Until::At(until))
+            });
+            let why = match shown {
                 Ok(bound) => break bound,
-                Err(why) => {
-                    let after = again(&why).map(|after| now().saturating_add(after));
-                    match after.filter(|at| *at < deadline) {
-                        Some(at) => {
-                            let _ = kernel.sleep_until(self.caller.timing.counts(at));
-                        }
-                        None => return Outcome::Refused(cause(&why)),
-                    }
-                }
-            }
+                Err(why) => why,
+            };
+            let is_new = self.person.date_is_new() && cause(&why) == Cause::NoSuchObject;
+            let after = again(&why).or(is_new.then_some(AGAIN[1]));
+            let at = after.map(|after| now().saturating_add(after));
+            let Some(at) = at.filter(|at| *at < deadline) else {
+                return Outcome::Refused(cause(&why));
+            };
+            // Whoever is at a pad doesn't wait for this.
+            let at = Some(self.caller.timing.counts(at));
+            let _ = kernel.wait_count(own, count.saturating_add(1), at);
+            self.pad();
         };
-        let session = bound.session;
         let name = *session.cap();
-        self.kept.push(session);
+        let mut kept = Kept {
+            session,
+            of,
+            object,
+            interface,
+            lasts,
+            renew_at: None,
+        };
+        kept.renew_at = self.renew_at(lasts);
+        self.kept.push(kept);
         let copy = self.copy(name, to, until);
         Outcome::Bound {
             session: name,
@@ -398,9 +533,70 @@ impl Binds<'_, '_> {
             copy: copy.map(|()| to).ok_or(Cause::Failed),
         }
     }
+
+    /// Asks a manager for something with what shows who is logged in.
+    fn with<T>(
+        &mut self,
+        of: Of,
+        until: u64,
+        ask: impl FnOnce(&mut TokenBinder<'s, Rt>, &mut dyn Prover) -> Result<T, NotShown>,
+    ) -> Result<T, NotShown> {
+        let (date, _) = self.date(until).ok_or(NOT_YET)?;
+        let binder = match of {
+            Of::Names => &mut self.names,
+            Of::Node => &mut self.node,
+            Of::People => self.people.as_mut().ok_or(NotShown::Nothing)?,
+        };
+        // Just after a login its tokens may not be there yet.
+        ask(binder, self.person.shows(date).ok_or(NOT_YET)?)
+    }
+
+    // ---- Renewals --------------------------------------------------------
+
+    fn renew_at(&self, lasts: Option<Lasts>) -> Option<u64> {
+        let ends = self.caller.timing.nanoseconds(lasts?.ends);
+        let least = now().saturating_add(RENEWS_AGAIN);
+        Some(ends.saturating_sub(RENEWS).max(least))
+    }
+
+    /// Renews one session, if one is due. One that isn't renewed before its end
+    /// is over, and whoever asks for one like it gets another.
+    fn renews(&mut self) -> bool {
+        let began = now();
+        let is_due = |k: &Kept<'_>| k.renew_at.is_some_and(|at| at <= began);
+        let Some(at) = self.kept.iter().position(is_due) else {
+            return false;
+        };
+        let Some((lasts, of, object, interface)) = self
+            .kept
+            .get(at)
+            .and_then(|k| Some((k.lasts?, k.of, k.object, k.interface)))
+        else {
+            return false;
+        };
+        let want = Want {
+            object: Some(object),
+            ..Want::all(interface, "dm")
+        };
+        let until = self.caller.timing.counts(began.saturating_add(RENEWAL));
+        let renewed = self.with(of, until, |binder, shows| {
+            binder.renew(&want, lasts.number, shows, Until::At(until))
+        });
+        let is_over = self.caller.kernel.now() >= lasts.ends;
+        let lasts = match renewed {
+            Ok(lasts) => Some(lasts),
+            Err(_) if is_over => None,
+            Err(_) => Some(lasts),
+        };
+        let renew_at = self.renew_at(lasts);
+        if let Some(kept) = self.kept.get_mut(at) {
+            (kept.lasts, kept.renew_at) = (lasts, renew_at);
+        }
+        true
+    }
 }
 
-/// There is no date, so nothing can be signed.
+/// There is no date or no token yet, so nothing can be shown.
 const NOT_YET: NotShown = NotShown::Call {
     error: "unreachable",
     outcome: idl_rt::error::Outcome::Refused,

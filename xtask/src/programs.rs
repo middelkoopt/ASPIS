@@ -118,6 +118,7 @@ impl Program {
             (NETWORK_SERVER_NODE, NETWORK_SERVER),
             (NAME_SERVICE_PEOPLE, NAME_SERVICE),
             (TEST_DM_KEYS, TEST_DM),
+            (DM_TRIAL, DM),
         ];
         let first = twice.iter().find(|(again, _)| again.name == self.name);
         let name = first.map_or(self.name, |(_, first)| first.name);
@@ -187,14 +188,20 @@ pub const DISPLAY_SVG: Program = program("aspis-display-svg-program", "display-s
 /// starts so far. The crate with its logic has the shorter name.
 pub const SHELL: Program = program("aspis-shell-program", "shell");
 
-/// dm, the display manager (C46a), which only the boot test's table `dm` starts
-/// so far. The crate with its logic has the shorter name.
+/// dm, the display manager (C46a), on whose pads people log in (C38). Only the
+/// boot test's table `login-window` starts it so far. The crate with its logic has
+/// the shorter name.
 ///
-/// **It is built by a cargo of its own** ([`apart`]): a test build has the keys
-/// of [`TEST_TREE`], with the number for examples, which no program built beside
-/// it is to have.
+/// **It is built by a cargo of its own** ([`apart`]), beside [`DM_TRIAL`].
 pub const DM: Program = program("aspis-dm-program", "dm");
-/// Whoever sits at the screen, whom a test build alone has.
+/// The same for dm's two tables, in which nobody logs in. A test build alone is
+/// one: it has the keys of [`TEST_TREE`], with the number for examples, which no
+/// program built beside it is to have.
+pub const DM_TRIAL: Program = Program {
+    name: "dm-trial",
+    ..DM
+};
+/// Whoever sits at the screen.
 const TEST_PERSON: &str = "aspis-dm-program/test-person";
 
 /// The name service (C23).
@@ -255,6 +262,7 @@ const HEAP_PROGRAMS: &[Program] = &[
     TEST_ENTRY_CHAIN,
     SHELL,
     DM,
+    DM_TRIAL,
     TEST_DM,
     TEST_DM_KEYS,
     PROVIDER,
@@ -930,6 +938,34 @@ pub const DM_TEST: &[Program] = &[
     PDP,
     NAME_SERVICE_PEOPLE,
     NODE_MANAGER,
+    DM_TRIAL,
+    SHELL,
+];
+
+/// A node of a founded realm on whose screen people log in (C38 and C46a, step
+/// L9): the everyday image, with no stand-in for any server.
+pub const LOGIN_WINDOW_TEST: &[Program] = &[
+    ROOT_SERVER,
+    MEMORY_SERVER,
+    ENTROPY_SERVICE,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_BLK,
+    VIRTIO_NET,
+    VIRTIO_RNG,
+    BOOTFB,
+    DISPLAY_SVG,
+    VIRTIO_INPUT,
+    STORAGE_SERVER,
+    TIME_SERVICE,
+    PL031,
+    KEY_SERVICE,
+    AUTHZ_SERVER,
+    PDP,
+    PROVIDER,
+    NAME_SERVICE_PEOPLE,
+    IP_SERVER,
+    NODE_MANAGER,
     DM,
     SHELL,
 ];
@@ -954,7 +990,7 @@ pub const DM_CLIENTS_TEST: &[Program] = &[
     PDP,
     NAME_SERVICE_PEOPLE,
     NODE_MANAGER,
-    DM,
+    DM_TRIAL,
     SHELL,
     TEST_DM,
 ];
@@ -1125,6 +1161,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(SHELL_NODE_TEST)
         .chain(DM_TEST)
         .chain(DM_CLIENTS_TEST)
+        .chain(LOGIN_WINDOW_TEST)
         .chain(SCREEN_INPUT_TEST)
         .chain(GPU_SCREEN_TEST)
         .chain(NAMES_TEST)
@@ -1206,7 +1243,7 @@ pub fn features(flavor: Flavor, list: &[Program]) -> Vec<&'static str> {
         (TEST_DM_KEYS, SHOWS_TOKENS),
         (PROVIDER, PROVIDER_NUMBER),
         (TEST_ENTRY_LOGIN, LOGS_IN),
-        (DM, TEST_PERSON),
+        (DM_TRIAL, TEST_PERSON),
     ];
     let tests = tests.into_iter().filter(|_| flavor == Flavor::Test);
     let has = |p: Program| list.iter().any(|q| q.name == p.name);
@@ -1254,6 +1291,7 @@ const ALONE: &[Program] = &[
     PROVIDER,
     TEST_ENTRY_LOGIN,
     DM,
+    DM_TRIAL,
 ];
 
 /// The programs without `std`, in the groups that a cargo builds at once:
@@ -1588,7 +1626,7 @@ fn folders() -> Vec<String> {
 
 /// An ELF file up to the end of its last segment, without section headers,
 /// which nothing that loads it reads.
-fn loaded_alone(whole: &[u8]) -> Result<Vec<u8>, String> {
+pub fn loaded_alone(whole: &[u8]) -> Result<Vec<u8>, String> {
     let plan = aspis_elf::plan(whole).map_err(|e| format!("aspis-elf refuses it: {e}"))?;
     let end = plan.segments().iter().map(|s| s.offset + s.filesz).max();
     let end = end.ok_or("it has no segment")? as usize;
@@ -1861,8 +1899,8 @@ mod tests {
 
     /// `network-time` is alone in its command, whatever is built beside it, and
     /// so are the network server, the authorization service with its client, the
-    /// stand-in for it, the ceremony, the realm's provider with its client, and
-    /// dm. So aspis-crypto's `outside` and `quic`, and aspis-x509's
+    /// stand-in for it, the ceremony, the realm's provider with its client, dm, and
+    /// dm of a trial. So aspis-crypto's `outside` and `quic`, and aspis-x509's
     /// `example-number`, reach no other program, and aspis-rt's `heap` none
     /// without a heap.
     #[test]
@@ -1874,7 +1912,7 @@ mod tests {
             all
         };
         let every: Vec<Program> = all().filter(|p| !p.has_std()).copied().collect();
-        for (list, of) in [(PRODUCTION, 3), (&every, 17)] {
+        for (list, of) in [(PRODUCTION, 3), (&every, 18)] {
             let groups = apart(list);
             assert_eq!(groups.len(), of);
             for alone in ALONE.iter().map(|p| p.name) {

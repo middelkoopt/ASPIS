@@ -29,6 +29,7 @@ pub mod test_gpu;
 pub mod test_input;
 pub mod test_keys;
 pub mod test_login;
+pub mod test_login_window;
 pub mod test_names;
 pub mod test_net;
 pub mod test_node;

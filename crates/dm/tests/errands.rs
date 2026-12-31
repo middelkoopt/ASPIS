@@ -137,6 +137,7 @@ fn sessions_are_bound_ahead() {
     };
     assert!(!errands.done(0, job.number, bound), "nobody asked for it");
     assert_eq!(errands.sessions(), 1);
+    assert!(errands.has(&wanted(1)) && !errands.has(&wanted(2)));
     assert_eq!(closes(&mut errands, 0), [7]);
     // It is there, so it isn't bound again.
     let job = errands.next_job(0).unwrap();
@@ -157,6 +158,7 @@ fn sessions_are_bound_ahead() {
     }
     assert!(!errands.expect(wanted(9)));
     errands.log_out();
+    assert!(!errands.has(&wanted(1)));
     errands.log_in();
     closes(&mut errands, 1);
     assert_eq!(errands.next_job(1), None);

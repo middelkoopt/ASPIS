@@ -10,20 +10,27 @@
 //! (`Dm::trial`).
 
 use alloc::boxed::Box;
+use core::marker::PhantomData;
 
 use aspis_dm::dm::Dm;
 use aspis_dm::screen::Display;
-use aspis_driver::Log;
+use aspis_driver::{Calls, Log, Process};
 use aspis_interfaces::aspis::{directory::v1 as directory, node::v1 as node};
 use aspis_log::fixed;
+use aspis_login::pad::Call;
+use aspis_login::said::{Over, Said};
 use aspis_object_id::{ObjectId, well_known};
 use aspis_session::Prover;
 use aspis_test_tree::founded::{ADMINISTRATOR, SCOPES, SHELL, founder};
 use aspis_test_tree::papers::DOMAIN;
 use aspis_test_tree::tokens::{Program, Signer};
 
-#[cfg(not(feature = "test-person"))]
-compile_error!("a test build of dm has the feature `test-person`: `cargo xtask` turns it on");
+#[cfg(not(aspis_test_build))]
+compile_error!("the feature `test-person` is for test builds: `cargo xtask` turns it on");
+
+/// The binder's stack. Every page of it is there from the start. It also makes the
+/// keys that it signs with, for which some 600 KiB go by.
+pub const STACK: u64 = 1 << 20;
 
 /// How long a token holds, in seconds: as long as one may. A new one is made once
 /// half of that is over.
@@ -66,7 +73,17 @@ pub fn dm(display: &mut impl Display, screen: (i32, i32), console: Option<u64>) 
     dm
 }
 
-pub struct Person {
+/// The binder's thread needs nothing for this.
+pub struct Given;
+
+impl Given {
+    pub fn new(_: &mut Process<'_, '_>) -> Given {
+        Given
+    }
+}
+
+/// The other answer to who sits here borrows the binder's calls.
+pub struct Person<'s> {
     /// The tokens, and when they were made, in seconds since 1970.
     has: Option<Box<(Program, u64)>>,
     /// Tells the names of what each signs apart, also those of another run.
@@ -74,19 +91,21 @@ pub struct Person {
     /// The node's own object, and its root directory.
     node: Option<ObjectId>,
     root: Option<ObjectId>,
+    calls: PhantomData<&'s ()>,
 }
 
-impl Person {
+impl<'s> Person<'s> {
     /// The keys are large, and are moved over the stack. So this is no part of the
     /// thread's own frame, and neither is the next one that makes some.
     #[inline(never)]
-    pub fn new(run: u64) -> Person {
+    pub fn new(_: &Calls<'s>, _: Given, run: u64) -> Self {
         let authority = founder().ok().map(|node| node.authority());
         Person {
             has: None,
             made: run << 24,
             node: authority.and_then(well_known::node_object),
             root: authority.and_then(well_known::root_directory),
+            calls: PhantomData,
         }
     }
 
@@ -98,6 +117,24 @@ impl Person {
             _ => None,
         };
         object.map(|o| o.octets())
+    }
+
+    // Nobody logs in, so no pad asks anything and nothing ends.
+
+    pub fn does(&mut self, _: Call) -> Option<(u64, Said)> {
+        None
+    }
+
+    pub fn next(&self) -> Option<u64> {
+        None
+    }
+
+    pub fn turn(&mut self, _: impl FnOnce() -> Option<i64>) -> Option<(u64, Over)> {
+        None
+    }
+
+    pub fn date_is_new(&self) -> bool {
+        false
     }
 
     /// What shows who somebody is, at this date.

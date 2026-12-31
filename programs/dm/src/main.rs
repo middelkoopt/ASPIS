@@ -8,7 +8,7 @@
 //! | Thread | Waits for | Does |
 //! |---|---|---|
 //! | [`work`], a worker of the main thread's | its bell, and what shells and the root server ask | takes keys and clicks, draws, serves `aspis.pad/1` |
-//! | [`binder`] | its bell | binds managers for whoever is logged in, copies and closes sessions, asks for the date |
+//! | [`binder`] | its bell | asks the provider and the key service for the pad, binds managers for whoever is logged in, copies, renews and closes sessions, asks for the date |
 //! | main, as [`waker`] | every stream of Display SVG's at once | rings the worker's bell |
 //!
 //! **No wait is without an end:**
@@ -19,13 +19,15 @@
 //! | worker | Display SVG | The answer, its end, or 0.4 s, and then nothing is asked of it for a while (`glass`) |
 //! | binder | its bell | It has nothing else to do |
 //! | binder | a manager | The answer, or the end of the job's time (`aspis_dm::errands`) |
+//! | binder | the provider or the key service | The answer, or the call's time (`aspis_login::taste`): up to two minutes for a passphrase. No window waits meanwhile, but no session is bound either |
 //! | main | the streams | A count, or that all of them are gone. Then it waits for new ones |
 //!
-//! **At rest nothing runs** but for the bar's time, once a minute.
+//! **At rest nothing runs** but for the bar's time and the question whether the
+//! login still stands, each once a minute, and what renews tokens and sessions.
 //!
 //! **It has no right of its own** on the node or on its names: a grant to bind
-//! with there, for which it shows the token of whoever is logged in. A production
-//! build has no way to log in yet, and says so on the screen.
+//! with there, for which it shows the tokens of whoever is logged in ([`person`]).
+//! A build for tests alone has the feature `test-person`, in which nobody logs in.
 //!
 //! **All that is typed goes through it.** So no line of the log has anything of
 //! that, or of a pad, or of a title. Freed memory is cleared, and so are the
@@ -43,10 +45,10 @@ mod binder;
 mod glass;
 #[cfg(aspis_test_build)]
 mod measures;
-#[cfg(not(aspis_test_build))]
-#[path = "nobody.rs"]
+#[cfg(not(feature = "test-person"))]
+#[path = "login.rs"]
 mod person;
-#[cfg(aspis_test_build)]
+#[cfg(feature = "test-person")]
 #[path = "test_person.rs"]
 mod person;
 mod served;
@@ -54,9 +56,16 @@ mod shared;
 mod waker;
 mod work;
 
-use aspis_dm::shares::{self, CORE, PERIOD_US, WAKER, WHOLE_US, WORKER};
+use aspis_dm::shares::{self, BINDER, BINDER_OF_TRIAL, CORE, PERIOD_US, WAKER, WORKER, whole_us};
 use aspis_driver::worker::{self, Beside, Budget, Share};
 use aspis_rt::start::Start;
+
+/// The binder's share, as the entry of this build has it.
+const BINDS: shares::Share = if cfg!(feature = "test-person") {
+    BINDER_OF_TRIAL
+} else {
+    BINDER
+};
 
 /// A share as the root server gives it.
 const fn budget(share: shares::Share) -> Budget {
@@ -70,7 +79,7 @@ fn main(start: &mut Start<'_>) -> u64 {
     let share = Share {
         core: CORE,
         whole: Budget {
-            budget_us: WHOLE_US.into(),
+            budget_us: whole_us(BINDS).into(),
             period_us: PERIOD_US.into(),
         },
         priority: WORKER.priority,

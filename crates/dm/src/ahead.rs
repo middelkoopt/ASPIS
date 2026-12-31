@@ -24,13 +24,24 @@ const ALL: [(&InterfaceMeta, &[&str]); 4] = [
     (&node::META, &["network"]),
 ];
 
+/// The one for the node's log. **Whether a person may have it decides whether
+/// they see the console's window:** so dm has no list of its own of who may, and
+/// policy is asked as for the command `log`, whose first session this is.
+pub fn log() -> Wanted {
+    wanted((&node::META, &["logs"]))
+}
+
 /// Each of them, in the order in which they are bound.
 pub fn all() -> impl Iterator<Item = Wanted> {
-    ALL.into_iter().map(|(interface, groups)| Wanted {
+    ALL.into_iter().map(wanted)
+}
+
+fn wanted((interface, groups): (&InterfaceMeta, &[&str])) -> Wanted {
+    Wanted {
         object: None,
         interface: interface.id,
         major: interface.major,
         minimum_minor: 0,
         groups: Groups::new(groups.iter().copied()),
-    })
+    }
 }

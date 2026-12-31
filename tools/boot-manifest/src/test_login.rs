@@ -42,7 +42,7 @@ use aspis_provider::{Program, rows::MANAGER};
 use crate::{
     entries::{
         authz::{AUTHZ, ENDPOINT},
-        keys as key_service,
+        dm, keys as key_service,
         pdp::{PDP, pdp},
         provider::{CORES, PROVIDER, provider},
         storage::{STORAGE, STORE},
@@ -59,8 +59,8 @@ use crate::{
 pub const USER: &str = "user";
 /// Its grant's role at the provider, and where its principal is among the
 /// realm's objects (`programs/test-entry/src/login/mod.rs`): the window
-/// manager's place on a real node.
-pub const PAD: Program = Program { role: 1, place: 7 };
+/// manager's.
+pub const PAD: Program = dm::PROGRAM;
 
 /// The restarts of the provider: at most so many in a minute. `login-killed`
 /// ends it four times, and by the usual bound that is a node that can't go on.

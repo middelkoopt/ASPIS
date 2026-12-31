@@ -26,15 +26,18 @@ test = false
 bench = false
 
 [features]
-# Whoever is at the screen of a test image: the first administrator of a realm
-# whose keys everybody has (`src/test_person.rs`). xtask turns it on for a test
-# build alone, and `cargo xtask check-production` looks for it in what ships.
+# Nobody logs in, and whoever is at the screen is the first administrator of a
+# realm whose keys everybody has (`src/test_person.rs`). xtask turns it on for the
+# trial's build alone (`DM_TRIAL`), and `cargo xtask check-production` looks for it
+# in what ships.
 test-person = ["dep:aspis-test-tree"]
 
 [dependencies]
 # All that can be tested on the host: the windows, the pads, the questions of
 # whoever is logged in, and the server.
 aspis-dm.workspace = true
+# The pad for a login and for a lock, and the calls that it makes (C38).
+aspis-login.workspace = true
 # The environment, which says which run this is.
 aspis-boot.workspace = true
 # How a picture's changes are written down.

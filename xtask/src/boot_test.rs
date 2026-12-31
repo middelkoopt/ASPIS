@@ -281,6 +281,9 @@ enum Images {
     /// The same with the realm's provider, and a program that logs people in
     /// (C38).
     Login,
+    /// The everyday image of a node of a founded realm, on whose screen people
+    /// log in (C38 and C46a, step L9).
+    LoginWindow,
 }
 
 /// The jobs that CI gives the rows of a change, to run at the same time:
@@ -390,6 +393,7 @@ impl Images {
                 5
             }
             Images::Login
+            | Images::LoginWindow
             | Images::Node
             | Images::NamesPeople
             | Images::NamesPeopleSlow
@@ -512,6 +516,7 @@ impl Images {
             Images::Founded => "founded",
             Images::FoundedAsked => "founded-asked",
             Images::Login => "login",
+            Images::LoginWindow => "login-window",
         }
     }
 
@@ -578,6 +583,7 @@ impl Images {
             Images::Founded => programs::FOUNDED,
             Images::FoundedAsked => programs::FOUNDED_ASKED,
             Images::Login => programs::LOGIN_TEST,
+            Images::LoginWindow => programs::LOGIN_WINDOW_TEST,
             _ => programs::BOOT_TEST,
         }
     }
@@ -658,7 +664,8 @@ type Look = fn(&str) -> Result<(), String>;
 enum When {
     Change,
     Nightly,
-    /// Only by its name. It measures, and shows nothing that could fail.
+    /// Only by its name. It measures, and shows nothing that could fail, or it goes
+    /// another way to what a nightly run shows.
     ByHand,
 }
 
@@ -6536,6 +6543,8 @@ const RUNS: &[Run] = &[
     ceremony::STOPS,
     ceremony::POWER,
     ceremony::MEMORY,
+    ceremony::LOGIN_WINDOW,
+    ceremony::LOGIN_WINDOW_COMMAND,
     keys("authz-again-1-core", 1, AUTHZ_AGAIN),
     keys("authz-again-8-cores", 8, AUTHZ_AGAIN),
     AUTHZ_LOCKED,
@@ -12186,6 +12195,16 @@ pub fn login_image() -> Vec<u8> {
     image(Images::Login)
 }
 
+/// That of a node on whose screen people log in.
+pub fn login_window_image() -> Vec<u8> {
+    image(Images::LoginWindow)
+}
+
+/// Its directory.
+pub fn login_window_images() -> PathBuf {
+    made(Images::LoginWindow)
+}
+
 /// The same of the key service's runs.
 pub fn keys_image() -> Vec<u8> {
     image(Images::Keys)
@@ -12216,6 +12235,9 @@ fn make(images: Images, built: &[programs::Built]) {
             entry: FORGED,
             file,
         });
+    }
+    if images == Images::LoginWindow {
+        without_debugging(&mut built, &dir.join("programs"));
     }
     let manifest = match images {
         Images::Empty | Images::WrongDigest => read_boot_manifest(Flavor::Test),
@@ -12302,7 +12324,8 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::Founding
         | Images::Founded
         | Images::FoundedAsked
-        | Images::Login => tool_manifest(&dir, &["--table", images.name()], &built),
+        | Images::Login
+        | Images::LoginWindow => tool_manifest(&dir, &["--table", images.name()], &built),
     };
     let mut img = initfs(&dir, Flavor::Test, manifest, &built, None);
     let flipped = match images {
@@ -12313,6 +12336,21 @@ fn make(images: Images, built: &[programs::Built]) {
     if let Some(of) = flipped {
         flip_digest(&mut img, of).unwrap_or_else(|e| fail(e));
         fs::write(dir.join("initfs.img"), img).unwrap();
+    }
+}
+
+/// Leaves only what is loaded in copies of these programs, in `dir`. **An image
+/// with every server doesn't fit into the ESP otherwise,** and the stub takes
+/// longer to read and to check what nobody needs there. A debugger has the whole
+/// ones in `build/test/programs`.
+fn without_debugging(built: &mut [programs::Built], dir: &Path) {
+    let of = |file: &Path, e: String| -> ! { fail(format!("{}: {e}", file.display())) };
+    fs::create_dir_all(dir).unwrap_or_else(|e| of(dir, e.to_string()));
+    for p in built {
+        let whole = fs::read(&p.file).unwrap_or_else(|e| of(&p.file, e.to_string()));
+        let alone = programs::loaded_alone(&whole).unwrap_or_else(|e| of(&p.file, e));
+        p.file = dir.join(format!("{}.elf", p.entry));
+        fs::write(&p.file, alone).unwrap_or_else(|e| of(&p.file, e.to_string()));
     }
 }
 
@@ -14061,7 +14099,8 @@ mod tests {
                 Images::FullScreen,
                 Images::Founding,
                 Images::FoundedAsked,
-                Images::Login
+                Images::Login,
+                Images::LoginWindow
             ]
         );
         // The key service's own rows end in order, so the page is cleared. Some
@@ -14255,7 +14294,7 @@ mod tests {
         }
         // The eleven that boot production's own table draw too, and the four in
         // which the name service checks people.
-        assert_eq!((draw, given, longest), (96, 10, 3));
+        assert_eq!((draw, given, longest), (98, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");
