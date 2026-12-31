@@ -4,7 +4,7 @@
 # 0103. Display SVG's surfaces, the focus and the pad for passphrases
 
 - **Status:** Proposed
-- **Date:** 2026-12-24, updated 2026-12-30
+- **Date:** 2026-12-24, updated 2026-12-31
 
 ## Context
 
@@ -68,7 +68,7 @@ Three things make this harder than it looks:
 
 8. **Drawing takes turns.** In each round the pad comes first, then the console, then the clients, beginning after the one that was served last, and the root document at the end. Its drawing puts all surfaces together, so a frame is whole when that is done.
    - Each has a budget, in units of work and not in time: 4,000 for the pad, 2,000 for the console, 2,000 for a client and 8,000 for all clients, 16,000 for the root document. A unit takes one to two microseconds on the development machine itself. In QEMU there it takes 5 to 9 of processor time, and 14 to 26 on the clock once the thread has used up its share. So a round in which everybody uses up all of it, 34,000 units, takes half a second to a second in QEMU. One piece of work may go past a budget. A client owes that itself, so with four or more that wait and owe nothing, at least four are drawn in a round.
-   - **The window with the focus goes before the other clients',** with its check and its drawing, between two pieces of theirs, and once more right before the root document's drawing. It has its client's budget and no more. Once it is drawn, all others together have 2,000 units left in that round, not 8,000. So a letter is seen soon however many others draw, and each round still brings those on. Among six windows that are as dear as they may be it waits for at most six turns, and for 7,349 units in the test's run.
+   - **The window with the focus goes before the other clients',** with its check and its drawing, between two pieces of theirs, and once more right before the root document's drawing. It has its client's budget and no more. Once it is drawn, all others together have 2,000 units left in that round, not 8,000. **When its check went before somebody who waits, the next check is theirs.** Else checks that cost a little less than a budget would keep out everybody, dm too: where nothing is to be drawn, a round is one turn, and its start pays all of that off. So a letter is seen soon however many others draw, and whoever is next waits for one such check at the most. Among six windows that are as dear as they may be it waits for at most six turns, and for 7,349 units in the test's run.
    - Whoever isn't done goes on in the next round and keeps the last picture until then, so nothing half drawn is ever shown. For that each surface has two pictures, and so has the screen. **The two take turns:** when the one that is drawn into is whole, they are exchanged, and nothing is copied. What the other one lacks is copied to it when its next drawing begins, but for what that draws anew, and pixels that only moved come from the last whole one ([0104](0104-the-svg-profile-and-the-documents-tree.md), rule 11). A half drawn picture may have older pixels of its own surface, never another's.
    - **Checking a batch counts as well,** also one that is refused, and so does measuring a text. Reading it is part of that: 3 octets are a step, so the longest batch costs 171 units beside what its operations are. A client pays from its one budget, and all clients' checks together have 4,000 units a round. Whoever took more pays that off first.
    - A frame counts as shown once the program says that it is on the screen, and no drawing of the root document begins before that.

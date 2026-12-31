@@ -66,6 +66,11 @@ fn slowest(s: &mut Desk, surface: u64) -> u64 {
 /// A document whose every element is held against every rule once more by the
 /// smallest batch. Nothing of it is seen.
 fn dearest(s: &mut Desk, surface: u64) {
+    dear_by(s, surface, 100);
+}
+
+/// The same with so many hundredths of the elements.
+fn dear_by(s: &mut Desk, surface: u64, percent: usize) {
     let classes: Vec<u32> = (0..limits::CLASSES as u32).collect();
     let sets = [Attribute::StrokeWidth(n(2))];
     let rule = Rule {
@@ -77,7 +82,7 @@ fn dearest(s: &mut Desk, surface: u64) {
     let rules = vec![rule; limits::RULES];
     s.change(surface, &[Op::Sheet(List::new(&rules))]).unwrap();
     // One more fits.
-    let count = (limits::STYLED / limits::RULES) as u32;
+    let count = (limits::STYLED / limits::RULES * percent / 100) as u32;
     for from in (1..count).step_by(256) {
         let ops: Vec<_> = (from..count.min(from + 256))
             .flat_map(|h| {
@@ -330,6 +335,94 @@ fn a_letter_goes_before_the_other_clients() {
     for (surface, before) in more.into_iter().zip(frames) {
         let shown = s.desk.describe(surface).unwrap().shown;
         assert!(shown > before, "surface {surface} has stopped");
+    }
+}
+
+/// The window with the focus has nothing to draw, and its batches are as dear to
+/// check as one may be, or cost a little less than a client's budget. A round is
+/// one turn then, and pays all of that off. Its client sends the next one at
+/// once or a turn later, and may ask for a text's width all the time. Whoever
+/// else has a change waits for one such check at the most: a quiet client with a
+/// letter, and the window manager.
+#[test]
+fn dear_checks_with_the_focus_keep_nobody_waiting() {
+    for (percent, pause, measures) in [
+        (100, 0, false),
+        (100, 1, true),
+        (90, 0, false),
+        (90, 0, true),
+        (90, 1, false),
+        (90, 1, true),
+    ] {
+        let mut s = desk();
+        let dear = window(&mut s, 12, 1024, 700);
+        dear_by(&mut s, dear, percent);
+        let quiet = window(&mut s, 1, 400, 40);
+        let root = s.make(MANAGER, Kind::Root, SCREEN).unwrap();
+        let mut ops = shows(1, dear, all_of(SCREEN));
+        ops.extend(shows(2, quiet, PixelRect::sized(0, 0, 400, 40)));
+        let small = PixelRect::sized(500, 0, 100, 20);
+        ops.extend(rect(9, small, Color::rgb(1, 2, 3)));
+        s.change(root, &ops).unwrap();
+        s.change(quiet, &line(1, 4, 30, "", Color::rgb(0, 200, 0)))
+            .unwrap();
+        s.desk.focus(DM, Some(dear)).unwrap();
+        s.rest();
+        let (mut sent, mut idle, mut asked, mut kept) = (0, 0, 1, 0);
+        // The focused client does what it can, and then there is a turn.
+        let mut turn = |s: &mut Desk| {
+            if !waits(s.answer(dear)) {
+                if idle == pause {
+                    (idle, sent) = (0, sent + 1);
+                    kept += u32::from(s.answer(dear).is_ok());
+                    assert!(waits(s.send(dear, &recolor(sent, false))));
+                } else {
+                    idle += 1;
+                }
+            }
+            if measures {
+                let now = s.now;
+                let font = aspis_display_svg::Font::INITIAL;
+                let width = s.desk.measure(now, dear, asked, font, "abc", None);
+                asked += u64::from(width.is_ok());
+            }
+            s.turn();
+        };
+        for _ in 0..20 {
+            turn(&mut s);
+        }
+        let (mut most, mut most_work) = (0, 0);
+        for i in 1..=40 {
+            let words = "x".repeat(i as usize % 20 + 1);
+            let letter = octets(&[Op::Text {
+                element: 1,
+                text: &words,
+            }]);
+            let moved = octets(&[set(9, Attribute::X(n(500 + i)))]);
+            for (surface, batch) in [(quiet, letter), (root, moved)] {
+                assert!(waits(s.send(surface, &batch)));
+                let before = s.studio.work();
+                let mut turns = 0;
+                while waits(s.answer(surface)) {
+                    turns += 1;
+                    assert!(
+                        turns < 100,
+                        "surface {surface} is never checked: {percent}, {pause}, {measures}"
+                    );
+                    turn(&mut s);
+                }
+                most = most.max(turns);
+                most_work = most_work.max(s.studio.work() - before);
+            }
+            // Somewhere else in the other's turns each time.
+            for _ in 0..i % 3 {
+                turn(&mut s);
+            }
+        }
+        println!("{percent}, {pause}, {measures}: {most} turns, {most_work} units, {kept} kept");
+        assert!(kept > 20, "{kept}");
+        assert!(most <= 2, "{most} turns");
+        assert!(most_work <= DEAREST + 100, "{most_work} of {DEAREST} units");
     }
 }
 

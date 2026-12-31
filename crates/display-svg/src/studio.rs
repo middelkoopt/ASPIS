@@ -35,8 +35,11 @@
 //! its check and its drawing, between two pieces of theirs and right before the
 //! root document's drawing. It has the budget of its client and no more. Once it
 //! is drawn, the others together have [`CLIENT_BUDGET`] left in that round, not
-//! [`CLIENTS_BUDGET`]. So a letter is seen soon however many others draw, and
-//! each round still brings those on.
+//! [`CLIENTS_BUDGET`]. **When its check went before somebody who waits, the next
+//! one is theirs.** Without that, checks that cost a little less than the budget
+//! would keep out everybody, the window manager too: where nothing is drawn, a
+//! round is one turn and pays all of it off. So a letter is seen soon however
+//! many others draw, and each round still brings those on.
 //!
 //! Whoever isn't done goes on in the next round, and its picture before stays.
 //! A change to a document waits until its drawing is done, so a client that
@@ -265,6 +268,8 @@ pub struct Studio<D> {
     hit: Option<(u64, Fixed, Fixed)>,
     /// The surface that a person types into.
     focus: Option<u64>,
+    /// Its check went before somebody who waits. So the next one is theirs.
+    went_ahead: bool,
     /// Where text goes in, and the block there that the root document's drawing
     /// has now.
     cursor: Option<(u64, Cursor)>,
@@ -307,6 +312,7 @@ impl<D: Document> Studio<D> {
             owed: false,
             hit: None,
             focus: None,
+            went_ahead: false,
             cursor: None,
             block: None,
             front_has_block: false,
@@ -761,15 +767,19 @@ impl<D: Document> Studio<D> {
     fn serve(&mut self, easel: &mut D::Easel) {
         let checks = self.round.is_some_and(|r| r.checks > 0);
         let may = |client| is_own(client) || checks && self.has_budget(client);
-        // A person waits for that one, and it has its own budget for it.
-        let typed = self.focused(|s| s.wants_service()).map(|(_, s)| s.client);
-        let next = || {
+        let next = {
             let want = |s: &Slot<D>| s.wants_service() && may(s.client);
-            Some(self.next_client(want, |s| s.served)?.0)
+            self.next_client(want, |s| s.served)
+                .map(|(client, _)| client)
         };
-        let Some(client) = typed.or_else(next) else {
+        // A person waits for that one, and it has its own budget for it. But it
+        // goes before the others only every other time.
+        let typed = self.focused(|s| s.wants_service()).map(|(_, s)| s.client);
+        let typed = typed.filter(|_| !self.went_ahead || next.is_none());
+        let Some(client) = typed.or(next) else {
             return;
         };
+        self.went_ahead = typed.is_some() && next.is_some_and(|next| next != client);
         let now = self.tick();
         let mine = self.slots.iter().enumerate();
         let mine = mine.filter(|(_, s)| s.client == client && s.wants_service());
