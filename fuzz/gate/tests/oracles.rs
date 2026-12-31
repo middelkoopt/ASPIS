@@ -1474,7 +1474,7 @@ fn the_second_table_reader_catches_a_wrong_one() {
 /// checks that each let one reason by, and one that counts pages wrong.
 #[test]
 fn a_manifest_let_by_is_caught() {
-    use aspis_boot::check::{Inputs, Reason, Refusal, Sums, check, reserved_pages};
+    use aspis_boot::check::{Flavor, Inputs, Reason, Refusal, Sums, check, reserved_pages};
     use aspis_boot::manifest::types::Manifest;
     use fuzz_gate::boot_targets::{Checker, boot_manifest_seeds, run};
     use kmem::untyped::JOB_BITS;
@@ -1605,6 +1605,7 @@ fn a_manifest_let_by_is_caught() {
         "shell",
         "two-log-readers",
         "status",
+        "clears-more-than-production",
     ] {
         let holders = call_seed(boot_manifest_seeds(), name);
         assert_eq!(run(&holders, check), ["passes"], "{name}");
@@ -1617,6 +1618,18 @@ fn a_manifest_let_by_is_caught() {
         Ok(sums)
     };
     assert!(panics(|| drop(run(&good, off_by_one))));
+    // Production's own bound isn't a test build's.
+    let as_a_test: Checker = |m, i| {
+        check(
+            m,
+            &Inputs {
+                flavor: Flavor::Test,
+                ..*i
+            },
+        )
+    };
+    let more = call_seed(boot_manifest_seeds(), "clears-more-than-production");
+    assert!(panics(|| drop(run(&more, as_a_test))));
 }
 
 /// `names-resolve`'s two checks: of a name's forms against the grammar, and

@@ -1654,31 +1654,42 @@ fn rule_28_the_low_watermark() {
     assert_eq!(FLOOR_PAGES, settings::KEPT_PAGES);
 }
 
+/// Production's bound is 160 MiB, and a test build's is larger.
 #[test]
 fn rule_22_what_a_shutdown_clears_has_a_bound() {
-    // `gate` alone is marked. Its piece isn't counted.
-    let m = |limit: u32, keep: u32| {
-        with(GATE, |e| {
-            e.jobs.limit_pages = limit;
-            e.jobs.keep_pages = keep;
-        })
-    };
-    passes(&m(40_960, 0));
-    let much = at(GATE, Reason::TooMuchToClear);
-    assert_eq!(refusal(&m(40_961, 0)), much);
-    // Its keep memory is, and what goes with it.
-    let keep = 40_960 - 64 - 1 - KEEP_OTHER_PAGES as u32;
-    passes(&m(keep, 64));
-    assert_eq!(refusal(&m(keep + 1, 64)), much);
-    // All the marked ones count together.
-    let mut e = entries();
-    e[GATE].jobs.limit_pages = 40_960 - 512;
-    e[CLIENT].never_debug = true;
-    passes(&manifest_of(e.clone()));
-    e[CLIENT].jobs.limit_pages = 513;
-    assert_eq!(refusal(&manifest_of(e)), at(CLIENT, Reason::TooMuchToClear));
-    // Those that aren't don't.
-    passes(&with(DRIVER, |e| e.jobs.limit_pages = 60_000));
+    assert_eq!(Flavor::Production.max_cleared_pages(), 40_960);
+    assert_eq!(Flavor::Test.max_cleared_pages(), 73_728);
+    for flavor in [Flavor::Production, Flavor::Test] {
+        let most = flavor.max_cleared_pages() as u32;
+        let inputs = Inputs { flavor, ..inputs() };
+        let passes = |m: &Manifest<'_>| {
+            check(m, &inputs).expect("passes");
+        };
+        let refusal = |m: &Manifest<'_>| check(m, &inputs).expect_err("refused");
+        // `gate` alone is marked. Its piece isn't counted.
+        let m = |limit: u32, keep: u32| {
+            with(GATE, |e| {
+                e.jobs.limit_pages = limit;
+                e.jobs.keep_pages = keep;
+            })
+        };
+        passes(&m(most, 0));
+        let much = at(GATE, Reason::TooMuchToClear);
+        assert_eq!(refusal(&m(most + 1, 0)), much);
+        // Its keep memory is, and what goes with it.
+        let keep = most - 64 - 1 - KEEP_OTHER_PAGES as u32;
+        passes(&m(keep, 64));
+        assert_eq!(refusal(&m(keep + 1, 64)), much);
+        // All the marked ones count together.
+        let mut e = entries();
+        e[GATE].jobs.limit_pages = most - 512;
+        e[CLIENT].never_debug = true;
+        passes(&manifest_of(e.clone()));
+        e[CLIENT].jobs.limit_pages = 513;
+        assert_eq!(refusal(&manifest_of(e)), at(CLIENT, Reason::TooMuchToClear));
+        // Those that aren't don't.
+        passes(&with(DRIVER, |e| e.jobs.limit_pages = most + 20_000));
+    }
 }
 
 // Rule 24.

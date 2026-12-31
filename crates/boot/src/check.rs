@@ -206,6 +206,14 @@ pub const MIN_KEPT_PHASE_MS: u32 = 500;
 /// The realm's provider doesn't fit either: it alone may hold 26,690 pages, which
 /// are 104 MiB. So this has to go up before production's table gets it.
 pub const MAX_CLEARED_PAGES: u64 = (160 << 20) / kmem::PAGE_SIZE;
+/// The same in a test build, 288 MiB, for a node on which people log in (C38,
+/// C46a; the boot test's table `login-window`): that one has the realm's provider
+/// too, whose limit is 104 MiB, dm with 29 and a shell with 4, each with the row
+/// that production is to have. **What production allows then isn't decided.** What
+/// is cleared is what they have touched, and not their limits: 64 MiB of the
+/// provider's for a hash, and of the display server's what the windows need. The
+/// boot test measures it against [`WORK_MS`](crate::shutdown::WORK_MS).
+pub const MAX_CLEARED_PAGES_OF_TESTS: u64 = (288 << 20) / kmem::PAGE_SIZE;
 
 /// The objects that a storage server may have open, each of which needs
 /// [`CACHE_ROW_BITS`] of the cache job's piece for its records
@@ -300,6 +308,14 @@ pub enum Flavor {
 }
 
 impl Flavor {
+    /// The most pages that the entries with `never_debug` may hold together.
+    pub const fn max_cleared_pages(self) -> u64 {
+        match self {
+            Flavor::Production => MAX_CLEARED_PAGES,
+            Flavor::Test => MAX_CLEARED_PAGES_OF_TESTS,
+        }
+    }
+
     /// The root server's shares of core 0.
     fn root_shares(self) -> impl Iterator<Item = (u32, u32)> {
         let monitor = matches!(self, Flavor::Test).then_some(MONITOR_SHARE);
@@ -935,7 +951,7 @@ pub fn check(m: &Manifest<'_>, inputs: &Inputs<'_>) -> Result<Sums, Refusal> {
     roots(m)?;
     memory_server(m)?;
     critical(m, &rows)?;
-    stops(m, &rows)?;
+    stops(m, &rows, inputs.flavor)?;
     phases(m)?;
     steps(m)?;
     let counts = match inputs.cores {
@@ -1752,7 +1768,7 @@ fn offers(m: &Manifest<'_>, by: &str) -> Result<(), Reason> {
 /// Rules 17, 18, 21, 22, 25 and 26: what a shutdown stops, what it clears,
 /// and who may say that the power key was pressed.
 /// Every name is an entry's by now ([`order`]).
-fn stops(m: &Manifest<'_>, rows: &Rows<'_>) -> Result<(), Refusal> {
+fn stops(m: &Manifest<'_>, rows: &Rows<'_>, flavor: Flavor) -> Result<(), Refusal> {
     let (mut holders, mut cleared) = (0, 0);
     for (i, e) in m.entries.iter().enumerate() {
         let needed = e.grants.iter().filter(|g| !g.start_without);
@@ -1795,7 +1811,7 @@ fn stops(m: &Manifest<'_>, rows: &Rows<'_>) -> Result<(), Refusal> {
             // What its service job may hold, but for the job's piece.
             cleared += service_limit(&e) - piece_pages(e.jobs.service_piece_bits);
         }
-        if cleared > MAX_CLEARED_PAGES {
+        if cleared > flavor.max_cleared_pages() {
             return Err(at(i, Reason::TooMuchToClear));
         }
     }

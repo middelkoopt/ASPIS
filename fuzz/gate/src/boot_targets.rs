@@ -257,11 +257,18 @@ pub fn run(data: &[u8], checker: Checker) -> Vec<&'static str> {
                 0 => Cores::Any,
                 n => Cores::Online(n),
             };
-            let production = on(same, Flavor::Production);
+            // Production takes whatever a test build does, with the same sums, but
+            // for an entry that is for tests alone, and for one bound.
+            let in_production = on(same, Flavor::Production);
             match m.entries.iter().position(|e| for_tests(&e)) {
-                None => assert_eq!(production, Ok(sums), "in production"),
+                None if cleared(&m) > CLEARED[0] => assert_eq!(
+                    in_production.map_err(|why| why.reason),
+                    Err(Reason::TooMuchToClear),
+                    "in production"
+                ),
+                None => assert_eq!(in_production, Ok(sums), "in production"),
                 Some(i) => {
-                    let why = production.expect_err("a test's entry in production");
+                    let why = in_production.expect_err("a test's entry in production");
                     assert_eq!((why.entry, why.reason), (Some(i), Reason::ReadsLog));
                 }
             }
@@ -281,6 +288,20 @@ pub fn run(data: &[u8], checker: Checker) -> Vec<&'static str> {
 fn for_tests(e: &Entry<'_>) -> bool {
     !["display-svg", "node-manager"].contains(&&*e.executable)
         && e.routes.iter().any(|r| r.resource == Resource::LogRead)
+}
+
+/// The most pages that a shutdown clears, in production and in a test build
+/// (ADR 0081): 160 MiB and 288 MiB.
+const CLEARED: [u64; 2] = [40_960, 73_728];
+
+/// What the entries that nobody may debug can hold together: a run's limit, and
+/// what its service job has beside a run, but for the job's piece.
+fn cleared(m: &Manifest<'_>) -> u64 {
+    let of = |e: Entry<'_>| {
+        let kept = reserved_pages(&e) - u64::from(e.jobs.pages) - u64::from(e.jobs.cache_pages);
+        u64::from(e.jobs.limit_pages) + u64::from(e.jobs.cache_limit_pages) + kept
+    };
+    m.entries.iter().filter(|e| e.never_debug).map(of).sum()
 }
 
 /// What the root server relies on in a manifest that passed, for each of
@@ -423,6 +444,8 @@ fn promises(m: &Manifest<'_>, sums: &Sums, cores: impl Iterator<Item = usize>, f
     slot_key(&entries);
     lookers(&entries, flavor);
     shutdown(m, &entries, find);
+    let most = CLEARED[usize::from(flavor == Flavor::Test)];
+    assert!(cleared(m) <= most, "more than a shutdown clears");
     supervision(m, &entries, find);
     entries.iter().for_each(|e| roots(e, &entries));
 
@@ -733,11 +756,6 @@ fn shutdown(m: &Manifest<'_>, entries: &[Entry<'_>], find: impl Fn(&str) -> usiz
             assert!(!asks || e.thread.max_priority < calls_at, "it waits");
         }
     }
-    // A run's limit, and what its service job keeps beside a run.
-    let holds =
-        |e: &Entry<'_>| u64::from(e.jobs.limit_pages) + reserved_pages(e) - u64::from(e.jobs.pages);
-    let marked = entries.iter().filter(|e| e.never_debug);
-    assert!(marked.map(holds).sum::<u64>() <= 40_960, "over 160 MiB");
 
     let ms: Vec<u64> = m.shutdown.phase_ms.iter().map(u64::from).collect();
     let &[_, _, servers, turn_ms, seed, last, devices, secrets, _] = &ms[..] else {
@@ -979,7 +997,10 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
             e.stops = StopPhase::Secrets;
         }),
         ("last-cleared", GATE, |e| e.stops = StopPhase::Last),
-        ("too-much-to-clear", GATE, |e| e.jobs.limit_pages = 40_961),
+        ("too-much-to-clear", GATE, |e| e.jobs.limit_pages = 73_729),
+        ("clears-more-than-production", GATE, |e| {
+            e.jobs.limit_pages = 40_961
+        }),
         ("routes-lifecycle", CLIENT, |e| {
             let mut stop = offered("stop", "gate", 1, 3);
             if let Some(o) = &mut stop.offer {
