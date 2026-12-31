@@ -218,6 +218,8 @@ const AT_SCREEN: Run = Run {
     keyboards: true,
     resolution: Some("1024x768"),
     reject: NEVER_AGAIN,
+    // Some of them wait for a person's sake, and CI's runners are slower.
+    limit_s: LONGER,
     ..LATER
 };
 
@@ -655,6 +657,8 @@ const KILLED: Run = Run {
         BOTH_DRIVERS,
         BOTH_DRIVERS,
         ("ever:ready dm run 1", ""),
+        // The pad may be there before the provider has begun.
+        ("ever:boot complete: ", ""),
         // At the pad.
         (PRESS, "restart provider"),
         ("ended provider run 1: stopped", ""),
