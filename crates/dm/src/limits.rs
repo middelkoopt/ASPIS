@@ -112,6 +112,10 @@ pub const OWN_QUESTIONS: usize = 4;
 /// Sessions of the person who is logged in that dm keeps for the next question.
 /// Each takes a manager's badge and a slot of dm's.
 pub const SESSIONS: usize = 32;
+/// Copies of those that one program may have at once. A command of the shell's has
+/// two at most. Of one more dm closes the first, so no program takes all the places
+/// that a manager has for dm.
+pub const LENT: usize = 4;
 /// Most action groups that a question names, and octets of a group's name.
 pub const GROUPS: usize = consts::MAX_GROUPS as usize;
 pub const GROUP_NAME: usize = 63;

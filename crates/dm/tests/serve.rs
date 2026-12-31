@@ -141,6 +141,11 @@ impl Around<CSlot> for Program {
             .map(|()| to)
     }
 
+    fn second(&self, copy: &CSlot) -> Result<CSlot, LocalError> {
+        let to = self.space.alloc().unwrap();
+        self.k.copy(*copy, to, Rights(15)).map(|()| to)
+    }
+
     fn ring(&self, place: usize) {
         assert!(self.k.advance(self.points[place]));
     }
@@ -344,7 +349,7 @@ impl Place {
                 space.discard(k, *session);
                 Outcome::Done
             }
-            (What::Own(_), _) => Outcome::Done,
+            (What::Look(_) | What::Own(_), _) => Outcome::Done,
         };
         self.dm(|p| p.errands.done(now, job.number, outcome));
         Some(job.what)

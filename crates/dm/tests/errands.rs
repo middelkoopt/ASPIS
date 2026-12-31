@@ -16,8 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use aspis_dm::{
     errands::{Cause, Errands, Groups, Job, NotYet, Outcome, Wanted, What},
     limits::{
-        AHEAD, ANSWER_KEPT, ASK, GROUPS, OWN_QUESTIONS, PROGRAMS, QUESTIONS, QUEUE_WAIT, SESSIONS,
-        SHORT,
+        AHEAD, ANSWER_KEPT, ASK, GROUPS, LENT, OWN_QUESTIONS, PROGRAMS, QUESTIONS, QUEUE_WAIT,
+        SESSIONS, SHORT,
     },
 };
 use common::{MILLISECOND, Reached, Rng, SECOND, runs};
@@ -313,6 +313,41 @@ fn a_logout_ends_all_of_it() {
     assert_eq!((errands.sessions(), errands.next_job(0)), (0, None));
 }
 
+/// A program that crashes closes nothing, so dm closes what it had, and the oldest
+/// of a program that has too many.
+#[test]
+fn what_a_program_had_is_closed_when_it_has_ended() {
+    let mut errands = logged_in();
+    let look = |errands: &mut Mine, copy, outcome| {
+        let job = errands.next_job(0).unwrap();
+        assert_eq!(job.what, What::Look(copy));
+        assert!(errands.done(0, job.number, outcome));
+    };
+    let most = LENT as u32;
+    (1..=most).for_each(|copy| errands.lend(1, copy));
+    errands.lend(2, 50);
+    assert_eq!(errands.next_job(0), None);
+    // One more, and dm looks which of those before are over.
+    errands.lend(1, 9);
+    look(&mut errands, 1, Outcome::Done);
+    look(&mut errands, 2, Outcome::Ended);
+    assert_eq!(closes(&mut errands, 0), [2]);
+    (3..=most).for_each(|copy| look(&mut errands, copy, Outcome::Done));
+    assert_eq!((errands.next_job(0), errands.lent()), (None, LENT + 1));
+    // None of them is over now, so the oldest goes.
+    errands.lend(1, 10);
+    look(&mut errands, 1, Outcome::Done);
+    (3..=most).for_each(|copy| look(&mut errands, copy, Outcome::Done));
+    look(&mut errands, 9, Outcome::Done);
+    assert_eq!(closes(&mut errands, 0), [1]);
+    errands.forget(1);
+    assert_eq!(closes(&mut errands, 0), [3, 4, 9, 10]);
+    assert_eq!(errands.lent(), 1);
+    // The logout is the end of them too.
+    errands.log_out();
+    assert_eq!((closes(&mut errands, 0), errands.lent()), (vec![50], 0));
+}
+
 /// So many sessions are kept. The one that wasn't used for longest goes.
 #[test]
 fn sessions_are_kept_within_a_bound() {
@@ -370,6 +405,8 @@ struct Managers {
     next: u32,
     /// Sessions and copies by their names. A copy has the session it is of.
     live: BTreeMap<u32, (u32, Made)>,
+    /// The copies that programs have closed, and dm will close once more.
+    closed: BTreeSet<u32>,
 }
 
 impl Managers {
@@ -428,8 +465,23 @@ impl Managers {
                 Outcome::Copied(self.make(made, Some(*session)))
             }
             What::Close(session) => {
-                self.live.remove(session).expect("closed twice");
+                // dm closes each once, also one that its program has closed.
+                let there = self.live.remove(session).is_some();
+                assert!(there || self.closed.remove(session), "closed twice");
                 Outcome::Done
+            }
+            What::Look(copy) => {
+                let made = self.live.get(copy).map(|(_, made)| made);
+                assert!(made.is_some() || self.closed.contains(copy));
+                match made {
+                    // It never answers.
+                    Some(_) | None if rng.one_in(5) => Outcome::Done,
+                    Some(made) if !made.ended => Outcome::Done,
+                    _ => {
+                        reached.add("one is over");
+                        Outcome::Ended
+                    }
+                }
             }
             What::Own(_) => Outcome::Done,
         }
@@ -465,24 +517,28 @@ fn some_wanted(rng: &mut Rng) -> Wanted {
 
 fn run(seed: u64) -> Reached {
     let (rng, reached) = (&mut Rng(seed), &mut Reached::default());
+    // A quarter of the runs is long, and calm: two programs, one login, and little
+    // that goes wrong, so that a program gets many copies.
+    let is_long = seed % 4 == 0;
     let mut errands = logged_in();
     let mut managers = Managers {
         next: 0,
         live: BTreeMap::new(),
+        closed: BTreeSet::new(),
     };
     let (mut now, mut login) = (0, 0);
     let mut busy: Option<Busy> = None;
     // Which program waits for what, since when, and when it asked last. And the
     // copies that shells hold.
     let mut asked: BTreeMap<u16, (Wanted, u64, u64)> = BTreeMap::new();
-    let mut shells: BTreeSet<u32> = BTreeSet::new();
-    for _ in 0..600 {
+    let mut shells: BTreeMap<u32, u16> = BTreeMap::new();
+    for _ in 0..if is_long { 2_400 } else { 600 } {
         now += match rng.below(12) {
-            0 if rng.one_in(4) => rng.next() % (3 * SECOND),
+            0 if rng.one_in(if is_long { 40 } else { 4 }) => rng.next() % (3 * SECOND),
             _ => rng.next() % (30 * MILLISECOND),
         };
         match rng.below(20) {
-            0 if rng.one_in(5) => {
+            0 if !is_long && rng.one_in(5) => {
                 errands.log_out();
                 assert_eq!((errands.questions(), errands.sessions()), (0, 0));
                 assert_eq!(
@@ -492,14 +548,22 @@ fn run(seed: u64) -> Reached {
                 login += 1;
                 errands.log_in();
                 asked.clear();
+                // What the shells had is no longer theirs.
+                shells.clear();
                 reached.add("logged out");
             }
-            0 => {
+            0 if !is_long || rng.one_in(9) => {
                 let program = rng.below(PROGRAMS) as u16;
                 errands.forget(program);
                 asked.remove(&program);
+                // It crashed, and closed nothing.
+                let had = shells.len();
+                shells.retain(|_, of| *of != program);
+                if shells.len() < had {
+                    reached.add("a program ended with a copy");
+                }
             }
-            1 => {
+            1 if !is_long || rng.one_in(9) => {
                 let sessions: Vec<_> = managers.live.keys().copied().collect();
                 if !sessions.is_empty() {
                     managers.end(*rng.pick(&sessions));
@@ -510,7 +574,8 @@ fn run(seed: u64) -> Reached {
                 errands.expect(some_wanted(rng));
             }
             3..=11 => {
-                let program = rng.below(PROGRAMS) as u16;
+                let all = if is_long { 2 } else { PROGRAMS };
+                let program = rng.below(all) as u16;
                 // Mostly what it asked for before.
                 let before = asked.get(&program).filter(|_| !rng.one_in(6)).cloned();
                 let wanted = before
@@ -527,7 +592,8 @@ fn run(seed: u64) -> Reached {
                         assert_eq!(made.wanted.groups, wanted.groups, "more than asked for");
                         assert_eq!(made.wanted.major, wanted.major);
                         assert!(minor >= wanted.minimum_minor);
-                        assert!(shells.insert(copy), "given twice");
+                        errands.lend(program, copy);
+                        assert!(shells.insert(copy, program).is_none(), "given twice");
                         asked.remove(&program);
                         reached.add("answered");
                     }
@@ -552,7 +618,7 @@ fn run(seed: u64) -> Reached {
             _ => match busy.take() {
                 None => {
                     if let Some(job) = errands.next_job(now) {
-                        let lasts = match rng.below(12) {
+                        let lasts = match rng.below(if is_long { 240 } else { 12 }) {
                             // It never answers, and the call's deadline ends it.
                             0 => job.deadline - now,
                             // Or its thread is late as well.
@@ -574,7 +640,12 @@ fn run(seed: u64) -> Reached {
                         reached.add("late");
                     }
                     let logged_out = b.login != login;
+                    let before = errands.to_close();
+                    let is_open = matches!((what, &outcome), (What::Look(_), Outcome::Done));
                     let wanted = errands.done(now, b.job.number, outcome.clone());
+                    if is_open && errands.to_close() > before {
+                        reached.add("one copy too many");
+                    }
                     if logged_out {
                         assert!(!wanted);
                         reached.add("late, after a logout");
@@ -590,12 +661,15 @@ fn run(seed: u64) -> Reached {
         // Each session is with a shell or here, and none is lost.
         let here = managers.live.len() - shells.len();
         let most = errands.sessions() + errands.to_close() + errands.questions() + 1;
+        let most = most + errands.lent();
         assert!(here <= most, "{here} sessions, and {most} have a place");
-        // Shells close theirs, whenever they like.
-        if rng.one_in(4)
-            && let Some(copy) = shells.pop_first()
+        // Shells close theirs, whenever they like, if dm hasn't.
+        shells.retain(|copy, _| managers.live.contains_key(copy));
+        if rng.one_in(if is_long { 400 } else { 8 })
+            && let Some((copy, _)) = shells.pop_first()
         {
             managers.live.remove(&copy).unwrap();
+            managers.closed.insert(copy);
         }
     }
     // A logout, and all that is left is closed.
@@ -610,8 +684,11 @@ fn run(seed: u64) -> Reached {
         let outcome = managers.answer(&job.what, login, rng, reached);
         errands.done(now, job.number, outcome);
     }
-    let left: BTreeSet<_> = managers.live.keys().copied().collect();
-    assert_eq!(left, shells, "a session is left after the logout");
+    assert!(
+        managers.live.is_empty(),
+        "a session is left after the logout"
+    );
+    assert!(managers.closed.is_empty() && errands.lent() == 0);
     std::mem::take(reached)
 }
 
@@ -633,12 +710,15 @@ fn no_session_is_lost_or_given_to_somebody_else() {
             "NoSuchObject",
             "NotServed",
             "a kept one ended",
+            "a program ended with a copy",
             "answered",
             "bound",
             "copied",
             "late",
             "late, after a logout",
             "logged out",
+            "one copy too many",
+            "one is over",
             "refused",
             "too many wait",
         ],

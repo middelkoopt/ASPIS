@@ -191,12 +191,16 @@ impl World {
     /// The run of a program is over: what its pad says then.
     fn ends(&mut self, n: usize, taken_over: bool, reached: &mut Reached) {
         self.programs[n].open = false;
+        let mut waits = self.plain.iter().filter(|p| p.whose == For::Shell);
+        let has = |number| self.pads.get(number).is_some_and(|p| p.has_program());
+        let first = waits.find(|p| !has(p.number)).map(|p| p.number);
         let Some(pad) = self.plain.iter_mut().find(|p| p.program == Some(n)) else {
             return;
         };
         let shown = self.pads.get(pad.number).unwrap();
         let mut real = last(shown, 60);
-        // When the next shell starts is said last, and only where one is missed. After
+        // When the next shell starts is said last, and only in the pad that has missed
+        // one for longest. After
         // a newer session of the shell itself none is to start: it may have gone to
         // an older pad.
         let is_next = |(who, line): &(Who, String)| {
@@ -207,7 +211,7 @@ impl World {
             real.pop();
             reached.add("the next shell");
         } else {
-            let missed = pad.whose == For::Shell && !shown.has_program();
+            let missed = first == Some(pad.number);
             assert!(!missed || taken_over);
         }
         assert!(!real.last().is_some_and(is_next));

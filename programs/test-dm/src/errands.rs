@@ -198,6 +198,10 @@ impl<'s> Binds<'_, 's> {
                 }
                 Outcome::Done
             }
+            What::Look(session) => match self.is_over(session, until) {
+                true => Outcome::Ended,
+                false => Outcome::Done,
+            },
             What::Own(()) => Outcome::Done,
         };
         let is_full = match &outcome {
@@ -211,6 +215,13 @@ impl<'s> Binds<'_, 's> {
             empty: (!is_full).then_some(to),
             closed,
         }
+    }
+
+    /// Whether a program's copy is over, as in `programs/dm`.
+    fn is_over(&self, copy: CSlot, until: u64) -> bool {
+        let mut session = Session::<Rt>::borrowed(self.caller, copy, 0);
+        let says = session.stream_next(u32::MAX, 0, 1, Until::At(until).deadline());
+        matches!(says, Err(e) if matches!(e.error, RpcError::SessionEnded(_)))
     }
 
     fn place(&self, session: CSlot) -> Option<usize> {

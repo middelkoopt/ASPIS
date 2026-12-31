@@ -688,19 +688,22 @@ impl Pads {
         if let Some(place) = self.place(program) {
             let left = self.end(now, place);
             self.pair();
-            if let Some(says) = self.next_shell(now)
-                && let Some(pad) = left.and_then(|number| self.get_mut(number))
-                && pad.whose == For::Shell
-                && pad.run.is_none()
+            if let Some(number) = left
+                && let Some(says) = self.next_shell(now, number)
+                && let Some(pad) = self.get_mut(number)
             {
                 pad.dm(&says);
             }
         }
     }
 
-    /// dm's words on when the next shell starts, if it knows.
-    pub fn next_shell(&self, now: u64) -> Option<String> {
-        self.shells.says(now)
+    /// dm's words on when the next shell starts, if it knows, and if that one is for
+    /// this pad: the pad that has waited longest gets it.
+    pub fn next_shell(&self, now: u64, number: u32) -> Option<String> {
+        let mut waits = self.pads.iter();
+        let first = waits.find(|p| p.whose == For::Shell && p.run.is_none())?;
+        let is_next = first.number == number;
+        is_next.then(|| self.shells.says(now)).flatten()
     }
 
     /// Returns the pad that the run leaves.

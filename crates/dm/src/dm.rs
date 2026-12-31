@@ -1194,7 +1194,7 @@ impl Dm {
         }
         if cx.pads.get(pad).is_some_and(|p| !p.has_program()) {
             self.say_so(NO_SHELL);
-            if let Some(says) = cx.pads.next_shell(cx.now) {
+            if let Some(says) = cx.pads.next_shell(cx.now, pad) {
                 self.say_so(&says);
             }
         }

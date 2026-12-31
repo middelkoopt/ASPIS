@@ -366,6 +366,9 @@ interface pad {
     /// until the person logs out, so the same question is answered sooner the
     /// next time.
     ///
+    /// **A shell has four copies at most** that it hasn't closed. dm closes the
+    /// oldest of more, and all of them when the shell has ended.
+    ///
     /// **One question at a time.** The first answer is `later`, in most cases.
     /// The same call again gets the answer, once. Another question takes the
     /// place of the one before, whose answer goes. An answer that nobody asks

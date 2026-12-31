@@ -29,6 +29,14 @@ fn last(pads: &Pads, number: u32) -> String {
     text.transcript().line(line).unwrap().text().into()
 }
 
+/// What dm says of the next shell once somebody opens a pad for one.
+fn says(pads: &mut Pads, now: u64) -> Option<String> {
+    let pad = pads.create(For::Shell, SIZE).unwrap();
+    let says = pads.next_shell(now, pad);
+    pads.close(pad);
+    says
+}
+
 /// The seconds in dm's words, if the last line is that.
 fn seconds(line: &str) -> Option<u64> {
     let rest = line.strip_prefix("The next shell starts in at most ")?;
@@ -59,7 +67,22 @@ fn a_pad_says_when_the_next_shell_starts() {
     assert_eq!(last(&pads, pad), "The shell has ended.");
     assert!(pads.get(pad).unwrap().has_program());
     // The next pad that finds none free: the one that comes first counts.
-    assert!(seconds(&pads.next_shell(now).unwrap()).is_some());
+    assert!(seconds(&says(&mut pads, now).unwrap()).is_some());
+}
+
+/// The next shell is for the pad that has waited longest, so its time says nothing
+/// of another one.
+#[test]
+fn only_the_first_pad_that_waits_hears_of_the_next_shell() {
+    let mut pads = Pads::new();
+    pads.open(0, by(1, 1), true).unwrap();
+    pads.ended(MS, 1);
+    let first = pads.create(For::Shell, SIZE).unwrap();
+    let second = pads.create(For::Shell, SIZE).unwrap();
+    assert!(pads.next_shell(MS, first).is_some());
+    assert_eq!(pads.next_shell(MS, second), None);
+    pads.close(first);
+    assert!(pads.next_shell(MS, second).is_some());
 }
 
 /// A shell that was done is there again at once, and its row is as it was.
@@ -74,7 +97,7 @@ fn after_a_logout_the_next_shell_is_soon_there() {
         now += 7_000 * MS;
         pads.close(pad);
         pads.ended(now, 1);
-        let words = pads.next_shell(now).unwrap();
+        let words = says(&mut pads, now).unwrap();
         assert_eq!(words, "The next shell starts in at most 2 seconds.");
     }
 }
@@ -86,7 +109,7 @@ fn a_program_that_isnt_a_shell_has_no_such_line() {
     pads.open(0, by(3, 1), false).unwrap();
     pads.ended(1, 3);
     assert_eq!(last(&pads, pad), "The program has ended.");
-    assert_eq!(pads.next_shell(1), None);
+    assert_eq!(says(&mut pads, 1), None);
 }
 
 /// Nor is a time said that is over.
@@ -96,8 +119,8 @@ fn a_time_that_is_over_isnt_said() {
     pads.open(0, by(1, 1), true).unwrap();
     pads.ended(MS, 1);
     let by = MS + (100 + START_MS) * MS;
-    assert!(pads.next_shell(by).unwrap().contains("at most 1 second."));
-    assert_eq!(pads.next_shell(by + 1), None);
+    assert!(says(&mut pads, by).unwrap().contains("at most 1 second."));
+    assert_eq!(says(&mut pads, by + 1), None);
 }
 
 /// Random lives of a shell, where the root server knows of a shorter life than dm
@@ -133,7 +156,11 @@ fn seeded_lives_are_never_promised_too_soon() {
                 false => root.failed(known),
             };
             pads.ended(now, 1);
-            let words = pads.next_shell(now).unwrap();
+            let words = match done {
+                true => says(&mut pads, now),
+                false => pads.next_shell(now, pad),
+            };
+            let words = words.unwrap();
             let says = seconds(&words).unwrap() * 1_000;
             assert!(says >= wait + START_MS, "seed {seed}: {says} {wait}");
             assert!(says <= LONGEST_MS + START_MS);

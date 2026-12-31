@@ -22,9 +22,14 @@
 //!   its session is kept for the next question. Else it is closed.
 //! - **At logout** all questions go, and all sessions are closed.
 //!
-//! A copy that a shell has is the shell's to close. Closing the session here
-//! ends none of them: that is [`Pads::close`](crate::pads::Pads::close)'s part,
-//! since a shell without a pad ends, and the root server's.
+//! **A copy that a program has** is the program's to close, and dm keeps a second
+//! capability of it ([`Errands::lend`]). A program that crashes closes nothing, and
+//! its manager would never hear of it: eight such copies, and it had no more places
+//! for dm. So dm closes them once more when the program has ended, and at logout. A
+//! manager that has closed one already says so, and that is all.
+//! - **A program may have [`LENT`] at once.** dm isn't told when it closes one. So
+//! once there have been as many, dm asks the managers which are over
+//! ([`What::Look`]), and closes the oldest of those that are too many.
 
 use alloc::{collections::VecDeque, vec::Vec};
 use core::fmt;
@@ -33,8 +38,8 @@ use aspis_pad::NoMemory;
 
 use crate::{
     limits::{
-        AHEAD, ANSWER_KEPT, ASK, ASK_AGAIN, GROUP_NAME, GROUPS, OWN_QUESTIONS, PROGRAMS, QUESTIONS,
-        QUEUE_WAIT, SESSIONS, SHORT,
+        AHEAD, ANSWER_KEPT, ASK, ASK_AGAIN, GROUP_NAME, GROUPS, LENT, OWN_QUESTIONS, PROGRAMS,
+        QUESTIONS, QUEUE_WAIT, SESSIONS, SHORT,
     },
     pads::Program,
 };
@@ -148,6 +153,8 @@ pub enum What<C, Q> {
     /// Close this session, or this copy. It is gone afterwards, whatever the
     /// manager says.
     Close(C),
+    /// Ask whether this copy is over. [`Outcome::Ended`] says that it is.
+    Look(C),
     /// What dm itself asks.
     Own(Q),
 }
@@ -161,7 +168,7 @@ pub enum Outcome<C> {
         copy: Result<C, Cause>,
     },
     Copied(C),
-    /// The session that was to be copied has ended.
+    /// The session that was to be copied or looked at has ended.
     Ended,
     Refused(Cause),
     /// A session was closed, or a question of dm's was answered to dm.
@@ -199,13 +206,23 @@ struct Kept<C> {
 }
 
 #[derive(Debug)]
-struct Running {
+struct Lent<C> {
+    program: Program,
+    copy: C,
+    /// It isn't known whether the program has it still.
+    look: bool,
+}
+
+#[derive(Debug)]
+struct Running<C> {
     number: u64,
     deadline: u64,
     /// The login that it is for.
     login: u64,
     /// What a bind is for.
     wanted: Option<Wanted>,
+    /// The copy that is looked at.
+    looks: Option<C>,
     /// What is told to whoever asked if nothing comes was told.
     given_up: bool,
 }
@@ -222,16 +239,18 @@ pub struct Errands<C, Q> {
     /// What programs will want soon.
     ahead: VecDeque<Wanted>,
     kept: Vec<Kept<C>>,
+    /// The copies that programs have, the oldest first.
+    lent: Vec<Lent<C>>,
     /// Sessions and copies to close.
     closing: Vec<C>,
-    running: Option<Running>,
+    running: Option<Running<C>>,
     jobs: u64,
     uses: u64,
 }
 
 /// Most sessions that can wait to be closed: all that are kept, a copy for each
-/// program, and what the job under way brings.
-const CLOSING: usize = SESSIONS + PROGRAMS + 2;
+/// program and those that it has, and what the job under way brings.
+const CLOSING: usize = SESSIONS + PROGRAMS * (1 + 2 * LENT) + 2;
 
 impl<C: Clone + PartialEq, Q> Errands<C, Q> {
     /// All the memory that it ever takes, but for what is in a `Q`.
@@ -243,6 +262,7 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
             own: VecDeque::new(),
             ahead: VecDeque::new(),
             kept: Vec::new(),
+            lent: Vec::new(),
             closing: Vec::new(),
             running: None,
             jobs: 0,
@@ -252,6 +272,7 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
         errands.own.try_reserve_exact(OWN_QUESTIONS)?;
         errands.ahead.try_reserve_exact(AHEAD)?;
         errands.kept.try_reserve_exact(SESSIONS)?;
+        errands.lent.try_reserve_exact(PROGRAMS * 2 * LENT)?;
         errands.closing.try_reserve_exact(CLOSING)?;
         Ok(errands)
     }
@@ -279,6 +300,7 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
         while let Some(kept) = self.kept.pop() {
             self.closing.push(kept.session);
         }
+        self.closing.extend(self.lent.drain(..).map(|l| l.copy));
     }
 
     // What the first thread asks.
@@ -352,8 +374,67 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
         None
     }
 
-    /// The program has ended, and asks for nothing any more.
+    /// The program gets this copy, of which `copy` is dm's own capability.
+    pub fn lend(&mut self, program: Program, copy: C) {
+        // Nobody had time to look for long, or the manager doesn't answer.
+        while self.lent_to(program) >= 2 * LENT {
+            self.take_oldest(program);
+        }
+        if self.lent_to(program) >= LENT {
+            let its = self.lent.iter_mut().filter(|l| l.program == program);
+            its.for_each(|l| l.look = true);
+        }
+        self.lent.push(Lent {
+            program,
+            copy,
+            look: false,
+        });
+    }
+
+    fn lent_to(&self, program: Program) -> usize {
+        self.lent.iter().filter(|l| l.program == program).count()
+    }
+
+    fn take_oldest(&mut self, program: Program) -> bool {
+        let oldest = self.lent.iter().position(|l| l.program == program);
+        let taken = oldest.map(|nth| self.lent.remove(nth).copy);
+        let is_one = taken.is_some();
+        self.closing.extend(taken);
+        is_one
+    }
+
+    /// What came of looking at a copy: it is over, or it may still be used. If all
+    /// of the program's were looked at and there are too many, the oldest goes.
+    fn looked(&mut self, copy: &C, over: bool) {
+        let Some(nth) = self.lent.iter().position(|l| l.copy == *copy) else {
+            // The program has ended meanwhile.
+            return;
+        };
+        let program = match self.lent.get_mut(nth) {
+            Some(lent) => {
+                lent.look = false;
+                lent.program
+            }
+            None => return,
+        };
+        if over {
+            // One more close takes dm's own capability away.
+            self.closing.push(self.lent.remove(nth).copy);
+        }
+        let more = |l: &Lent<C>| l.program == program && l.look;
+        while !self.lent.iter().any(more) && self.lent_to(program) > LENT {
+            self.take_oldest(program);
+        }
+    }
+
+    /// The program doesn't get this copy after all.
+    pub fn give_back(&mut self, copy: C) {
+        self.closing.push(copy);
+    }
+
+    /// The program has ended, and asks for nothing any more. What it had is closed.
     pub fn forget(&mut self, program: Program) {
+        while self.take_oldest(program) {}
         if let Some(nth) = self.questions.iter().position(|q| q.program == program) {
             let question = self.questions.remove(nth);
             self.drop_answer(question.now);
@@ -437,6 +518,14 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
         } else {
             let waits = |q: &&mut Question<C>| matches!(q.now, Now::Waits);
             let Some(question) = self.questions.iter_mut().find(waits) else {
+                if let Some(lent) = self.lent.iter().find(|l| l.look) {
+                    let copy = lent.copy.clone();
+                    let job = self.runs(now, SHORT, None, What::Look(copy.clone()));
+                    if let Some(running) = &mut self.running {
+                        running.looks = Some(copy);
+                    }
+                    return Some(job);
+                }
                 // The copy that comes with it is nobody's, and is closed.
                 let wanted = self.next_ahead()?;
                 return Some(self.runs(now, ASK, Some(wanted.clone()), What::Bind(wanted)));
@@ -468,6 +557,7 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
             deadline,
             login: self.login,
             wanted,
+            looks: None,
             given_up: false,
         });
         Job {
@@ -487,6 +577,10 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
         if running.login != self.login {
             self.throw(outcome);
             return false;
+        }
+        if let Some(copy) = running.looks {
+            self.looked(&copy, matches!(outcome, Outcome::Ended));
+            return !running.given_up;
         }
         let asks = |q: &&mut Question<C>| matches!(q.now, Now::Runs(n) if n == number);
         let answer = match (outcome, running.wanted) {
@@ -579,6 +673,11 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
         self.closing.len()
     }
 
+    /// Copies that programs have, as far as dm knows.
+    pub fn lent(&self) -> usize {
+        self.lent.len()
+    }
+
     /// Questions that wait for their turn, for a manager, or for their program.
     pub fn questions(&self) -> usize {
         self.questions.len()
@@ -589,6 +688,7 @@ impl<C: Clone + PartialEq, Q> Errands<C, Q> {
         self.questions.len() <= PROGRAMS
             && self.own.len() <= OWN_QUESTIONS
             && self.kept.len() <= SESSIONS
+            && self.lent.len() <= PROGRAMS * 2 * LENT
             && self.closing.len() <= CLOSING
     }
 }

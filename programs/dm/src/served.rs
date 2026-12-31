@@ -75,6 +75,11 @@ impl Around<CSlot> for Points<'_> {
             .fill(&self.kernel, |to| self.kernel.copy(from, to, Rights::READ))
     }
 
+    fn second(&self, copy: &CSlot) -> Result<CSlot, LocalError> {
+        self.space
+            .fill(&self.kernel, |to| self.kernel.copy(*copy, to, Rights(15)))
+    }
+
     fn ring(&self, place: usize) {
         crate::shared::ring(&self.kernel, self.at(place));
     }

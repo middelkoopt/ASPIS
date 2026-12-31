@@ -152,6 +152,11 @@ impl Around<CSlot> for Program {
         self.k.copy(from, to, Rights::READ).map(|()| to)
     }
 
+    fn second(&self, copy: &CSlot) -> Result<CSlot, LocalError> {
+        let to = self.space.alloc().unwrap();
+        self.k.copy(*copy, to, Rights(15)).map(|()| to)
+    }
+
     fn ring(&self, place: usize) {
         self.rang.set(true);
         assert!(self.k.advance(self.points[place]));
@@ -466,12 +471,14 @@ impl Shared {
         match what {
             What::Bind(w) if [directory::ID, base::ID].contains(&w.interface) => names,
             What::Bind(_) => node,
-            What::Copy(c) | What::Close(c) => match self.of_names.borrow().contains(&c.address) {
-                true => names,
-                // Of a copy that nobody took it isn't known.
-                false if !self.of.borrow().contains_key(&c.address) => names || node,
-                false => node,
-            },
+            What::Copy(c) | What::Close(c) | What::Look(c) => {
+                match self.of_names.borrow().contains(&c.address) {
+                    true => names,
+                    // Of a copy that nobody took it isn't known.
+                    false if !self.of.borrow().contains_key(&c.address) => names || node,
+                    false => node,
+                }
+            }
             What::Own(_) => false,
         }
     }
@@ -482,6 +489,7 @@ impl Shared {
                 Outcome::Refused(self.says.get().unwrap())
             }
             What::Bind(_) | What::Copy(_) if is_silent => Outcome::Refused(Cause::NoAnswer),
+            What::Look(_) if is_silent => Outcome::Done,
             What::Close(session) if is_silent => {
                 self.dm.space.discard(&self.dm.k, *session);
                 std::mem::forget(self.of.borrow_mut().remove(&session.address));
@@ -543,6 +551,13 @@ impl Shared {
                 let mut of = self.of.borrow_mut();
                 let copy = self.copy(of.get_mut(&session.address).unwrap());
                 copy.map_or(Outcome::Ended, Outcome::Copied)
+            }
+            What::Look(copy) => {
+                let mut session = Session::<Thread>::borrowed(&self.dm.caller(), *copy, 0);
+                match session.stream_next(u32::MAX, 0, 1, until.deadline()) {
+                    Err(e) if matches!(e.error, RpcError::SessionEnded(_)) => Outcome::Ended,
+                    _ => Outcome::Done,
+                }
             }
             What::Close(session) => {
                 // A copy that nobody took, or a session that dm kept.

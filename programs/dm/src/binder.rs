@@ -35,7 +35,7 @@ use aspis_session::shown::{BODY_LEN, NotShown};
 use aspis_session::{Caller, Kernel as _, Long, Rt, Session, Space, TokenBinder, Until, Want};
 use aspis_time::client::Time;
 use idl_rt::channel::CapOps;
-use idl_rt::rpc::v1::types::TokenProblem;
+use idl_rt::rpc::v1::{errors::Error as RpcError, types::TokenProblem};
 use idl_rt::view::Str;
 
 use crate::budget;
@@ -275,6 +275,10 @@ impl Binds<'_, '_> {
                 }
                 Outcome::Done
             }
+            What::Look(session) => match self.is_over(session, until) {
+                true => Outcome::Ended,
+                false => Outcome::Done,
+            },
             What::Own(()) => {
                 date = Some(self.date(until));
                 Outcome::Done
@@ -292,6 +296,15 @@ impl Binds<'_, '_> {
             closed,
             date,
         }
+    }
+
+    /// Whether a program's copy is over. Its manager says so of any call, and of this
+    /// one otherwise that there is no such stream. If it says nothing, the copy may be
+    /// in use.
+    fn is_over(&self, copy: CSlot, until: u64) -> bool {
+        let mut session = Session::<Rt>::borrowed(self.caller, copy, 0);
+        let says = session.stream_next(u32::MAX, 0, 1, Until::At(until).deadline());
+        matches!(says, Err(e) if matches!(e.error, RpcError::SessionEnded(_)))
     }
 
     fn place(&self, session: CSlot) -> Option<usize> {

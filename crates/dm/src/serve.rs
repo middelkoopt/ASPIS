@@ -159,6 +159,10 @@ pub trait Around<C> {
     /// only be read.
     fn copy(&self, place: usize) -> Result<C, LocalError>;
 
+    /// A second capability for a copy of a session: the program gets it, and dm
+    /// keeps the first ([`Errands::lend`]).
+    fn second(&self, copy: &C) -> Result<C, LocalError>;
+
     /// Advances it.
     fn ring(&self, place: usize);
 
@@ -698,7 +702,15 @@ impl<C: Clone + PartialEq + 'static, Q, A: Around<C>> pad::Server for On<'_, '_,
             groups,
         };
         let asked = self.server.errands.ask(now, by.program, &wanted);
-        let (session, minor) = asked.map_err(not_yet)?;
+        let (copy, minor) = asked.map_err(not_yet)?;
+        let session = match self.server.around.second(&copy) {
+            Ok(second) => second,
+            Err(_) => {
+                self.server.errands.give_back(copy);
+                return Err(no_memory());
+            }
+        };
+        self.server.errands.lend(by.program, copy);
         Ok(methods::session::Reply {
             session: CapArg::Move(session),
             minor,
