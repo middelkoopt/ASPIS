@@ -43,7 +43,8 @@
 //! At most three walks through the tree for elements and four for texts, and
 //! [`SEARCH`] steps for the comparison of texts, a few times. All of it counts
 //! as steps of the batch, and nothing is looked for if the pixels that changed
-//! can't win that back. It takes no memory.
+//! can't win that back. The search takes no memory. What it needs is in each
+//! element: 32 octets for what became of its pixels ([`Node`]).
 
 use aspis_raster::{Factor, Num, PixelRect, Transform};
 

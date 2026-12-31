@@ -4,7 +4,7 @@
 # 0104. The SVG profile, the document's tree and how it is drawn
 
 - **Status:** Proposed
-- **Date:** 2026-12-24, updated 2026-12-30
+- **Date:** 2026-12-24, updated 2026-12-31
 
 ## Context
 
@@ -104,6 +104,7 @@ Three things shaped it:
     - **Everything in doubt is drawn:** what changed in another way, came or went, and what stays where it is while text goes by below or above it. Only a plain ground that covers both places isn't.
     - The caller makes the move, since only it has the last picture. One that doesn't ask gets damage that draws all, as before. One move waits at a time. A later one is joined to it, or the damage takes its place.
     - A move is taken if it and what is drawn after it are at most two thirds of the work to draw all. The search is counted in the batch's steps, has a bound, and takes no memory. It isn't begun if what changed is less work than the search.
+    - **Each element has 32 octets more for this,** 312 and not 280 beside its text and its lists, for what became of its pixels and where they were. So a client's 2 MiB ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 7) hold some 6,700 elements at the most, and not 7,500. A full pad has 40 to 500.
 
 12. **A drawing stops at a budget and goes on where it stopped.**
     - It passes its budget by at most one piece of 2,048 units, and nearly always by one unit.

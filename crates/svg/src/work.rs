@@ -6,7 +6,7 @@
 //! **A unit of work is 256 steps.** It is no measure of time, and the same on
 //! every machine. On the development machine a unit takes from 0.4 to 1.2 µs,
 //! whatever a client draws (`tests/speed.rs`). In QEMU on the same machine it
-//! takes from 6 to 12 µs (`programs/test-picture`). Work is counted in 1/256
+//! takes from 4 to 12 µs (`programs/test-picture`). Work is counted in 1/256
 //! of a step inside this crate, so that single pixels count, and rounded up to
 //! whole units at the end.
 //!
