@@ -9137,7 +9137,10 @@ const DM_LOOK: Run = Run {
         // 21: the words are there with the first arrow, so the picture that is
         // judged comes later.
         ("screen:The arrows move it.", "keys:800 rest"),
-        ("screen:The arrows move it. && $ q", "keys:20 ret r"),
+        (
+            "screen:The arrows move it. && $ q && pad0000",
+            "keys:20 ret r",
+        ),
         ("screen:$ qr", "keys:20 f11 s"),
         ("screen:$ qrs && !Console", "keys:20 f11 t"),
         ("screen:$ qrst && Console", "keys:20 +shift f9 -shift"),
