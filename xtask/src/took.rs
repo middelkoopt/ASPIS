@@ -7,8 +7,8 @@
 //! `dm-times` and `dm-times-small`, which judge nothing (C46a, step dm 6).
 //!
 //! **A picture is taken as often as QEMU can,** and how often that was is said:
-//! no time is more exact than that. Only one area of the pictures is compared, so
-//! that whatever else moves on the screen isn't taken for an answer. For a letter
+//! no time is more exact than that. Only some areas of the pictures are compared,
+//! so that whatever else moves on the screen isn't taken for an answer. For a letter
 //! it is the cell where it comes to stand. The text cursor blinks there before, so
 //! the last new picture is the one with the letter, and the first may be a blink.
 
@@ -20,7 +20,8 @@ use crate::keys::{Act, Typed};
 use crate::ppm::Ppm;
 
 /// What a script's step begins with that measures: what it is about follows, how
-/// often it is done, the area as `x,y,width,height`, and for `line` the command.
+/// often it is done, the areas, each as `x,y,width,height` with `+` between two, and
+/// for `line` the command.
 /// `letter` presses one letter, and takes it away again unmeasured.
 pub const TOOK: &str = "took:";
 
@@ -38,7 +39,7 @@ pub struct Took {
     /// What the lines say of it.
     name: String,
     times: usize,
-    area: Area,
+    areas: Vec<Area>,
     /// What is typed before, unmeasured, the keys that are measured, and what is
     /// typed after.
     before: Vec<Act>,
@@ -61,9 +62,12 @@ impl Took {
         let mut words = text.splitn(4, ' ');
         let what = words.next().ok_or_else(bad)?;
         let times = words.next().and_then(|n| n.parse().ok()).ok_or_else(bad)?;
-        let area = words.next().ok_or_else(bad)?;
-        let area: Result<Vec<usize>, _> = area.split(',').map(str::parse).collect();
-        let area = area.ok().and_then(|a| a.try_into().ok()).ok_or_else(bad)?;
+        let area = |text: &str| -> Option<Area> {
+            let numbers: Result<Vec<usize>, _> = text.split(',').map(str::parse).collect();
+            numbers.ok()?.try_into().ok()
+        };
+        let areas: Option<Vec<Area>> = words.next().ok_or_else(bad)?.split('+').map(area).collect();
+        let areas = areas.ok_or_else(bad)?;
         let keys = |text: &str| Typed::parse(text).map(|t| t.acts);
         let (name, before, keys, after) = match (what, words.next()) {
             ("letter", None) => (
@@ -82,7 +86,7 @@ impl Took {
         Ok(Took {
             name,
             times,
-            area,
+            areas,
             before,
             keys,
             after,
@@ -107,7 +111,7 @@ impl Took {
         Ok(self.says(&all))
     }
 
-    /// The area as it is now.
+    /// The areas as they are now.
     fn look(&self, path: &Path, tell: Tell<'_>) -> Result<(Vec<[u8; 3]>, Instant), String> {
         let file = path.display().to_string();
         tell(&format!(
@@ -115,12 +119,17 @@ impl Took {
         ))?;
         let at = Instant::now();
         let picture = Ppm::parse(&fs::read(path).map_err(|e| format!("{file}: {e}"))?)?;
-        let [x, y, width, height] = self.area;
-        if x + width > picture.width || y + height > picture.height {
-            return Err(format!("{:?} isn't on the screen", self.area));
+        let mut all = Vec::new();
+        for area in &self.areas {
+            let [x, y, width, height] = *area;
+            if x + width > picture.width || y + height > picture.height {
+                return Err(format!("{area:?} isn't on the screen"));
+            }
+            for y in y..y + height {
+                all.extend_from_slice(&picture.row(y)[x..x + width]);
+            }
         }
-        let rows = (y..y + height).flat_map(|y| &picture.row(y)[x..x + width]);
-        Ok((rows.copied().collect(), at))
+        Ok((all, at))
     }
 
     /// Has the keys pressed, if there are some, and looks until nothing changes.
@@ -189,15 +198,18 @@ mod tests {
     #[test]
     fn a_step_says_what_is_measured() {
         let letter = Took::parse("letter 100 4,712,700,22").unwrap();
-        assert_eq!((letter.times, letter.area), (100, [4, 712, 700, 22]));
+        assert_eq!((letter.times, letter.areas), (100, vec![[4, 712, 700, 22]]));
         assert_eq!((letter.keys.len(), letter.after.len()), (2, 2));
         let line = Took::parse("line 10 0,0,9,9 ld /services").unwrap();
         assert_eq!(line.name, "the line \"ld /services\"");
         assert_eq!((line.before.len(), line.keys.len()), (24, 2));
+        let two = Took::parse("line 1 0,0,9,9+1,2,3,4 pst").unwrap();
+        assert_eq!(two.areas, [[0, 0, 9, 9], [1, 2, 3, 4]]);
         for bad in [
             "",
             "letter",
             "letter 1 2,3",
+            "letter 1 0,0,9,9+",
             "letter 1 0,0,9,9 x",
             "line 1 0,0,9,9",
         ] {

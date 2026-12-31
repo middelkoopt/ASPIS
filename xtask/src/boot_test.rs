@@ -9397,9 +9397,9 @@ const DM_RESTART: Run = Run {
 /// shell use meanwhile: `crate::took` says the numbers. It only measures, so it
 /// runs by its name alone.
 ///
-/// A line is looked for in the pad with its input line, which Enter empties. The
-/// text alone can be the same afterwards: a window full of the same answers moves by
-/// one of them.
+/// A line is looked for in the pad's text and in the cell of its second letter, which
+/// Enter empties and where the cursor never blinks. The text alone can be the same
+/// afterwards: a window full of the same answers moves by one of them.
 ///
 /// After the letters and the lines nobody types for two minutes, of which dm says
 /// what it used. Then a program floods the third pad, and Display SVG says how many
@@ -9418,9 +9418,18 @@ const DM_TIMES: Run = Run {
         ("screen:$ && Test image: nobody is logged in", "keys:20 f24"),
         (LETTERS_SAID, "took:letter 100 18,714,7,22"),
         ("measured: a letter, ", "keys:20 f24"),
-        (LETTERS_SAID, "took:line 10 4,34,700,702 ld /services"),
-        ("measured: the line ", "took:line 10 4,34,700,702 help"),
-        ("measured: the line ", "took:line 10 4,34,700,702 pst"),
+        (
+            LETTERS_SAID,
+            "took:line 10 4,34,700,680+25,714,7,22 ld /services",
+        ),
+        (
+            "measured: the line ",
+            "took:line 10 4,34,700,680+25,714,7,22 help",
+        ),
+        (
+            "measured: the line ",
+            "took:line 10 4,34,700,680+25,714,7,22 pst",
+        ),
         ("measured: the line ", "line:test-measure"),
         ("shell: measured: processor time", "keys:20 f24"),
         (A_MINUTE, ""),
@@ -9460,10 +9469,16 @@ const DM_TIMES_SMALL: Run = Run {
         ("", "took:letter 100 18,546,7,22"),
         (
             "measured: a letter, ",
-            "took:line 10 4,34,780,534 ld /services",
+            "took:line 10 4,34,780,510+25,546,7,22 ld /services",
         ),
-        ("measured: the line ", "took:line 10 4,34,780,534 help"),
-        ("measured: the line ", "took:line 10 4,34,780,534 pst"),
+        (
+            "measured: the line ",
+            "took:line 10 4,34,780,510+25,546,7,22 help",
+        ),
+        (
+            "measured: the line ",
+            "took:line 10 4,34,780,510+25,546,7,22 pst",
+        ),
         ("measured: the line ", "keys:20 +shift f1 -shift"),
         ("screen:pad0001 && $", "keys:20 +shift f1 -shift"),
         ("test-dm: flood: it has pad 3", "keys:5000 f24*2"),
