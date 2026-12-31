@@ -294,6 +294,7 @@ impl Entry {
                 class: Class::Restart,
                 critical: false,
                 restart_bound: None,
+                never_given_up: false,
                 liveness_ms: None,
                 stops: types::StopPhase::Server,
                 lifecycle: false,
@@ -607,6 +608,13 @@ impl Entry {
             window_ms,
             backoff_ms,
         });
+        self
+    }
+
+    /// It is started again however often it ends, after waits that get longer
+    /// (`aspis_boot::again`). The check lets the shell alone be so.
+    pub fn never_given_up(mut self) -> Entry {
+        self.record.never_given_up = true;
         self
     }
 

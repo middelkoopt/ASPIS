@@ -41,6 +41,7 @@
     clippy::panic
 )]
 
+pub mod again;
 pub mod badge;
 pub mod cells;
 pub mod check;

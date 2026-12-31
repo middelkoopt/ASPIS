@@ -165,6 +165,7 @@ kinds! {
         Reason::LogReadTwice => "log-read-twice",
         Reason::LogReaderDebugged => "log-reader-debugged",
         Reason::SecondStatus => "second-status",
+        Reason::NeverGivenUp => "never-given-up",
         Reason::StartWithoutRestart => "start-without-restart",
         Reason::OutlastsWatchdog => "outlasts-watchdog",
     }
@@ -650,6 +651,16 @@ fn supervision(m: &Manifest<'_>, entries: &[Entry<'_>], find: impl Fn(&str) -> u
                 .all(|g| !(g.restart_with && g.start_without)),
             "it ends with one that it never needed"
         );
+        assert!(
+            !e.never_given_up
+                || &*e.executable == "shell"
+                    && e.class == Class::Restart
+                    && !e.critical
+                    && e.liveness_ms.is_some()
+                    && e.restart_bound.is_none()
+                    && e.grants.iter().all(|g| g.restart_with),
+            "started for ever"
+        );
         if let Some(b) = &e.restart_bound {
             assert!(b.restarts > 0 && b.restarts < 9, "more than is remembered");
             assert!(b.window_ms > 999 && b.backoff_ms > 9 && b.backoff_ms <= b.window_ms);
@@ -1089,6 +1100,17 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
         }),
         ("restart-bound", DRIVER, |e| {
             e.restart_bound = Some(aspis_boot::supervise::DEFAULT_BOUND);
+        }),
+        ("never-given-up", DRIVER, |e| {
+            e.lifecycle = true;
+            e.liveness_ms = Some(20_000);
+            e.never_given_up = true;
+        }),
+        ("shell", DRIVER, |e| {
+            e.executable = s("shell");
+            e.lifecycle = true;
+            e.liveness_ms = Some(20_000);
+            e.never_given_up = true;
         }),
         ("bad-restart-bound", DRIVER, |e| {
             e.restart_bound = Some(RestartBound {

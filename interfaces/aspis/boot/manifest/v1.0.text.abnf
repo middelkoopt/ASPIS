@@ -214,6 +214,7 @@ t-entry--environment---value = %x22 ( *340json-b64-4 [ json-b64-2 / json-b64-3 ]
 t-entry--class = %x22 %s"class" %x22 ":" t-class
 t-entry--critical = %x22 %s"critical" %x22 ":" json-bool
 t-entry--restart-bound = %x22 %s"restart_bound" %x22 ":" t-restart-bound
+t-entry--never-given-up = %x22 %s"never_given_up" %x22 ":" json-bool
 t-entry--liveness-ms = %x22 %s"liveness_ms" %x22 ":" t-entry--liveness-ms---value
 t-entry--liveness-ms---value = json-uint
     ; constraint: at most 4294967295
@@ -241,7 +242,8 @@ t-entry---a15 = "," t-entry--environment t-entry---a16
 t-entry---a16 = "," t-entry--class t-entry---a17
 t-entry---a17 = "," t-entry--critical t-entry---a18
 t-entry---a18 = [ "," t-entry--restart-bound ] t-entry---a19
-t-entry---a19 = [ "," t-entry--liveness-ms ] "," t-entry--stops "," t-entry--lifecycle "," t-entry--stop-within-ms "," t-entry--never-debug
+t-entry---a19 = "," t-entry--never-given-up t-entry---a20
+t-entry---a20 = [ "," t-entry--liveness-ms ] "," t-entry--stops "," t-entry--lifecycle "," t-entry--stop-within-ms "," t-entry--never-debug
 
 ; condition
 t-condition = "{" t-condition--name "," t-condition--entry "," t-condition--detail "," t-condition--within-ms "}"

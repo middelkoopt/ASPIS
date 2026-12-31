@@ -54,6 +54,7 @@
 //! | 42 | At most one entry gets a session of `aspis.status` (`status`), and once. For rule 26 it is as one with `root_interface`, whose endpoint it calls |
 //! | 43 | A grant with `start_without` isn't one with `restart_with`: a run that began without its manager can't end with it. The entry never waits for that manager, so rules 3, 17, 32 and 39 don't count such a grant. The others do |
 //! | 44 | With a watchdog, no step of a shutdown may take longer than the hardware waits after the last time that it was armed ([`guard::longest_step_ms`]): neither a question's `stop_within_ms`, nor what the clear of an entry with `never_debug` should take at the most ([`slow_clear_ms`]) |
+//! | 45 | Only the shell is `never_given_up`, by its program ([`SHELL_PROGRAM`]). It is of class `restart` and not critical, has `liveness_ms` and no `restart_bound`, and each grant of its is one with `restart_with`: so nothing but the end of its run numbers leaves it stopped, and it holds up no manager |
 //!
 //! `lifecycle` counts as the entry's offer number 0, of `aspis.lifecycle`,
 //! for rules 4 and 10. So do the pool as number 1, of `aspis.memory.manage`,
@@ -271,6 +272,8 @@ pub const SLOT_KEY_PROGRAM: &str = "key-service";
 /// programs, and not of their entries. A test of `tools/boot-manifest` compares
 /// them.
 pub const LOG_READERS: [&str; 2] = ["display-svg", "node-manager"];
+/// The executable whose entry the root server never gives up (rule 45).
+pub const SHELL_PROGRAM: &str = "shell";
 /// The exit status of the storage server's run if there is nothing for it in
 /// this boot: it was given no page, and the disk has no place for a store. The
 /// root server then goes on without it ([`crate::plan`]). To every other
@@ -649,6 +652,10 @@ pub enum Reason {
     /// The entry's `stop_within_ms`, or the clear of its memory, may take longer
     /// than the watchdog waits.
     OutlastsWatchdog,
+    // Rule 45.
+    /// The entry is `never_given_up`, and isn't the shell's, or one that could
+    /// be left stopped all the same.
+    NeverGivenUp,
     // The marks of C25, C29 and C49.
     /// The capability table's size isn't in [`TABLE_BITS`].
     BadTable,
@@ -796,6 +803,9 @@ impl fmt::Display for Reason {
             LogReadTwice => "gets the log to read twice",
             LogReaderDebugged => "reads the log, and isn't marked never_debug",
             SecondStatus => "is the second to get a session that says how the entries do",
+            NeverGivenUp => {
+                "is never to be given up, and isn't an ordinary shell without a bound of its own"
+            }
             StartWithoutRestart => "has a grant that is both start_without and restart_with",
             OutlastsWatchdog => "may take a step of a shutdown for longer than the watchdog waits",
             BadTrustedCore => "has a trusted core that isn't one of 1 to 7",
@@ -1267,7 +1277,7 @@ fn namespace(e: &Entry<'_>) -> Result<(), Reason> {
     Ok(())
 }
 
-/// Rules 31, 33, 34 and 43: how an entry is supervised.
+/// Rules 31, 33, 34, 43 and 45: how an entry is supervised.
 fn restarts(e: &Entry<'_>) -> Result<(), Reason> {
     if let Some(ms) = e.liveness_ms {
         if ms < MIN_LIVENESS_MS {
@@ -1282,6 +1292,18 @@ fn restarts(e: &Entry<'_>) -> Result<(), Reason> {
     }
     if e.grants.iter().any(|g| g.start_without && g.restart_with) {
         return Err(Reason::StartWithoutRestart);
+    }
+    if e.never_given_up {
+        let is_the_shells = &*e.executable == SHELL_PROGRAM
+            && e.class == Class::Restart
+            && !e.critical
+            && e.liveness_ms.is_some()
+            && e.restart_bound.is_none()
+            && e.grants.iter().all(|g| g.restart_with);
+        return match is_the_shells {
+            true => Ok(()),
+            false => Err(Reason::NeverGivenUp),
+        };
     }
     let Some(b) = &e.restart_bound else {
         return Ok(());

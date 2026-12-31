@@ -1580,6 +1580,7 @@ fn a_manifest_let_by_is_caught() {
         "reads-log": Reason::ReadsLog,
         "too-many-log-readers": Reason::TooManyLogReaders,
         "second-status": Reason::SecondStatus,
+        "never-given-up": Reason::NeverGivenUp,
         "start-without-restart": Reason::StartWithoutRestart,
         "outlasts-watchdog": Reason::OutlastsWatchdog,
     };
@@ -1601,6 +1602,7 @@ fn a_manifest_let_by_is_caught() {
         "start-without",
         "clears-in-time",
         "restart-bound",
+        "shell",
         "two-log-readers",
         "status",
     ] {

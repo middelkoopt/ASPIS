@@ -21,6 +21,7 @@
 //! | Class reboot | [`Verdict::Reboot`] | |
 //! | Class restart, all of its run numbers used | [`Verdict::Reboot`] if critical, else [`Verdict::GoOn`] | |
 //! | Class restart, exit status [`RESTORED`], and the machine was restored since the run was spawned | [`Verdict::Restart`] at once | No |
+//! | [Never given up](#never-given-up) | [`Verdict::Restart`] after the wait of [`Again`] | In a row of its own |
 //! | Class restart, within its bound | [`Verdict::Restart`] after the backoff | Yes |
 //! | Class restart, past its bound, or the last of a row of runs that hung | [`Verdict::Reboot`] if critical, else [`Verdict::GoOn`], and it stays stopped | |
 //!
@@ -67,7 +68,20 @@
 //! The window is multiplied by the deadline scale (`root.deadline-scale`),
 //! since crashes come further apart on a slow machine, and are one loop all
 //! the same. The backoff isn't: a longer wait helps nobody.
+//!
+//! # Never given up
+//!
+//! The shell's entry is marked `never_given_up`, and has no bound. However often
+//! it ends, and of whatever, it is started again, after waits that get longer up
+//! to a minute ([`crate::again`]). It is a person's only way to do anything at the
+//! screen. A run that exits with status 0 was done, since a shell does that when
+//! its pad is closed. A run that hung counts like any other, and one that somebody
+//! ended, or that ends with dm, begins the row anew. If dm doesn't answer when the
+//! shell is started, the shell waits for dm's next run. **Only its last run number
+//! leaves it stopped** ([`MAX_RUN`]): with a minute between two runs, that is after
+//! nearly three days.
 
+use crate::again::Again;
 use crate::check::NOTHING_TO_DO;
 use crate::env::MAX_RUN;
 use crate::manifest::types::{Class, Manifest, RestartBound};
@@ -117,14 +131,59 @@ struct Record {
     hung: u16,
     /// A run that answers for so long ends that row. Scaled.
     works: u64,
-    /// The times of its last ends that count. The first `kept` are there,
-    /// the oldest first.
-    ends: [u64; MOST],
-    kept: u32,
+    ends: Ends,
     /// How many of its starts failed since it was last up.
     failed: u32,
     /// How many runs of its managers in a row left it without its grants.
     ungranted: u32,
+}
+
+/// What is remembered of an entry's ends that count.
+#[derive(Clone, Copy, Debug)]
+enum Ends {
+    /// The times of the last ones. The first `kept` are there, the oldest
+    /// first.
+    Bounded { at: [u64; MOST], kept: u32 },
+    /// The entry is never given up, and has no bound.
+    Endless(Again),
+}
+
+impl Ends {
+    const NONE: Ends = Ends::Bounded {
+        at: [0; MOST],
+        kept: 0,
+    };
+
+    /// An end at `now` that counts: how many there are within the window,
+    /// with it. 0 for an entry without a bound.
+    fn count(&mut self, now: u64, window: u64) -> u32 {
+        let Ends::Bounded { at, kept: last } = self else {
+            return 0;
+        };
+        // Those that lie within the window go to the front.
+        let mut kept = 0;
+        for n in 0..at.len().min(*last as usize) {
+            let Some(&end) = at.get(n) else { break };
+            if now.saturating_sub(end) <= window
+                && let Some(place) = at.get_mut(kept)
+            {
+                *place = end;
+                kept += 1;
+            }
+        }
+        let ends = kept as u32 + 1;
+        if kept == MOST {
+            // The oldest makes room. It isn't missed: the entry is past any
+            // bound there is.
+            at.rotate_left(1);
+            kept -= 1;
+        }
+        if let Some(place) = at.get_mut(kept) {
+            *place = now;
+        }
+        *last = kept as u32 + 1;
+        ends
+    }
 }
 
 impl Record {
@@ -136,11 +195,15 @@ impl Record {
             restarts: bound.restarts.min(MAX_RESTARTS) as u16,
             hung: 0,
             works: window,
-            ends: [0; MOST],
-            kept: 0,
+            ends: Ends::NONE,
             failed: 0,
             ungranted: 0,
         }
+    }
+
+    /// Whether the entry is never given up.
+    fn is_endless(&self) -> bool {
+        matches!(self.ends, Ends::Endless(_))
     }
 
     /// A start failed. How it is past its bound, if it is.
@@ -155,34 +218,6 @@ impl Record {
         self.hung = self.hung.saturating_add(1);
         let times = self.hung.into();
         (self.hung > self.restarts).then_some(Past::NotAnswering { times })
-    }
-
-    /// An end at `now` that counts: how many there are within the window,
-    /// with it.
-    fn count(&mut self, now: u64) -> u32 {
-        // Those that lie within the window go to the front.
-        let mut kept = 0;
-        for n in 0..self.ends.len().min(self.kept as usize) {
-            let Some(&at) = self.ends.get(n) else { break };
-            if now.saturating_sub(at) <= self.window
-                && let Some(place) = self.ends.get_mut(kept)
-            {
-                *place = at;
-                kept += 1;
-            }
-        }
-        let ends = kept as u32 + 1;
-        if kept == MOST {
-            // The oldest makes room. It isn't missed: the entry is past any
-            // bound there is.
-            self.ends.rotate_left(1);
-            kept -= 1;
-        }
-        if let Some(place) = self.ends.get_mut(kept) {
-            *place = now;
-        }
-        self.kept = kept as u32 + 1;
-        ends
     }
 
     /// The wait before the restart after the `n`th end, from 1.
@@ -212,6 +247,9 @@ impl Supervisor {
             }
             let liveness = u64::from(e.liveness_ms.unwrap_or(0));
             record.works = record.window.max(liveness * u64::from(scale.max(1)));
+            if e.never_given_up {
+                record.ends = Ends::Endless(Again::new());
+            }
         }
         Supervisor { of, past: None }
     }
@@ -246,6 +284,11 @@ impl Policy for Supervisor {
         if end.worked_ms.is_some_and(|ms| ms >= record.works) {
             record.hung = 0;
         }
+        if (end.asked != AskedFor::Nothing || end.with_manager)
+            && let Ends::Endless(again) = &mut record.ends
+        {
+            *again = Again::new();
+        }
         match end.asked {
             AskedFor::Stop => return Verdict::GoOn,
             AskedFor::Restart => return Verdict::Restart { after_ms: 0 },
@@ -261,8 +304,8 @@ impl Policy for Supervisor {
         }
         if end.unanswered {
             return match record.fail() {
-                None => Verdict::GoOn,
-                Some(past) => self.give_up(end, past),
+                Some(past) if !record.is_endless() => self.give_up(end, past),
+                _ => Verdict::GoOn,
             };
         }
         if let How::Ungranted(_) = end.how {
@@ -279,7 +322,15 @@ impl Policy for Supervisor {
             }
             Class::Restart => {}
         }
-        let ends = record.count(now);
+        if let Ends::Endless(again) = &mut record.ends {
+            let worked = end.worked_ms.unwrap_or(0);
+            let after_ms = match end.how {
+                How::Exit(0) if end.was_up => again.done(now, worked),
+                _ => again.failed(worked),
+            };
+            return Verdict::Restart { after_ms };
+        }
+        let ends = record.ends.count(now, record.window);
         let row = match end.how {
             _ if !end.was_up => record.fail(),
             How::Unanswering if end.worked_ms.is_some() => record.hang(),
@@ -303,7 +354,8 @@ impl Policy for Supervisor {
             true => 0,
             false => record.ungranted.saturating_add(1),
         };
-        record.ungranted > record.restarts.into()
+        // The check lets no entry that is never given up get here (rule 45).
+        !record.is_endless() && record.ungranted > record.restarts.into()
     }
 
     fn past(&self) -> Option<Past> {

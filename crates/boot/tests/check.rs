@@ -2073,6 +2073,79 @@ fn rule_44_no_step_outlasts_the_watchdog() {
     }
 }
 
+/// Only the shell is never given up, and nothing else about it may leave it
+/// stopped.
+#[test]
+fn rule_45_never_given_up() {
+    let shell = |f: &dyn Fn(&mut Entry<'static>)| {
+        let mut e = entries();
+        let mut shell = entry("shell");
+        shell.executable = s(SHELL_PROGRAM);
+        shell.never_given_up = true;
+        shell.lifecycle = true;
+        shell.serves = seq(vec![served("main", 100)]);
+        shell.stop_within_ms = 200;
+        shell.liveness_ms = Some(20_000);
+        shell.grants = seq(vec![Grant {
+            restart_with: true,
+            ..grant("pad", "store", "main")
+        }]);
+        f(&mut shell);
+        e.push(shell);
+        let inputs = Inputs {
+            executable: &|n| n == "server" || n == SHELL_PROGRAM,
+            ..inputs()
+        };
+        check(&manifest_of(e), &inputs).map(drop)
+    };
+    let refused = |reason| Err(at(4, reason));
+    let never = refused(Reason::NeverGivenUp);
+    assert_eq!(shell(&|_| {}), Ok(()));
+    assert_eq!(shell(&|e| e.name = s("shell-2")), Ok(()));
+    assert_eq!(shell(&|e| e.executable = s("server")), never);
+    assert_eq!(
+        shell(&|e| e.class = Class::Once),
+        refused(Reason::RestartWithClass)
+    );
+    assert_eq!(shell(&|e| e.liveness_ms = None), never);
+    let bound = aspis_boot::supervise::DEFAULT_BOUND;
+    assert_eq!(shell(&|e| e.restart_bound = Some(bound.clone())), never);
+    let own = |restart_with, start_without| {
+        shell(&|e| {
+            e.grants = seq(vec![Grant {
+                restart_with,
+                start_without,
+                ..grant("pad", "store", "main")
+            }]);
+        })
+    };
+    assert_eq!(
+        [own(false, false), own(false, true)],
+        [never.clone(), never.clone()]
+    );
+    for class in [Class::Once, Class::Reboot] {
+        let alone = shell(&|e| {
+            e.grants = Seq::default();
+            e.class = class;
+            e.critical = class == Class::Reboot;
+        });
+        assert_eq!(alone, never);
+    }
+    assert_eq!(
+        shell(&|e| (e.critical, e.grants) = (true, Seq::default())),
+        never
+    );
+    // No other program may have it, whatever its entry is called.
+    for i in 0..4 {
+        let other = changed(i, |e| {
+            e.never_given_up = true;
+            e.lifecycle = true;
+            e.liveness_ms = Some(20_000);
+        });
+        assert_eq!(other, at(i, Reason::NeverGivenUp));
+    }
+}
+
 #[test]
 fn rule_35_the_watchdogs_entry() {
     let of = |by: &str, ms: u32, f: &dyn Fn(&mut Vec<Entry<'static>>)| {
@@ -2359,6 +2432,7 @@ fn reasons_read_as_sentences() {
         Reason::SecondStatus,
         Reason::StartWithoutRestart,
         Reason::OutlastsWatchdog,
+        Reason::NeverGivenUp,
     ] {
         let t = r.to_string();
         assert!(

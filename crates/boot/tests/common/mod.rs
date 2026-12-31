@@ -148,6 +148,7 @@ pub fn entry(name: &str) -> Entry<'static> {
         class: Class::Restart,
         critical: false,
         restart_bound: None,
+        never_given_up: false,
         liveness_ms: None,
         stops: StopPhase::Server,
         lifecycle: false,

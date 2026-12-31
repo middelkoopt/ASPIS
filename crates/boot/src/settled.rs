@@ -26,6 +26,7 @@
 //! a critical entry that is asked whether it still answers, from when it is up:
 //! one that hangs in every run takes a while to be past its bound.
 
+use crate::again::LONGEST_MS;
 use crate::manifest::types::{Class, Entry, Manifest};
 use crate::plan::{GIVE_UP_TIMES, Line};
 use crate::supervise::{DEFAULT_BOUND, longest_wait_ms};
@@ -52,6 +53,7 @@ impl Settling {
     pub fn new(m: &Manifest<'_>, scale: u32, now: u64) -> Settling {
         let of = |e: Entry<'_>| {
             let wait = match e.class {
+                Class::Restart if e.never_given_up => LONGEST_MS,
                 Class::Restart => {
                     longest_wait_ms(e.restart_bound.as_ref().unwrap_or(&DEFAULT_BOUND))
                 }
