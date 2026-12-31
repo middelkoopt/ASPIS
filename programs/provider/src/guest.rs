@@ -74,19 +74,16 @@ impl Guest {
         MAKES.store(true, Relaxed);
         let done = make(provider, &first, guest);
         MAKES.store(false, Relaxed);
-        match done {
-            Ok(is_new) => {
-                self.waits = false;
-                let is_new = u64::from(is_new);
-                fixed!(
-                    LOG,
-                    NOTICE,
-                    "a test's second person is there, new: {}",
-                    is_new
-                );
-            }
-            // The tree isn't there yet, or something doesn't answer.
-            Err(_) => {}
+        // Without an answer the tree isn't there yet, or something is away.
+        if let Ok(is_new) = done {
+            self.waits = false;
+            let is_new = u64::from(is_new);
+            fixed!(
+                LOG,
+                NOTICE,
+                "a test's second person is there, new: {}",
+                is_new
+            );
         }
     }
 }
