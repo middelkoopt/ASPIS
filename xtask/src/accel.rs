@@ -535,9 +535,36 @@ pub fn status(hvf: bool, must_say: bool, qemu: i32, seen: &str) -> Result<i32, S
 }
 
 /// The rows of the boot test that [`MACHINE`] can't run, each with what it needs
-/// that isn't there. They are emulated, or not run if all must be on the
-/// hypervisor. A row that only fails there for another reason isn't one of them.
-pub const NOT_THERE: &[(&str, &str)] = &[];
+/// that isn't there: a part of the machine, or the time that emulation takes.
+/// They are emulated, or not run if all must be on the hypervisor. A row that
+/// only fails there for another reason isn't one of them.
+pub const NOT_THERE: &[(&str, &str)] = &[
+    ("entropy-max-v3", NO_RNDRRS),
+    ("entropy-1-core-max-v3", NO_RNDRRS),
+    ("entropy-8-cores-max-v3", NO_RNDRRS),
+    (
+        "display-pass-1-core",
+        "a band is copied before the client has a turn to take its memory back",
+    ),
+    ("power-early", "the start is over before the command comes"),
+    ("entropy-bus-1-core", OTHER_ORDER),
+    ("names-kept-1-core", OTHER_ORDER),
+    ("net-user-1-core", OTHER_ORDER),
+    ("names-full", "no change of a name takes a second"),
+    ("rpc-call", TWO_CONNECTIONS),
+    ("rpc-call-max-v3", TWO_CONNECTIONS),
+    ("rpc-call-1-core", TWO_CONNECTIONS),
+    ("rpc-call-8-cores", TWO_CONNECTIONS),
+    ("store-pressure", SHORT_COMMIT),
+    ("store-pressure-1-core", SHORT_COMMIT),
+];
+
+const NO_RNDRRS: &str = "Apple's processors have no RNDRRS, the only source of this row";
+/// On one core a server's first lines come before the root server's about it.
+const OTHER_ORDER: &str = "the row reads an order from lines that two programs write at once";
+const TWO_CONNECTIONS: &str =
+    "the first connection is tried before the node has an address, and the row counts one";
+const SHORT_COMMIT: &str = "the commit is over before memory gets short";
 
 /// Why the row `name` doesn't run on the hypervisor, if it doesn't.
 pub fn not_there(name: &str) -> Option<&'static str> {
