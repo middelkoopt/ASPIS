@@ -43,8 +43,8 @@ edition 2026;
 //! what belongs to the line that is being typed. A program's grant names the
 //! groups that it may have.
 //!
-//! Step dm 4 of C46a writes this draft. It is published once dm has served it
-//! to the shell.
+//! C46a wrote it. dm serves it to the shell in test images, and it is
+//! published before production has dm (ADR 0106).
 //!
 //! Its object ID is `reserved(0x0235)`, its number in ADR 0070's well-known
 //! table (rule 5).
