@@ -9066,6 +9066,13 @@ const DM_NEVER: &[&str] = &[
     "no answer from ",
 ];
 
+/// Shift with F1 opens a pad, and with F10 closes it, 15 times. Then one stays.
+const DM_16_PADS: &str = "keys:20 +shift f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 \
+    f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 -shift";
+/// That one is closed, and then the same.
+const DM_16_MORE: &str = "keys:20 +shift f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 \
+    f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 -shift";
+
 /// How dm looks, and that each of its keys and a click do what they are for
 /// ([`dm_screens::the_windows`]). The image has one shell, so the second pad and
 /// the third have none.
@@ -9150,7 +9157,14 @@ const DM_LOOK: Run = Run {
             "screen:$ qrst && !pad0003",
             "keys:20 place:27200,12800 button:left +shift f10 -shift",
         ),
-        ("screen:$ qrst && !pad0002", "poweroff"),
+        // 28: more pads than dm has places to listen at, one after the other.
+        // Whatever a closed one leaves behind, the last can't be typed into.
+        ("screen:$ qrst && !pad0002", DM_16_PADS),
+        ("screen:pad0019", DM_16_MORE),
+        ("screen:pad0035", DM_16_MORE),
+        ("screen:pad0051", DM_16_MORE),
+        ("screen:pad0067", "keys:20 q u i t e"),
+        ("screen:pad0067 && quite", "poweroff"),
     ],
     look: Some(|_| dm_screens::the_windows(&out().join("run-dm-look"))),
     ..DM
