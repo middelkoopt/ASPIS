@@ -160,6 +160,7 @@ kinds! {
         Reason::SlotKeyDebugged => "slot-key-debugged",
         Reason::SlotKeyWithoutStore => "slot-key-without-store",
         Reason::KeysWithoutSlotKey => "keys-without-slot-key",
+        Reason::ReadsLog => "reads-log",
         Reason::TooManyLogReaders => "too-many-log-readers",
         Reason::LogReadTwice => "log-read-twice",
         Reason::LogReaderDebugged => "log-reader-debugged",
@@ -254,7 +255,14 @@ pub fn run(data: &[u8], checker: Checker) -> Vec<&'static str> {
                 0 => Cores::Any,
                 n => Cores::Online(n),
             };
-            assert_eq!(on(same, Flavor::Production), Ok(sums), "in production");
+            let production = on(same, Flavor::Production);
+            match m.entries.iter().position(|e| for_tests(&e)) {
+                None => assert_eq!(production, Ok(sums), "in production"),
+                Some(i) => {
+                    let why = production.expect_err("a test's entry in production");
+                    assert_eq!((why.entry, why.reason), (Some(i), Reason::ReadsLog));
+                }
+            }
             promises(&m, &sums, cores, flavor);
             let cache = m.entries.iter().any(|e| e.jobs.cache_pages > 0);
             vec![if cache {
@@ -264,6 +272,13 @@ pub fn run(data: &[u8], checker: Checker) -> Vec<&'static str> {
             }]
         }
     }
+}
+
+/// Whether the entry is for a test build alone: it reads the log, and is neither
+/// the display server nor the node manager.
+fn for_tests(e: &Entry<'_>) -> bool {
+    !["display-svg", "node"].contains(&&*e.executable)
+        && e.routes.iter().any(|r| r.resource == Resource::LogRead)
 }
 
 /// What the root server relies on in a manifest that passed, for each of
@@ -404,7 +419,7 @@ fn promises(m: &Manifest<'_>, sums: &Sums, cores: impl Iterator<Item = usize>, f
     restore(&entries);
     disk_key(&entries);
     slot_key(&entries);
-    lookers(&entries);
+    lookers(&entries, flavor);
     shutdown(m, &entries, find);
     supervision(m, &entries, find);
     entries.iter().for_each(|e| roots(e, &entries));
@@ -505,19 +520,26 @@ fn slot_key(entries: &[Entry<'_>]) {
     assert!(pages <= 1, "two with the slot's key");
 }
 
-/// Who reads the log: two entries at most, each once, and no debugger reads
-/// those. Who hears how the entries do: one, once.
-fn lookers(entries: &[Entry<'_>]) {
-    let (mut readers, mut status) = (0, 0);
+/// Who reads the log: the display server and the node manager, and in a test
+/// build one more, each once, and no debugger reads those. Who hears how the
+/// entries do: one, once.
+fn lookers(entries: &[Entry<'_>], flavor: Flavor) {
+    let (mut screen, mut node, mut others, mut status) = (0, 0, 0, 0);
     for e in entries {
         let of = |r: Resource| e.routes.iter().filter(|x| x.resource == r).count();
         let mine = of(Resource::LogRead);
         assert!(mine == 0 || e.never_debug, "the log for a debugger");
         assert!(mine <= 1, "the log twice for one entry");
-        readers += mine;
+        match &*e.executable {
+            "display-svg" => screen += mine,
+            "node" => node += mine,
+            _ => others += mine,
+        }
         status += of(Resource::Status);
     }
-    assert!(readers <= 2, "three that read the log");
+    assert!(screen <= 1 && node <= 1, "a program reads the log twice");
+    let may = usize::from(flavor == Flavor::Test);
+    assert!(others <= may, "another program reads the log");
     assert!(status <= 1, "two that hear how the entries do");
 }
 
@@ -1135,7 +1157,8 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
     e[DRIVER].stops = StopPhase::Last;
     e[CLIENT].routes = seq(vec![route("status", Resource::Status)]);
     add("power-key-waits-for-status", TEST, &manifest_of(e));
-    // Two that read the log, and a third.
+    // Another program that reads the log, in both builds, and a second one; and
+    // the two that always may, in production.
     let mut e = entries();
     let reads = |name| {
         let mut e = entry(name);
@@ -1143,10 +1166,17 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
         e.routes = seq(vec![route("log_read", Resource::LogRead)]);
         e
     };
-    e.extend(["first", "second"].map(reads));
-    add("two-log-readers", TEST, &manifest_of(e.clone()));
-    e.push(reads("third"));
+    e.push(reads("first"));
+    add("reads-log", 0, &manifest_of(e.clone()));
+    e.push(reads("second"));
     add("too-many-log-readers", TEST, &manifest_of(e));
+    let mut e = entries();
+    e.extend(["display-svg", "node"].map(|program| {
+        let mut e = reads(program);
+        e.executable = program.into();
+        e
+    }));
+    add("two-log-readers", 0, &manifest_of(e));
     let mut e = entries();
     e[DRIVER].jobs.pages = SPAWN.pages as u32 - 1;
     add("too-few-pages", 0x20, &manifest_of(e));

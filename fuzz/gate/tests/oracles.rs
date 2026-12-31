@@ -1577,6 +1577,7 @@ fn a_manifest_let_by_is_caught() {
         "keys-without-slot-key": Reason::KeysWithoutSlotKey,
         "log-reader-debugged": Reason::LogReaderDebugged,
         "log-read-twice": Reason::LogReadTwice,
+        "reads-log": Reason::ReadsLog,
         "too-many-log-readers": Reason::TooManyLogReaders,
         "second-status": Reason::SecondStatus,
         "start-without-restart": Reason::StartWithoutRestart,

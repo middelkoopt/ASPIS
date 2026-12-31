@@ -122,7 +122,7 @@ stateDiagram-v2
 15. **The kernel's text is a surface that Display SVG makes and fills itself.**
     - `open` tells dm its number, and dm's root document shows it like any other. It is hidden whenever clients' surfaces are (rule 10). Nobody can close it, give it the focus or draw into it, and nobody hears of the pointer over it.
     - It goes on where the kernel stopped drawing, with the state that `claim` returns ([0080](0080-the-display-driver-interface-and-the-console-handoff.md), rule 7), if dm has left it as many rows and columns as the kernel had. It looks as the kernel drew it: the same records at the same level, letters, colors, rows and scrolling. Records of user programs aren't in it, as they aren't on the kernel's console.
-    - **It reads the kernel's log** through a capability that two entries of the boot manifest at most may have, `log_read`: Display SVG and the node manager ([0073](0073-the-root-server-and-the-boot-manifest.md), rule 5).
+    - **It reads the kernel's log** through a capability that only two programs may have in a production build, `log_read`: Display SVG and the node manager ([0073](0073-the-root-server-and-the-boot-manifest.md), rule 5).
     - A run of Display SVG that isn't the first to claim gets no such state. It begins with the oldest record that the ring has, at the level that its entry in the manifest says, `info`, or `root.display-svg.level` in its place.
     - **Display SVG claims the display only with its first whole frame that shows a root document with a change of dm's.** Until then the kernel's console stays, so if dm doesn't come, a person can read why.
     - It takes up to 64 records at a time, and sends one change for all that it read. So a flood of records scrolls past, and holds up nobody.

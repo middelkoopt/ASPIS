@@ -2277,6 +2277,7 @@ fn reasons_read_as_sentences() {
         Reason::SlotKeyDebugged,
         Reason::SlotKeyWithoutStore,
         Reason::KeysWithoutSlotKey,
+        Reason::ReadsLog,
         Reason::TooManyLogReaders,
         Reason::LogReadTwice,
         Reason::LogReaderDebugged,
@@ -2475,7 +2476,7 @@ fn rule_40_the_page_with_the_slots_key() {
 // Rule 41.
 
 #[test]
-fn rule_41_two_entries_read_the_log() {
+fn rule_41_one_entry_of_another_program_reads_the_log_in_a_test_build() {
     // The entry at `CLIENT` reads it, less what `f` changes.
     let with_reader = |f: &dyn Fn(&mut Vec<Entry<'static>>)| {
         let mut e = entries();
@@ -2502,31 +2503,81 @@ fn rule_41_two_entries_read_the_log() {
         with_reader(&|e| e[CLIENT].never_debug = false),
         refused(CLIENT, Reason::LogReaderDebugged)
     );
-    // A second one, and a third.
+    // Another entry with it, whose program isn't one of the two.
     let another = |name: &'static str| {
         let mut other = entry(name);
         other.routes = seq(vec![route("mine", Resource::LogRead)]);
         other.never_debug = true;
         other
     };
-    with_reader(&|e| e.push(another("second"))).expect("passes");
     let last = entries().len();
     assert_eq!(
-        with_reader(&|e| e.extend(["second", "third"].map(another))),
-        refused(last + 1, Reason::TooManyLogReaders)
-    );
-    // The second needs `never_debug` as well.
-    let mut debugged = another("second");
-    debugged.never_debug = false;
-    assert_eq!(
-        with_reader(&|e| e.push(debugged.clone())),
-        refused(last, Reason::LogReaderDebugged)
+        with_reader(&|e| e.push(another("second"))),
+        refused(last, Reason::TooManyLogReaders)
     );
     // One that gets it twice.
     let twice = ["log_read", "again"].map(|n| route(n, Resource::LogRead));
     assert_eq!(
         with_reader(&|e| e[CLIENT].routes = seq(twice.to_vec())),
         refused(CLIENT, Reason::LogReadTwice)
+    );
+}
+
+#[test]
+fn rule_41_the_two_programs_that_read_the_log() {
+    let reads = |name: &'static str, program: &'static str| {
+        let mut e = entry(name);
+        e.executable = program.into();
+        e.routes = seq(vec![route("log_read", Resource::LogRead)]);
+        e.never_debug = true;
+        e
+    };
+    let run = |more: &[Entry<'static>], flavor| {
+        let mut e = entries();
+        e.extend_from_slice(more);
+        let known = |n: &str| n == "server" || n == NETWORK_PROGRAM || LOG_READERS.contains(&n);
+        let on = Inputs {
+            executable: &known,
+            flavor,
+            ..inputs()
+        };
+        check(&manifest_of(e), &on)
+    };
+    let (first, both) = (entries().len(), LOG_READERS.map(|p| reads(p, p)));
+    let mut all = both.to_vec();
+    all.push(reads("cable", "server"));
+    for flavor in [Flavor::Production, Flavor::Test] {
+        run(&both, flavor).expect("passes");
+        // Each program in one entry.
+        for p in LOG_READERS {
+            assert_eq!(
+                run(&[reads("one", p), reads("two", p)], flavor),
+                Err(at(first + 1, Reason::TooManyLogReaders)),
+                "{p}"
+            );
+        }
+        // Nobody may debug them either.
+        let mut debugged = both.to_vec();
+        debugged[1].never_debug = false;
+        assert_eq!(
+            run(&debugged, flavor),
+            Err(at(first + 1, Reason::LogReaderDebugged))
+        );
+    }
+    // Another program beside them, in a test build alone, by itself too.
+    run(&all, Flavor::Test).expect("passes");
+    assert_eq!(
+        run(&all, Flavor::Production),
+        Err(at(first + 2, Reason::ReadsLog))
+    );
+    assert_eq!(
+        run(&all[2..], Flavor::Production),
+        Err(at(first, Reason::ReadsLog))
+    );
+    // It is the program that counts, and not the entry's name.
+    assert_eq!(
+        run(&[reads(LOG_READERS[0], "server")], Flavor::Production),
+        Err(at(first, Reason::ReadsLog))
     );
 }
 

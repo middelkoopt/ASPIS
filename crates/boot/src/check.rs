@@ -50,7 +50,7 @@
 //! | 38 | Only the network server has a grant marked `remote`, by its program ([`NETWORK_PROGRAM`]). The grant's endpoint takes such grants, and no interface that it allows is `[local]` or `[kernel]`: what comes with it comes from other nodes |
 //! | 39 | `fewest_cores` is 1 to 8. A critical entry may need more than one: it is critical where it starts. An entry has no less than one it can't start without: a manager of its, one that offers it a session, or the maker of a condition it waits for. Rule 5 leaves an entry out where there are fewer cores than it needs |
 //! | 40 | The page with the genesis slot's key goes to one entry, whose program is the key service ([`SLOT_KEY_PROGRAM`]), and each entry of that program gets it. The entry has `never_debug`, so its memory is cleared in a shutdown, before the page is. It has a grant on the entry that gets the page with the disk's key, so a node without a store goes on without it, for want of its manager |
-//! | 41 | At most [`MAX_LOG_READERS`] entries read the log (`log_read`), each once. Each has `never_debug`: the log may name people, and whoever reads it keeps some of it |
+//! | 41 | An entry that reads the log (`log_read`) has it once, and has `never_debug`: the log may name people, and whoever reads it keeps some of it. The programs that may are those of [`LOG_READERS`], each in one entry. In a test build one entry of another program may too, such as the driver of a second console, which shows the log to whoever is at the line |
 //! | 42 | At most one entry gets a session of `aspis.status` (`status`), and once. For rule 26 it is as one with `root_interface`, whose endpoint it calls |
 //! | 43 | A grant with `start_without` isn't one with `restart_with`: a run that began without its manager can't end with it. The entry never waits for that manager, so rules 3, 17, 32 and 39 don't count such a grant. The others do |
 //!
@@ -183,8 +183,6 @@ pub const TRUSTED_ROLE: u32 = 2;
 
 /// The routes that may give the root server's interface, `aspis.root`.
 pub const MAX_ROOT_HOLDERS: usize = 4;
-/// The entries that may read the log.
-pub const MAX_LOG_READERS: usize = 2;
 /// The most time that one phase of a shutdown may have, and that all may
 /// have together, in milliseconds before the deadline scale.
 pub const MAX_PHASE_MS: u32 = 120_000;
@@ -269,6 +267,11 @@ pub const DISK_KEY_PROGRAM: &str = "storage-server";
 /// 40): the boot stub makes that page exactly when the image has it
 /// (`initfs::KEY_SERVICE_NAME`).
 pub const SLOT_KEY_PROGRAM: &str = "key-service";
+/// The executables that may read the log in every build (rule 41), each in one
+/// entry: the display server, which shows it on the console, and the node
+/// manager, which shows it to people who may see it. A test of
+/// `tools/boot-manifest` compares the names.
+pub const LOG_READERS: [&str; 2] = ["display-svg", "node"];
 /// The exit status of the storage server's run if there is nothing for it in
 /// this boot: it was given no page, and the disk has no place for a store. The
 /// root server then goes on without it ([`crate::plan`]). To every other
@@ -626,7 +629,11 @@ pub enum Reason {
     /// The entry is of [`SLOT_KEY_PROGRAM`], and doesn't get the page.
     KeysWithoutSlotKey,
     // Rule 41.
-    /// [`MAX_LOG_READERS`] others read the log already.
+    /// The entry reads the log, its program isn't one of [`LOG_READERS`], and the
+    /// build is no test build.
+    ReadsLog,
+    /// Another entry of its program reads the log already, or, if the program
+    /// isn't one of [`LOG_READERS`], another entry of such a program.
     TooManyLogReaders,
     /// The entry gets the log to read twice.
     LogReadTwice,
@@ -781,7 +788,8 @@ impl fmt::Display for Reason {
             KeysWithoutSlotKey => {
                 "is the key service, and doesn't get the page with the slot's key"
             }
-            TooManyLogReaders => "reads the log, as two others do already",
+            ReadsLog => "reads the log, which its program may do in a test build alone",
+            TooManyLogReaders => "reads the log, and another entry has its place",
             LogReadTwice => "gets the log to read twice",
             LogReaderDebugged => "reads the log, and isn't marked never_debug",
             SecondStatus => "is the second to get a session that says how the entries do",
@@ -905,7 +913,7 @@ pub fn check(m: &Manifest<'_>, inputs: &Inputs<'_>) -> Result<Sums, Refusal> {
     once(m)?;
     disk_key(m)?;
     slot_key(m)?;
-    lookers(m)?;
+    lookers(m, inputs.flavor)?;
     order(m, &rows)?;
     managers(m, &rows)?;
     roots(m)?;
@@ -1437,18 +1445,26 @@ fn slot_key(m: &Manifest<'_>) -> Result<(), Refusal> {
 }
 
 /// Rules 41 and 42.
-fn lookers(m: &Manifest<'_>) -> Result<(), Refusal> {
-    let (mut readers, mut status) = (0, 0);
+fn lookers(m: &Manifest<'_>, flavor: Flavor) -> Result<(), Refusal> {
+    // Whether each of `LOG_READERS` reads the log, and, last, another program.
+    let mut readers = [false; LOG_READERS.len() + 1];
+    let mut status = 0;
     for (i, e) in m.entries.iter().enumerate() {
         let of = |r: Resource| e.routes.iter().filter(|x| x.resource == r).count();
         match of(Resource::LogRead) {
             0 => {}
             _ if !e.never_debug => return Err(at(i, Reason::LogReaderDebugged)),
-            1 => readers += 1,
+            1 => {
+                let place = LOG_READERS.iter().position(|p| **p == *e.executable);
+                if place.is_none() && !matches!(flavor, Flavor::Test) {
+                    return Err(at(i, Reason::ReadsLog));
+                }
+                let place = readers.get_mut(place.unwrap_or(LOG_READERS.len()));
+                if place.is_none_or(|taken| core::mem::replace(taken, true)) {
+                    return Err(at(i, Reason::TooManyLogReaders));
+                }
+            }
             _ => return Err(at(i, Reason::LogReadTwice)),
-        }
-        if readers > MAX_LOG_READERS {
-            return Err(at(i, Reason::TooManyLogReaders));
         }
         status += of(Resource::Status);
         if status > 1 {

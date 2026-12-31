@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use aspis_boot::check::{
-    Cores, Flavor, Inputs, MAX_CLEARED_PAGES, MAX_CORES, MAX_PAGES, Reason, check, service_limit,
+    Cores, Flavor, Inputs, LOG_READERS, MAX_CLEARED_PAGES, MAX_CORES, MAX_PAGES, Reason, check,
+    service_limit,
 };
 use aspis_boot::manifest::types::{self, Manifest, OnLate};
 use aspis_boot::shutdown::{WORK_MS, times};
@@ -1800,6 +1801,8 @@ fn display_svgs_row() {
     assert!(keys.contains("p.text(\"level\")"));
     let reads = |e: &types::Entry<'_>| e.routes.iter().any(|r| r.resource == Resource::LogRead);
     assert!(reads(&e) && e.never_debug);
+    // It and the node manager are the programs that may read the log in production.
+    assert_eq!(LOG_READERS, [DISPLAY_SVG, node::NODE]);
 
     let shares: Vec<_> = e.jobs.shares.iter().collect();
     let [share] = &shares[..] else {
