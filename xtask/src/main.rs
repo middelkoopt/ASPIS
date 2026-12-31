@@ -2686,6 +2686,7 @@ fn production_boot(config: &str, store: bool) -> Vec<String> {
         // nothing: `DRIVERS_READY` has the driver's own word for that.
         picture: Some(qemu::Picture {
             path: build_dir().join(format!("screen-{config}.ppm")),
+            device: None,
             check: console_with_the_notice,
         }),
         // The only end that a production node has, but for a power cut.
@@ -2772,6 +2773,7 @@ fn forced_panic() -> Vec<String> {
         screenshot: Some(build_dir().join("screen-panic.png")),
         picture: Some(qemu::Picture {
             path: on_screen.clone(),
+            device: None,
             check: last_words_below_the_title,
         }),
         ..qemu::Options::default()
@@ -2943,6 +2945,7 @@ fn panic_on(state: &str, line: &str, check: fn(&ppm::Ppm) -> Result<(), String>)
         screenshot: Some(file("png")),
         picture: Some(qemu::Picture {
             path: file("ppm"),
+            device: None,
             check,
         }),
         ..qemu::Options::default()
@@ -4873,6 +4876,7 @@ fn lint() {
                 .chain(programs::ENTROPY_TEST)
                 .chain(programs::STORE_TEST)
                 .chain(programs::DISPLAY_TEST)
+                .chain(programs::GPU_TEST)
                 .chain(programs::PICTURE_TEST)
                 .chain(programs::NAMES_TEST)
                 .chain(programs::NET_TEST)

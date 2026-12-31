@@ -11154,6 +11154,7 @@ fn options(r: &Run) -> qemu::Options {
         resolution: r.resolution.map(String::from),
         picture: r.picture.map(|check| qemu::Picture {
             path: side_by_side::dir(r.name).join("screen.ppm"),
+            device: None,
             check,
         }),
         keyboards: r.keyboards,

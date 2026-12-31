@@ -50,6 +50,9 @@ const MAX_SERIAL: usize = 20;
 pub struct Picture {
     /// Where the picture is kept, as a PPM.
     pub path: PathBuf,
+    /// Whose screen it is: a device's `id`, or QEMU's first screen, which is the
+    /// first display device's.
+    pub device: Option<&'static str>,
     /// Says what is wrong with it.
     pub check: fn(&Ppm) -> Result<(), String>,
 }
@@ -159,6 +162,9 @@ pub struct Options {
     /// Whether the firmware has a screen to set up: QEMU's `ramfb`. Without
     /// one there is no boot framebuffer (C24).
     pub framebuffer: bool,
+    /// Whether the machine has a virtio GPU too, [`GPU_ID`], for ASPIS's own
+    /// driver (C48). QEMU writes each command that it gets into [`GPU_TRACE`].
+    pub gpu: bool,
     /// A video mode for GRUB to set, such as `1024x768`. QEMU's ramfb
     /// under EDK2 offers 640x480, 800x600 (the default) and 1024x768.
     pub resolution: Option<String>,
@@ -285,6 +291,7 @@ impl Default for Options {
             virtualization: false,
             iommu: true,
             framebuffer: true,
+            gpu: false,
             resolution: None,
             window: false,
             keyboards: false,
@@ -683,6 +690,31 @@ fn keyboards() -> impl Iterator<Item = String> {
     ];
     devices.into_iter().flat_map(|d| ["-device".into(), d])
 }
+
+/// The machine's screens. With two of them the first is the one that a window
+/// shows, and that a picture is of which names none.
+fn displays(o: &Options) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    if o.gpu {
+        all.extend([
+            "-device".into(),
+            format!("virtio-gpu-pci,{VIRTIO},id={GPU_ID}"),
+        ]);
+        for events in ["virtio_gpu_cmd_*", "virtio_gpu_update_cursor"] {
+            all.extend(["-trace".into(), events.into()]);
+        }
+        all.extend(["-D".into(), GPU_TRACE.into()]);
+    }
+    if o.framebuffer {
+        all.extend(["-device".into(), "ramfb".into()]);
+    }
+    all
+}
+
+/// What QEMU knows the virtio GPU as.
+pub const GPU_ID: &str = "gpu";
+/// The file of its trace, in the run's directory.
+pub const GPU_TRACE: &str = "gpu-trace.txt";
 
 /// What QEMU knows the virtio keyboard and the tablet as.
 pub const KEYBOARD_ID: &str = "keyboard";
@@ -1162,11 +1194,7 @@ pub fn start(o: &Options) -> Qemu {
     // IOMMU the property only offers `VIRTIO_F_ACCESS_PLATFORM`, and the
     // device uses bus addresses.
     .args(boot_disk(o, &disk))
-    .args(if o.framebuffer {
-        &["-device", "ramfb"][..]
-    } else {
-        &[]
-    })
+    .args(displays(o))
     .arg("-device")
     .arg(format!("virtio-rng-pci,{VIRTIO}"))
     .args(o.network.arguments())
@@ -1580,7 +1608,7 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
                 break if code == 0 { 1 } else { code };
             }
             if let Some(shot) = &o.screenshot {
-                match screendump(&qmp, shot, "png") {
+                match screendump(&qmp, shot, None, "png") {
                     Ok(()) => eprintln!("xtask: screenshot in {}", shot.display()),
                     Err(err) => eprintln!("xtask: screenshot failed: {err}"),
                 }
@@ -1785,7 +1813,7 @@ fn take(qmp: &Path, p: &Picture) -> Result<(), String> {
     let once = || {
         // An old file is no picture of this run.
         let _ = fs::remove_file(&p.path);
-        screendump(qmp, &p.path, "ppm")?;
+        screendump(qmp, &p.path, p.device, "ppm")?;
         let file = fs::read(&p.path).map_err(|e| format!("{}: {e}", p.path.display()))?;
         (p.check)(&Ppm::parse(&file)?)
     };
@@ -1803,8 +1831,15 @@ fn take(qmp: &Path, p: &Picture) -> Result<(), String> {
     last.map_err(|e| format!("{e} ({PICTURE_TRIES} tries, {})", p.path.display()))
 }
 
-/// Saves the screen through QMP, as `format`: QEMU's `png` or `ppm`.
-pub fn screendump(sock: &Path, out: &Path, format: &str) -> Result<(), String> {
+/// Saves the screen of this device, or the first one, through QMP, as `format`:
+/// QEMU's `png` or `ppm`.
+pub fn screendump(
+    sock: &Path,
+    out: &Path,
+    device: Option<&str>,
+    format: &str,
+) -> Result<(), String> {
+    let device = device.map_or(String::new(), |id| format!(",\"device\":\"{id}\""));
     if let Some(dir) = out.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -1821,7 +1856,7 @@ pub fn screendump(sock: &Path, out: &Path, format: &str) -> Result<(), String> {
     for msg in [
         "{\"execute\":\"qmp_capabilities\"}".to_string(),
         format!(
-            "{{\"execute\":\"screendump\",\"arguments\":{{\"filename\":\"{path}\",\"format\":\"{format}\"}}}}"
+            "{{\"execute\":\"screendump\",\"arguments\":{{\"filename\":\"{path}\",\"format\":\"{format}\"{device}}}}}"
         ),
     ] {
         s.write_all(msg.as_bytes()).map_err(|e| e.to_string())?;

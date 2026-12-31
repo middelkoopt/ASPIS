@@ -211,7 +211,7 @@ fn look(o: &Options, p: Pictures) -> Result<String, String> {
 
 fn picture(q: &Qemu, file: &Path) -> Result<Ppm, String> {
     let _ = std::fs::remove_file(file);
-    qemu::screendump(&q.work.join("qmp.sock"), file, "ppm")?;
+    qemu::screendump(&q.work.join("qmp.sock"), file, None, "ppm")?;
     let read = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
     Ppm::parse(&read)
 }

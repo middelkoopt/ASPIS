@@ -155,6 +155,9 @@ const VIRTIO_RNG: Program = program("aspis-virtio-rng", "virtio-rng");
 /// The driver of a virtio keyboard or tablet (C86), which only the boot test's
 /// tables start so far.
 const VIRTIO_INPUT: Program = program("aspis-virtio-input", "virtio-input");
+/// The display driver of a virtio GPU (C48), which only the boot test's table
+/// starts so far. The crate with its logic has the shorter name.
+const VIRTIO_GPU: Program = program("aspis-virtio-gpu-program", "virtio-gpu");
 const WATCHDOG: Program = program("aspis-watchdog", "watchdog");
 const POWER_KEY: Program = program("aspis-power-key", "power-key");
 
@@ -832,10 +835,19 @@ pub const STORE_TEST_MEMORY: &[Program] = &[
 
 /// The programs of its display runs (C24): the display driver, with the test
 /// builds' flags, and its clients.
-pub const DISPLAY_TEST: &[Program] = &[
+pub const DISPLAY_TEST: &[Program] = &[ROOT_SERVER, BOOTFB, TEST_DISPLAY];
+/// The clients of both display drivers.
+const TEST_DISPLAY: Program = program("aspis-test-display", "test-display");
+
+/// The programs of the runs with a virtio GPU (C48): its driver, what that
+/// needs, the other display driver, for a machine without one, and the client.
+pub const GPU_TEST: &[Program] = &[
     ROOT_SERVER,
     BOOTFB,
-    program("aspis-test-display", "test-display"),
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_GPU,
+    TEST_DISPLAY,
 ];
 
 /// The program that draws an SVG document (C44a). It has the console's letters
@@ -1030,6 +1042,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(STORE_TEST_ENTROPY)
         .chain(STORE_TEST_MEMORY)
         .chain(DISPLAY_TEST)
+        .chain(GPU_TEST)
         .chain(PICTURE_TEST)
         .chain(SCREEN_TEST)
         .chain(SCREEN_TEST_MEMORY)
