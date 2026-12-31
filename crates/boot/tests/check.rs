@@ -2119,10 +2119,7 @@ fn rule_45_never_given_up() {
             }]);
         })
     };
-    assert_eq!(
-        [own(false, false), own(false, true)],
-        [never.clone(), never.clone()]
-    );
+    assert_eq!([own(false, false), own(false, true)], [never, never]);
     for class in [Class::Once, Class::Reboot] {
         let alone = shell(&|e| {
             e.grants = Seq::default();

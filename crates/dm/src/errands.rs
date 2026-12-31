@@ -27,9 +27,10 @@
 //! its manager would never hear of it: eight such copies, and it had no more places
 //! for dm. So dm closes them once more when the program has ended, and at logout. A
 //! manager that has closed one already says so, and that is all.
+//!
 //! - **A program may have [`LENT`] at once.** dm isn't told when it closes one. So
-//! once there have been as many, dm asks the managers which are over
-//! ([`What::Look`]), and closes the oldest of those that are too many.
+//!   once there have been as many, dm asks the managers which are over
+//!   ([`What::Look`]), and closes the oldest of those that are too many.
 
 use alloc::{collections::VecDeque, vec::Vec};
 use core::fmt;

@@ -519,7 +519,7 @@ fn run(seed: u64) -> Reached {
     let (rng, reached) = (&mut Rng(seed), &mut Reached::default());
     // A quarter of the runs is long, and calm: two programs, one login, and little
     // that goes wrong, so that a program gets many copies.
-    let is_long = seed % 4 == 0;
+    let is_long = seed.is_multiple_of(4);
     let mut errands = logged_in();
     let mut managers = Managers {
         next: 0,
