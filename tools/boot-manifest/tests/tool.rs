@@ -32,8 +32,8 @@ use boot_manifest::table::{
 };
 use boot_manifest::test_entries::{COUNTER_ID, FORGED, PDP, PROGRAM, STORE_ID, Table};
 use boot_manifest::{
-    Programs, entries, record, record_but, test_chain, test_devices, test_display, test_input,
-    test_login, test_pdp, test_people, test_rpc, test_screen, test_shell,
+    Programs, entries, record, record_but, test_chain, test_devices, test_display, test_dm,
+    test_input, test_login, test_pdp, test_people, test_rpc, test_screen, test_shell,
 };
 use idl_rt::view::Seq;
 
@@ -2062,6 +2062,41 @@ fn the_shells_row() {
     let production = manifest(entries::production());
     let mut all = production.entries.iter();
     assert!(all.all(|e| &*e.name != entries::shell::SHELL));
+}
+
+/// dm gives a pad to whoever has waited longest. So the programs that flood, are
+/// silent and are hostile start only once every shell of their table waits for one,
+/// and one after the other: the runs `dm-hang` and `dm-hostile` count on that.
+#[test]
+fn bad_programs_come_after_every_shell() {
+    let m = Table::DmClients.manifest();
+    let waits = |name: &str| -> Vec<String> {
+        let entry = find(&m, name);
+        let ready = entry.waits.iter().filter_map(|w| match w {
+            Wait::Ready(name) => Some(name.to_string()),
+            Wait::Condition(_) => None,
+        });
+        ready.collect()
+    };
+    let mut before: Vec<String> = entries::shell::names(2).collect();
+    for name in test_dm::CLIENTS {
+        // All that it waits for, and what these wait for.
+        let mut all = waits(name);
+        let mut at = 0;
+        while let Some(next) = all.get(at) {
+            let more = waits(next);
+            all.extend(
+                more.into_iter()
+                    .filter(|w| !all.contains(w))
+                    .collect::<Vec<_>>(),
+            );
+            at += 1;
+        }
+        for one in &before {
+            assert!(all.contains(one), "{name} doesn't wait for {one}");
+        }
+        before.push(name.into());
+    }
 }
 
 /// dm's row: every right that it has, and nothing of the log but its own lines.

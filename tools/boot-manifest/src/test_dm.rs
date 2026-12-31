@@ -40,7 +40,7 @@ use crate::entries::{
     node::node_manager,
     pdp, shell, storage, time,
 };
-use crate::table::{Entry, Resource, StopPhase, Thread, allows};
+use crate::table::{Entry, Resource, StopPhase, Thread, allows, ready};
 use crate::test_input::drivers;
 use crate::test_node::SHARE;
 use crate::test_pdp::{TREE, stand_in};
@@ -113,6 +113,10 @@ pub const CLIENTS: [&str; 3] = ["flood", "silent", "hostile"];
 /// (`programs/test-dm/src/clients.rs`), each with the grant of a shell. So the first
 /// two pads that a person opens have a shell, the next one floods, the one after it
 /// has a program that never answers, and the last one a hostile one.
+///
+/// dm gives a pad to whoever has waited longest, and a shell waits for one before it
+/// is ready. So each of the three comes after both shells: after the second one as
+/// the entry before it, and after the first by a wait of its own.
 pub fn with_clients() -> Vec<Entry> {
     let mut all = node(2);
     all.extend(CLIENTS.map(|name| {
@@ -122,6 +126,7 @@ pub fn with_clients() -> Vec<Entry> {
         let thread = Thread::on(0).priority(90).budget_us(budget, 100_000);
         with_screen(
             Entry::server(name, PROGRAM)
+                .waits_for(ready(shell::SHELL))
                 .thread(thread)
                 .grant(
                     "pad",
