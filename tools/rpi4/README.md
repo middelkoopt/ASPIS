@@ -1,0 +1,66 @@
+<!-- SPDX-FileCopyrightText: 2026 Timothy Middelkoop -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# ASPIS on a Raspberry Pi 4 without UEFI
+
+These scripts make an SD card that a Raspberry Pi 400 starts ASPIS from ([0006](../../docs/decisions/0006-uefi-boot-image.md), rule 6). They are for a Mac.
+
+**Tried on one Raspberry Pi 400 alone.** Its bootloader is the release of 2026-10-30, with settings of our own. Not tried: a Raspberry Pi 4 B, and a board with the settings that it is sold with.
+
+## What starts what
+
+The Pi's bootloader, in the board's EEPROM, loads `boot.img` from the card. In it are the Pi's firmware (`start4.elf`), Trusted Firmware-A (`bl31.bin`), which starts and stops the cores, ASPIS's loader (`boot/rpi4`), which carries the kernel, and the initial image. The firmware is Raspberry Pi's and closed. `firmware.sh` fetches it, and `tfa.sh` builds Trusted Firmware-A from source, both pinned.
+
+## Make a card
+
+You need what [CONTRIBUTING.md](../../CONTRIBUTING.md#building-and-testing) names, an SD card of 32 GB or more, a USB-C cable that carries data, and:
+
+```text
+brew install aarch64-elf-gcc make mtools
+```
+
+1. **Build.** This makes the test build and the [bench](#the-bench) in `build/rpi4`. Without `test` it is the production build.
+
+   ```text
+   tools/rpi4/build.sh test
+   ```
+
+   `tfa.sh` stops if your compiler gives another `bl31.bin` than ours did, and says how to accept it.
+2. **Find the card,** and make its contents. This only reads the card.
+
+   ```text
+   diskutil list external physical
+   tools/rpi4/card.py disk5 recovery=build/rpi4/bench a=build/rpi4/aspis-test normal=a
+   ```
+
+3. **Write it** with the command that the last step printed. It asks for your password, and **everything on the card is lost.**
+
+## Start it
+
+1. Put the card into the board, and connect the board's USB-C port to the Mac. That is its power too. A screen shows the kernel's messages.
+2. After about 15 s the Mac has two new serial ports. The names are the test build's:
+
+   | Port | What it is |
+   |---|---|
+   | `/dev/cu.usbmodemaspis1` | The log, from the kernel's first line, and the boot monitor: type `help` |
+   | `/dev/cu.usbmodemaspis3` | The console, where programs ask a person ([0106](../../docs/decisions/0106-a-console-on-a-serial-line-and-the-unlock-service.md), proposed) |
+
+   A production build has the console alone, as `/dev/cu.usbmodemaspis1`. `screen` opens a port, and so does `tio`.
+3. **At the console, type a new passphrase, twice.** Then ASPIS formats its store on the card, and the log says "boot complete". Later starts ask once.
+
+`reboot` in the boot monitor shuts down in order. A production build takes no commands: unplug it.
+
+**If nothing comes,** the first messages are on the serial port at pins 8 and 10 of the header (115200 baud, 3.3 V): the firmware's, Trusted Firmware-A's and the loader's. If the bootloader itself says that it finds nothing to boot, it may be too old for a card like this, or have other settings. Raspberry Pi Imager writes a card that updates it.
+
+## The bench
+
+`bench/` is a program in C that runs in place of ASPIS, to learn a device before its driver is written. No part of it is in ASPIS's images, and CI doesn't build it. On the card it is the recovery system: it starts if neither system does. It is a serial port too, `/dev/cu.usbmodemaspisbench1`, and what a key does it says itself.
+
+**`E` erases the card, `P` partitions it and `W` writes to it, at once and without a question.** `s` only reads. `W` needs a system that was loaded with the bench, which these scripts don't make.
+
+## What to know
+
+- **The USB number, `1209:0001`, is for private tests** (pid.codes). ASPIS needs one of its own before anything with this port is released.
+- **Nothing is checked before ASPIS's loader** unless the board asks for signatures: `SIGNED_BOOT=1` in the bootloader's settings, and `SIGN_KEY` for `bootimg.sh`. The loader always checks the initial image.
+- **`reboot usb`** in the boot monitor is for a bootloader with a setting for it, `[partition=62]`, which starts the board over USB. Without that setting it wasn't tried.
+- **A new system for a card that has a store** needs more than is here: these scripts write a whole card.
