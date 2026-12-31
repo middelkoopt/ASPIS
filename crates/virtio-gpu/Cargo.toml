@@ -3,7 +3,7 @@
 
 [package]
 name = "aspis-virtio-gpu"
-description = "The logic of the virtio-gpu driver: page flips, damage, modes and the pointer's own layer, against a device that isn't trusted (ADR 0080)"
+description = "The logic of the virtio-gpu driver: page flips, damage, modes and the pointer's own layer, against a device that isn't trusted (ADR 0108)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

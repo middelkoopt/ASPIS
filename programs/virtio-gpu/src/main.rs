@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The display driver of a virtio GPU (ADR 0080; VIRTIO 1.4, section 5.7),
+//! The display driver of a virtio GPU (ADR 0108; VIRTIO 1.4, section 5.7),
 //! which serves `aspis.display` with one output.
 //!
 //! **It copies no pixel.** The device reads a client's buffer by itself, and

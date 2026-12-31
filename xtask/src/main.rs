@@ -123,7 +123,7 @@
 //!                         project owner alone, by hand
 //! --resolution <w>x<h>    GRUB sets this video mode (ramfb: up to 1024x768).
 //!                         With --show-screen it is the virtio GPU's size, up
-//!                         to 1920x1080, and ramfb keeps 1024x768
+//!                         to 1920x1200, and ramfb keeps 1024x768
 //! --window                show the screen in a window, with a USB keyboard,
 //!                         which the firmware reads for the disk's passphrase,
 //!                         and a virtio keyboard and tablet for ASPIS

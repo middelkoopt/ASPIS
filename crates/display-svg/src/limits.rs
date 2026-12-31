@@ -105,7 +105,7 @@ pub const WAITING: usize = SURFACES * BATCH;
 /// in the program's memory, and nothing else.
 pub const PIXELS: u32 = 6_291_456;
 /// Most pixels of the pad, and of the console: the screen's, or these if that
-/// has fewer. A larger screen costs 48 octets for each pixel more, with the
+/// has fewer. A larger screen costs 24 octets for each pixel more, with the
 /// root's. Each has a part of its own, so that windows never keep the window
 /// manager from its pad.
 pub const SCREEN_PIXELS: u32 = 786_432;

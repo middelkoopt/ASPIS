@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The entry of the display driver of a virtio GPU (ADR 0080; C48).
+//! The entry of the display driver of a virtio GPU (ADR 0108; C48).
 //!
 //! **No production table has it yet.** It comes there with Display SVG, whose
 //! driver it is where the machine has the device.

@@ -3,7 +3,7 @@
 
 [package]
 name = "aspis-virtio-gpu-program"
-description = "The driver of a virtio GPU, which serves aspis.display (ADR 0080)"
+description = "The driver of a virtio GPU, which serves aspis.display (ADR 0108)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

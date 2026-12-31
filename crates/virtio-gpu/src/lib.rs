@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The logic of the driver of a virtio-gpu device, in its 2D mode (C48;
-//! ADR 0080; VIRTIO 1.4, section 5.7), tested on the host against a device
+//! ADR 0108; VIRTIO 1.4, section 5.7), tested on the host against a device
 //! that also lies.
 //!
 //! | Module | What |
