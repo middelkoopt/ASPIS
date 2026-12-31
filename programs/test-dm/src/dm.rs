@@ -43,8 +43,8 @@ const TABS: u64 = 10;
 const TYPES_MS: u64 = 500;
 /// And in this if it can't.
 const WITHIN_MS: u64 = 3_000;
-/// A machine may be busy for a while. One that is slow each time fails. The root
-/// server starts a shell again 8 times a minute.
+/// A machine may be busy for a while. One that is slow each time fails. After ends
+/// in a row the root server starts a shell later each time, so three cost little.
 const TRIES: u64 = 3;
 /// How long the root server may take to start the next shell.
 pub const NEXT_MS: u64 = 60_000;
