@@ -50,11 +50,23 @@ brew install aarch64-elf-gcc make mtools
 
 `reboot` in the boot monitor shuts down in order. A production build takes no commands: unplug it.
 
-**If nothing comes,** the first messages are on the serial port at pins 8 and 10 of the header (115200 baud, 3.3 V): the firmware's, Trusted Firmware-A's and the loader's. If the bootloader itself says that it finds nothing to boot, it may be too old for a card like this, or have other settings. Raspberry Pi Imager writes a card that updates it.
+**If nothing comes,** the first messages are on the serial port at pins 8 and 10 of the header (115200 baud, 3.3 V): the firmware's, Trusted Firmware-A's and the loader's. With a USB serial adapter there, `tio --baudrate 115200 /dev/cu.usbserial-*` shows them. If the bootloader itself says that it finds nothing to boot, it may be too old for a card like this, or have other settings. Raspberry Pi Imager writes a card that updates it.
+
+## Put a new system on that card
+
+```text
+brew install rpiboot
+tools/rpi4/build.sh test
+tools/rpi4/install.py build/rpi4/aspis-test
+```
+
+**The card stays in the board, and its store stays as it is.** `install.py` has ASPIS shut down, loads the bench over the USB-C cable, and the bench writes the new system beside the one that runs. ASPIS starts it once and keeps it if it works ([0111](../../docs/decisions/0111-a-shared-card-and-keeping-a-system-that-works.md), proposed). Until then any other start is the old system.
+
+It needs the settings below, and the test build on the board. `install.py --help` says what to do with a production build.
 
 ## The bootloader's settings
 
-The Pi's bootloader keeps its settings in the board's EEPROM. A card needs none of these. For work on ASPIS they are of use:
+The Pi's bootloader keeps its settings in the board's EEPROM. A card needs none of these, and `install.py` needs the two boot orders:
 
 ```ini
 [all]
@@ -76,11 +88,10 @@ Raspberry Pi OS shows the settings with `rpi-eeprom-config`, and changes them wi
 
 `bench/` is a program in C that runs in place of ASPIS, to learn a device before its driver is written. No part of it is in ASPIS's images, and CI doesn't build it. On the card it is the recovery system: it starts if neither system does. It is a serial port too, `/dev/cu.usbmodemaspisbench1`, and what a key does it says itself.
 
-**`E` erases the card, `P` partitions it and `W` writes to it, at once and without a question.** `s` only reads. `W` needs a system that was loaded with the bench, which these scripts don't make.
+**`E` erases the card, `P` partitions it and `W` writes to it, at once and without a question.** `s` only reads. `W` is for `install.py`, which loads the bench with a system beside it.
 
 ## What to know
 
 - **The USB number, `1209:0001`, is for private tests** (pid.codes). ASPIS needs one of its own before anything with this port is released.
 - **Nothing is checked before ASPIS's loader** unless the board asks for signatures: `SIGNED_BOOT=1` in the bootloader's settings, and `SIGN_KEY` for `bootimg.sh`. The loader always checks the initial image.
 - **`reboot usb`** in the boot monitor is for a bootloader with a setting for it, `[partition=62]` ([above](#the-bootloaders-settings)). Without it `reboot usb` wasn't tried.
-- **A new system for a card that has a store** needs more than is here: these scripts write a whole card.
