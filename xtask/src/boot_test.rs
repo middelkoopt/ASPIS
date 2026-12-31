@@ -8697,44 +8697,58 @@ const SCREEN_ECHO: Run = Run {
     args: "root.test-screen.does=echo",
     require: &["ready test-screen run 1"],
     script_step: WHOLE_BOOT,
-    script: &[
-        BOTH_DRIVERS,
-        BOTH_DRIVERS,
-        ("ever:test-screen: it waits for F12", "keys:20 f12"),
-        (
-            "test-screen: next: 20 letters, and nothing else",
-            TWENTY_LETTERS,
-        ),
-        // F24 has Display SVG's test build say what it measured.
-        (
-            "test-screen: its 20 letters are on the screen, and nothing else",
-            "keys:20 f24",
-        ),
-        ("display-svg: measured: stacks: ", ""),
-        (
-            "ever:test-screen: next: 20 letters, while another client scrolls",
-            TWENTY_LETTERS,
-        ),
-        (
-            "test-screen: its 20 letters are on the screen, while another client scrolls",
-            "keys:20 f24",
-        ),
-        ("display-svg: measured: stacks: ", ""),
-        (
-            "ever:test-screen: next: 20 letters, while another client scrolls by its group",
-            TWENTY_LETTERS,
-        ),
-        (
-            "test-screen: its 20 letters are on the screen, while another client scrolls by its group",
-            "keys:20 f24",
-        ),
-        ("display-svg: measured: stacks: ", "poweroff"),
-    ],
+    script: &ECHO_STEPS,
     look: Some(crate::letters::took),
     qemu: &[],
     ..SCREEN
 };
 const TWENTY_LETTERS: &str = "keys:300 a b c d e f g h i j k l m n o p q r s t";
+const ECHO_STEPS: [(&str, &str); 12] = [
+    BOTH_DRIVERS,
+    BOTH_DRIVERS,
+    ("ever:test-screen: it waits for F12", "keys:20 f12"),
+    (
+        "test-screen: next: 20 letters, and nothing else",
+        TWENTY_LETTERS,
+    ),
+    // F24 has Display SVG's test build say what it measured.
+    (
+        "test-screen: its 20 letters are on the screen, and nothing else",
+        "keys:20 f24",
+    ),
+    ("display-svg: measured: stacks: ", ""),
+    (
+        "ever:test-screen: next: 20 letters, while another client scrolls",
+        TWENTY_LETTERS,
+    ),
+    (
+        "test-screen: its 20 letters are on the screen, while another client scrolls",
+        "keys:20 f24",
+    ),
+    ("display-svg: measured: stacks: ", ""),
+    (
+        "ever:test-screen: next: 20 letters, while another client scrolls by its group",
+        TWENTY_LETTERS,
+    ),
+    (
+        "test-screen: its 20 letters are on the screen, while another client scrolls by its group",
+        "keys:20 f24",
+    ),
+    ("display-svg: measured: stacks: ", "poweroff"),
+];
+
+/// The same steps, but the node stays on until its key service has an identity.
+/// The letters may be done first, and then the disk's slot would be empty.
+const FULL_ECHO_STEPS: [(&str, &str); ECHO_STEPS.len() + 1] = {
+    let mut steps = [("ever:keys: has identity 1 of this disk", "poweroff"); ECHO_STEPS.len() + 1];
+    let mut n = 0;
+    while n < ECHO_STEPS.len() {
+        steps[n] = ECHO_STEPS[n];
+        n += 1;
+    }
+    steps[n - 1].1 = "";
+    steps
+};
 
 /// The same on a node with every server, while the key service searches for the
 /// primes of the node's first key on the display server's core. How long that
@@ -8749,6 +8763,7 @@ const FULL_SCREEN_ECHO: Run = Run {
         "ready test-screen run 1",
         "keys: the disk is new, and gets an identity",
     ],
+    script: &FULL_ECHO_STEPS,
     limit_s: LONG,
     script_step: WHOLE_BOOT,
     off_within_s: 90,
