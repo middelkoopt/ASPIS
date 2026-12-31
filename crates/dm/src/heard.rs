@@ -42,6 +42,8 @@ pub enum Heard {
     Ended(u64),
     Key(u64, typed::Key),
     Pointer(u64, Press, (i32, i32)),
+    /// The surface's changes up to this one are on the screen.
+    Shown(u64, u64),
     /// Anything else, such as that an answer is there.
     Other,
 }
@@ -120,6 +122,7 @@ pub fn on_surface(surface: u64, octets: &[u8]) -> Option<Heard> {
                 (p.x.div_euclid(PIXEL), p.y.div_euclid(PIXEL)),
             )
         }
+        H::Shown(s) => Heard::Shown(surface, s.change),
         _ => Heard::Other,
     })
 }
@@ -142,6 +145,7 @@ impl Dm {
             Heard::Ended(surface) => self.ended(surface),
             Heard::Key(surface, key) => self.key(cx, surface, &key),
             Heard::Pointer(surface, press, at) => self.pointer(cx, surface, press, at),
+            Heard::Shown(surface, change) => self.shown(cx, surface, change),
             Heard::Other => {}
         }
     }

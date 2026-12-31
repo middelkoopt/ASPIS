@@ -337,6 +337,67 @@ fn a_question_takes_no_key_before_it_is_on_the_screen() {
     }
 }
 
+/// Display SVG has all of the question's words, and nobody can read them, since
+/// its picture doesn't get to the glass: the display's driver is gone, or slow.
+/// Enter and Escape answer nothing then. Once it is there, they do.
+#[test]
+fn a_question_that_nobody_can_read_takes_no_key() {
+    let halves: [fn() -> Stage; 2] = [|| Stage::small(1024, 768), || Stage::real(1024, 768)];
+    for (half, modifiers) in halves.into_iter().flat_map(|h| [(h, 0), (h, SHIFT)]) {
+        let mut w = World::logged_in(half());
+        let by = w.shell(1);
+        w.stage.is_dark = true;
+        w.tap(f(10), modifiers);
+        assert!(w.dm.asks() && w.dm.root().is_settled(), "it has the words");
+        for key in [ENTER, ESCAPE, ENTER] {
+            w.tap(key, 0);
+        }
+        // What is drawn meanwhile, and isn't shown either, changes nothing.
+        w.write(by, "more");
+        w.rest();
+        w.tap(ENTER, 0);
+        assert!(w.dm.asks());
+        assert_eq!(w.dm.windows().iter().len(), 1);
+        let state = w.pads.state(by).unwrap().unwrap();
+        assert!(!state.closed && state.stops == 0);
+
+        w.stage.is_dark = false;
+        w.rest();
+        w.check();
+        assert!(w.dm.asks());
+        w.tap(ENTER, 0);
+        assert!(!w.dm.asks());
+        assert_eq!(w.dm.windows().iter().len(), 0);
+    }
+}
+
+/// Display SVG ends while the question isn't on the screen. Its next run counts
+/// the changes from 1 again, and an old question isn't taken for shown there.
+#[test]
+fn a_new_root_document_counts_anew() {
+    let mut w = with(1);
+    w.shell(1);
+    for _ in 0..20 {
+        w.tap(f(1), 0);
+        w.tap(ESCAPE, 0);
+    }
+    w.stage.is_dark = true;
+    w.tap(f(10), 0);
+    // The root's surface is made anew, and all of it is drawn again.
+    let before = w.dm.root().surface();
+    w.stage.refuse = 1;
+    w.dm.set_time("another time");
+    w.rest();
+    assert_ne!(w.dm.root().surface(), before);
+    w.tap(ENTER, 0);
+    assert!(w.dm.asks());
+    w.stage.is_dark = false;
+    w.rest();
+    assert!(w.dm.asks());
+    w.tap(ENTER, 0);
+    assert!(!w.dm.asks());
+}
+
 /// F1 and Escape at once lead back to the pad, and the focus never moves. What
 /// is typed there later is the pad's, also if a click on dm's line comes first.
 #[test]

@@ -128,7 +128,10 @@ struct Question {
     says: String,
     /// They are in what the root document was last asked to show.
     is_drawn: bool,
-    /// Display SVG has them. Until then every key was typed ahead of them.
+    /// The root's surface, and the number of its first change with all of them.
+    since: Option<(u64, u64)>,
+    /// That change is on the screen. Until then every key was typed ahead of
+    /// them.
     is_shown: bool,
 }
 
@@ -592,6 +595,20 @@ impl Dm {
         self.windows.resize(screen.0, screen.1);
         if let Some(line) = &mut self.line {
             line.resize(root::bottom_columns(screen).0);
+        }
+    }
+
+    /// The surface's changes up to this one are on the screen.
+    pub fn shown<D: Display, S>(&mut self, cx: &mut Cx<'_, D, S>, surface: u64, change: u64) {
+        if !self.root.is(surface) {
+            return;
+        }
+        self.root.shows(change);
+        if self.question.is_some() {
+            // The answer to that change may not have been looked at yet, and an
+            // Enter can be next.
+            self.root.settle(cx.now, cx.display);
+            self.look_for_question();
         }
     }
 
@@ -1346,6 +1363,7 @@ impl Dm {
             stops,
             says,
             is_drawn: false,
+            since: None,
             is_shown: false,
         });
     }
@@ -1638,12 +1656,23 @@ impl Dm {
         self.root.point(cx.now, cx.display, cursor);
     }
 
-    /// Whether Display SVG has the question by now, in all of the root document.
+    /// Whether the question is on the screen by now, in all of the root document.
+    /// That Display SVG has it isn't enough: a person can only answer what can be
+    /// read.
     fn look_for_question(&mut self) {
-        let is_settled = self.root.is_settled();
-        if let Some(question) = &mut self.question {
-            question.is_shown |= question.is_drawn && is_settled;
+        let Some(question) = &mut self.question else {
+            return;
+        };
+        let Some(root) = self.root.surface() else {
+            return;
+        };
+        // Another surface counts its changes from 1 again.
+        question.since = question.since.filter(|(surface, _)| *surface == root);
+        if question.since.is_none() && question.is_drawn && self.root.is_settled() {
+            question.since = Some((root, self.root.number()));
         }
+        let shown = self.root.shown();
+        question.is_shown |= question.since.is_some_and(|(_, number)| shown >= number);
     }
 
     /// The surface that is to have the keys.

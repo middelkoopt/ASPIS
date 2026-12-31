@@ -76,6 +76,8 @@ pub struct Small {
     clients: bool,
     hit: Option<(u64, i32, i32)>,
     placed: BTreeSet<u64>,
+    /// The root's last change, if nobody was told yet that it is on the screen.
+    shows: Option<(u64, u64)>,
     out: VecDeque<ToDesk>,
 }
 
@@ -89,6 +91,7 @@ impl Small {
             clients: false,
             hit: None,
             placed: BTreeSet::new(),
+            shows: None,
             out: VecDeque::new(),
         }
     }
@@ -144,10 +147,14 @@ impl Small {
         all
     }
 
-    /// Does one thing. False if there is nothing to do.
-    fn turn(&mut self) -> bool {
+    /// Does one thing. False if there is nothing to do. Nothing gets to the
+    /// screen while that is dark.
+    fn turn(&mut self, is_dark: bool) -> bool {
         if let Some((surface, number, batch)) = self.changes.pop_front() {
-            let (_, document) = self.documents.get_mut(&surface).unwrap();
+            let (kind, document) = self.documents.get_mut(&surface).unwrap();
+            if *kind == Made::Root {
+                self.shows = Some((surface, number));
+            }
             let letters = letters::console();
             let sent = batch::Sent(&batch);
             let answer = match document.prepare(&sent, 2 << 20, &letters) {
@@ -171,6 +178,10 @@ impl Small {
                 }
             }
             self.placed = now;
+            return true;
+        }
+        if !is_dark && let Some((surface, change)) = self.shows.take() {
+            self.out.push_back(ToDesk::Shown { surface, change });
             return true;
         }
         if let Some((ticket, x, y)) = self.hit.take() {
@@ -237,6 +248,11 @@ pub struct Stage {
     under_way: BTreeSet<u64>,
     /// The next changes are refused or held back, for the runs that try that.
     pub refuse: u32,
+    /// Nothing gets to the glass, as while the display's driver is gone. What is
+    /// drawn waits for it.
+    pub is_dark: bool,
+    /// A whole frame waits for the glass.
+    waits: bool,
     /// What came of each `focus`.
     pub focused: u64,
     pub now: u64,
@@ -270,6 +286,8 @@ impl Stage {
             later: 0,
             under_way: BTreeSet::new(),
             refuse: 0,
+            is_dark: false,
+            waits: false,
             focused: 0,
             now: 0,
         };
@@ -352,18 +370,20 @@ impl Stage {
             let mut goes_on = match &mut self.half {
                 Half::Real(real) => {
                     let turn = real.0.turn(&mut real.1);
-                    if matches!(turn, Turn::Frame { .. }) {
-                        // One from before the last word of who may be seen
-                        // isn't put on the screen, as in the program.
-                        if real.0.may_put() {
-                            real.0.presented();
-                        } else {
-                            real.0.drop_frame();
-                        }
+                    self.waits |= matches!(turn, Turn::Frame { .. });
+                    // One from before the last word of who may be seen isn't put
+                    // on the screen, as in the program.
+                    if self.waits && !real.0.may_put() {
+                        real.0.drop_frame();
+                        self.waits = false;
+                    }
+                    if self.waits && !self.is_dark {
+                        real.0.presented();
+                        self.waits = false;
                     }
                     turn != Turn::Idle
                 }
-                Half::Small(small) => small.turn(),
+                Half::Small(small) => small.turn(self.is_dark),
             };
             while let Some(m) = match &mut self.half {
                 Half::Real(real) => real.0.next_message(),

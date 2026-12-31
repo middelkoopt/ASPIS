@@ -89,6 +89,8 @@ pub struct Canvas {
     size: (i32, i32),
     /// The last change that Display SVG took a number for.
     number: u64,
+    /// The last of them that is on the screen, as far as dm has heard.
+    shown: u64,
     sent: Option<Sent>,
     /// What it has.
     drawn: Drawn,
@@ -111,6 +113,7 @@ impl Canvas {
             surface: None,
             size: (0, 0),
             number: 0,
+            shown: 0,
             sent: None,
             drawn: Drawn::new(),
             whole: false,
@@ -142,6 +145,23 @@ impl Canvas {
     /// Whether Display SVG has all of the last scene, and has said so.
     pub fn is_settled(&self) -> bool {
         self.surface.is_some() && self.whole && self.sent.is_none()
+    }
+
+    /// The last change that Display SVG took a number for.
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+
+    /// The change of this number, and with it all before, is on the screen.
+    pub fn shows(&mut self, change: u64) {
+        self.shown = self.shown.max(change);
+    }
+
+    /// The last change that is on the screen. It can be far behind what
+    /// Display SVG has: a document is drawn in several rounds, and nothing gets
+    /// to the glass while the display's driver is gone.
+    pub fn shown(&self) -> u64 {
+        self.shown
     }
 
     /// Makes the surface, or gives it this size.
