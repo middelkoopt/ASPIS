@@ -4,7 +4,7 @@
 # 0048. Kernel memory: untyped memory, 4 KiB pages, and no access to user addresses
 
 - **Status:** Accepted
-- **Date:** 2026-11-25, updated 2026-12-25
+- **Date:** 2026-11-25, updated 2026-12-31
 
 ## Context
 
@@ -47,7 +47,7 @@ Claude drafted this record from the project owner's choices of 2026-11-25.
 4. **The address space is split in two.**
    - **The lower half (`TTBR0`)** belongs to user space. Each address space has its own tables and its own ASID.
    - **No job can use up the node's ASIDs.** The hardware has 65,536 or 256 of them, and memory accounting doesn't bound how many address spaces a job makes. So ASIDs are allocated in a way that one job can't exhaust: by generation rollover, as Linux on arm64 does, which the [kernel specification](../design/kernel-specification.md#address-space-layout) describes.
-   - **The upper half (`TTBR1`)** belongs to the kernel, at the base C05 fixed. It holds the kernel's image, its stacks, the devices it drives (rule 1), the boot framebuffer until it is retired ([0042](0042-log-ring-and-panic-path.md), rule 6), and a direct map.
+   - **The upper half (`TTBR1`)** belongs to the kernel, at the base C05 fixed. It holds the kernel's image, its stacks, the devices it drives (rule 1), the boot framebuffer until it is retired ([0042](0042-log-ring-and-panic-path.md), rule 6), and a direct map. Four pages of addresses, with their tables, are kept free from the boot on. At the end of a panic they hold the registers that a display driver left steps for ([0042](0042-log-ring-and-panic-path.md), rule 7).
    - **The direct map covers RAM only, and is never executable.** It covers usable RAM, the ranges that hold rule 2's immutable objects, and the root server's image, which is read-write there. The kernel image's range is mapped read-only there, so the kernel's code has no writable alias. It leaves out the UEFI runtime regions and other firmware-reserved memory ([0039](0039-no-uefi-runtime-services.md), rules 1 and 2), the seed's page and the pages with keys ([0041](0041-boot-abi.md), rule 4), the framebuffer and all MMIO.
 5. **The kernel never dereferences a user address, and never takes a page fault in kernel mode.**
    - It reads arguments from registers, and messages from the calling thread's IPC buffer through its own direct map.
