@@ -89,13 +89,6 @@ impl<'p> Open<'p> {
     }
 }
 
-/// Whether a session ended as one does whose right is gone. **Who comes after
-/// the manager ended it hears no reason:** the capability went with it, and the
-/// kernel can't say why. Only a call that the manager still took hears it.
-pub fn is_revoked(why: SessionEnd) -> bool {
-    matches!(why, SessionEnd::REVOKED | SessionEnd::UNKNOWN)
-}
-
 /// Waits until the policy decision point has this epoch. **Its clients hear of
 /// it by the time it says so.**
 fn has<'p>(p: &Process<'p, '_>, names: &mut Asker<'p>, epoch: u64) {

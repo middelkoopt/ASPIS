@@ -36,9 +36,9 @@ use aspis_test_tree::{
 
 use super::{
     By, WAIT_MS,
-    names::Names,
+    names::{Names, is_revoked},
     now,
-    p_buys::{Open, READ, is_revoked, wanted},
+    p_buys::{Open, READ, wanted},
     shows::{Shows, since},
 };
 use crate::{

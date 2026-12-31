@@ -40,9 +40,9 @@ use crate::{
     chain::{Cast, Founder, GIVE, SUSPEND},
     pdp::{
         By, WAIT_MS,
-        names::Names,
+        names::{Names, is_revoked},
         now,
-        p_buys::{Open, READ, is_revoked, wanted},
+        p_buys::{Open, READ, wanted},
         shows::{self, Dated, Shows, since},
     },
     sleep_ms, stay,

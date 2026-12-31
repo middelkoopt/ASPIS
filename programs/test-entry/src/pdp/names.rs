@@ -7,7 +7,7 @@
 //! logs people in (`crate::login`).
 
 use aspis_interfaces::aspis::pdp::v1::methods as m;
-use idl_rt::{channel::CallOptions, error::RpcError};
+use idl_rt::{channel::CallOptions, error::RpcError, rpc::v1::types::SessionEnd};
 
 use super::{
     Asker, By, WAIT_MS,
@@ -17,6 +17,13 @@ use crate::{Process, chain::Cast, sleep_ms, until_ms};
 
 /// How long a call to a decision point may take that may have ended.
 const ENDED_MS: u64 = 2_000;
+
+/// Whether a session ended as one does whose right is gone. **Who comes after
+/// the manager ended it hears no reason:** the capability went with it, and the
+/// kernel can't say why. Only a call that the manager still took hears it.
+pub fn is_revoked(why: SessionEnd) -> bool {
+    matches!(why, SessionEnd::REVOKED | SessionEnd::UNKNOWN)
+}
 
 pub struct Names<'p> {
     asker: Asker<'p>,
