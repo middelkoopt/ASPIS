@@ -165,7 +165,8 @@
 # manager (C39a), and at 5 times crates/dm's pads, programs and windows
 # (C46a) and those of crates/commands and crates/shell, the commands and the
 # shell that runs them (C87), and crates/provider-sessions' logins with every
-# fault at every place (C38a).
+# fault at every place (C38a), and at 5 times crates/login's lives of a login
+# on the screen (C46a).
 
 name: Nightly
 
@@ -986,6 +987,17 @@ jobs:
         run: cargo test --locked --release -p aspis-provider-sessions --test life
         env:
           KSCHED_RUNS_SCALE: "2"
+      # The window manager's login pad with the real Display SVG and the real
+      # provider, each of which can end, while answers are late or lost (C46a).
+      # 80 seeds took 9 seconds on a developer's machine, so 5 times as many
+      # take 2 to 3 minutes on a slower core, and 1 to 2 for the build.
+      # Unmeasured on CI.
+      - name: A login's life on the screen
+        if: matrix.shard == 4
+        timeout-minutes: 8
+        run: cargo test --locked --release -p aspis-login --test whole
+        env:
+          KSCHED_RUNS_SCALE: "5"
 
   # TLC with the nightly constants, in a matrix of three shards, each on
   # its own runner: `cargo xtask tlc --nightly --shard i/3` runs
