@@ -301,8 +301,9 @@ impl Images {
     /// nodes, the authorization service's and the rows with every server, with
     /// the display server or without. Its fourth has those of the time from
     /// public servers, the policy decision point's, the root key's and the full
-    /// tree. Its fifth has the founding of a realm by a person, and the
-    /// authorization service and the policy decision point together. Its sixth
+    /// tree. Its fifth has the founding of a realm by a person, the
+    /// authorization service and the policy decision point together and, where
+    /// there was room, the longest shutdown. Its sixth
     /// has people: the logins, and those at the node manager, with a shell too,
     /// and at the name service. The name service's rows with images of their own for one
     /// core, a full store and a late authority and the key service's client with
@@ -364,7 +365,11 @@ impl Images {
             {
                 4
             }
-            Images::Founding | Images::Founded | Images::FoundedAsked | Images::Chain
+            Images::Founding
+            | Images::Founded
+            | Images::FoundedAsked
+            | Images::Chain
+            | Images::StopsLonger
                 if when == When::Nightly =>
             {
                 5

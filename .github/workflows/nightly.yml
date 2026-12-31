@@ -14,7 +14,9 @@
 # 23 to 49 s each, with the panic region (C73) on 1 and 8 cores, with 3 GiB of
 # RAM and after a reset without a panic, and a panic that halts, five boots of
 # 9 to 16 s each, with the restarts (C73) on 8 cores, 33 s, with a node that
-# hangs or fails in each boot (C73), six runs of 13 to 99 s, with production's
+# hangs or fails in each boot (C73), six runs of 13 to 99 s, with a shutdown
+# that takes 140 s, longer than the hardware's watchdog waits (C72, C73), one
+# run of about 155 s, with production's
 # own table under load (C73), its disk with a store (C22), with faults on 1, 4
 # and 8 cores and without any for a minute on 1 and 4, five runs of 60 to 120 s
 # each, with a memory server that ends (C73), two runs of 35 to 47 s, with the
@@ -190,17 +192,18 @@ jobs:
     # time from servers, the policy decision point's, with the manager that
     # checks tokens, the four of a realm's root key, and the full tree of the
     # authorization service's. Shard 5 is the founding of a realm by a person,
-    # and the authorization service and the policy decision point together.
+    # the authorization service and the policy decision point together, and a
+    # shutdown that takes longer than the watchdog waits.
     # Shard 6 is people: those who log in, and those at the node manager and at
     # the name service (`Images::shard` in `xtask/src/boot_test.rs`).
     #
-    # Estimated at 108, 100, 102, 78, 69 and 64 to 73 min: 34 of shard 1's for
+    # Estimated at 108, 100, 102, 78, 73 and 64 to 73 min: 34 of shard 1's for
     # the 26 runs of the kernel's tests, two of which took 76 and 81 s here on
     # 2026-12-24, 6 to 7 of each for the builds, and the rest for the rows.
-    # Those take 46, 57, 53, 40, 35 and 32 to 37 on the development Mac, the
+    # Those take 46, 57, 53, 40, 38 and 32 to 37 on the development Mac, the
     # boots of production images in shard 1's among them, and 1.4, 1.65, 1.8,
     # 1.8, 1.8 and 1.8 times that here, by the rows that a run has shown. By the
-    # older estimates, 1.6 for all of them, it is 114, 98, 94, 70, 62 and 58 to
+    # older estimates, 1.6 for all of them, it is 114, 98, 94, 70, 66 and 58 to
     # 66. A runner of the slower kind would take about 122, which leaves a
     # fifteenth of the limit free. No run has had the last two yet.
     timeout-minutes: 130
