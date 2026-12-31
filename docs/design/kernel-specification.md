@@ -399,6 +399,7 @@ This section gives the mechanism behind [0048](../decisions/0048-kernel-memory-a
 - **Registers.**
   - `TCR_EL1` is as M1 set it, plus `AS` = 1 where `ID_AA64MMFR0_EL1.ASIDBits` is `0b0010` (16-bit ASIDs), and `A1` = 0, so the ASID is the one in `TTBR0_EL1`. `EPD0` stays 0. With no user address space active, `TTBR0_EL1` holds an empty table and ASID 0, as Linux's `reserved_pg_dir` does, so no walk can make a lower-half TLB entry. The kernel writes `TCR_EL1` only at boot.
   - `SCTLR_EL1` adds `WXN`, so the hardware treats any writable mapping as execute-never.
+  - `SCTLR_EL1.A` stays 0, so a program's load or store of ordinary memory, cached or not, may lie at any address. `aspis-rt`'s `memcpy` and its windows rely on it (`crates/rt/src/copy.rs`): with single octets in its place, a copy whose two sides are aligned differently takes four times as long.
   - Where `ID_AA64MMFR1_EL1.PAN` isn't 0, the kernel clears `SPAN`, so every exception taken to EL1 sets PAN, and sets `PSTATE.PAN` at boot. It never clears PAN. The Pi 4's Cortex-A72 has no PAN, and `SPAN` stays 1 there. [0048](../decisions/0048-kernel-memory-and-address-spaces.md), rule 5 makes the kernel safe without it, and whether to emulate it is C78's (rule 6).
 - **ASIDs.** They are given out by generation rollover, as Linux on arm64 does (`arch/arm64/mm/context.c`). So any number of address spaces share the ASIDs, and no job can exhaust them, whatever user space does. This settles [K01](#k01-asid-allocation).
   - ASID 0 is never given out. It tags "no user address space".

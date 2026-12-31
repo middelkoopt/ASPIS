@@ -117,18 +117,18 @@ Three things shaped it:
 
 ### Speed
 
-14. **The goal is a whole screen from nothing in under 0.1 s of processor time,** on QEMU on the development machine, at 1024 × 768. Measured on 2026-12-24 in the boot test `display-tree`, for a test picture with two windows of text and a pointer. Each number is the middle one of 15, over six boots, and a letter's is a mean of 200:
+14. **The goal is a whole screen from nothing in under 0.1 s of processor time,** on QEMU on the development machine, at 1024 × 768. Measured on 2026-12-30 in the boot test `display-tree`, for a test picture with two windows of text and a pointer, which is drawn without moving pixels (rule 11). Each number is the middle one of 15, over four boots, and a letter's is a mean of 200:
 
     | What | Processor time |
     |---|---|
-    | The screen from nothing | 3.0 to 3.7 ms |
-    | The copy of all its pixels into the shared buffer | 2.0 to 2.6 ms |
-    | One typed letter: the change, the drawing and the copy | 0.013 to 0.015 ms |
-    | A moved window | 1.7 to 2.1 ms, and 0.9 to 1.1 ms for the copy |
-    | A text that scrolled by one line | 0.7 to 0.9 ms, and 0.2 to 0.4 ms for the copy |
-    | One unit of work | 0.006 to 0.012 ms |
+    | The screen from nothing | 1.9 to 2.7 ms |
+    | The copy of all its pixels into the shared buffer | 0.4 to 0.6 ms |
+    | One typed letter: the change, the drawing and the copy | 0.012 to 0.019 ms |
+    | A moved window | 1.2 to 1.6 ms, and 0.1 to 0.4 ms for the copy |
+    | A text that scrolled by one line | 0.6 to 0.9 ms, and 0.1 to 0.3 ms for the copy |
+    | One unit of work | 0.004 to 0.012 ms |
 
-    **The drawing meets the goal, and so does the way to the glass, in the middle.** Through Display SVG, whose thread that draws has 35% of a core, a whole screen is shown 49 ms after the change that made it, and at worst after 74, `bootfb`'s copy included. That took 14 ms of processor time, all the threads together (2026-12-30). `bootfb` has 30% of a core in that test. No other machine was measured. The boots log these numbers and no test judges them.
+    **The drawing meets the goal, and so does the way to the glass.** Through Display SVG, whose thread that draws has 35% of a core, a whole screen is shown 6 ms after the change that made it, and at worst after 7, `bootfb`'s copy included. That took 7 ms of processor time, all the threads together. Before `aspis-rt` had copies of its own (`crates/rt/src/copy.rs`) it was 49 and 74 ms, and 14 of processor time. `bootfb` has 30% of a core in that test. No other machine was measured. The boots log these numbers and no test judges them.
 
 ### What is still owed
 
@@ -140,7 +140,7 @@ Three things shaped it:
 
 ## Consequences
 
-- Display SVG can hold one document for each surface and share its time between them by counting work. In Display SVG a unit takes 11 to 14 microseconds of processor time in QEMU, more than in the table above, so a budget of 8,000 units is some 90 to 110 ms there. Its budgets were looked at with that number and stayed as they were ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 8).
+- Display SVG can hold one document for each surface and share its time between them by counting work. In Display SVG a unit takes 5 to 9 microseconds of processor time in QEMU, so a budget of 8,000 units is some 40 to 70 ms there. It took 11 to 14 when the budgets were last looked at, and they stayed as they were ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 8).
 - **Display SVG charges clients for changes too,** and not only for drawing: by a batch's steps, those of refused batches included, 128 to a unit ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 8). At 125 batches a second, the dearest ones that are kept take a quarter of a second of processor time in each second on the development machine, and more than a whole core in QEMU.
 - A caller that keeps a document's memory within a limit has to give a batch more room than that while it is prepared, since the way back is there too. A document that is full can still be made smaller only with that room.
 - A client that sends a path which crosses itself gets edges that are too heavy there. Nobody else is hurt by it.

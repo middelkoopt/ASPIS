@@ -127,10 +127,10 @@ pub const KEYS_HEAP: usize = 4 * MIB;
 // ---- Drawing -------------------------------------------------------------
 //
 // In units of work (`aspis_svg::work`). A unit is the same on every machine, so
-// that tests are too. In QEMU on the development machine a unit takes 11 to 14
-// microseconds of processor time, and with the thread's share of 35% some 23 to
-// 38 on the clock. So a round in which everybody uses up all of it, 34,000
-// units, takes about a second there.
+// that tests are too. In QEMU on the development machine a unit takes 5 to 9
+// microseconds of processor time, and with the thread's share of 35% some 14 to
+// 26 on the clock. So a round in which everybody uses up all of it, 34,000
+// units, takes half a second to a second there.
 //
 // With its check, the copies and the frame, a letter typed into a row of 128 is
 // 20 units, a row of text 25, and a window of 1024 by 700 full of text that
@@ -139,8 +139,8 @@ pub const KEYS_HEAP: usize = 4 * MIB;
 //
 // The attention key waits for the turn under way, then for the root document
 // with the pad, 730 units, and then for the driver. When it is quiet that takes
-// 35 ms, or 79 at the most, and among the dearest clients 174 ms, or 235.
-// The goal of 100 ms is missed there. Of that the turn under way, mostly the
+// 6 ms, or 47 at the most, and among the dearest clients 95 to 103 ms, or 200.
+// The goal of 100 ms is hardly met there. Of that the turn under way, mostly the
 // check of a batch, is 45 ms on average, and no smaller budget makes it shorter,
 // since a check is done in one piece.
 

@@ -64,16 +64,17 @@ const COPIER: &str = "COPIER";
 /// **Whoever adds a client that draws must give it more.** A login needs 1 ms
 /// of 10 for the main thread and 2 ms for the copier, 30% of the core. In QEMU
 /// on a laptop, a line of text then takes about 1 ms at 1024x768, a scrolled
-/// pad of 1024x700 30 to 55 ms, and the first frame of a new buffer 0.2 to
-/// 0.5 s. With 1 ms of 20 for each, 10%, the pad took 44 ms and the first
-/// frame 1.2 s, with nothing to spare for a slower host.
+/// pad of 1024x700 2 ms, or up to 17, and the first frame of a new buffer 0.1 s.
+/// With 1 ms of 20 for each, 10%, the pad took 44 ms and the first frame 1.2 s,
+/// with nothing to spare for a slower host. That was before the copies became
+/// quicker (`crates/rt/src/copy.rs`), and nobody has measured it since.
 ///
 /// It answers nothing while it copies. The root server's `mint` for a client
 /// that starts then waits too, and once this row's `ready_within_ms` has
 /// passed, the root server ends the driver, and the client that draws loses
 /// the output. Its `end_sessions` waits [`END_CALL_MS`] and is asked again
-/// [`OWED_RETRY_MS`] later. A client that means harm gets a frame of 28 s here,
-/// and one of 1.4 s with a login's share.
+/// [`OWED_RETRY_MS`] later. A client that means harm got a frame of 28 s here,
+/// also before that, and gets one of 0.7 s with a login's share.
 ///
 /// [`END_CALL_MS`]: aspis_boot::plan::END_CALL_MS
 /// [`OWED_RETRY_MS`]: aspis_boot::plan::OWED_RETRY_MS

@@ -46,7 +46,7 @@
 //! to five times as long. So `Cargo.toml` has this crate at level 3.
 //!
 //! In QEMU on the same machine, whose processor is made of software, a unit
-//! took 6 to 12 µs, and the test picture from nothing 3.0 to 3.7 ms: the boot
+//! took 4 to 12 µs, and the test picture from nothing 1.9 to 2.7 ms: the boot
 //! test's program `programs/test-picture` logs it. **Nothing was measured on a
 //! Raspberry Pi 4.**
 

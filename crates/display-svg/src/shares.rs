@@ -8,18 +8,19 @@
 //! never held up by a document.
 //!
 //! **The shares are measured** with `cargo xtask boot-test screen-times`, in QEMU
-//! on the development machine. A change costs the thread that takes keys 2.4 to
-//! 4 ms of processor time, however small it is: the call, the wake-ups, the
+//! on the development machine. A change costs the thread that takes keys 2.3 to
+//! 3.4 ms of processor time, however small it is: the call, the wake-ups, the
 //! event that says that it was shown, and the end of its stack, which is wiped.
 //! With 5% of a core that was the longest part of everything: a row of text took
 //! 45 ms. With 14% it takes 4 ms, and a window of 1024 by 700 that scrolls by a
-//! line 33 to 43 ms, or 85 when a budget is just spent. There the thread that
-//! draws takes the most, 7 to 10 ms of its processor time.
+//! line 7 to 27 ms, or 52 when a budget is just spent. The thread that draws
+//! takes 3 to 4 ms of its processor time for that.
 //!
-//! **Twice the period was tried,** with the same shares. One line that scrolls
-//! took 14 ms then, but ten without a rest as long as before, and the attention
-//! key among floods 210 ms, not 174. On Apple's hypervisor, where every frame
-//! fits its budget anyway, that was 50 ms, not 27.
+//! **Twice the period was tried,** with the same shares, when a frame still took
+//! 7 to 10 ms to draw. One line that scrolls took 14 ms then, not 43, but ten
+//! without a rest as long as before, and the attention key among floods 210 ms,
+//! not 174. On Apple's hypervisor, where every frame fits its budget anyway,
+//! that was 50 ms, not 27.
 
 /// The endpoint, as the boot manifest names it.
 pub const ENDPOINT: &str = "main";
