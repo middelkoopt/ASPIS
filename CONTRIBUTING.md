@@ -67,14 +67,14 @@ No boot waits for the firmware's setup. If you want it, `ASPIS_QEMU_EXTRA="-boot
 On a Mac with an Apple processor, `run`, `test`, `boot-test` and `matrix` let ASPIS run on the Mac's own processor, through Apple's hypervisor, wherever a boot doesn't need another machine. Each boot says in one line where it runs, and the last lines count them. If QEMU can't use the hypervisor, the first line says so, and why.
 
 - **GitHub emulates every boot,** and a change must pass there. To do the same on a Mac, for one command, use `--accel tcg`, and for all, set `ASPIS_ACCEL=tcg`. Do that when a test fails on GitHub and not on your Mac. On Linux, and wherever `CI` is set, everything is emulated anyway.
-- **What stays emulated on a Mac:** the kernel's own tests on both of GitHub's configurations, the boots that are there for the GICv2 of the Raspberry Pi 4, the matrix's grid of processors and interrupt controllers but for the one that is like a Mac, the attach of LLDB, and the rows that need something the hypervisor's machine lacks, or the time that emulation takes (`NOT_THERE` in [`xtask/src/accel.rs`](xtask/src/accel.rs)).
-- **`--accel hvf`** wants the hypervisor for everything. What can't run there is then NOT RUN, and the last line says how many that were.
+- **What stays emulated on a Mac:** the kernel's own tests on both of GitHub's configurations, the boots that are there for the GICv2 of the Raspberry Pi 4 or for the ITS (Interrupt Translation Service) of a GICv3, the matrix's grid of processors and interrupt controllers but for the one that is like a Mac, the attach of LLDB, and the rows that need something the hypervisor's machine lacks, or the time that emulation takes (`NOT_THERE` in [`xtask/src/accel.rs`](xtask/src/accel.rs)).
+- **`--accel hvf`** wants the hypervisor for everything. What can't run there is then NOT RUN. The last line says how many that were, and the command has failed.
 
 **Boots run side by side** in `test`, `boot-test` and `matrix`, as many as two thirds of the machine's cores and half of its memory take, and none starts beside another while the machine is busy. A boot on the hypervisor counts with half of its cores, since they sleep most of the time. `--jobs N` or `ASPIS_JOBS=N` sets the number, and `--jobs 1` makes one after the other.
 
 - The log of a boot is shown whole once it has ended. Until then it is `build/boot-test/run-<name>/log`.
 - A row that measures times runs alone, after the others.
-- **A boot that misses a time limit beside others is made again, alone.** Both results are reported, and the first log is kept as `log.beside`. Any other failure counts at once, and on GitHub a missed limit does too.
+- **A boot that misses a time limit beside others, on a busy machine, is made again, alone.** Both results are reported, the first log is kept as `log.beside`, and the last line of the command names the boot. Please read that log: a rare hang looks the same. If the machine had cores to spare, or if the log shows any other fault, the boot has failed at once. On GitHub it always has.
 
 ### Which keys reach ASPIS on a Mac
 
