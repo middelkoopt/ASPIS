@@ -135,8 +135,7 @@ use idl_rt::wire::Id;
 pub use crate::entries::pdp::PDP;
 use crate::entries::{self, devices, entropy as service, names};
 use crate::table::{
-    self, Entry, Memory, PHASES_MS, Phases, Resource, StopPhase, Systype, Thread, allows,
-    condition, ready,
+    self, Entry, Memory, Phases, Resource, StopPhase, Systype, Thread, allows, condition, ready,
 };
 use crate::{
     test_authz, test_ceremony, test_chain, test_devices, test_display, test_input, test_keys,
@@ -632,8 +631,8 @@ impl Table {
         }
     }
 
-    /// The times of its shutdown's phases.
-    fn phases_ms(self) -> Phases {
+    /// The times of its shutdown's phases, for these entries of it.
+    fn phases_ms(self, entries: &[Entry]) -> Phases {
         let servers = |ms| {
             let mut all = SHORT;
             // Phase 3 (`aspis_boot::shutdown::Phase::Servers`).
@@ -707,8 +706,8 @@ impl Table {
             | Table::Founding
             | Table::Founded
             | Table::FoundedAsked
-            | Table::Login => PHASES_MS,
-            Table::FullScreen => test_screen::PHASES_WITH_SCREEN_MS,
+            | Table::FullScreen
+            | Table::Login => table::phases_of(entries),
             Table::Power => servers(4_500),
             Table::Hang => servers(LONG_FAULTY_MS + 3_000),
             Table::Press | Table::KeyTwice => servers(DEAF_MS),
@@ -719,7 +718,9 @@ impl Table {
 
     /// The manifest that goes into an image.
     pub fn manifest(self) -> Manifest<'static> {
-        table::manifest_with(self.entries(), self.memory(), &self.phases_ms())
+        let entries = self.entries();
+        let phases_ms = self.phases_ms(&entries);
+        table::manifest_with(entries, self.memory(), &phases_ms)
     }
 
     /// Whether the tool's rule 8, that an entry reserves what its spawn

@@ -18,6 +18,8 @@ use idl_rt::wire::Id;
 
 pub use types::{Allowed, Class, Resource, StopPhase, Systype, Wait};
 
+use crate::entries::{authz, display_svg, node, pdp, provider};
+
 /// The numbers of the node services, an entry's role (ADR 0070, rule 5).
 pub mod role {
     use aspis_object_id::well_known as n;
@@ -49,6 +51,9 @@ pub type Phases = [u32; consts::PHASES as usize];
 /// The servers' phase has room for all that production's servers and the key
 /// service may take together, 23 s, and for the 2 s that the network server is
 /// to have once it says goodbye to its peers.
+///
+/// The servers of [`WITH_TIME_OF_THEIR_OWN`] aren't in it. A table that has them
+/// has more ([`phases_of`]).
 pub const PHASES_MS: Phases = [
     // Announce.
     500,    // Workloads.
@@ -59,6 +64,37 @@ pub const PHASES_MS: Phases = [
     2_000,  // Power.
     500,
 ];
+
+/// The servers that only test images have so far, and whose `stop` the servers'
+/// phase of [`PHASES_MS`] has no room for: those of a login, and the display
+/// server.
+pub const WITH_TIME_OF_THEIR_OWN: [&str; 5] = [
+    authz::AUTHZ,
+    pdp::PDP,
+    display_svg::DISPLAY_SVG,
+    provider::PROVIDER,
+    node::NODE,
+];
+
+/// The phases of a shutdown of a node with these entries: [`PHASES_MS`], and in
+/// the servers' phase as much more as each server of [`WITH_TIME_OF_THEIR_OWN`]
+/// may take over its `stop`, by its own row. So whoever gives production one of
+/// them has nothing to add up. The manifest's check 19 refuses a node whose
+/// shutdown could then take longer than any may
+/// ([`aspis_boot::shutdown::LONGEST_MS`]).
+pub fn phases_of(entries: &[Entry]) -> Phases {
+    let mut all = PHASES_MS;
+    let is_one = |e: &&Entry| {
+        let r = &e.record;
+        let asked = r.lifecycle && r.stops == StopPhase::Server;
+        asked && WITH_TIME_OF_THEIR_OWN.contains(&&*r.name)
+    };
+    for e in entries.iter().filter(is_one) {
+        all[StopPhase::Server as usize - 1] += e.record.stop_within_ms;
+    }
+    all
+}
+
 /// The node's memory: what the root server gives the kernel's store at the
 /// boot, and what the memory server goes by (ADR 0074, rule 10).
 #[derive(Clone, Debug)]
@@ -687,9 +723,10 @@ fn share(core: u16, budget_us: u32, period_us: u32) -> types::Share {
 }
 
 /// The manifest of `entries`, in start order, with the usual [`Memory`] and
-/// the usual times of a shutdown.
+/// the times of a shutdown that these entries need ([`phases_of`]).
 pub fn manifest(entries: Vec<Entry>) -> types::Manifest<'static> {
-    manifest_with(entries, Memory::default(), &PHASES_MS)
+    let phases_ms = phases_of(&entries);
+    manifest_with(entries, Memory::default(), &phases_ms)
 }
 
 /// The same, with this memory, and with these times for the phases of a

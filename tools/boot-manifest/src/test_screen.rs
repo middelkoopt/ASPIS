@@ -20,7 +20,7 @@ use aspis_interfaces::aspis::screen::v1 as screen;
 
 use crate::entries::display_svg::{DISPLAY_SVG, display_svg};
 use crate::entries::{self, bootfb, bootfb::bootfb_with};
-use crate::table::{Entry, PHASES_MS, Phases, Resource, StopPhase, Thread, allows};
+use crate::table::{Entry, Resource, StopPhase, Thread, allows};
 use crate::test_display::QUICK;
 use crate::test_input::{drivers, with_drivers};
 use crate::test_keys;
@@ -101,14 +101,6 @@ pub fn with_input() -> Vec<Entry> {
     };
     all.map(needs).collect()
 }
-
-/// What the servers' phase of a shutdown needs for Display SVG's `stop`, whose
-/// row says 3 s, beside those of [`PHASES_MS`]'s servers.
-pub const PHASES_WITH_SCREEN_MS: Phases = {
-    let mut all = PHASES_MS;
-    all[2] += 3_000;
-    all
-};
 
 /// The display driver with the share that a login needs, as a node with every
 /// server has room for it, and Display SVG.

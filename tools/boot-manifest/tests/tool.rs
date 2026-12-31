@@ -12,7 +12,7 @@ use aspis_boot::check::{
     service_limit,
 };
 use aspis_boot::manifest::types::{self, Manifest, OnLate};
-use aspis_boot::shutdown::{WORK_MS, times};
+use aspis_boot::shutdown::{LONGEST_MS, WORK_MS, times};
 use aspis_boot::{decode, env};
 use aspis_display_svg::shares::{ENDPOINT, FEWEST_CORES};
 use aspis_elf::writer::{Writer, layout};
@@ -25,10 +25,10 @@ use aspis_storage::calls::LONGEST_TURN_MS;
 use boot_manifest::entries::bootfb::{BOOTFB, bootfb_with};
 use boot_manifest::entries::display_svg::{DISPLAY_SVG, display_svg};
 use boot_manifest::entries::time::TIME;
-use boot_manifest::entries::{authz, devices, node, pdp};
+use boot_manifest::entries::{authz, devices, node, pdp, provider};
 use boot_manifest::table::{
     Allowed, Class, Entry, Memory, PHASES_MS, Resource, StopPhase, Systype, Thread, Wait, allows,
-    condition, manifest, manifest_with, ready, role,
+    condition, manifest, manifest_with, phases_of, ready, role,
 };
 use boot_manifest::test_entries::{COUNTER_ID, FORGED, PDP, PROGRAM, STORE_ID, Table};
 use boot_manifest::{
@@ -218,9 +218,9 @@ fn the_production_table_passes() {
 /// shows:
 ///
 /// - The servers' phase of a shutdown needs the 3 s that Display SVG may take,
-///   since all of it is given out: 2 s are the network server's to come. The
-///   authorization service needs 5 s more there, and the policy decision point
-///   another 5, with or without Display SVG.
+///   since all of it is given out: 2 s are the network server's to come. So do
+///   the authorization service and the policy decision point, each with 5 s, with
+///   or without Display SVG. [`phases_of`] gives a table all of them.
 /// - On one core, which leaves Display SVG out, there is no room for the
 ///   driver's larger share. So the driver has to be left out there too. The
 ///   policy decision point needs three cores.
@@ -248,8 +248,7 @@ fn display_svgs_row_fits_beside_all_servers() {
         servers.into_iter().flat_map(each).collect()
     };
     // What stands behind the time service, how many milliseconds the servers'
-    // phase needs for it beside Display SVG's 3 s and the 2 s that are left, and
-    // on how many cores it fits.
+    // phase has for it, and on how many cores it fits.
     let pdp = pdp::pdp(authz::AUTHZ, authz::ENDPOINT);
     for (table, servers, more, more_ms, cores) in [
         ("production", entries::production(), vec![], 0, 1),
@@ -258,26 +257,27 @@ fn display_svgs_row_fits_beside_all_servers() {
             "with authz",
             Table::Full.entries(),
             vec![authz::server()],
-            3_000,
+            5_000,
             2,
         ),
         (
             "with pdp",
             Table::Full.entries(),
             vec![authz::server(), pdp],
-            8_000,
+            10_000,
             3,
         ),
     ] {
         let servers = behind(servers, &more);
-        let mut phases = test_screen::PHASES_WITH_SCREEN_MS;
-        phases[StopPhase::Server as usize - 1] += more_ms;
+        let mut phases = PHASES_MS;
+        phases[StopPhase::Server as usize - 1] += 3_000 + more_ms;
         let names: Vec<_> = [BOOTFB, DISPLAY_SVG, "virtio-input-0", "virtio-input-1"]
             .into_iter()
             .chain([authz::AUTHZ, pdp::PDP].into_iter().take(more.len()))
             .collect();
-        let checks = |entries, cores, flavor| {
-            let m = manifest_with(entries, Memory::default(), &phases);
+        let checks = |entries: Vec<Entry>, cores, flavor| {
+            assert_eq!(phases_of(&entries), phases, "{table}");
+            let m = manifest(entries);
             for name in &names {
                 find(&m, name);
             }
@@ -341,14 +341,12 @@ const LONGEST_WORK_MS: u64 = 5_733;
 
 /// Every limit of a shutdown has room for a machine that is 1.6 times slower,
 /// three times over. So has each phase, for all who are asked in it. The work
-/// beside the questions has twice that machine's, and all of it together is over
-/// before a watchdog that can't count further than its usual time resets the
-/// node.
+/// beside the questions has twice that machine's.
 #[test]
 fn a_shutdowns_limits_fit_the_times_that_were_measured() {
     for (table, limits) in [
         (Table::Full, PHASES_MS),
-        (Table::FullScreen, test_screen::PHASES_WITH_SCREEN_MS),
+        (Table::FullScreen, phases_of(&Table::FullScreen.entries())),
     ] {
         let m = table.manifest();
         assert_eq!(times(&m), limits, "{table:?}");
@@ -365,11 +363,82 @@ fn a_shutdowns_limits_fit_the_times_that_were_measured() {
             let fits = left.checked_sub(needs);
             *left = fits.unwrap_or_else(|| panic!("{name}'s phase is too short"));
         }
-        let all: u32 = limits.iter().sum();
-        let watch = m.watchdog.as_ref().expect("a watch");
-        assert!(u64::from(all) + WORK_MS < 2 * u64::from(watch.timeout_ms));
     }
     const { assert!(LONGEST_WORK_MS * 32 / 10 <= WORK_MS) };
+}
+
+/// What a shutdown may take in all, before the deadline scale: production's
+/// today, the boot tests' largest, and that of a production image with all that a
+/// login needs. ADR 0081 has the same numbers. A step of a phase that grows shows
+/// here.
+///
+/// The last one isn't a table yet. It is every server that a node has so far,
+/// with the display server, and the authorization service, the policy decision
+/// point, the provider and the node manager.
+#[test]
+fn what_a_shutdown_may_take_in_all() {
+    // The provider can't start without the three before it, so they are critical,
+    // as in the table `login`.
+    let login = || {
+        let mut all = Vec::new();
+        // Without the stand-in for the window manager, which takes most of a core.
+        let servers = test_screen::full().into_iter();
+        for e in servers.filter(|e| !e.is(test_screen::PROGRAM)) {
+            if !e.is(TIME) {
+                all.push(e);
+                continue;
+            }
+            all.extend([
+                e.critical(),
+                authz::server().critical(),
+                pdp::pdp(authz::AUTHZ, authz::ENDPOINT).critical(),
+                provider::provider(&[test_login::PAD]),
+            ]);
+        }
+        // It asks the IP server too, which comes later than the clock.
+        all.push(node::node_manager(1_000, 20_000));
+        all
+    };
+    let phases = |entries: &[Entry]| {
+        phases_of(entries)
+            .iter()
+            .copied()
+            .map(u64::from)
+            .sum::<u64>()
+    };
+    let production = phases(&entries::production());
+    assert_eq!((production, production + WORK_MS), (95_000, 115_000));
+    let largest = phases(&Table::FullScreen.entries());
+    assert_eq!((largest, largest + WORK_MS), (98_000, 118_000));
+
+    // The authorization service 5 s, the decision point 5, the display server 3,
+    // the provider 2 and the node manager 2.
+    let with_login = phases(&login());
+    assert_eq!((with_login, with_login + WORK_MS), (112_000, 132_000));
+    assert_eq!(LONGEST_MS - (with_login + WORK_MS), 108_000);
+    // With twice the longest that the work may take with the display server's
+    // memory and the provider's: see the comment on `WORK_MS`.
+    let more_work = 40_000;
+    assert_eq!(LONGEST_MS - (with_login + more_work), 88_000);
+
+    // Its questions fit in their phases, by the real check, which counts them
+    // last but for the cores. What it refuses first is what the provider may
+    // hold: `MAX_CLEARED_PAGES` has to grow with that entry.
+    let m = manifest(login());
+    let inputs = Inputs {
+        executable: &|_| true,
+        cores: Cores::Online(MAX_CORES),
+        flavor: Flavor::Test,
+        spawn: None,
+    };
+    let why = |m: &Manifest<'_>| check(m, &inputs).map(drop).map_err(|e| e.reason);
+    assert_eq!(why(&m), Err(Reason::TooMuchToClear));
+    let small = |e: Entry| match e.is(provider::PROVIDER) {
+        true => e.pages(1_024, 1_024),
+        false => e,
+    };
+    let m = manifest(login().into_iter().map(small).collect());
+    assert_eq!(why(&m), Ok(()));
 }
 
 /// What a shutdown may have to clear with every server that a node has so far,
