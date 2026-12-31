@@ -421,7 +421,7 @@ impl Script {
 }
 
 /// How much of the root server's share of the log is used up, worked out from
-/// its lines on the UART as the kernel does it (`klog::limit`): 8 KiB at once,
+/// its lines on the UART as the kernel does it (`klog::limit`): 32 KiB at once,
 /// then 1 KiB a second.
 ///
 /// On the hypervisor a node does what a script asks for so soon that the next
@@ -440,9 +440,11 @@ pub struct Room {
 impl Room {
     /// The root server's own lines.
     const TAG: &str = "user:1";
-    /// What it must be able to write: starting the bus and all its drivers
-    /// again takes most of the whole.
-    const NEEDS: u64 = klog::limit::BURST - 512;
+    /// The most that it can write at once.
+    const WHOLE: u64 = klog::limit::burst(klog::limit::ROOT_SERVER);
+    /// What it must be able to write after a step: starting the bus and all
+    /// its drivers again takes some 9 KiB.
+    const NEEDS: u64 = 12 * 1024;
 
     /// Whether there is room at the time `at`, after the UART showed `seen`.
     pub fn is_there(&mut self, seen: &str, at: Duration) -> bool {
@@ -459,7 +461,7 @@ impl Room {
             }
         }
         self.from += whole;
-        let may_lack = (klog::limit::BURST - Self::NEEDS) as u32;
+        let may_lack = (Self::WHOLE - Self::NEEDS) as u32;
         self.full_at <= at + Duration::from_secs(may_lack.into()) / klog::limit::RATE as u32
     }
 }
@@ -479,14 +481,14 @@ mod tests {
         let line = |who: &str| format!("{who}: {}\r\n", "x".repeat(104));
         let mut seen = line("user:10").repeat(500) + &line("kernel").repeat(500);
         assert!(room.is_there(&seen, s(1)));
-        seen += &line("user:1").repeat(57);
-        // 57 of these are 8,208 octets: 16 more than the whole.
+        // 142 of these are 20,448 octets, and leave 12 KiB. One more doesn't.
+        seen += &line("user:1").repeat(142);
+        assert!(room.is_there(&seen, s(2)));
+        seen += &line("user:1").repeat(1 + 64);
+        // Nine KiB more, and a bit: it takes as many seconds, and one.
         assert!(!room.is_there(&seen, s(2)));
-        assert!(!room.is_there(&seen, s(9)));
-        assert!(room.is_there(&seen, s(10)));
-        seen += &line("user:1").repeat(4);
-        assert!(!room.is_there(&seen, s(20)));
-        assert!(room.is_there(&seen, s(21)));
+        assert!(!room.is_there(&seen, s(11)));
+        assert!(room.is_there(&seen, s(12)));
     }
 
     impl Script {

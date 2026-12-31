@@ -232,7 +232,8 @@ pub fn user(level: Level, badge: u64, text: &str) -> Result<(), Busy> {
     let tag = klog::user_tag(badge);
     let tag = tag.as_str();
     let full_at = &USER_LIMITS[klog::limit::bucket(badge)];
-    let next = klog::limit::take(
+    let next = klog::limit::take_of(
+        klog::limit::burst(badge),
         full_at.load(Ordering::Relaxed),
         crate::timer::now(),
         crate::timer::frequency(),

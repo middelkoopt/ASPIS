@@ -18,11 +18,17 @@
 //! every copy of a badged capability draws on one: copying gives no more
 //! room. Two badges [`BUCKETS`] apart share one too.
 //!
+//! **The root server has more** ([`burst`]): it says what each server's start
+//! came to, and a fast machine starts them all within a few seconds.
+//!
 //! No input overflows: the sums are 128 bits wide, and a time past the
 //! clock's end is the clock's end.
 
 /// The octets of the ring a full bucket holds.
 pub const BURST: u64 = 8 * 1024;
+/// The badge that the root server gives its own copy (`aspis-boot`'s
+/// `Writer::RootServer`), which no other program has.
+pub const ROOT_SERVER: u64 = 1;
 /// The octets a second that refill it.
 pub const RATE: u64 = 1024;
 /// How many buckets there are.
@@ -37,6 +43,14 @@ pub const fn bucket(badge: u64) -> usize {
     (badge % BUCKETS as u64) as usize
 }
 
+/// The octets that a full bucket holds for the capability with this badge.
+pub const fn burst(badge: u64) -> u64 {
+    match badge {
+        ROOT_SERVER => 4 * BURST,
+        _ => BURST,
+    }
+}
+
 /// How many counts `octets` take at [`RATE`], of a clock of `frequency`
 /// counts a second, rounded up, so a holder never gets more than its rate.
 const fn counts(octets: u64, frequency: u64) -> u128 {
@@ -48,10 +62,23 @@ const fn counts(octets: u64, frequency: u64) -> u128 {
 /// Takes `octets` at the time `now` from the bucket that is full again at
 /// `full_at`, 0 for one never used: the time it is then full again, or
 /// [`Busy`] with nothing taken.
+///
+/// This is for a bucket of [`BURST`] octets; [`take_of`] says how many.
 pub fn take(full_at: u64, now: u64, frequency: u64, octets: u64) -> Result<u64, Busy> {
+    take_of(BURST, full_at, now, frequency, octets)
+}
+
+/// [`take`] from a bucket that holds `burst` octets.
+pub fn take_of(
+    burst: u64,
+    full_at: u64,
+    now: u64,
+    frequency: u64,
+    octets: u64,
+) -> Result<u64, Busy> {
     let from = if full_at > now { full_at } else { now };
     let next = u128::from(from) + counts(octets, frequency);
-    if next - u128::from(now) > counts(BURST, frequency) {
+    if next - u128::from(now) > counts(burst, frequency) {
         return Err(Busy);
     }
     Ok(u64::try_from(next).unwrap_or(u64::MAX))

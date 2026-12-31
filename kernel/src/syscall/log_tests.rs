@@ -23,7 +23,7 @@ use kcap::cap::Cap;
 use kcap::ops::MintData;
 use kcap::rights::Rights;
 use kipc::msg::{Status, buffer::BUFFER_WORDS};
-use klog::limit::{BURST, RATE};
+use klog::limit::{BURST, RATE, ROOT_SERVER, burst};
 use kmem::untyped::ObjectType;
 
 /// The address of a new copy of the root server's log-ring capability,
@@ -343,4 +343,24 @@ crate::kernel_test!(a_log_rings_badge_is_minted_once, {
     let o = p.out::<cn::identify::Out>(id);
     assert_eq!((o.kind, o.rights), (u64::from(iface::LOG_RING), w));
     testkit::finish(sc);
+});
+
+crate::kernel_test!(the_root_servers_badge_writes_more_at_once, {
+    // Its bucket holds four times what another's does.
+    let writes = |badge: u64| {
+        let octets = klog::record_octets(klog::user_tag(badge).as_str().len(), LONG.len());
+        let from = crate::timer::now();
+        let most = 2 * burst(badge) / octets;
+        let n = (0..most)
+            .take_while(|_| crate::log::user(Level::Debug, badge, long()).is_ok())
+            .count() as u64;
+        let refilled = RATE * (crate::timer::now() - from) / crate::timer::frequency() + 1;
+        assert!(n < most, "badge {badge:#x}: nothing was refused");
+        assert!(
+            n >= burst(badge) / octets && n * octets <= burst(badge) + refilled,
+            "badge {badge:#x}: {n} records of {octets} octets, with {refilled} refilled"
+        );
+    };
+    writes(ROOT_SERVER);
+    writes(0x63);
 });

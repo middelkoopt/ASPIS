@@ -5,7 +5,7 @@
 //! rules 2 and 3): the tag the kernel gives its records, the text it may
 //! put in them, and how much of it.
 
-use klog::limit::{BUCKETS, BURST, Busy, RATE, bucket, take};
+use klog::limit::{BUCKETS, BURST, Busy, RATE, ROOT_SERVER, bucket, burst, take, take_of};
 use klog::{MAX_TAG, MAX_USER_TEXT, USER_BADGE_BITS, record_octets, user_tag, user_text};
 
 /// SplitMix64.
@@ -152,6 +152,32 @@ fn a_burst_then_the_rate() {
         let later = start + f * (2 + BURST / RATE) * 10;
         assert!(take(full_at, later, f, BURST).is_ok());
         assert_eq!(take(full_at, later, f, BURST + 1), Err(Busy));
+    }
+}
+
+/// The root server's lines about a start are up to some 27 KiB, which a fast
+/// machine writes within seconds.
+#[test]
+fn the_root_server_may_write_more_at_once() {
+    let f = 24_000_000;
+    for badge in [0, ROOT_SERVER, 2, ROOT_SERVER + BUCKETS as u64, u64::MAX] {
+        let most = if badge == ROOT_SERVER {
+            32 * 1024
+        } else {
+            BURST
+        };
+        assert_eq!(burst(badge), most, "{badge:#x}");
+        let mut full_at = 0;
+        for _ in 0..most / 128 {
+            full_at = take_of(burst(badge), full_at, 5, f, 128).expect("within the burst");
+        }
+        assert_eq!(take_of(burst(badge), full_at, 5, f, 8), Err(Busy));
+        // The rate is everybody's.
+        assert_eq!(
+            take_of(burst(badge), full_at, 5 + f, f, RATE + 8),
+            Err(Busy)
+        );
+        assert!(take_of(burst(badge), full_at, 5 + f, f, RATE).is_ok());
     }
 }
 

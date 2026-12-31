@@ -79,6 +79,14 @@ fn a_badge_that_no_message_has_is_refused() {
     assert_eq!(Message::of(1 << 40 | 0x05), None);
 }
 
+/// The kernel gives the root server's own badge more room in the log.
+#[test]
+fn the_kernel_knows_the_root_servers_badge() {
+    let root = Writer::RootServer.badge();
+    assert_eq!(root, Some(klog::limit::ROOT_SERVER));
+    assert_eq!(LOG_BUCKETS, klog::limit::BUCKETS as u64);
+}
+
 #[test]
 fn no_two_writers_share_a_bucket() {
     let mut buckets = HashSet::new();

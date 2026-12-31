@@ -40,6 +40,8 @@ ksched.workspace = true
 initfs.workspace = true
 # The memory server's own least low watermark, to compare.
 aspis-memory.workspace = true
+# The badge that has more room in the kernel's log, to compare.
+klog.workspace = true
 
 [lints]
 workspace = true
