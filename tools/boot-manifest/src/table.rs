@@ -487,6 +487,7 @@ impl Entry {
             allows: seq(allows),
             restart_with: false,
             start_without: false,
+            shows_credentials: false,
             remote: false,
         });
         self
@@ -520,6 +521,16 @@ impl Entry {
         last.unwrap_or_else(|| panic!("{}: no grant before start_without", &**name))
             .start_without = true;
         self
+    }
+
+    /// The same for a manager to which this entry shows who somebody is: a
+    /// bind there may be longer than a message.
+    pub fn shows_without(self) -> Entry {
+        let mut e = self.start_without();
+        if let Some(last) = e.grants.last_mut() {
+            last.shows_credentials = true;
+        }
+        e
     }
 
     /// The capability `name` for `resource`, one that needs nothing more.

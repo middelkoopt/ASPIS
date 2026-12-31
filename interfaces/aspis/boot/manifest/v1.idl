@@ -289,9 +289,14 @@ interface manifest {
         /// in the list and may never be up. The root server itself makes the
         /// capability then, and the entry has it from its start on. **It
         /// works once the manager is up:** a call before that waits until
-        /// its deadline. It takes no credentials, as with a manager that
-        /// speaks `aspis.bind` 1.0. Never together with `restart_with`.
+        /// its deadline. Never together with `restart_with`.
         start_without: bool,
+        /// Whether that capability is for a manager that takes credentials,
+        /// which may be longer than a message (`aspis.bind` 1.1). Before the
+        /// manager is up nobody else could say so. A manager that takes none
+        /// refuses them all the same. Without `start_without` this says
+        /// nothing: the manager makes the capability, and knows.
+        shows_credentials: bool,
         /// Whether what comes with the grant comes from other nodes (ADR
         /// 0066, rule 1). The manager then gives it no `[local]` method.
         /// The network server alone has such grants, to servers whose

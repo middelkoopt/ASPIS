@@ -217,9 +217,9 @@ impl Starts<'_> {
 /// follows from its number. The manager answers nobody with it before it was
 /// asked for the grant.
 ///
-/// The capability has the rights of a manager's that takes no credentials
-/// (`aspis_call`'s `Registry::grant_rights`): the manifest says of none that it
-/// does.
+/// The capability has the rights that the manager would give it too
+/// (`aspis_call`'s `Registry::grant_rights`): the manifest says whether that one
+/// takes credentials.
 pub fn mint_from(on: &mut Starts<'_>, (client, grant): (usize, usize), manager: usize) -> Outcome {
     let (row, number) = on.grant(client, grant);
     let serves = on.entry(manager).serves;
@@ -231,7 +231,12 @@ pub fn mint_from(on: &mut Starts<'_>, (client, grant): (usize, usize), manager: 
     let Some(to) = on.slots.grants.place(what) else {
         return Outcome::Failed(0);
     };
-    let rights = Rights(bind::META.rights_at(0).0);
+    let minor = if row.shows_credentials {
+        bind::MINOR
+    } else {
+        0
+    };
+    let rights = Rights(bind::META.rights_at(minor).0);
     match copy(from.address, &to, rights, Badge::grant(number).0) {
         Ok(()) => Outcome::Done,
         Err(e) => {

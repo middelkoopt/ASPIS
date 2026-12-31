@@ -1068,6 +1068,7 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
             e.grants = seq(vec![Grant {
                 restart_with: true,
                 start_without: false,
+                shows_credentials: false,
                 ..grant("files", "store", "main")
             }]);
         }),
@@ -1079,6 +1080,7 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
         ("start-without", STORE, |e| {
             e.grants = seq(vec![Grant {
                 start_without: true,
+                shows_credentials: false,
                 ..grant("later", "gate", "life")
             }]);
         }),
@@ -1087,6 +1089,7 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
             e.grants = seq(vec![Grant {
                 restart_with: true,
                 start_without: true,
+                shows_credentials: false,
                 ..grant("files", "store", "main")
             }]);
         }),
@@ -1095,6 +1098,7 @@ pub fn boot_manifest_seeds() -> Vec<(String, Vec<u8>)> {
             e.grants = seq(vec![Grant {
                 restart_with: true,
                 start_without: false,
+                shows_credentials: false,
                 ..grant("files", "store", "main")
             }]);
         }),
