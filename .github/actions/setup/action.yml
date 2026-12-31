@@ -64,7 +64,16 @@ runs:
     - name: QEMU on the path
       if: inputs.qemu == 'true'
       shell: bash
-      run: echo "$HOME/qemu/bin" >> "$GITHUB_PATH"
+      run: |
+        echo "$HOME/qemu/bin" >> "$GITHUB_PATH"
+        # Only to know it: every test here is emulated (ADR 0036, rule 3).
+        if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+          echo "/dev/kvm is there, and this job could use it. Nothing does."
+        elif [ -e /dev/kvm ]; then
+          echo "/dev/kvm is there, and not for this user. Nothing uses it."
+        else
+          echo "/dev/kvm isn't there. Nothing would use it."
+        fi
 
     - name: GRUB cache
       if: inputs.qemu == 'true'
