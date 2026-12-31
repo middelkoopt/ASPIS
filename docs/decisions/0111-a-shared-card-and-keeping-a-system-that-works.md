@@ -54,7 +54,7 @@ This is for the Raspberry Pi 4's table alone. It answers the part of D146 that t
    - **A reset puts in doubt every place that has unflushed writes,** and so does a flush that fails, with a reset or without. The client that asked hears it at once, if its request was a write or a flush. Whoever else has such writes hears it at the next write or flush, once, and that request doesn't reach the disk.
    - **A flush is the whole disk's, and clears the flag of its caller alone.** So a client may be told of a loss that there wasn't. That goes for the SD card too, where a reset loses nothing that was answered (`crates/driver/src/sd.rs`).
 4. **`aspis.block` keeps its methods and its errors,** and its text says all this. It isn't published.
-5. **The manifest's checks get one more** (44): a grant that allows `aspis.block` with the role `BOOT` goes to one entry alone, whose program is the update program. A test of this table holds the rest: of the entries with the role `STORE`, storage alone may write.
+5. **The manifest's checks get one more** (46): a grant that allows `aspis.block` with the role `BOOT` goes to one entry alone, whose program is the update program. A test of this table holds the rest: of the entries with the role `STORE`, storage alone may write.
 6. **An update program, `update`, keeps a system that works.**
    - It has the place `BOOT`, the log, and what rules 7 and 8 give it. It runs at a lower priority than storage. It isn't critical: a node whose update program fails goes on, and keeps nothing.
    - It comes before storage in the table, and storage doesn't wait for it. It is ready at once, and opens the disk only when it has something to do there.

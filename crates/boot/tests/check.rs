@@ -2344,9 +2344,9 @@ fn rule_41_who_reads_the_log() {
     );
 }
 
-// Rule 43.
+// Rule 45.
 
-/// The nodes that rule 43 is tried on: [`with_storage`]'s with the unlock service
+/// The nodes that rule 45 is tried on: [`with_storage`]'s with the unlock service
 /// behind it, for whose condition the storage server waits.
 fn with_unlock(f: impl Fn(&mut Vec<Entry<'static>>)) -> Result<Sums, Refusal> {
     let mut e = entries();
@@ -2378,7 +2378,7 @@ fn with_unlock(f: impl Fn(&mut Vec<Entry<'static>>)) -> Result<Sums, Refusal> {
 }
 
 #[test]
-fn rule_43_the_unlock_service() {
+fn rule_45_the_unlock_service() {
     const UNLOCK: usize = 4;
     const STORAGE: usize = 5;
     let refused = |i, why| Err(at(i, why));
@@ -2418,10 +2418,10 @@ fn rule_43_the_unlock_service() {
     );
 }
 
-// Rule 44.
+// Rule 46.
 
 #[test]
-fn rule_44_who_writes_what_the_machine_starts_from() {
+fn rule_46_who_writes_what_the_machine_starts_from() {
     let grants = |e: &mut Entry<'static>, role, interface| {
         let one = |g: Grant<'static>| {
             let allows = seq(vec![Allowed {
@@ -2469,10 +2469,10 @@ fn rule_44_who_writes_what_the_machine_starts_from() {
     assert_eq!(refused(&m), Err(at(CLIENT, Reason::SecondBootRole)));
 }
 
-// Rule 42.
+// Rule 44.
 
 #[test]
-fn rule_42_who_types_at_the_monitor() {
+fn rule_44_who_types_at_the_monitor() {
     let types = |e: &mut Entry<'static>| {
         e.routes = seq(vec![route("typed", Resource::MonitorInput)]);
     };

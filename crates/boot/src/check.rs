@@ -51,9 +51,9 @@
 //! | 39 | `fewest_cores` is 1 to 8, and 1 for a critical entry. An entry has no less than one it can't start without: a manager of its, one that offers it a session, or the maker of a condition it waits for. Rule 5 leaves an entry out where there are fewer cores than it needs |
 //! | 40 | The page with the genesis slot's key goes to one entry, whose program is the key service ([`SLOT_KEY_PROGRAM`]), and each entry of that program gets it. The entry has `never_debug`, so its memory is cleared in a shutdown, before the page is. It has a grant on the entry that gets the page with the disk's key, so a node without a store goes on without it, for want of its manager |
 //! | 41 | Only a test build has an entry that reads the log ring |
-//! | 42 | Only a test build has an entry that types at the boot monitor, and it has one at the most |
-//! | 43 | The unlock service ([`UNLOCK_PROGRAM`]) gets the page with the disk's key too, has `never_debug`, and stops in the phase `server`. The storage server waits for a condition that it makes. What it may hold passes rule 22's limit, for the derivation, and has one of its own ([`MAX_UNLOCK_PAGES`]) |
-//! | 44 | A grant on a disk with the role [`BOOT_ROLE`], for the part that the machine starts from, goes to one entry alone, whose program is the update program ([`UPDATE_PROGRAM`]) |
+//! | 44 | Only a test build has an entry that types at the boot monitor, and it has one at the most |
+//! | 45 | The unlock service ([`UNLOCK_PROGRAM`]) gets the page with the disk's key too, has `never_debug`, and stops in the phase `server`. The storage server waits for a condition that it makes. What it may hold passes rule 22's limit, for the derivation, and has one of its own ([`MAX_UNLOCK_PAGES`]) |
+//! | 46 | A grant on a disk with the role [`BOOT_ROLE`], for the part that the machine starts from, goes to one entry alone, whose program is the update program ([`UPDATE_PROGRAM`]) |
 //!
 //! `lifecycle` counts as the entry's offer number 0, of `aspis.lifecycle`,
 //! for rules 4 and 10. So do the pool as number 1, of `aspis.memory.manage`,
@@ -256,7 +256,7 @@ pub const SERVICE_LIMIT: &str = "SERVICE_LIMIT";
 /// (`initfs::STORAGE_SERVER_NAME`).
 pub const DISK_KEY_PROGRAM: &str = "storage-server";
 /// The executable whose entry fills that page, if the boot handed it over empty
-/// (rule 43; `initfs::UNLOCK_NAME`).
+/// (rule 45; `initfs::UNLOCK_NAME`).
 pub const UNLOCK_PROGRAM: &str = "unlock";
 /// The executable whose entry gets the page with the genesis slot's key (rule
 /// 40): the boot stub makes that page exactly when the image has it
@@ -623,16 +623,16 @@ pub enum Reason {
     // Rule 41.
     /// The entry reads the log ring, and the build is no test build.
     ReadsLog,
-    // Rule 42.
+    // Rule 44.
     /// The entry types at the boot monitor, and the build is no test build.
     TypesCommands,
     /// So does another one.
     SecondTypist,
-    // Rule 43.
+    // Rule 45.
     /// The storage server doesn't wait for the unlock service, or there is none
     /// beside it.
     StorageBeforeUnlock,
-    // Rule 44.
+    // Rule 46.
     /// The entry has a grant on a disk with [`BOOT_ROLE`], and its program isn't
     /// [`UPDATE_PROGRAM`].
     BootRoleNotUpdate,
@@ -1389,7 +1389,7 @@ fn once(m: &Manifest<'_>) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Rules 37 and 43.
+/// Rules 37 and 45.
 fn disk_key(m: &Manifest<'_>) -> Result<(), Refusal> {
     let (mut storage, mut unlock) = (None, None);
     for (i, e) in m.entries.iter().enumerate() {
@@ -1434,7 +1434,7 @@ fn disk_key(m: &Manifest<'_>) -> Result<(), Refusal> {
     }
 }
 
-/// Rule 44.
+/// Rule 46.
 fn boot_role(m: &Manifest<'_>) -> Result<(), Refusal> {
     let mut one = false;
     for (i, e) in m.entries.iter().enumerate() {
@@ -1766,7 +1766,7 @@ fn stops(m: &Manifest<'_>, rows: &Rows<'_>) -> Result<(), Refusal> {
         if e.never_debug {
             // What its service job may hold, but for the job's piece.
             let holds = service_limit(&e) - piece_pages(e.jobs.service_piece_bits);
-            // Rule 43.
+            // Rule 45.
             if *e.executable != *UNLOCK_PROGRAM {
                 cleared += holds;
             } else if holds > MAX_UNLOCK_PAGES {
