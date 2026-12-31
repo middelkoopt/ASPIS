@@ -105,35 +105,38 @@ Claude chose what follows. None of it is the project owner's decision yet.
 
 ## Measurements
 
-Taken on 2026-12-30 on the development Mac, which has 18 cores, by the boot test's rows `screen-times`, `gpu-times`, `gpu-times-large`, `screen-echo`, `gpu-echo` and `gpu-echo-large`. Each number comes from 5 runs of 20 changes: the middle of the runs' middle values, and then the worst of all 100 changes, in milliseconds. **The Mac was shared with other work.** Its load was 3 to 13 under emulation, and 4 to 19 on the hypervisor. Runs of one row differ by up to a factor of two, and those of a single letter under emulation by more, so only large differences mean something.
+Taken on 2026-12-30 on the development Mac, which has 18 cores, by the boot test's rows `screen-times`, `gpu-times`, `gpu-times-large`, `screen-echo`, `gpu-echo` and `gpu-echo-large`. Each cell comes from 5 runs of 20 changes, in milliseconds: the middle of the runs' middle values, in parentheses the least and the greatest of these five, and then the worst of all 100 changes. **The Mac was shared with other work.** Its load was 3 to 13 under emulation, and 4 to 19 on the hypervisor.
+
+**Two runs of one row can differ much.** For large changes the middle values of the five differ by up to 2.8 times, and under emulation those of a letter or a row of letters by up to 11 times. Under emulation the runs of the whole screen fall into a fast and a slow group, with either driver: two of `bootfb`'s five were as fast as virtio-gpu's best for the whole screen. So one run says little, and only large differences mean something.
 
 Under QEMU's emulation of the processor:
 
 | | `bootfb`, 1024 × 768 | virtio-gpu, 1024 × 768 | virtio-gpu, 1920 × 1080 |
 |---|---|---|---|
-| A letter, from the key to the screen | 5.1, 79 | 4.4, 72 | 5.6, 87 |
-| The same, while another client scrolls | 58, 157 | 55, 172 | 66, 127 |
-| A letter, from the client's change on | 4.3, 53 | 4.1, 54 | 3.7, 90 |
-| A row of 128 letters | 4.8, 53 | 4.3, 52 | 3.6, 49 |
-| A window of 1024 × 700 that scrolls | 101, 132 | 78, 152 | 54, 111 |
-| The whole screen | 80, 111 | 37, 133 | 59, 176 |
-| F12, until the pad is there | 63, 109 | 36, 132 | 34, 70 |
+| A letter, from the key to the screen | 5.1 (4.7–24), 79 | 4.4 (4.1–27), 72 | 5.6 (4.1–6.5), 87 |
+| The same, while another client scrolls | 58 (51–78), 157 | 55 (46–100), 172 | 66 (51–82), 127 |
+| A letter, from the client's change on | 4.3 (3.1–29), 53 | 4.1 (3.4–32), 54 | 3.7 (3.4–32), 90 |
+| A row of 128 letters | 4.8 (3.9–43), 53 | 4.3 (3.8–5.0), 52 | 3.6 (3.5–5.0), 49 |
+| A window of 1024 × 700 that scrolls | 101 (70–103), 132 | 78 (69–84), 152 | 54 (33–91), 111 |
+| The whole screen | 80 (35–85), 111 | 37 (35–68), 133 | 59 (56–91), 176 |
+| F12, until the pad is there | 63 (55–75), 109 | 36 (34–65), 132 | 34 (32–38), 70 |
 
 On the hypervisor of macOS, with a trial merge of this branch and the one that makes ASPIS run there, which isn't in `main` yet:
 
 | | `bootfb`, 1024 × 768 | virtio-gpu, 1024 × 768 | virtio-gpu, 1920 × 1080 |
 |---|---|---|---|
-| A letter, from the key to the screen | 1.3, 83 | 1.2, 60 | 0.7, 41 |
-| The same, while another client scrolls | 20, 150 | 7.2, 58 | 12, 71 |
-| A letter, from the client's change on | 0.4, 15 | 0.6, 88 | 0.6, 31 |
-| A row of 128 letters | 0.5, 14 | 0.6, 31 | 0.6, 30 |
-| A window of 1024 × 700 that scrolls | 2.3, 3.4 | 2.5, 5.0 | 3.1, 25 |
-| The whole screen | 1.7, 2.0 | 1.7, 27 | 2.9, 6.3 |
-| F12, until the pad is there | 1.4, 1.7 | 1.4, 28 | 2.5, 5.7 |
+| A letter, from the key to the screen | 1.3 (0.6–2.7), 83 | 1.2 (0.7–2.4), 60 | 0.7 (0.6–1.0), 41 |
+| The same, while another client scrolls | 20 (17–32), 150 | 7.2 (3.7–11), 58 | 12 (6.8–14), 71 |
+| A letter, from the client's change on | 0.4 (0.3–0.5), 15 | 0.6 (0.5–0.8), 88 | 0.6 (0.5–0.7), 31 |
+| A row of 128 letters | 0.5 (0.4–0.6), 14 | 0.6 (0.5–0.8), 31 | 0.6 (0.6–0.8), 30 |
+| A window of 1024 × 700 that scrolls | 2.3 (2.2–3.1), 3.4 | 2.5 (2.2–3.4), 5.0 | 3.1 (2.6–3.8), 25 |
+| The whole screen | 1.7 (1.4–1.7), 2.0 | 1.7 (1.4–2.0), 27 | 2.9 (2.6–3.5), 6.3 |
+| F12, until the pad is there | 1.4 (1.1–1.5), 1.7 | 1.4 (1.2–2.1), 28 | 2.5 (2.1–3.2), 5.7 |
 
 - **The hypervisor makes the screen fast, and the driver doesn't.** At 1024 × 768, large changes are some 20 to 45 times as fast there, with either driver.
 - **On the hypervisor this driver brings no speed.** At the same size single changes take as long as with `bootfb`, or 0.1 to 0.2 ms longer, because each command leaves the virtual machine.
-- **Under emulation it brings a part:** the whole screen takes 37 ms instead of 80, and the pad 36 instead of 63. A letter stays as it was.
+- **There the worst single changes take longer with this driver:** 27 ms instead of 2.0 for the whole screen, 28 instead of 1.7 for the pad, 88 instead of 15 for a letter and 31 instead of 14 for a row. In a second experiment, of 2026-12-31, two of four runs had single changes of more than 20 ms, and with `bootfb` one of six. The driver's share isn't the cause: with 8 ms of each 20 ms instead of 2, both runs had some. In the one case whose steps were recorded, QEMU had answered within a millisecond, and the driver went on 24 ms later. Why it did so late isn't known.
+- **Under emulation it brings a part, about a third for the whole screen.** These five runs say 37 ms instead of 80. All nine that were made of each driver, with three from before the driver's share had its present form and one of a later review, say 51 instead of 80. For the pad it is about the same part. A letter stays as it was.
 - **Display SVG's own drawing is most of a large frame,** 19 to 28 ms of processor time under emulation. The driver's part is about 1 ms, where `bootfb`'s is about 3.
 - A place of the pointer takes the driver 0.4 ms of processor time under emulation.
 
