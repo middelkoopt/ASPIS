@@ -222,7 +222,8 @@ crate::kernel_test!(fp_simd_state_survives_preemption, {
     let mut sc = scratch();
     let mut spec = Spec::of(Program::Fp);
     spec.budget_us = 100;
-    spec.args = [0x1000, 20, 20_000];
+    // Many budgets' worth on the fastest processor: a round there takes 5 us.
+    spec.args = [0x1000, 200, 20_000];
     let a = spawn(&mut sc, spec);
     spec.args[0] = 0x2000;
     let b = spawn(&mut sc, spec);
