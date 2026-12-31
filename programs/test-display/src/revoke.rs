@@ -51,12 +51,16 @@ const LOST: u32 = 200;
 const APART: u64 = 40;
 const PLACES: u64 = 8;
 /// The rounds of each other way: until so many were lost during a copy, and
-/// at most so many. Those look at a row in the first [`missing::ROWS`].
+/// at most so many: a fast machine has copied the band in most of them. Those
+/// look at a row in the first [`missing::ROWS`].
 const CAUGHT: u64 = 2;
-const MOST: u64 = 64;
+const MOST: u64 = 512;
 const LAST: u64 = ROUNDS + MOST * WAYS.len() as u64;
 /// The most time for a row to show.
 const SEEN_MS: u64 = 10_000;
+/// So often the second thread looks for a row before it sleeps: for some
+/// hundred microseconds, a part of its budget.
+const LOOKS: u32 = 5_000;
 
 /// The second thread's.
 const SHARE: Share = Share {
@@ -99,6 +103,13 @@ extern "C" fn watch(_: u64) -> ! {
         );
         let apart = if round <= ROUNDS { APART } else { 1 };
         let y = (apart * (round % PLACES)) as u32;
+        // A fast machine copies a band in less than it takes to wake up.
+        for _ in 0..LOOKS {
+            if w.glass.first(y) == color(round) {
+                break;
+            }
+            core::hint::spin_loop();
+        }
         let until = now_ms() + SEEN_MS;
         while w.glass.first(y) != color(round) {
             assert!(now_ms() < until, "row {y} of round {round} never shows");

@@ -41,7 +41,8 @@ const MOST: u64 = 64;
 /// The most time for an answer. It takes some 20 ms on a laptop, and a client
 /// gives up after 20 s.
 const AT_ONCE_MS: u64 = 5_000;
-/// Memory for the clones' records: two in each round.
+/// Memory for the records of a round's two clones. An untyped region begins
+/// again once nothing made of it is left, so nothing else is made of theirs.
 const CLONES: u8 = 15;
 /// More pages than the job may have.
 const HOARD: u64 = 2_048;
@@ -84,7 +85,7 @@ pub struct Means {
     /// A snapshot of the client's memory, and one of that.
     original: CSlot,
     snapshot: CSlot,
-    /// What the clones are made of.
+    /// What these two are made of, again in each round.
     records: CSlot,
     /// A pager's object that swallows every page that the job has free.
     hoard: CSlot,
@@ -117,6 +118,7 @@ impl Means {
         let whole = Canvas::pages(&canvas.size);
         let endpoint = p.make(Object::Endpoint);
         let records = p.make(Object::Untyped(CLONES));
+        let for_through = p.make(Object::Untyped(CLONES));
         let mut object = |pages| {
             let pager = p.slot();
             let pool = &mut p.start.untyped;
@@ -140,7 +142,7 @@ impl Means {
         if let Err(e) = pager_object::Calls::derive(&pager(&behind), paged.address, Rights::READ) {
             panic!("no memory with a pager: {e:?}");
         }
-        clone(&paged, whole, &records, &m.through);
+        clone(&paged, whole, &for_through, &m.through);
         m
     }
 
