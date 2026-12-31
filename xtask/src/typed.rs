@@ -280,10 +280,11 @@ fn forms(key: &Key) -> [Vec<u8>; 8] {
     ]
 }
 
+const IN_A_PROGRAM: &str = "a key in a program's";
 const FORMS: [&str; 8] = [
     "a key in the device's form",
     "a key in a message's",
-    "a key in a program's",
+    IN_A_PROGRAM,
     "a key in a program's other",
     "a press of aspis-input's",
     "a key of the desk's",
@@ -371,6 +372,44 @@ fn around(memory: &Path, at: u64) -> std::io::Result<String> {
     Ok(words.map(hex).collect::<Vec<_>>().join(" "))
 }
 
+/// Where [`IN_A_PROGRAM`]'s octets begin in the header of a record of the kernel's log
+/// (`aspis_klog`), and that header's length.
+const IN_A_RECORD: u64 = 20;
+const RECORD: usize = 32;
+
+/// Whether these octets are a whole record of the kernel's log with a line of a
+/// program's. **Its header can look like a key in a program's form:** the count's
+/// upper half is 1 for a minute, `user:92` has 7 octets like the page of the
+/// keyboard's usages, and a line of 33 octets has the usage of `4`. So the lengths
+/// have to be those of the text behind them, and all of that text can be read.
+fn is_record(octets: &[u8]) -> bool {
+    let word = |at| Some(u32::from_le_bytes(*octets.get(at..)?.first_chunk()?));
+    let (Some(len), Some(lens), Some(0)) = (word(0), word(24), word(28)) else {
+        return false;
+    };
+    let tag = (lens & 0xff) as usize;
+    let text = tag + (lens >> 16) as usize;
+    let Some(text) = octets.get(RECORD..RECORD + text) else {
+        return false;
+    };
+    len as usize == (RECORD + text.len()).next_multiple_of(8)
+        && text.starts_with(b"user:")
+        && text[5..tag].iter().all(u8::is_ascii_hexdigit)
+        && text.iter().all(|o| (b' '..=b'~').contains(o))
+}
+
+/// Whether what was found is the header of such a record.
+fn is_in_a_record(memory: &Path, (what, at): (&str, u64)) -> std::io::Result<bool> {
+    if what != IN_A_PROGRAM || at < IN_A_RECORD {
+        return Ok(false);
+    }
+    let mut file = fs::File::open(memory)?;
+    file.seek(SeekFrom::Start(at - IN_A_RECORD))?;
+    let mut octets = Vec::new();
+    file.take(512).read_to_end(&mut octets)?;
+    Ok(is_record(&octets))
+}
+
 fn compare(before: &Path, after: &Path) -> Result<(), String> {
     let (was, _) = find(before, &TYPED, TYPED_ROW)?;
     let (is, planted) = find(after, &TYPED, TYPED_ROW)?;
@@ -381,7 +420,15 @@ fn compare(before: &Path, after: &Path) -> Result<(), String> {
         is.len(),
         is.intersection(&was).count(),
     );
-    let new: Vec<_> = is.difference(&was).collect();
+    let mut new = Vec::new();
+    for place in is.difference(&was) {
+        let of = |e| format!("{}: {e}", after.display());
+        if is_in_a_record(after, *place).map_err(of)? {
+            eprintln!("xtask: at {:#x} is a line of the log, and no key", place.1);
+        } else {
+            new.push(place);
+        }
+    }
     match new.is_empty() {
         true => Ok(()),
         false => {
@@ -409,6 +456,36 @@ mod tests {
                         user:5: test-input: a session of a keyboard; 0 held\r\n\
                         user:5: test-input: down A (0x04)\r\n\
                         user:5: test-input: up A (0x04)\r\n";
+
+    /// A line that the boot test `login-window-memory` once took for the key `4`. Only
+    /// the whole record is one.
+    #[test]
+    fn a_line_of_the_log_is_no_key() {
+        let mut record = Vec::new();
+        for word in [72_u32, 0x2_0101, 459, 0, 0x2422_9dc7, 1, 33 << 16 | 7, 0] {
+            record.extend(word.to_le_bytes());
+        }
+        record.extend(b"user:92dm: measured: the tokens: 2128 ms");
+        let four = &forms(&Key(0x05, 0x21))[2];
+        assert_eq!(record[IN_A_RECORD as usize..][..8], four[..]);
+        assert!(is_record(&record));
+        assert!(!is_record(&record[..71]) && !is_record(&[]));
+        for (at, octet) in [(0, 80), (26, 24), (28, 1), (32, b'x'), (38, b'g'), (71, 0)] {
+            let mut other = record.clone();
+            other[at] = octet;
+            assert!(!is_record(&other), "{at}");
+        }
+        // And in a file, each place for itself.
+        let file = std::env::temp_dir().join(format!("aspis-record-{}", std::process::id()));
+        let mut memory = record.clone();
+        memory.extend(four);
+        memory.extend([0; 64]);
+        fs::write(&file, &memory).unwrap();
+        let is = |what, at| is_in_a_record(&file, (what, at)).unwrap();
+        assert!(is(IN_A_PROGRAM, 20));
+        assert!(!is(IN_A_PROGRAM, 72) && !is(FORMS[3], 20));
+        fs::remove_file(&file).unwrap();
+    }
 
     #[test]
     fn events_are_compared_one_by_one() {
