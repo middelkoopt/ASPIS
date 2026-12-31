@@ -1,0 +1,221 @@
+// SPDX-FileCopyrightText: 2026 Nicole Roy
+// SPDX-License-Identifier: MPL-2.0
+
+//! How long something typed takes to the screen, as somebody who sits before it
+//! sees it: from QEMU's command for the key to the first picture of the screen
+//! that is another one, and to the last. It is for the boot test's rows
+//! `dm-times` and `dm-times-small`, which judge nothing (C46a, step dm 6).
+//!
+//! **A picture is taken as often as QEMU can,** and how often that was is said:
+//! no time is more exact than that. Only one area of the pictures is compared, so
+//! that whatever else moves on the screen isn't taken for an answer.
+
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use crate::keys::{Act, Typed};
+use crate::ppm::Ppm;
+
+/// What a script's step begins with that measures: what it is about follows, how
+/// often it is done, the area as `x,y,width,height`, and for `line` the command.
+/// `letter` presses one letter, and takes it away again unmeasured.
+pub const TOOK: &str = "took:";
+
+/// So long nothing may change before the next one, and after the last picture.
+const QUIET: Duration = Duration::from_millis(600);
+/// So long it may take until something changes at all, and in all.
+const MOST: Duration = Duration::from_secs(10);
+
+type Area = [usize; 4];
+/// Has QEMU do one command.
+type Tell<'t> = &'t mut dyn FnMut(&str) -> Result<(), String>;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Took {
+    /// What the lines say of it.
+    name: String,
+    times: usize,
+    area: Area,
+    /// What is typed before, unmeasured, the keys that are measured, and what is
+    /// typed after.
+    before: Vec<Act>,
+    keys: Vec<Act>,
+    after: Vec<Act>,
+}
+
+/// One of them: the milliseconds to the first new picture and to the last, how
+/// many were new, and how many there were in all.
+struct One {
+    first: f64,
+    last: f64,
+    new: usize,
+    all: usize,
+}
+
+impl Took {
+    pub fn parse(text: &str) -> Result<Took, String> {
+        let bad = || format!("no measurement in \"{text}\"");
+        let mut words = text.splitn(4, ' ');
+        let what = words.next().ok_or_else(bad)?;
+        let times = words.next().and_then(|n| n.parse().ok()).ok_or_else(bad)?;
+        let area = words.next().ok_or_else(bad)?;
+        let area: Result<Vec<usize>, _> = area.split(',').map(str::parse).collect();
+        let area = area.ok().and_then(|a| a.try_into().ok()).ok_or_else(bad)?;
+        let keys = |text: &str| Typed::parse(text).map(|t| t.acts);
+        let (name, before, keys, after) = match (what, words.next()) {
+            ("letter", None) => (
+                "a letter".into(),
+                vec![],
+                keys("0 x")?,
+                keys("0 backspace")?,
+            ),
+            ("line", Some(line)) => {
+                let mut typed = Typed::line(line)?.acts;
+                let enter = typed.split_off(typed.len().checked_sub(2).ok_or_else(bad)?);
+                (format!("the line \"{line}\""), typed, enter, vec![])
+            }
+            _ => return Err(bad()),
+        };
+        Ok(Took {
+            name,
+            times,
+            area,
+            before,
+            keys,
+            after,
+        })
+    }
+
+    /// Does it all, with the pictures in the file `path`. What comes back is a line
+    /// for the run's log.
+    pub fn measure(&self, path: &Path, tell: Tell<'_>) -> Result<String, String> {
+        let mut all = Vec::new();
+        for _ in 0..self.times {
+            for act in &self.before {
+                tell(&act.command())?;
+            }
+            self.watch(path, tell, &[])?;
+            all.push(self.watch(path, tell, &self.keys)?);
+            for act in &self.after {
+                tell(&act.command())?;
+            }
+            self.watch(path, tell, &[])?;
+        }
+        Ok(self.says(&all))
+    }
+
+    /// The area as it is now.
+    fn look(&self, path: &Path, tell: Tell<'_>) -> Result<(Vec<[u8; 3]>, Instant), String> {
+        let file = path.display().to_string();
+        tell(&format!(
+            r#"screendump {{"filename": "{file}", "format": "ppm"}}"#
+        ))?;
+        let at = Instant::now();
+        let picture = Ppm::parse(&fs::read(path).map_err(|e| format!("{file}: {e}"))?)?;
+        let [x, y, width, height] = self.area;
+        if x + width > picture.width || y + height > picture.height {
+            return Err(format!("{:?} isn't on the screen", self.area));
+        }
+        let rows = (y..y + height).flat_map(|y| &picture.row(y)[x..x + width]);
+        Ok((rows.copied().collect(), at))
+    }
+
+    /// Has the keys pressed, if there are some, and looks until nothing changes.
+    fn watch(&self, path: &Path, tell: Tell<'_>, keys: &[Act]) -> Result<One, String> {
+        let (mut is, _) = self.look(path, tell)?;
+        let began = Instant::now();
+        for act in keys {
+            tell(&act.command())?;
+        }
+        let mut one = One {
+            first: 0.0,
+            last: 0.0,
+            new: 0,
+            all: 0,
+        };
+        let mut changed = began;
+        loop {
+            let (next, at) = self.look(path, tell)?;
+            one.all += 1;
+            if next != is {
+                let ms = at.duration_since(began).as_secs_f64() * 1_000.0;
+                if one.new == 0 {
+                    one.first = ms;
+                }
+                (one.last, one.new, changed, is) = (ms, one.new + 1, at, next);
+            }
+            let waits = one.new == 0 && !keys.is_empty();
+            if waits && began.elapsed() > MOST {
+                return Err(format!("{}: nothing changed", self.name));
+            }
+            if (!waits && changed.elapsed() > QUIET) || began.elapsed() > MOST * 2 {
+                return Ok(one);
+            }
+        }
+    }
+
+    /// The middle, the worst and how often there was a picture.
+    fn says(&self, all: &[One]) -> String {
+        let of = |f: fn(&One) -> f64| {
+            let mut each: Vec<f64> = all.iter().map(f).collect();
+            each.sort_by(f64::total_cmp);
+            let middle = each.get(each.len() / 2).copied().unwrap_or(0.0);
+            let worst = each.last().copied().unwrap_or(0.0);
+            format!("{middle:.0} ms in the middle and {worst:.0} at worst")
+        };
+        let pictures: usize = all.iter().map(|o| o.all).sum();
+        let time: f64 = all.iter().map(|o| o.last).sum::<f64>()
+            + all.len() as f64 * QUIET.as_secs_f64() * 1_000.0;
+        format!(
+            "measured: {}, {} times: the first new picture after {}, the last after {}, {} new \
+             ones at most; a picture every {:.0} ms",
+            self.name,
+            all.len(),
+            of(|o| o.first),
+            of(|o| o.last),
+            all.iter().map(|o| o.new).max().unwrap_or(0),
+            time / pictures.max(1) as f64,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_step_says_what_is_measured() {
+        let letter = Took::parse("letter 100 4,712,700,22").unwrap();
+        assert_eq!((letter.times, letter.area), (100, [4, 712, 700, 22]));
+        assert_eq!((letter.keys.len(), letter.after.len()), (2, 2));
+        let line = Took::parse("line 10 0,0,9,9 ld /services").unwrap();
+        assert_eq!(line.name, "the line \"ld /services\"");
+        assert_eq!((line.before.len(), line.keys.len()), (24, 2));
+        for bad in [
+            "",
+            "letter",
+            "letter 1 2,3",
+            "letter 1 0,0,9,9 x",
+            "line 1 0,0,9,9",
+        ] {
+            assert!(Took::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_middle_and_the_worst_are_said() {
+        let took = Took::parse("letter 3 0,0,9,9").unwrap();
+        let one = |first: f64| One {
+            first,
+            last: first + 1.0,
+            new: 1,
+            all: 40,
+        };
+        let says = took.says(&[one(30.0), one(10.0), one(20.0)]);
+        assert!(
+            says.contains("after 20 ms in the middle and 30 at worst, the last"),
+            "{says}"
+        );
+    }
+}

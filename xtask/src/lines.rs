@@ -8,6 +8,7 @@
 use std::time::Duration;
 
 use crate::keys::Typed;
+use crate::took::{TOOK, Took};
 
 /// The first of `texts` that `seen` has.
 pub fn any_of<'t>(seen: &str, texts: &'t [String]) -> Option<&'t str> {
@@ -222,6 +223,9 @@ pub enum Send {
     /// Nothing is sent. The script goes on once QEMU's trace of the virtio GPU has
     /// this text, after the one that it was looked at for last.
     Traced(String),
+    /// Keys whose way to the screen is measured. A line of its own says what came
+    /// of it.
+    Took(Took),
 }
 
 /// Something that is typed and never shown: its `Debug` leaves it out, and
@@ -240,8 +244,8 @@ impl Send {
     /// command for QEMU, after [`DISK`] the name of a file for the disk, after
     /// [`TYPE`] one of `phrases`, after [`PEER`] a scene's name, after
     /// [`KEYS`], [`LINE`], [`TYPE_KEYS`] or [`TYPE_LETTERS`] what is typed on the
-    /// machine's keyboard, after [`ASKS`] what QEMU is asked, or after [`TRACED`]
-    /// what its trace must have.
+    /// machine's keyboard, after [`ASKS`] what QEMU is asked, after [`TRACED`] what
+    /// its trace must have, or after [`TOOK`] what is measured.
     fn of(what: &str, phrases: &[Phrase]) -> Send {
         if let Some(command) = what.strip_prefix(QEMU) {
             return Send::Qemu(command.into());
@@ -267,6 +271,9 @@ impl Send {
         }
         if let Some(text) = what.strip_prefix(TRACED) {
             return Send::Traced(text.into());
+        }
+        if let Some(took) = what.strip_prefix(TOOK) {
+            return Send::Took(Took::parse(took).unwrap_or_else(|e| panic!("{e}")));
         }
         let phrase = |which: &str| {
             let phrase = which.parse().ok().and_then(|n: usize| phrases.get(n));
@@ -350,9 +357,22 @@ pub const EVER: &str = "ever:";
 pub const SCREEN: &str = "screen:";
 pub const SHOWN: &str = "the screen shows: ";
 
+/// The same for the first picture that has the texts, whether or not something is
+/// still being drawn: beside a program that floods its window, something always
+/// is. [`AFTER`], the milliseconds since the last key of the step before, and the
+/// step's text come as a line of their own, before the other one.
+pub const SOON: &str = "soon:";
+pub const AFTER: &str = "the screen shows after ";
+
 /// How long the screen may take for one of those: what is typed is answered in a
 /// second or two, also by a server that hasn't seen the person before.
 const SCREEN_WITHIN: Duration = Duration::from_secs(30);
+
+/// What a step waits for on the screen, and whether it begins with [`SOON`].
+fn on_screen(when: &str) -> Option<(&str, bool)> {
+    let still = when.strip_prefix(SCREEN).map(|text| (text, false));
+    still.or_else(|| Some((when.strip_prefix(SOON)?, true)))
+}
 
 /// Whether the lines on a screen are what a step after [`SCREEN`] waits for.
 pub fn is_on(lines: &[&str], want: &str) -> bool {
@@ -476,7 +496,7 @@ impl Script {
             self.from = seen.len();
         } else if let Some(when) = when.strip_prefix(EVER) {
             seen.find(when)?;
-        } else if let Some(when) = when.strip_prefix(SCREEN) {
+        } else if let Some((when, _)) = on_screen(when) {
             let line = format!("{SHOWN}{when}\n");
             let found = seen.get(self.from..)?.find(&line)?;
             self.from += found + line.len();
@@ -498,17 +518,18 @@ impl Script {
         let waited = at.saturating_sub(self.since);
         self.waits_for().filter(|when| {
             let soon = self.soon.iter().find(|(text, _)| text == when);
-            let within = match when.starts_with(SCREEN) {
-                true => SCREEN_WITHIN.min(self.within),
-                false => self.within,
+            let within = match on_screen(when) {
+                Some(_) => SCREEN_WITHIN.min(self.within),
+                None => self.within,
             };
             waited > soon.map_or(within, |(_, within)| *within)
         })
     }
 
-    /// What the screen must show for the next step, if that waits for one.
-    pub fn looks_for(&self) -> Option<&str> {
-        self.waits_for()?.strip_prefix(SCREEN)
+    /// What the screen must show for the next step, if that waits for one, and
+    /// whether the first picture with it will do.
+    pub fn looks_for(&self) -> Option<(&str, bool)> {
+        on_screen(self.waits_for()?)
     }
 
     /// The text that the script still waits for, so nothing after it was
@@ -848,7 +869,9 @@ mod tests {
         let mut s = Script::new(steps, WITHIN);
         assert_eq!(s.looks_for(), None);
         assert_eq!(s.next_due("ready\n", WITHIN), None);
-        let want = s.looks_for().unwrap().to_string();
+        let (want, soon) = s.looks_for().unwrap();
+        let want = want.to_string();
+        assert!(!soon);
         assert!(is_on(&["1 $ ld", "2"], &want));
         assert!(!is_on(&["1 $ ld", "it is gone"], &want));
         assert!(!is_on(&["1 $ l"], &want));
@@ -859,6 +882,8 @@ mod tests {
         let sent = s.next_due(&seen, WITHIN);
         assert_eq!(sent, Some(Send::Keys(Typed::line("ls").unwrap())));
         assert_eq!((s.looks_for(), s.waits_for()), (None, Some("x")));
+        let s = Script::new(pairs(&[("soon:b", "")]), WITHIN);
+        assert_eq!(s.looks_for(), Some(("b", true)));
         // It may not take as long as another step.
         let mut s = Script::new(pairs(&[("a", ""), ("screen:b", "")]), SCREEN_WITHIN * 9);
         assert_eq!(s.overdue(SCREEN_WITHIN * 2), None);

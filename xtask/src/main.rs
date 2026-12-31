@@ -216,6 +216,7 @@ mod std_lib;
 mod store_disk;
 mod symbolize;
 mod tlc;
+mod took;
 mod typed;
 #[cfg(test)]
 mod versions;

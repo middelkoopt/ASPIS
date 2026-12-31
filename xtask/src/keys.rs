@@ -14,7 +14,7 @@ use std::time::Duration;
 
 /// One command's events.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Act {
+pub enum Act {
     /// A key by QEMU's name for it, such as `a`, `shift` or `f12`.
     Key { name: String, down: bool },
     /// A button of the pointer, such as `left`.
@@ -31,7 +31,7 @@ const PLACE_MAX: u16 = 0x7fff;
 /// What is typed, and the pause between two events.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Typed {
-    acts: Vec<Act>,
+    pub acts: Vec<Act>,
     pub pause: Duration,
     /// What a log may say of it.
     says: String,
@@ -216,7 +216,7 @@ fn one(word: &str) -> Result<Vec<Act>, String> {
 }
 
 impl Act {
-    fn command(&self) -> String {
+    pub fn command(&self) -> String {
         let event =
             |kind: &str, data: String| format!(r#"{{"type": "{kind}", "data": {{{data}}}}}"#);
         let axis =

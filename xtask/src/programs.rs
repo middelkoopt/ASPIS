@@ -909,8 +909,8 @@ pub const SHELL_NODE_TEST: &[Program] = &[
     TEST_DM_KEYS,
 ];
 
-/// dm on the real screen (C46a), with a shell and all that a person's commands
-/// ask.
+/// dm on the real screen (C46a), with its shells and all that a person's
+/// commands ask.
 pub const DM_TEST: &[Program] = &[
     ROOT_SERVER,
     MEMORY_SERVER,
@@ -932,6 +932,31 @@ pub const DM_TEST: &[Program] = &[
     NODE_MANAGER,
     DM,
     SHELL,
+];
+
+/// The same with programs that no pad should have.
+pub const DM_CLIENTS_TEST: &[Program] = &[
+    ROOT_SERVER,
+    MEMORY_SERVER,
+    ENTROPY_SERVICE,
+    DEVICE_MANAGER,
+    PCIE,
+    VIRTIO_BLK,
+    VIRTIO_NET,
+    VIRTIO_RNG,
+    BOOTFB,
+    DISPLAY_SVG,
+    VIRTIO_INPUT,
+    STORAGE_SERVER,
+    TIME_SERVICE,
+    IP_SERVER,
+    TEST_TREE,
+    PDP,
+    NAME_SERVICE_PEOPLE,
+    NODE_MANAGER,
+    DM,
+    SHELL,
+    TEST_DM,
 ];
 
 /// That with the drivers of a keyboard and of a tablet, for the runs that type
@@ -1099,6 +1124,7 @@ fn all() -> impl Iterator<Item = &'static Program> {
         .chain(SHELL_TEST)
         .chain(SHELL_NODE_TEST)
         .chain(DM_TEST)
+        .chain(DM_CLIENTS_TEST)
         .chain(SCREEN_INPUT_TEST)
         .chain(GPU_SCREEN_TEST)
         .chain(NAMES_TEST)
@@ -1764,6 +1790,19 @@ mod tests {
             ),
             (
                 DM_TEST,
+                &[
+                    SEED_HOOK,
+                    TIME_HOOK,
+                    TEST_FLOWS,
+                    FIXED_KEY,
+                    TEST_REALM,
+                    TEST_TREE_PROGRAM,
+                    CHECKS_PEOPLE,
+                    TEST_PERSON,
+                ],
+            ),
+            (
+                DM_CLIENTS_TEST,
                 &[
                     SEED_HOOK,
                     TIME_HOOK,

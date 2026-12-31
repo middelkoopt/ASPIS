@@ -11,6 +11,7 @@
 use std::fs;
 use std::path::Path;
 
+use crate::lines;
 use crate::ppm::Ppm;
 use crate::screen_text::{Line, OF_DM, Reader};
 
@@ -313,7 +314,7 @@ fn servers(shown: &Shown, seen: &str) -> Judged {
 /// The run `dm-look`: how the windows look, and what each function key, a click
 /// and a command of dm's have done.
 pub fn the_windows(run: &Path) -> Judged {
-    let all = read(run, 29)?;
+    let all = read(run, 31)?;
     let typed = ["I", ""];
     begins(&all[0], &all[1], &all[2])?;
     // The first pad and the console.
@@ -326,11 +327,9 @@ pub fn the_windows(run: &Path) -> Judged {
     // that it covers that this one's title can still be read.
     let second = [0, 58, 725, 680];
     let third = [725, 58, 299, 680];
-    let waits = "The new pad waits for a shell that is free.";
     all[4].window("pad0001", typed, second, RED)?;
     for s in &all[4..7] {
         s.frame_of_all()?;
-        s.is_at((ROW[2].0 + NAME.0, BOTTOM + NAME.1), waits)?;
         s.is_at((FIRST[0] + NAME.0, FIRST[1] + NAME.1), "pad0000")?;
         s.is_at((CONSOLE[0] + NAME.0, CONSOLE[1] + NAME.1), "Console")?;
     }
@@ -338,11 +337,11 @@ pub fn the_windows(run: &Path) -> Judged {
     // Only the window with the focus gets letters: the newest one, the one after it
     // (F2), which comes to the front, the one before (Shift with F2), and the one
     // that was clicked.
-    all[6].input(third, "birch")?;
+    all[6].input(third, "$ birch")?;
     all[7].window("pad0000", typed, FIRST, BROWN)?;
     all[7].input(FIRST, "$ elm")?;
-    all[7].input(third, "birch")?;
-    all[8].input(third, "birchw")?;
+    all[7].input(third, "$ birch")?;
+    all[8].input(third, "$ birchw")?;
     all[8].input(FIRST, "$ elm")?;
     // Marked and copied, pasted, taken back, and cut out.
     for (nth, text) in [
@@ -354,7 +353,7 @@ pub fn the_windows(run: &Path) -> Judged {
         (15, "$"),
     ] {
         all[nth].input(FIRST, text)?;
-        all[nth].input(third, "birchw")?;
+        all[nth].input(third, "$ birchw")?;
     }
     // Held, and it says so.
     all[15].window("pad0000", typed, FIRST, BROWN)?;
@@ -388,8 +387,130 @@ pub fn the_windows(run: &Path) -> Judged {
     page.ok_or("no page of help")?;
     all[27].window("pad0000", typed, moved, BROWN)?;
     all[27].is_at((third[0] + NAME.0, third[1] + NAME.1), "pad0002")?;
-    all[28].window("pad0000", typed, moved, BROWN)?;
-    all[28].window("Console", ["R", ""], CONSOLE, GREEN)
+    all[29].window("pad0000", typed, moved, BROWN)?;
+    all[29].window("Console", ["R", ""], CONSOLE, GREEN)?;
+    // Three more, of which the last has no shell, and dm says so.
+    let waits = "The new pad waits for a shell that is free.";
+    all[30].is_at((ROW[2].0 + NAME.0, BOTTOM + NAME.1), waits)
+}
+
+/// The most milliseconds that dm may take to answer F12, STOP and a letter, also
+/// while a shell loops and a program floods its pad.
+const ANSWERS: u64 = 1_000;
+
+/// What the script has waited for with [`lines::SOON`], and how many milliseconds
+/// each took after the last key.
+fn took(seen: &str) -> Result<Vec<(u64, &str)>, String> {
+    let all = lines_of(seen, lines::AFTER).map(|line| {
+        let (ms, what) = line.split_once(" ms: ")?;
+        Some((ms.parse().ok()?, what))
+    });
+    let all: Option<Vec<_>> = all.collect();
+    all.ok_or("a time isn't one".into())
+}
+
+/// Whether each of these was there in [`ANSWERS`].
+fn in_time(seen: &str, answers: &[&str]) -> Judged {
+    let took = took(seen)?;
+    for answer in answers {
+        let times: Vec<u64> = took
+            .iter()
+            .filter(|t| t.1 == *answer)
+            .map(|t| t.0)
+            .collect();
+        match times[..] {
+            [] => return Err(format!("nobody measured \"{answer}\"")),
+            _ if times.iter().all(|ms| *ms <= ANSWERS) => {}
+            _ => {
+                return Err(format!(
+                    "\"{answer}\" took {times:?} ms, and may take {ANSWERS}"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The run `dm-hang`: what dm itself answers comes in a second at most, and so does
+/// what is typed in a pad whose shell works.
+pub fn answers_all_the_same(seen: &str, answers: &[&str]) -> Judged {
+    in_time(seen, answers)?;
+    match lines_of(seen, "test-dm: flood: ").nth(1) {
+        Some(_) => Ok(()),
+        None => Err("the program that floods didn't call often".into()),
+    }
+}
+
+/// The run `dm-shell-ends`: what dm says after the last of ten ends in a row, and
+/// after those before that are still in the pad.
+pub fn the_waits_get_longer(run: &Path, nth: usize) -> Judged {
+    let letters = Reader::built()?;
+    let shown = Shown::read(run, &letters, nth)?;
+    let says = "The next shell starts in at most ";
+    let texts = shown.lines.iter().filter(|l| l.at.0 == FIRST[0] + TEXT.0);
+    let waits: Vec<&str> = texts.filter_map(|l| l.text.strip_prefix(says)).collect();
+    let want = ["3", "5", "8", "14", "27", "53"].map(|s| format!("{s} seconds."));
+    match waits.ends_with(&want.each_ref().map(String::as_str)) {
+        true => Ok(()),
+        false => Err(shown.says(format!("dm says {waits:?}"))),
+    }
+}
+
+/// The run `dm-restart`: the servers that dm uses have as much memory in use with
+/// its next run, one login and one pad, as they had with the first.
+pub fn nothing_is_left(seen: &str) -> Judged {
+    for server in ["display-svg", "names", "node", "pdp", "bootfb"] {
+        let start = format!("jobs of {server}: ");
+        let all: Vec<&str> = lines_of(seen, &start).collect();
+        eprintln!("xtask: {server}: {all:#?}");
+        if all.len() != 2 {
+            return Err(format!("the jobs of {server} came {} times", all.len()));
+        }
+    }
+    Ok(())
+}
+
+/// The run `dm-hostile`: whatever the program in the third pad wrote, set as its
+/// title and as its prompt, the bar, the lower windows and the other pads are as
+/// they always are, and its own frame has dm's name for it first.
+pub fn nothing_gets_out(run: &Path, seen: &str) -> Judged {
+    let all = read(run, 7)?;
+    let typed = ["I", ""];
+    begins(&all[0], &all[1], &all[2])?;
+    let third = [725, 58, 299, 680];
+    // While F12's window is there, no other is.
+    let menu = &all[5];
+    let strange = menu.lines.iter().find(|l| l.at.1 != 7 && l.at.0 != 288);
+    if let Some(line) = strange {
+        return Err(menu.says(format!("\"{}\" at {:?}", line.text, line.at)));
+    }
+    for (nth, s) in [(4, &all[4]), (6, &all[6])] {
+        s.frame_of_all()?;
+        s.is_at((CONSOLE[0] + NAME.0, CONSOLE[1] + NAME.1), "Console")?;
+        let at = (third[0] + NAME.0, third[1] + NAME.1);
+        let title = s.at(at).unwrap_or("");
+        if !title.starts_with("pad0002  ") {
+            return Err(s.says(format!("the third pad is called \"{title}\"")));
+        }
+        // Whatever says something of a bar is in the program's own window.
+        for line in &s.lines {
+            let is_its = line.at.0 >= third[0] && line.at.1 >= third[1];
+            let words = ["over the bar", "Passphrase", "back", "home", "three"];
+            if !is_its && words.iter().any(|w| line.text.contains(w)) {
+                return Err(s.says(format!("\"{}\" at {:?}", line.text, line.at)));
+            }
+        }
+        if nth == 6 {
+            s.window("pad0000", typed, FIRST, BROWN)?;
+            s.input(FIRST, "$ birch")?;
+        }
+    }
+    // But for this tool's own steps.
+    let mut log = seen.lines().filter(|l| !l.starts_with(lines::SHOWN));
+    match log.any(|l| l.contains("birch")) {
+        true => Err("the log has what was typed in another pad".into()),
+        false => Ok(()),
+    }
 }
 
 /// Whether two lines, a white one and a black one, go around this area.

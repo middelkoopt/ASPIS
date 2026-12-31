@@ -263,9 +263,12 @@ enum Images {
     ShellNode,
     /// Display SVG on a virtio GPU, without an input device (C48).
     GpuScreen,
-    /// dm on the real screen, with a shell and all that a person's commands ask
+    /// dm on the real screen, with its shells and all that a person's commands ask
     /// (C46a).
     Dm,
+    /// The same with fewer shells, and with programs that flood their pad, hang and
+    /// try to get out of it.
+    DmClients,
     /// Every server that a node has so far, with all of that.
     FullScreen,
     /// The ceremony that founds a realm, with a second disk (C35). `cargo xtask
@@ -353,6 +356,7 @@ impl Images {
             | Images::Full
             | Images::FullScreen
             | Images::Dm
+            | Images::DmClients
             | Images::Authz
                 if when == When::Nightly =>
             {
@@ -500,6 +504,7 @@ impl Images {
             Images::Shell => "shell",
             Images::ShellNode => "shell-node",
             Images::Dm => "dm",
+            Images::DmClients => "dm-clients",
             Images::ScreenInput => "screen-input",
             Images::GpuScreen => "gpu-screen",
             Images::FullScreen => "full-screen",
@@ -565,6 +570,7 @@ impl Images {
             Images::Shell => programs::SHELL_TEST,
             Images::ShellNode => programs::SHELL_NODE_TEST,
             Images::Dm => programs::DM_TEST,
+            Images::DmClients => programs::DM_CLIENTS_TEST,
             Images::ScreenInput => programs::SCREEN_INPUT_TEST,
             Images::GpuScreen => programs::GPU_SCREEN_TEST,
             Images::FullScreen => programs::FULL_SCREEN_TEST,
@@ -6139,6 +6145,12 @@ const RUNS: &[Run] = &[
     SHELL,
     DM,
     DM_LOOK,
+    DM_SHELL_ENDS,
+    DM_HANG,
+    DM_RESTART,
+    DM_HOSTILE,
+    DM_TIMES,
+    DM_TIMES_SMALL,
     SHELL_1_CORE,
     SHELL_8_CORES,
     SHELL_NODE,
@@ -9025,7 +9037,8 @@ const DM: Run = Run {
         (IS_UP, "line:help"),
         ("screen:help pipes && $ && !$ help", "line:ld /services"),
         ("screen:$ ld /services && 2 entries", "line:pst"),
-        ("screen:$ pst && 20 processes", "line:obty /"),
+        // With all of the shells.
+        ("screen:$ pst && 23 processes", "line:obty /"),
         ("screen:$ obty / && aspis.directory", "line:netstat"),
         ("screen:$ netstat && value && fe80::", "line:frobnicate"),
         ("screen:$ frobnicate && ? (", ""),
@@ -9066,16 +9079,13 @@ const DM_NEVER: &[&str] = &[
     "no answer from ",
 ];
 
-/// Shift with F1 opens a pad, and with F10 closes it, 15 times. Then one stays.
-const DM_16_PADS: &str = "keys:20 +shift f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 \
-    f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 -shift";
-/// That one is closed, and then the same.
+/// Shift with F10 closes the pad in front, and with F1 opens another, 16 times.
 const DM_16_MORE: &str = "keys:20 +shift f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 \
     f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 f10 f1 -shift";
 
 /// How dm looks, and that each of its keys and a click do what they are for
-/// ([`dm_screens::the_windows`]). The image has one shell, so the second pad and
-/// the third have none.
+/// ([`dm_screens::the_windows`]). Each new pad has a shell of its own, until none
+/// is free.
 const DM_LOOK: Run = Run {
     name: "dm-look",
     script: &[
@@ -9088,23 +9098,20 @@ const DM_LOOK: Run = Run {
             "screen:$ && Test image: nobody is logged in",
             "line:ld /services",
         ),
-        // 3: a second pad, with no shell for it.
+        // 3: a second pad, with a shell of its own.
         ("screen:$ && 2 entries", "keys:20 +shift f1 -shift"),
         // A third one, by its name on dm's line.
-        (
-            "screen:pad0001 && The new pad waits for a shell that is free.",
-            "keys:20 f1 c p ret",
-        ),
+        ("screen:pad0001 && $ && !2 entries", "keys:20 f1 c p ret"),
         // 5: each key goes to the window that has the focus.
         ("screen:pad0002 && !Command: cp", "keys:20 b i r c h"),
-        ("screen:birch", "keys:20 f2 e l m"),
+        ("screen:$ birch", "keys:20 f2 e l m"),
         (
-            "screen:$ elm && birch && !pad0001",
+            "screen:$ elm && $ birch && !pad0001",
             "keys:20 +shift f2 -shift w",
         ),
         // In the text of the first pad.
         (
-            "screen:birchw && $ elm",
+            "screen:$ birchw && $ elm",
             "keys:20 place:12800,12800 button:left x",
         ),
         // 9: marks, copies, pastes, takes that back, and cuts.
@@ -9157,16 +9164,344 @@ const DM_LOOK: Run = Run {
             "screen:$ qrst && !pad0003",
             "keys:20 place:27200,12800 button:left +shift f10 -shift",
         ),
-        // 28: more pads than dm has places to listen at, one after the other.
+        // 28: its shell is a program that runs.
+        ("screen:A program runs in pad0002.", "keys:20 ret"),
+        // Two more pads get the last shells, and the next one none.
+        ("screen:$ qrst && !pad0002", "keys:20 +shift f1*3 -shift"),
+        // 30: more pads than dm has places to listen at, one after the other.
         // Whatever a closed one leaves behind, the last can't be typed into.
-        ("screen:$ qrst && !pad0002", DM_16_PADS),
-        ("screen:pad0019", DM_16_MORE),
-        ("screen:pad0035", DM_16_MORE),
-        ("screen:pad0051", DM_16_MORE),
-        ("screen:pad0067", "keys:20 q u i t e"),
-        ("screen:pad0067 && quite", "poweroff"),
+        (
+            "screen:pad0006 && The new pad waits for a shell that is free.",
+            DM_16_MORE,
+        ),
+        ("screen:pad0022", DM_16_MORE),
+        ("screen:pad0038", DM_16_MORE),
+        ("screen:pad0054", DM_16_MORE),
+        ("screen:pad0070", "keys:20 q u i t e"),
+        ("screen:pad0070 && quite", "poweroff"),
     ],
     look: Some(|_| dm_screens::the_windows(&out().join("run-dm-look"))),
+    ..DM
+};
+
+/// Ten ends of one shell in a row (ADR 0082, rule 1; C46a). The other shells are
+/// stopped before, or they would take the pad over. dm says after each end in how
+/// long at most the next one starts, and it does: after the tenth that is 53 s.
+const DM_SHELL_ENDS: Run = Run {
+    name: "dm-shell-ends",
+    require: &["ready shell run 11"],
+    order: &[("ended shell run 10: exit status 1", "ready shell run 11")],
+    reject: &[
+        "FAILED: ",
+        " panicked: ",
+        ": fault ",
+        "started dm run 2",
+        "started display-svg run 2",
+        "stays stopped",
+    ],
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:ready shell-4 run 1", "stop shell-2"),
+        ("ended shell-2 run 1: stopped", "stop shell-3"),
+        ("ended shell-3 run 1: stopped", "stop shell-4"),
+        ("ended shell-4 run 1: stopped", ""),
+        ("screen:Press F12.", "keys:20 f12"),
+        ("screen:Do not type one. Press Enter.", "keys:20 ret"),
+        // The process ends in the middle of the line after this one.
+        (
+            "screen:$ && Test image: nobody is logged in",
+            "line:test-die",
+        ),
+        ("", "line:ld /services"),
+        ("ready shell run 2", "line:test-die"),
+        ("", "line:ld /services"),
+        ("ready shell run 3", "line:test-die"),
+        ("", "line:ld /services"),
+        ("ready shell run 4", "line:test-die"),
+        ("", "line:ld /services"),
+        ("ready shell run 5", "line:test-die"),
+        ("", "line:ld /services"),
+        ("ready shell run 6", "line:test-die"),
+        ("", "line:ld /services"),
+        ("ready shell run 7", "line:test-die"),
+        ("", "line:ld /services"),
+        ("ready shell run 8", "line:test-die"),
+        ("", "line:ld /services"),
+        ("ready shell run 9", "line:test-die"),
+        ("", "line:ld /services"),
+        ("ready shell run 10", "line:test-die"),
+        ("", "line:ld /services"),
+        // It isn't there again much sooner either.
+        ("screen:at most 53 seconds.", "keys:2000 rest*20"),
+        ("", "entries"),
+        ("entry shell: run 10, ended: exit status 1", ""),
+        ("ready shell run 11", "line:ld /services"),
+        ("screen:2 entries", "poweroff"),
+    ],
+    // What dm said is so: 40 of the 53 s are gone by then.
+    soon: &[("ready shell run 11", 13)],
+    look: Some(|_| dm_screens::the_waits_get_longer(&out().join("run-dm-shell-ends"), 3)),
+    ..DM
+};
+
+/// What dm answers while others don't: a shell that loops in the first pad, a
+/// program that floods the third, and one in the fourth that has asked for keys and
+/// takes none. Each `soon:` is measured.
+const DM_HANG: Run = Run {
+    name: "dm-hang",
+    images: Images::DmClients,
+    // Whichever of the two shells has the first pad.
+    require: &[" run 1: exit status 4"],
+    reject: &[
+        "FAILED: ",
+        " panicked: ",
+        ": fault ",
+        "started dm run 2",
+        "started display-svg run 2",
+        "started flood run 2",
+        "started silent run 2",
+        "display-svg: the thread that takes keys is held up",
+    ],
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:ready hostile run 1", "stop hostile"),
+        ("ended hostile run 1: stopped", ""),
+        ("screen:Press F12.", "keys:20 f12"),
+        ("screen:Do not type one. Press Enter.", "keys:20 ret"),
+        (
+            "screen:$ && Test image: nobody is logged in",
+            "keys:20 +shift f1 -shift",
+        ),
+        (
+            "screen:pad0001 && $ && !Test image",
+            "keys:20 +shift f1 -shift",
+        ),
+        ("test-dm: flood: it has pad 3", "keys:20 +shift f1 -shift"),
+        // More keys than dm keeps for a program that takes none.
+        ("test-dm: silent: it has pad 4", "keys:5 a*150 f2"),
+        ("soon:pad0000 && Test image", "line:test-loop"),
+        // The console's window is between the two. The shell would end by itself
+        // 12 s from here.
+        ("soon:loops", "keys:20 f2 f2 e l m"),
+        ("soon:$ elm", "keys:20 f12"),
+        ("soon:Enter or Escape goes back.", "keys:20 ret"),
+        ("soon:$ elm && !Escape goes", "keys:20 +shift f2 f2 -shift"),
+        ("soon:loops", "keys:20 +shift f8 -shift"),
+        ("soon:What runs in this pad is told to stop.", ""),
+        // The shell gives its line two seconds.
+        ("soon:The shell has ended.", ""),
+        ("ready shell", "keys:20 b i r c h"),
+        ("soon:$ birch", "keys:20 f2 f2 backspace*3 l d ret"),
+        ("soon:$ ld && services", "line:pst -r 3600"),
+        (
+            "soon:$ pst -r 3600 && processes",
+            "keys:20 +shift f8 -shift",
+        ),
+        ("soon:Stopped.", ""),
+        ("test-dm: flood: ", "poweroff"),
+    ],
+    look: Some(|seen| {
+        dm_screens::answers_all_the_same(
+            seen,
+            &[
+                "$ elm",
+                "Stopped.",
+                "Enter or Escape goes back.",
+                "What runs in this pad is told to stop.",
+            ],
+        )
+    }),
+    ..DM
+};
+
+/// dm crashes twice, with two pads open, with half a line typed in one of them and
+/// with a change under way in the other. Its next run says what is gone, takes F12,
+/// and everything works in it. What was typed is in no memory by then
+/// ([`dm_screens::nothing_is_left`]).
+const DM_RESTART: Run = Run {
+    name: "dm-restart",
+    require: &["ready dm run 3", "ready shell-4 run 3"],
+    reject: &[
+        "FAILED: ",
+        " panicked: ",
+        "started dm run 4",
+        "started display-svg run 2",
+        "started names run 2",
+        "started node run 2",
+        "display-svg: the thread that takes keys is held up",
+        "not started ",
+        "stays stopped",
+        "no answer from ",
+    ],
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:ready shell-4 run 1", ""),
+        ("screen:Press F12.", "qemu:stop"),
+        (IS_UP, DUMP_BEFORE),
+        (IS_UP, "qemu:cont"),
+        (IS_UP, "keys:20 f12"),
+        ("screen:Do not type one. Press Enter.", "keys:20 ret"),
+        (
+            "screen:$ && Test image: nobody is logged in",
+            "line:ld /services",
+        ),
+        ("screen:2 entries", "jobs"),
+        ("jobs of shell-4: ", "keys:20 +shift f1 -shift"),
+        (
+            "screen:pad0001 && $ && !Test image",
+            "keys:20 a s p e n 4 kp_multiply f2",
+        ),
+        ("screen:Test image && $", "line:test-call 0 stop"),
+        ("", "line:crd lab"),
+        ("soon:in a call", "fault dm"),
+        ("ended dm run 1: ", ""),
+        ("soon:!pad0000 && !pad0001", ""),
+        ("ready dm run 2", ""),
+        ("soon:dm has started again, and all windows are gone.", ""),
+        ("ready shell-4 run 2", "qemu:stop"),
+        (IS_UP, DUMP_ENDED),
+        (IS_UP, "qemu:cont"),
+        ("screen:Press F12. && dm has started again", "keys:20 f12"),
+        ("screen:Press Enter. && dm has started again", "keys:20 ret"),
+        (
+            "screen:$ && Test image: nobody is logged in && !started again",
+            "line:ld /services",
+        ),
+        ("screen:2 entries && !lab", "jobs"),
+        ("jobs of shell-4: ", "keys:20 +shift f1 -shift"),
+        ("screen:pad0001 && $ && !Test image", "fault dm"),
+        ("ready dm run 3", ""),
+        ("screen:Press F12. && dm has started again", "keys:20 f12"),
+        ("screen:Press Enter.", "keys:20 ret"),
+        ("screen:$ && Test image", "line:pst"),
+        ("screen:$ pst && 23 processes", "poweroff"),
+    ],
+    look: Some(|seen| {
+        let run = out().join("run-dm-restart");
+        typed::not_in_memory(&run.join("before.mem"), &[run.join("ended.mem")])?;
+        typed::driver_says_little(seen)?;
+        typed::is_said_nowhere(seen, "aspen")?;
+        dm_screens::nothing_is_left(seen)
+    }),
+    ..DM
+};
+
+/// How long what is typed takes to the screen, and what dm, Display SVG and the
+/// shell use meanwhile: `crate::took` says the numbers. It only measures, so it
+/// runs by its name alone.
+///
+/// After the letters and the lines nobody types for two minutes, of which dm says
+/// what it used. Then a program floods the third pad, and Display SVG says how many
+/// frames it drew in 10 s of that.
+const DM_TIMES: Run = Run {
+    name: "dm-times",
+    images: Images::DmClients,
+    when: When::ByHand,
+    require: &[],
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:ready hostile run 1", ""),
+        ("screen:Press F12.", "keys:20 f12"),
+        ("screen:Do not type one. Press Enter.", "keys:20 ret"),
+        ("screen:$ && Test image: nobody is logged in", "keys:20 f24"),
+        (LETTERS_SAID, "took:letter 100 4,714,700,22"),
+        ("measured: a letter, ", "keys:20 f24"),
+        (LETTERS_SAID, "took:line 10 4,34,700,680 ld /services"),
+        ("measured: the line ", "took:line 10 4,34,700,680 help"),
+        ("measured: the line ", "took:line 10 4,34,700,680 pst"),
+        ("measured: the line ", "line:test-measure"),
+        ("shell: measured: processor time", "keys:20 f24"),
+        (A_MINUTE, ""),
+        (A_MINUTE, ""),
+        (A_MINUTE, "line:test-measure"),
+        ("shell: measured: processor time", "keys:20 f24"),
+        (LETTERS_SAID, "keys:20 +shift f1 -shift"),
+        ("screen:pad0001 && $", "keys:20 +shift f1 -shift"),
+        ("test-dm: flood: it has pad 3", "keys:5000 f24*2"),
+        (LETTERS_SAID, ""),
+        (LETTERS_SAID, "keys:20 f2"),
+        // The first letter's way beside it.
+        ("soon:pad0000", "took:letter 100 4,714,700,22"),
+        ("measured: a letter, ", ""),
+        (A_MINUTE, ""),
+        ("dm: measured: heaps ", "poweroff"),
+    ],
+    limit_s: 1_500,
+    ..DM_HANG
+};
+/// The last line that Display SVG says after F24.
+const LETTERS_SAID: &str = "display-svg: measured: stacks: ";
+const A_MINUTE: &str = "dm: measured: in the last minute";
+
+/// The same on the smaller screen, where the windows lie over each other.
+const DM_TIMES_SMALL: Run = Run {
+    name: "dm-times-small",
+    resolution: None,
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:ready hostile run 1", ""),
+        ("screen:Press F12.", "keys:20 f12"),
+        ("screen:Do not type one. Press Enter.", "keys:20 ret"),
+        ("screen:$ && Test image: nobody is logged in", ""),
+        ("", "took:letter 100 4,546,780,22"),
+        (
+            "measured: a letter, ",
+            "took:line 10 4,34,780,510 ld /services",
+        ),
+        ("measured: the line ", "took:line 10 4,34,780,510 help"),
+        ("measured: the line ", "took:line 10 4,34,780,510 pst"),
+        ("measured: the line ", "keys:20 +shift f1 -shift"),
+        ("screen:pad0001 && $", "keys:20 +shift f1 -shift"),
+        ("test-dm: flood: it has pad 3", "keys:5000 f24*2"),
+        (LETTERS_SAID, ""),
+        (LETTERS_SAID, ""),
+        (A_MINUTE, "poweroff"),
+    ],
+    ..DM_TIMES
+};
+
+/// A program with a pad that tries to get out of it ([`dm_screens::nothing_gets_out`]).
+/// `programs/test-dm/src/clients.rs` says what it does.
+const DM_HOSTILE: Run = Run {
+    name: "dm-hostile",
+    images: Images::DmClients,
+    require: &[
+        "test-dm: hostile: with an older session: not_current",
+        "test-dm: hostile: a line before there is a pad: no_pad",
+        "test-dm: hostile: a prompt: it worked; in the place of dm's lines: cannot_replace; \
+         a line that nobody typed: wrong_number",
+        // Neither the keys that are dm's, nor what was typed in the other pad.
+        "test-dm: hostile: all that was typed here: elmz",
+    ],
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:ready hostile run 1", "stop flood"),
+        ("ended flood run 1: stopped", "stop silent"),
+        ("ended silent run 1: stopped", ""),
+        ("screen:Press F12.", "keys:20 f12"),
+        ("screen:Do not type one. Press Enter.", "keys:20 ret"),
+        (
+            "screen:$ && Test image: nobody is logged in",
+            "keys:20 +shift f1 -shift",
+        ),
+        (
+            "screen:pad0001 && $ && !Test image",
+            "keys:20 +shift f1 -shift",
+        ),
+        ("test-dm: hostile: it takes every key", ""),
+        ("screen:pad0002 && over the bar", "keys:20 e l m f5 f9 f12"),
+        ("screen:Enter or Escape goes back.", "keys:20 ret f9 f2"),
+        ("ever:hostile", "keys:20 b i r c h"),
+        ("screen:$ birch", "keys:20 +shift f2 -shift z"),
+        ("test-dm: hostile: all that was typed here", "poweroff"),
+    ],
+    look: Some(|seen| dm_screens::nothing_gets_out(&out().join("run-dm-hostile"), seen)),
     ..DM
 };
 
@@ -11722,7 +12057,7 @@ xtask:      F9   hold the view (wh)              Shift-F9   help
 xtask:      F10  close the window (wc)           Shift-F10  stop what runs, and close
 xtask:      F11  fill the screen (wfull)         F12        dm's own pad
 xtask:    A click gives a window the keys.
-xtask: 5. This image has one shell so far. A second pad opens, and says that no shell is free.
+xtask: 5. This image has four shells, so a fifth pad says that no shell is free.
 xtask: 6. Close QEMU's window to end it, or press Control-C here.";
 
 /// Has a `cargo xtask run --dm` boot the image of the run `dm`, at the size of the
@@ -11884,6 +12219,7 @@ fn make(images: Images, built: &[programs::Built]) {
         | Images::Shell
         | Images::ShellNode
         | Images::Dm
+        | Images::DmClients
         | Images::ScreenInput
         | Images::GpuScreen
         | Images::FullScreen
@@ -12077,6 +12413,9 @@ fn steps(r: &Run) -> impl Iterator<Item = (&'static str, &'static str)> {
 fn awaited(r: &Run) -> impl Iterator<Item = String> {
     let plain = |t: &'static str| {
         if let Some(shows) = t.strip_prefix(lines::SCREEN) {
+            return format!("{}{shows}", lines::SHOWN);
+        }
+        if let Some(shows) = t.strip_prefix(lines::SOON) {
             return format!("{}{shows}", lines::SHOWN);
         }
         let ever = t.strip_prefix(lines::EVER);
@@ -13828,7 +14167,7 @@ mod tests {
         }
         // The eleven that boot production's own table draw too, and the four in
         // which the name service checks people.
-        assert_eq!((draw, given, longest), (90, 10, 3));
+        assert_eq!((draw, given, longest), (96, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");

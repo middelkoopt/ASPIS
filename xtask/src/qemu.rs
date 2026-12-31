@@ -1016,6 +1016,23 @@ impl Qemu {
         Ok(())
     }
 
+    /// Hands `what` a way to have QEMU do one command after the other over one
+    /// connection, so that none waits for a new one.
+    fn with_qemu<T>(
+        &self,
+        what: impl FnOnce(&mut dyn FnMut(&str) -> Result<(), String>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let (mut s, mut r) = qmp_connect(&self.work.join("qmp.sock"))?;
+        let mut tell = |command: &str| {
+            let (name, arguments) = command.split_once(' ').unwrap_or((command, "{}"));
+            writeln!(s, "{{\"execute\": \"{name}\", \"arguments\": {arguments}}}")
+                .map_err(|e| e.to_string())?;
+            qmp_return(&mut r).map(drop)
+        };
+        tell("qmp_capabilities")?;
+        what(&mut tell)
+    }
+
     /// Asks QEMU `command` until its answer has `for_text`, for some seconds:
     /// what the guest does about a key takes a moment.
     fn answers(&self, for_text: &str, command: &str) -> Result<(), String> {
@@ -1583,6 +1600,7 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
     let mut by_itself = false;
     let mut typed: Option<Instant> = None;
     let mut keyed: Option<Instant> = None;
+    let mut pressed: Option<Instant> = None;
     let (mut looked, mut pictures) = (None::<Instant>, 0);
     let mut on_screen = Vec::new();
     let mut last_picture = Vec::new();
@@ -1666,6 +1684,7 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
                         refused = Some(format!("QEMU refused a key: {e}"));
                     }
                     keyed = Some(Instant::now());
+                    pressed = keyed;
                 }
                 Send::Asks { for_text, command } => match q.answers(&for_text, &command) {
                     Ok(()) => {
@@ -1679,6 +1698,18 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
                     Ok(()) => eprintln!("xtask: the GPU was told \"{text}\""),
                     Err(e) => refused = Some(e),
                 },
+                Send::Took(took) => {
+                    let path = q.work.join("took.ppm");
+                    let measured = q.with_qemu(|tell| took.measure(&path, tell));
+                    match measured {
+                        Ok(line) => {
+                            eprintln!("xtask: {line}");
+                            seen.push_str(&line);
+                            seen.push('\n');
+                        }
+                        Err(e) => refused = Some(format!("a measurement: {e}")),
+                    }
+                }
                 Send::Peer(scene) => {
                     eprintln!("xtask: asks the link peer for {scene}");
                     let asked = q.peer.as_ref().map(|p| p.scene(&scene));
@@ -1696,17 +1727,24 @@ pub fn run_capturing(o: &Options) -> (i32, String) {
                 }
             }
         }
-        if let Some(want) = script.looks_for()
-            && looked.is_none_or(|at| at.elapsed() > LOOK_AGAIN)
+        if let Some((want, soon)) = script.looks_for()
+            && (soon || looked.is_none_or(|at| at.elapsed() > LOOK_AGAIN))
         {
             match on_the_screen(&qmp, &q.work.join(format!("shown-{pictures}.ppm"))) {
-                Ok((lines, picture)) => {
+                Ok((lines, picture, at)) => {
                     // What the step waits for may be there before the rest of
                     // the same change is.
                     let still = picture == last_picture;
                     last_picture = picture;
                     let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
-                    if still && lines::is_on(&texts, want) {
+                    if (still || soon) && lines::is_on(&texts, want) {
+                        if soon {
+                            let from = pressed.unwrap_or(started);
+                            let ms = at.saturating_duration_since(from).as_millis();
+                            let line = format!("{}{ms} ms: {want}\n", lines::AFTER);
+                            eprint!("xtask: {line}");
+                            seen.push_str(&line);
+                        }
                         let line = format!("{}{want}\n", lines::SHOWN);
                         eprint!("xtask: {line}");
                         seen.push_str(&line);
@@ -1990,12 +2028,16 @@ const LOOK_AGAIN: Duration = Duration::from_millis(150);
 
 /// Every line that dm's windows show now, from a picture that stays in `path`,
 /// and that picture.
-fn on_the_screen(qmp: &Path, path: &Path) -> Result<(Vec<screen_text::Line>, Vec<u8>), String> {
+fn on_the_screen(
+    qmp: &Path,
+    path: &Path,
+) -> Result<(Vec<screen_text::Line>, Vec<u8>, Instant), String> {
     screendump(qmp, path, None, "ppm")?;
+    let at = Instant::now();
     let file = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let letters = screen_text::Reader::built()?;
     let lines = letters.find(&Ppm::parse(&file)?, &screen_text::OF_DM);
-    Ok((lines, file))
+    Ok((lines, file, at))
 }
 
 /// Saves the screen of this device, or the first one, through QMP, as `format`:
