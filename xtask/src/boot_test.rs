@@ -6105,6 +6105,8 @@ const RUNS: &[Run] = &[
     GPU_SHUTDOWN,
     GPU_TIMES,
     GPU_TIMES_LARGE,
+    GPU_ECHO,
+    GPU_ECHO_LARGE,
     SCREEN,
     SCREEN_NOBODY,
     SCREEN_LARGE,
@@ -7877,6 +7879,24 @@ const GPU_TIMES_LARGE: Run = Run {
         "display-svg: ready, on a screen of 1920x1080",
     ],
     ..GPU_TIMES
+};
+
+/// What [`SCREEN_ECHO`] measures, on the device's screen.
+const GPU_ECHO: Run = Run {
+    name: "gpu-echo",
+    when: When::ByHand,
+    gpu: true,
+    require: &["ready test-screen run 1", ON_A_GPU],
+    ..SCREEN_ECHO
+};
+const GPU_ECHO_LARGE: Run = Run {
+    name: "gpu-echo-large",
+    args: "root.test-screen.does=echo root.virtio-gpu.mode=1920x1080",
+    require: &[
+        "ready test-screen run 1",
+        "display-svg: ready, on a screen of 1920x1080",
+    ],
+    ..GPU_ECHO
 };
 
 /// A client draws an SVG document with the console's letters, and then what
