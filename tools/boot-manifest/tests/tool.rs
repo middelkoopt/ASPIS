@@ -147,7 +147,14 @@ fn who_holds_secrets_is_never_debugged() {
             // The boot test's alone, until production serves what it calls.
             assert_eq!(
                 tables,
-                ["input", "input-show", "screen-input", "full-screen", "dm"]
+                [
+                    "input",
+                    "input-show",
+                    "screen-input",
+                    "full-screen",
+                    "dm",
+                    "dm-clients"
+                ]
             );
             continue;
         }
@@ -161,19 +168,20 @@ fn who_holds_secrets_is_never_debugged() {
                     "screen-input",
                     "gpu-screen",
                     "full-screen",
-                    "dm"
+                    "dm",
+                    "dm-clients"
                 ]
             );
             continue;
         }
         if *program == entries::shell::SHELL {
             // The boot test's alone, until there is a login.
-            assert_eq!(tables, ["shell", "shell-node", "dm"]);
+            assert_eq!(tables, ["shell", "shell-node", "dm", "dm-clients"]);
             continue;
         }
         if *program == entries::dm::DM {
             // Until there is a login, nobody has a session to give it.
-            assert_eq!(tables, ["dm"]);
+            assert_eq!(tables, ["dm", "dm-clients"]);
             continue;
         }
         if *program == entries::ceremony::PROGRAM {
@@ -1101,10 +1109,10 @@ fn the_storage_server_draws_from_the_entropy_service() {
     }
     // Production's, `store-start`, the four with stored names, `servers`,
     // `key`, `full`, `full-screen`, `nts-kept`, the key service's four, the
-    // authorization service's two, `chain`, `login`, `dm`, the two in which the
-    // name service checks people and the ceremony's three; and those that
+    // authorization service's two, `chain`, `login`, dm's two, the two in which
+    // the name service checks people and the ceremony's three; and those that
     // measure, with the time service's `time-kept`.
-    assert_eq!((with, without), (25, 5));
+    assert_eq!((with, without), (26, 5));
 }
 
 /// The key service's row (C25; ADR 0086): what a node with its keys can't do
