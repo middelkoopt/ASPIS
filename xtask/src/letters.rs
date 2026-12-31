@@ -122,7 +122,20 @@ const CLOCK: &str = "display-svg: measured: on the clock, in us: checks #, drawi
 const CORE: &str = "display-svg: measured: on the core, in us: checks #, drawing #, \
      composing #, to the shown pictures #, to the front #, to the buffer #, the driver's \
      calls #, the rest #";
-const BOOTFB: &str = "bootfb: measured: processor time: calls # us, copies # us";
+/// The two drivers' lines, each with its name and what its second number is of. A
+/// run has one that draws, and only that one answers.
+const DRIVERS: [(&str, &str, &str); 2] = [
+    (
+        "bootfb",
+        "its copies",
+        "bootfb: measured: processor time: calls # us, copies # us",
+    ),
+    (
+        "virtio-gpu",
+        "what is beside its calls",
+        "virtio-gpu: measured: processor time: calls # us, beside them # us",
+    ),
+];
 const POINTER: &str = "display-svg: measured: # movements of the pointer, each on the screen \
      after # us in the middle, and # us at the most";
 
@@ -164,13 +177,17 @@ pub fn times(seen: &str) -> Result<(), String> {
     let keys: Vec<[u64; 5]> = all(seen, KEYS);
     let clock: Vec<[u64; 8]> = all(seen, CLOCK);
     let core: Vec<[u64; 8]> = all(seen, CORE);
-    let bootfb: Vec<[u64; 2]> = all(seen, BOOTFB);
+    let answers = DRIVERS.map(|(name, second, form)| (name, second, all::<2>(seen, form)));
+    let (name, second, driver) = match answers.iter().max_by_key(|(.., a)| a.len()) {
+        Some((name, second, driver)) => (*name, *second, driver),
+        None => return Err("no driver".to_owned()),
+    };
     let lines = [
         of(frames.len()),
         of(keys.len()),
         of(clock.len()),
         of(core.len()),
-        of(bootfb.len()),
+        of(driver.len()),
     ];
     let [Some(f), Some(k), Some(cl), Some(co), Some(b)] = lines else {
         return Err(format!("{} series, and too few answers", series.len()));
@@ -180,13 +197,13 @@ pub fn times(seen: &str) -> Result<(), String> {
     }
     let each = |us: u64| us as f64 / (TIMES as f64 * 1_000.0);
     let ms = |us: u64| us as f64 / 1_000.0;
-    for (n, (name, [middle, worst, sum])) in series.iter().enumerate() {
+    for (n, (what, [middle, worst, sum])) in series.iter().enumerate() {
         // The answer after the series.
         let at = 2 * n + 1;
         let ([frames, ..], keys) = (frames[f + at], keys[k + at]);
-        let (clock, core, bootfb) = (clock[cl + at], core[co + at], bootfb[b + at]);
+        let (clock, core, driver) = (clock[cl + at], core[co + at], driver[b + at]);
         println!(
-            "{name}: {:.1} ms in the middle, {:.1} at the most",
+            "{what}: {:.1} ms in the middle, {:.1} at the most",
             ms(*middle),
             ms(*worst)
         );
@@ -195,11 +212,11 @@ pub fn times(seen: &str) -> Result<(), String> {
             .map(|(what, (clock, core))| format!("{what} {:.2} ({:.2})", each(*clock), each(core)))
             .collect();
         println!(
-            "  each, on the clock (on the core): {}; bootfb ({:.2}) with its copies ({:.2}); \
+            "  each, on the clock (on the core): {}; {name} ({:.2}) with {second} ({:.2}); \
              keys {:.2} ({:.2}); elsewhere {:.2}; {frames} frames for {TIMES}",
             stages.join(", "),
-            each(bootfb.iter().sum()),
-            each(bootfb[1]),
+            each(driver.iter().sum()),
+            each(driver[1]),
             each(keys[4]),
             each(keys[0]),
             each(sum.saturating_sub(clock.iter().sum())),
@@ -257,7 +274,7 @@ mod tests {
 
     #[test]
     fn each_series_has_the_answers_after_it() {
-        let answer = |us: u64| {
+        let answer = |driver: &str, us: u64| {
             let eight = |what: &str, us: u64| {
                 let form = if what == "clock" { CLOCK } else { CORE };
                 form.replace('#', &us.to_string()) + "\n"
@@ -267,7 +284,7 @@ mod tests {
                 KEYS.replace('#', "7"),
                 eight("clock", us),
                 eight("core", us / 2),
-                BOOTFB.replace('#', "3"),
+                driver.replace('#', "3"),
             ]
             .join("\n")
                 + "\n"
@@ -275,12 +292,15 @@ mod tests {
         let series = |name: &str| {
             format!("[1] {SERIES_NAME}{name}: 10 us, 20 us at the most, 300 us in all\n")
         };
-        // The driver answers once more at its start.
-        let start = BOOTFB.replace('#', "9") + "\n";
-        let seen = start + &answer(1) + &answer(2) + &series("a, b") + &answer(3) + &answer(4);
-        let seen = seen + &series("c");
-        assert_eq!(times(&seen), Ok(()));
-        assert!(times(&(seen.clone() + &series("d"))).is_err());
+        for (name, _, driver) in DRIVERS {
+            let answer = |us| answer(driver, us);
+            // The driver answers once more at its start.
+            let start = driver.replace('#', "9") + "\n";
+            let seen = start + &answer(1) + &answer(2) + &series("a, b") + &answer(3) + &answer(4);
+            let seen = seen + &series("c");
+            assert_eq!(times(&seen), Ok(()), "{name}");
+            assert!(times(&(seen.clone() + &series("d"))).is_err(), "{name}");
+        }
         assert!(times("nothing").is_err());
     }
 
