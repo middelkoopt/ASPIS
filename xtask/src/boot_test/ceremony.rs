@@ -47,6 +47,9 @@ pub(super) enum Then {
     /// So does `cargo xtask run --window --login`, without the window
     /// ([`LOGIN_WINDOW_COMMAND`]).
     AsTheCommand,
+    /// Somebody stays logged in for longer than their tokens last
+    /// ([`LOGIN_WINDOW_LONG`]).
+    Stays,
     /// People log in at its screen ([`LOGIN_WINDOW`]).
     LogsIn,
 }
@@ -122,6 +125,16 @@ pub(super) const LOGIN_WINDOW: Run = Run {
     resolution: Some("1024x768"),
     store: Some(Store::Founds(Then::LogsIn)),
     ..FOUND
+};
+
+/// Somebody stays logged in for a quarter of an hour, and longer than the ten
+/// minutes that a token lasts: nobody does anything for two minutes, and then one
+/// command asks its server again and again.
+pub(super) const LOGIN_WINDOW_LONG: Run = Run {
+    name: "login-window-long",
+    when: When::ByHand,
+    store: Some(Store::Founds(Then::Stays)),
+    ..LOGIN_WINDOW
 };
 
 /// All that `cargo xtask run --window --login` does, but for the window: it founds
@@ -562,7 +575,8 @@ pub(super) fn founds(r: &Run, then: Then) -> Result<String, String> {
         Then::Stops => stops(r, &at),
         Then::Power => power(r, &at),
         Then::Memory => in_memory(r, &at),
-        Then::LogsIn => logs_in(r, &at),
+        Then::LogsIn => logs_in(r, &at, &FIRST_LOGIN),
+        Then::Stays => logs_in(r, &at, &LONG_LOGIN),
         Then::AsTheCommand => as_the_command(r, &at),
     }
 }
@@ -710,8 +724,8 @@ fn in_memory(r: &Run, at: &Place) -> Result<String, String> {
     judged.map(|()| done.founded.log)
 }
 
-/// [`LOGIN_WINDOW`].
-fn logs_in(r: &Run, at: &Place) -> Result<String, String> {
+/// [`LOGIN_WINDOW`] and [`LOGIN_WINDOW_LONG`], whose person does what `then` says.
+fn logs_in(r: &Run, at: &Place, then: &Run) -> Result<String, String> {
     let done = at.founds(r, Meanwhile::Nothing, false)?;
     let [_, code] = &done.secrets;
     let serial = qemu::serial_to_be(&at.names.disk).map_err(|e| e.to_string())?;
@@ -721,7 +735,7 @@ fn logs_in(r: &Run, at: &Place) -> Result<String, String> {
         ..at.disk(r)
     };
     copy(&at.names.disk, &copied.image)?;
-    let seen = boot_as(&copied, &with_code(&FIRST_LOGIN, code), 2, None, |o| {
+    let seen = boot_as(&copied, &with_code(then, code), 2, None, |o| {
         qemu::Options {
             args: format!("{} {args}", o.args),
             disk_serial: Some(serial),
@@ -851,6 +865,44 @@ const FIRST_LOGIN: Run = Run {
     reject: LOGIN_NEVER,
     ..LATER
 };
+
+/// [`LOGIN_WINDOW_LONG`]. dm's measures come once a minute.
+const LONG_LOGIN: Run = Run {
+    script: &[
+        BOTH_DRIVERS,
+        BOTH_DRIVERS,
+        ("ever:ready dm run 1", ""),
+        ("screen:Press F12 to log in.", "keys:20 f12"),
+        ("screen:Name:", "line:alice"),
+        ("screen:Passphrase or one-time code:", CODE_HERE),
+        ("screen:New passphrase:", TYPES_CHOSEN),
+        ("screen:Once more:", TYPES_CHOSEN),
+        ("screen:$ && made your one-time code", ""),
+        A_MINUTE,
+        A_MINUTE,
+        A_MINUTE,
+        // Nothing was locked meanwhile.
+        ("screen:$ && made your one-time code", "line:pst -r 20"),
+        ("screen:$ pst -r 20 && processes", ""),
+        A_MINUTE,
+        A_MINUTE,
+        A_MINUTE,
+        A_MINUTE,
+        A_MINUTE,
+        A_MINUTE,
+        A_MINUTE,
+        A_MINUTE,
+        A_MINUTE,
+        A_MINUTE,
+        A_MINUTE,
+        ("screen:processes && !? (", "keys:20 +shift f8 -shift"),
+        ("screen:Stopped.", "line:ld /"),
+        ("screen:$ ld / && 1 entry", "poweroff"),
+    ],
+    limit_s: 2 * LONGER,
+    ..FIRST_LOGIN
+};
+const A_MINUTE: (&str, &str) = ("dm: measured: in the last minute: ", "");
 
 /// Every program starts once, but for the shell of a login that is over.
 const LOGIN_NEVER: &[&str] = &[

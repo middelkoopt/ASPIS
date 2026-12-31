@@ -6545,6 +6545,7 @@ const RUNS: &[Run] = &[
     ceremony::MEMORY,
     ceremony::LOGIN_WINDOW,
     ceremony::LOGIN_WINDOW_COMMAND,
+    ceremony::LOGIN_WINDOW_LONG,
     keys("authz-again-1-core", 1, AUTHZ_AGAIN),
     keys("authz-again-8-cores", 8, AUTHZ_AGAIN),
     AUTHZ_LOCKED,
@@ -14294,7 +14295,7 @@ mod tests {
         }
         // The eleven that boot production's own table draw too, and the four in
         // which the name service checks people.
-        assert_eq!((draw, given, longest), (98, 10, 3));
+        assert_eq!((draw, given, longest), (99, 10, 3));
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 6 * given, "two of one value");
