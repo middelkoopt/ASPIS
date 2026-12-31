@@ -30,6 +30,7 @@ bench = false
 # The process, as the drivers have it.
 aspis-driver.workspace = true
 # The calls to the driver.
+aspis-call.workspace = true
 aspis-session.workspace = true
 aspis-interfaces.workspace = true
 idl-rt = { workspace = true, features = ["rpc"] }

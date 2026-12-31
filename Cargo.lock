@@ -1591,6 +1591,7 @@ dependencies = [
 name = "aspis-test-picture"
 version = "1.0.0-beta.1"
 dependencies = [
+ "aspis-call",
  "aspis-driver",
  "aspis-interfaces",
  "aspis-raster",
