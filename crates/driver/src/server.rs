@@ -11,14 +11,14 @@ use aspis_call::grants::Groups;
 use aspis_call::limits::{Bound, Limits, Served, Table};
 use aspis_call::server::{Issue, Service};
 use aspis_call::session::Object;
-use aspis_interfaces::aspis::lifecycle::v1 as lifecycle;
+use aspis_interfaces::aspis::lifecycle::v1::{self as lifecycle, methods};
 use aspis_rt::slots::CSlot;
 use aspis_rt::untyped::Object as Kind;
 use aspis_rt::window::Copier;
 use aspis_session::lifecycle::Idle;
 use aspis_session::{LongParts, Parts, Rt, Server, Turn};
 use idl_rt::cap::CapArg;
-use idl_rt::channel::{Request, Responder};
+use idl_rt::channel::{Ctx, Fail, Request, Responder};
 
 use crate::{Process, limit};
 
@@ -82,6 +82,39 @@ pub const LIFECYCLE: Served = Served {
 /// finish.
 pub fn idle(req: Request<'_, CSlot>, resp: &mut dyn Responder<Cap = CSlot>) {
     lifecycle::dispatch(&mut Idle, req, resp);
+}
+
+/// [`idle`], for a driver that has one thing to do before it stops, which can't
+/// fail.
+pub fn idle_after(
+    req: Request<'_, CSlot>,
+    resp: &mut dyn Responder<Cap = CSlot>,
+    before: &mut dyn FnMut(),
+) {
+    lifecycle::dispatch(&mut After(before), req, resp);
+}
+
+struct After<'f>(&'f mut dyn FnMut());
+
+impl lifecycle::Server for After<'_> {
+    type Cap = CSlot;
+
+    fn stop<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: methods::stop::Request<'a>,
+    ) -> Result<methods::stop::Reply<'a>, Fail<'a, lifecycle::errors::Error<'a>>> {
+        (self.0)();
+        aspis_session::lifecycle::stop()
+    }
+
+    fn alive<'a>(
+        &'a mut self,
+        _: &Ctx<'a, CSlot>,
+        _: methods::alive::Request<'a>,
+    ) -> Result<methods::alive::Reply<'a>, Fail<'a, lifecycle::errors::Error<'a>>> {
+        aspis_session::lifecycle::alive()
+    }
 }
 
 /// The server is one object, which has no ID.

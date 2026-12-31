@@ -87,7 +87,7 @@ fn a_thousand_moves_end_at_the_last_place() {
 #[test]
 fn hidden_after_each_kind_of_end() {
     type End = fn(&mut Bench);
-    let ends: [(&str, End); 8] = [
+    let ends: [(&str, End); 9] = [
         ("the session", |b| b.gpu.settle(|_| false).unwrap()),
         ("a newer session", |b| {
             b.gpu.claim(owner(2, 1), 0).unwrap();
@@ -111,6 +111,12 @@ fn hidden_after_each_kind_of_end() {
             // Its device is this one.
             let device = std::mem::replace(b, Bench::small());
             drop(device);
+        }),
+        ("the node's end", |b| {
+            b.gpu.stop().unwrap();
+            // A client's last call comes too late.
+            let r = b.gpu.move_pointer(BY.badge, 0, (3, 3), true);
+            assert_eq!(r, Err(Fail::No(Refusal::NotClaimed)));
         }),
         ("twice", |b| {
             b.gpu.settle(|_| false).unwrap();

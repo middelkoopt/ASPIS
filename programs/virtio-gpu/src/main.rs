@@ -44,7 +44,7 @@ use aspis_call::limits::Served;
 use aspis_call::server::{Host, Service};
 use aspis_display::{Dark, OUTPUT, Owner, Refusal};
 use aspis_driver::pci::Function;
-use aspis_driver::server::{self, Itself, giving, idle};
+use aspis_driver::server::{self, Itself, giving, idle_after};
 use aspis_driver::virtio::Virtio;
 use aspis_driver::{Device as _, Process, no_streams, now_ms, say, worker};
 use aspis_interfaces::aspis::display::v1 as display;
@@ -118,7 +118,15 @@ impl Service<CSlot> for Driver<'_> {
         resp: &mut dyn Responder<Cap = CSlot>,
     ) {
         if served != DISPLAY {
-            return idle(req, resp);
+            // A pointer would outlive the driver, on the device's own layer. If the
+            // device failed instead, there is nobody left who could mind.
+            let output = &mut self.output;
+            let mut before = || {
+                if let Some(output) = output {
+                    let _ = output.stop();
+                }
+            };
+            return idle_after(req, resp, &mut before);
         }
         let session = host.session();
         let mut call = Call {

@@ -425,6 +425,13 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
         })
     }
 
+    /// The node goes off. The claim ends, so the pointer goes and none comes back,
+    /// also if a client's last call is still on its way. The screen keeps its
+    /// picture.
+    pub fn stop(&mut self) -> Result<(), Ended> {
+        self.settle(|_| false)
+    }
+
     /// Looks whether the device has done what it was told of the pointer, and
     /// tells it the last place. The program calls it when something woke it,
     /// and at [`Gpu::due`].
