@@ -90,6 +90,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use aspis_interfaces::aspis::kernel::{address_space::v1 as space, memory::v1 as memory};
 use idl_rt::error::{CallError, ErrorKind, Outcome};
 
+use crate::copy::{Window, copy};
 use crate::kernel::{AddressSpace, Memory};
 
 pub use device::{DeviceError, Dma, Mmio};
@@ -449,8 +450,9 @@ impl Rows {
     }
 }
 
-/// Copies rows, whose places are addresses here, with plain volatile loads
-/// and stores, in words of 64 bits where both sides are aligned alike.
+/// Copies rows, whose places are addresses here, in order, with plain loads and
+/// stores of whole aligned words on the side that is written
+/// ([`crate::copy`]).
 ///
 /// # Safety
 ///
@@ -460,60 +462,17 @@ impl Rows {
 /// into either is alive. A load may fault, where somebody else took the page
 /// away, only on a thread that then never runs on from there.
 pub(crate) unsafe fn copy_rows(rows: &Rows) {
+    // However many there are.
     if rows.octets == 0 {
         return;
     }
     for row in 0..rows.count {
         let from = rows.from + row * rows.from_stride;
         let to = rows.to + row * rows.to_stride;
+        let from = core::ptr::with_exposed_provenance(from as usize);
+        let to = core::ptr::with_exposed_provenance_mut(to as usize);
         // SAFETY: the caller's promise, for this row.
-        unsafe { copy_row(from as usize, to as usize, rows.octets as usize) };
-    }
-}
-
-/// One row of [`copy_rows`].
-///
-/// # Safety
-///
-/// As for [`copy_rows`], for `n` octets from the addresses `from` and `to`.
-unsafe fn copy_row(from: usize, to: usize, n: usize) {
-    // The longest word at whose multiples both sides are at once.
-    let word = match (from ^ to) % 8 {
-        0 => 8,
-        4 => 4,
-        _ => 1,
-    };
-    // Single octets up to the first whole word, and after the last.
-    let head = (from.wrapping_neg() % word).min(n);
-    let words = (n - head) / word;
-    let tail = head + words * word;
-    // SAFETY: the three parts are the caller's `n` octets, each once. The
-    // middle one begins at a multiple of `word` on both sides.
-    unsafe {
-        copy_words::<u8>(from, to, head);
-        match word {
-            8 => copy_words::<u64>(from + head, to + head, words),
-            4 => copy_words::<u32>(from + head, to + head, words),
-            _ => copy_words::<u8>(from + head, to + head, words),
-        }
-        copy_words::<u8>(from + tail, to + tail, n - tail);
-    }
-}
-
-/// So many words from the address `from` to the address `to`. They are
-/// volatile accesses, since another process may write the one side, and reads
-/// the other.
-///
-/// # Safety
-///
-/// As for [`copy_rows`], for these words. Both addresses are aligned for `T`,
-/// for which any octets are good.
-unsafe fn copy_words<T>(from: usize, to: usize, count: usize) {
-    let from = core::ptr::with_exposed_provenance::<T>(from);
-    let to = core::ptr::with_exposed_provenance_mut::<T>(to);
-    for i in 0..count {
-        // SAFETY: the caller's promise, for word `i` of `count`.
-        unsafe { to.add(i).write_volatile(from.add(i).read_volatile()) };
+        unsafe { copy(from, to, rows.octets as usize, Window::To) };
     }
 }
 
@@ -588,26 +547,10 @@ impl Rw {
         let Some(p) = self.at(offset, out.len()) else {
             return false;
         };
-        let p = p.cast_const();
-        // Whole words first, eight times as fast, where they are aligned.
-        let words = if p.cast::<u64>().is_aligned() {
-            out.len() / 8
-        } else {
-            0
-        };
-        let (whole, rest) = out.split_at_mut(8 * words);
-        for (i, w) in whole.as_chunks_mut::<8>().0.iter_mut().enumerate() {
-            // SAFETY: the area's promise: the range is mapped readable
-            // while `self` lives, and `at` kept these octets inside it.
-            // The first word is aligned, and so are those after it.
-            // Volatile, since another process may write the pages.
-            let word = unsafe { p.cast::<u64>().add(i).read_volatile() };
-            *w = word.to_ne_bytes();
-        }
-        for (i, b) in rest.iter_mut().enumerate() {
-            // SAFETY: as above, for one octet.
-            *b = unsafe { p.add(8 * words + i).read_volatile() };
-        }
+        // SAFETY: the area's promise: the range is mapped readable while `self`
+        // lives, and `at` kept these octets inside it. Nobody has a reference
+        // into such a window, so `out` lies elsewhere.
+        unsafe { copy(p, out.as_mut_ptr(), out.len(), Window::From) };
         true
     }
 
@@ -617,18 +560,8 @@ impl Rw {
         let Some(p) = self.at(offset, data.len()) else {
             return false;
         };
-        let aligned = p.cast::<u64>().is_aligned();
-        let words = if aligned { data.len() / 8 } else { 0 };
-        let (whole, rest) = data.split_at(8 * words);
-        for (i, w) in whole.as_chunks().0.iter().enumerate() {
-            let word = u64::from_ne_bytes(*w);
-            // SAFETY: as for `read`, for writes.
-            unsafe { p.cast::<u64>().add(i).write_volatile(word) };
-        }
-        for (i, b) in rest.iter().enumerate() {
-            // SAFETY: as for `read`, for writes.
-            unsafe { p.add(8 * words + i).write_volatile(*b) };
-        }
+        // SAFETY: as for `read`, for writes.
+        unsafe { copy(data.as_ptr(), p, data.len(), Window::To) };
         true
     }
 

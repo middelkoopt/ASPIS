@@ -25,6 +25,7 @@
 //!   delivery, in the buffer.
 //! - [`time`]: the clock (`aspis.kernel.clock`, K19), deadlines, and
 //!   `sleep_until`, built from a word wait (K19).
+//! - [`copy`]: `memcpy`, and what the windows copy with, 64 octets at a time;
 //! - [`cspace`]: the record of the process's CNodes that
 //!   `cnode/copy_table` takes as its layout (K09).
 //! - [`listing`]: the paged listings, followed to their end (K41).
@@ -64,7 +65,8 @@
 //! vouches for the library's address; to the start's copy of the startup
 //! block and its write of `TPIDR_EL0` ([`start::run`]), the exit `brk`
 //! ([`exit`]), the ID's reads from the mapped block ([`id`]), the
-//! windows' accesses to their mappings ([`window`]), the thread
+//! windows' accesses to their mappings ([`window`]), copies from address to
+//! address ([`copy`]), the thread
 //! builder's writes to a new thread control block and stack ([`thread`]), the
 //! copies by a thread that may fault ([`row_copier`]), the
 //! place where one thread leaves another a value ([`handoff`]), the read of
@@ -133,6 +135,8 @@ mod fixture;
 
 #[allow(unsafe_code)]
 pub mod buffer;
+#[allow(unsafe_code)]
+pub mod copy;
 pub mod cspace;
 #[allow(unsafe_code)]
 pub mod exit;
