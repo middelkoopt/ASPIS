@@ -183,7 +183,7 @@ Why: once programs run, one of them could draw a window that looks like the logi
 - F12 always goes to the system. No program ever gets it, whatever else is held down.
 - When you press it, all windows disappear, with their titles and all text in the pads, and so does the [bottom row](#the-screen-first). Programs get no more keys.
 - The real login pad says "Press F12 to log in.", or "Press F12 to open the screen." if it is locked. It takes no text before F12. **So once ASPIS runs, a pad that lets you type a passphrase without F12 is a false one.**
-- A bar at the top of the screen says that the real pad is there. No program can draw on that bar or cover it.
+- **The bar at the very top of the screen says "This is ASPIS's own pad"** as long as the real pad is there, before F12 and after it. No program can draw on that bar or cover it, and it never says so while windows are there. A program can write the same words, but only below the bar.
 - **ASPIS never asks for your login passphrase anywhere else.** No command and no program does.
 - **The disk's passphrase is asked for only at a start, before the bar at the top has appeared.** Once you have seen the bar, a question for it is false, until the next start. If in doubt, press F12: a false one vanishes, and the real pad comes.
 
@@ -213,9 +213,10 @@ Then you see your first pad, with the rights legend at the top and a line to typ
 - Everybody else gets a code from an administrator **(later)**. Such a code ends after 7 days.
 - **Whoever uses the code first becomes that person.** If the pad says that your code was already used, and you didn't use it, tell an administrator at once.
 
-**If the node has no date,** nobody can log in fully, because a login has an end time. If you are an administrator, the pad shows the time of the machine's clock after your passphrase. Press Enter if it is right. If not, type the right one, such as `2026-12-30 21:45`, and Enter. **All times there are UTC,** Coordinated Universal Time, and not your own.
+**If the node has no date,** nobody can log in fully, because a login has an end time. If you are an administrator and log in, the pad shows the time of the machine's clock after your passphrase. Press Enter if it is right. If not, type the right one, such as `2026-12-30 21:45`, and Enter. **All times there are UTC,** Coordinated Universal Time, and not your own.
 
 - If the date is earlier than one that the node has had already, the pad asks a second time: "Set the date back?" It offers "No" first. Say yes only if you are sure. What has ended could count again.
+- **Your own locked screen opens without a date,** and asks nobody for one. An administrator reads beside dm's line then: "The node has no date. To set one, log out and in again."
 - An ordinary start in QEMU doesn't need any of this, since QEMU's clock is the Mac's.
 
 ### When it doesn't let you in (first)
@@ -276,7 +277,7 @@ These are all the sentences with which the pad can turn you away. A test holds t
 | The two weren't the same. Type both again. | |
 | That looks like a one-time code, so you couldn't log in with it. Choose another one. | |
 
-**If the pad's title is "This node was restored",** the disk was copied, an older copy was put back, or the disk is in another machine. The realm's keys are locked, and the pad takes no passphrase. **Don't type one.** At first the only way out is to set up a new trial realm.
+**If the pad's title is "This node was restored",** the disk was copied, an older copy was put back, or the disk is in another machine. The realm's keys are locked, and the pad takes no passphrase. **Don't type one.** At first the only way out is to set up a new trial realm. If you were logged in when that happened, the same page takes the place of the lock's. It says whose screen it is, and "The windows stay locked as long as the keys are." You can't unlock or log out there, and what was only in your windows is lost. On a machine with a power key, that key shuts the node down in order. The trial has none, so close QEMU's window.
 
 **If you are logged in and no command does anything,** the shell has ended, or there is none that is free. The pad says when the next one starts, or that it waits for one. See [When a program hangs](#when-a-program-hangs-first). `lo` on [dm's line](#dms-command-line-first), F1, logs you out all the same.
 
@@ -301,7 +302,6 @@ These are all the sentences with which the pad can turn you away. A test holds t
 | The login service didn't renew your login in time. | The same |
 | The screen's server started again. | The same |
 | You have a new passphrase, or a code for one. | An administrator made you a code, or you changed your passphrase elsewhere |
-| The node was restored. | See [above](#when-it-doesnt-let-you-in-first) |
 
 - **If dm itself ends, your windows are gone,** and the login pad comes. It says: "dm has started again, and all windows are gone. If a command was changing something, that may or may not have happened."
 - What you typed at the pad and left there is erased after 15 minutes too.
@@ -332,7 +332,7 @@ So write both passphrases down, and keep the paper in a safe place away from the
 
 ### The screen (first)
 
-- **The bar at the top** belongs to dm. It shows ASPIS's version on the left, such as `ASPIS SR β1.0`, the realm and the node in the middle, and your name and the time on the right. Without a date it says `no date`. No window ever covers it. Hidden windows are listed behind the version, as in `Hidden: 2, Console`. The number is the one in the window's title.
+- **The bar at the top** belongs to dm. It shows ASPIS's version on the left, such as `ASPIS SR β1.0`, and your name and the time on the right. Without a date it says `no date`. While the login pad or the lock is there, it [says that this is the real one](#f12-the-attention-key-first). The realm and the node are to stand in the middle **(later)**: dm doesn't know them yet, so the login pad can't show you which realm you log in to. No window ever covers it. Hidden windows are listed behind the version, as in `Hidden: 2, Console`. The number is the one in the window's title.
 - **The desktop** below it has the windows.
 - **The bottom row** has three small windows of dm's own, side by side. They are always there while you are logged in, and gone while the login pad or the lock screen is up.
   - **dm's command line** is on the left, with the label `Command:`. F1 moves the cursor to it.

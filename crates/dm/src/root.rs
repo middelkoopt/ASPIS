@@ -54,6 +54,8 @@ fn wide(text: &str) -> i32 {
 pub struct Bar<'a> {
     /// The realm and the node.
     pub place: &'a str,
+    /// That the pad below is no program's, while there is one.
+    pub real: &'a str,
     /// The person and the time.
     pub right: &'a str,
     /// Which windows are hidden, by dm's own names for them.
@@ -67,11 +69,18 @@ pub fn bar(scene: &mut Scene, screen: i32, bar: &Bar<'_>) {
     scene.frame(OF_BAR_FROM + 1, ROOT, at, OF_BAR.dark);
     let right = cut(bar.right, cells(screen / 3));
     let from = screen - NAME_LEFT - wide(&right);
-    let place = cut(bar.place, cells(screen / 3));
-    let middle = (screen - wide(&place)) / 2;
     let version = aspis_version::NAME;
+    let real = match bar.real {
+        "" => String::from(version),
+        real => format!("{version}   {real}"),
+    };
+    // Whoever is about to type a passphrase reads that in full, so the middle
+    // gives way.
+    let beside = screen - 2 * (NAME_LEFT + wide(&real) + 2 * LETTERS.width);
+    let place = cut(bar.place, cells((screen / 3).min(beside)));
+    let middle = (screen - wide(&place)) / 2;
     let left = if bar.hidden.is_empty() {
-        String::from(version).into()
+        real.into()
     } else {
         let room = cells(middle - NAME_LEFT - 2 * LETTERS.width);
         cut(&format!("{version}   Hidden: {}", bar.hidden), room)

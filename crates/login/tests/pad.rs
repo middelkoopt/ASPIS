@@ -9,7 +9,7 @@ mod common;
 use aspis_interfaces::aspis::login::v1::types::{Ending, WaitsFor};
 use aspis_login::{
     pad::{Action, Look, Opens, What},
-    said::{No, Opened, Over, Said},
+    said::{Clock, No, Opened, Over, Said},
     taste::LOOK_AGAIN,
     texts::{self, Why},
 };
@@ -143,14 +143,11 @@ fn only_the_answer_that_is_waited_for_opens() {
                     continue;
                 };
                 let is_same = had.is_none() || o.person == [1; 32];
-                let asks = o.no_date && o.ask.is_some();
-                let may = is_ours
-                    && state != State::Setting
-                    && is_same
-                    && !asks
-                    && !(o.no_date && had.is_none());
+                // Without a date nobody begins a login by it, and everybody comes back.
+                let lacks = o.no_date && had.is_none();
+                let may = is_ours && state != State::Setting && is_same && !lacks;
                 assert_eq!(opens.is_some(), may, "{what}");
-                let is_held = is_ours && state != State::Setting && is_same && asks;
+                let is_held = is_ours && state != State::Setting && lacks && o.ask.is_some();
                 assert_eq!(ends.contains(&o.login), !may && !is_held, "{what}");
                 if may {
                     let who = rig.pad.who().unwrap();
@@ -446,8 +443,9 @@ fn the_first_enter_never_sets_the_date_back() {
     assert!(text_of(&rig.pad.picture()).starts_with(texts::NO_DATE));
 }
 
-/// A person without the right to say the date can't log in, but comes back to
-/// their screen.
+/// A person without the right to say the date can't log in. **Whoever comes back to
+/// their screen gets it, an administrator too,** who is asked for no date there and
+/// is told how to set one.
 #[test]
 fn without_a_date_only_an_administrator_logs_in() {
     let undated = || {
@@ -462,10 +460,40 @@ fn without_a_date_only_an_administrator_logs_in() {
     assert!(text_of(&rig.pad.picture()).contains(texts::NEEDS_A_DATE[0]));
     let mut rig = Rig::at(State::LockedChecking);
     let asked = rig.asked();
-    assert!(matches!(
+    assert_eq!(
         rig.answer(asked, undated()),
-        Some(Opens::Unlocks(_))
-    ));
+        Some(Opens::Unlocks(Vec::new()))
+    );
+    for time in [Some(DATE), None] {
+        let mut rig = Rig::at(State::LockedChecking);
+        let asked = rig.asked();
+        let clock = Clock { time, at: rig.now };
+        let said = says(Opened {
+            ask: Some(clock),
+            ..asks(8, 1, rig.now)
+        });
+        let told = Vec::from([texts::UNDATED.to_owned()]);
+        assert_eq!(rig.answer(asked, said), Some(Opens::Unlocks(told)));
+    }
+}
+
+/// A screen that was open when the node was restored says whose it is, and what
+/// becomes of the windows. Nothing there takes a key.
+#[test]
+fn a_locked_screen_on_a_restored_node_says_whose_it_is() {
+    let mut rig = Rig::at(State::LockedRestored);
+    for _ in 0..2 {
+        let text = text_of(&rig.pad.picture());
+        assert!(text.starts_with(texts::RESTORED), "{text}");
+        assert!(text.contains("ada was logged in."), "{text}");
+        assert!(text.contains(texts::RESTORED_WINDOWS), "{text}");
+        rig.press();
+        rig.types("x");
+        assert!(!rig.pad.has_typed());
+    }
+    // Before a login there is nobody to name.
+    let rig = Rig::at(State::Restored);
+    assert!(!text_of(&rig.pad.picture()).contains("was logged in"));
 }
 
 /// The lock says why, and what is true of the login.

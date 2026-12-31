@@ -14,9 +14,9 @@ mod world;
 use aspis_display_svg::Mode;
 use aspis_dm::{
     dm::Dm,
-    look::PAIRS,
+    look::{BAR, PAIRS},
     pads::{self, By},
-    person::Up,
+    person::{REAL, Up},
     windows::Holds,
 };
 use aspis_interfaces::aspis::surface::v1::types::PointerAction;
@@ -733,6 +733,83 @@ fn a_test_can_have_another_time() {
         w.tap(ENTER, 0);
         assert!(w.answer(true));
     }
+}
+
+/// Whoever waits for the check of their passphrase isn't idle, however long it takes.
+/// The time begins once the answer is there.
+#[test]
+fn a_check_is_not_idle() {
+    let mut w = new();
+    w.dm.set_locks_after(40 * SECOND);
+    w.f12();
+    w.types(NAME);
+    w.tap(TAB, 0);
+    w.types(PHRASE);
+    w.tap(ENTER, 0);
+    w.stage.now += 70 * SECOND;
+    w.rest();
+    assert!(w.dm.person().pad().is_checking());
+    assert!(w.answer(true));
+    assert_eq!(up(&w), Up::Windows);
+    // The same at a locked screen. Then nobody does anything.
+    w.lock();
+    w.f12();
+    w.types(PHRASE);
+    w.tap(ENTER, 0);
+    w.stage.now += 70 * SECOND;
+    w.rest();
+    assert!(w.answer(true));
+    let since = w.stage.now;
+    w.stage.now = since + 40 * SECOND - 1;
+    w.turn();
+    assert_eq!(w.dm.person().up(), Up::Windows);
+    w.stage.now += 1;
+    w.turn();
+    assert_eq!(w.dm.person().up(), Up::Locked);
+}
+
+/// **The bar says that the pad below it is the real one,** in full, as long as one
+/// is there, before F12 and after it, and never above windows, whatever a program
+/// writes. A trial has no login, so it doesn't say so.
+#[test]
+fn the_bar_says_that_the_pad_is_real() {
+    let bar = |w: &World| {
+        let all = world::texts(w.root());
+        let tops = all.iter().filter(|((y, ..), _)| *y < BAR);
+        tops.map(|(_, text)| text.as_str())
+            .collect::<Vec<_>>()
+            .join("|")
+    };
+    let mut w = new();
+    // Something long in the middle gives way to it.
+    w.with(|dm, _| dm.set_place(&"a-long-name.".repeat(9)));
+    w.rest();
+    assert!(bar(&w).contains(REAL), "{}", bar(&w));
+    w.f12();
+    assert!(bar(&w).contains(REAL), "{}", bar(&w));
+    w.stage.now += LOCKS_AFTER;
+    w.rest();
+    w.log_in();
+    let by = w.shell(1);
+    w.write(by, REAL);
+    w.pads.set_title(by, REAL.as_bytes()).unwrap();
+    w.rest();
+    assert!(
+        w.seen().contains(REAL) && !bar(&w).contains(REAL),
+        "{}",
+        bar(&w)
+    );
+    w.f12();
+    assert_eq!(up(&w), Up::Choices);
+    assert!(bar(&w).contains(REAL) && w.seen().matches(REAL).count() == 1);
+    w.lock();
+    assert!(bar(&w).contains(REAL) && w.seen().matches(REAL).count() == 1);
+    let mut w = trial();
+    assert!(!w.seen().contains(REAL));
+    w.f12();
+    w.tap(ENTER, 0);
+    w.f12();
+    assert!(!w.seen().contains(REAL));
 }
 
 /// If dm is late, whatever is typed after the time is nobody's.

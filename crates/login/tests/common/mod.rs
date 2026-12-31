@@ -260,7 +260,8 @@ impl Rig {
             | State::LockedWaits
             | State::LockedSecret
             | State::LockedNew
-            | State::LockedChecking => Rig::windows(),
+            | State::LockedChecking
+            | State::LockedRestored => Rig::windows(),
             _ => Rig::new(),
         };
         if state >= State::Locked {
@@ -272,6 +273,11 @@ impl Rig {
             State::Closed => rig.looks(No::Ended(Ending::UNKNOWN)),
             State::NotNow => rig.looks(No::NotNow(WaitsFor::KEYS)),
             State::Restored => rig.looks(No::Restored),
+            State::LockedRestored => {
+                assert!(rig.pad.is_over(7, Over::Restored));
+                rig.pad.lock(rig.now, Why::Over(Over::Restored));
+                rig.turn();
+            }
             State::Waits | State::LockedWaits => {
                 rig.pad.is_over(7, Over::Gone);
                 rig.press();
@@ -364,10 +370,11 @@ pub enum State {
     LockedSecret,
     LockedNew,
     LockedChecking,
+    LockedRestored,
 }
 
 impl State {
-    pub const ALL: [State; 21] = [
+    pub const ALL: [State; 22] = [
         State::Unknown,
         State::Closed,
         State::NotNow,
@@ -389,6 +396,7 @@ impl State {
         State::LockedSecret,
         State::LockedNew,
         State::LockedChecking,
+        State::LockedRestored,
     ];
 }
 

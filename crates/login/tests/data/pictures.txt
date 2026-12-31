@@ -320,6 +320,21 @@ F12 stops it, and you begin again.
 
 (Title: Locked)
 
+==== LockedRestored
+This node was restored
+
+Its disk was copied, or an older copy was put back. So the
+realm's keys are locked, and nobody can log in.
+This pad takes no passphrase. Don't type one.
+
+At first there is one way out: set up a new trial realm.
+
+ada was logged in.
+The windows stay locked as long as the keys are.
+
+
+(Title: This node was restored)
+
 ==== Wrong(0) at Checking
 Log in
 

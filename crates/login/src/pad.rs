@@ -12,7 +12,7 @@
 //! | The name, and then the passphrase or a one-time code | Enter |
 //! | A new passphrase, twice | Only behind something with a code's form |
 //! | Checking | One call is under way |
-//! | The date, and whether it goes back | Only behind the right passphrase of an administrator, on a node without a date |
+//! | The date, and whether it goes back | Only behind the right passphrase of an administrator who logs in on a node without a date. An unlock never asks |
 //! | This node was restored | Nothing. There is no field |
 //!
 //! **One press of F12 is good for one entry.** It clears whatever was there. So
@@ -387,6 +387,12 @@ impl Pad {
         self.look == Some(number) || self.asked.is_some_and(|(n, _)| n == number)
     }
 
+    /// Whether what was typed was sent, and the answer isn't there yet. The person
+    /// waits then, and has nothing to do.
+    pub fn is_checking(&self) -> bool {
+        matches!(self.at, At::Checking | At::Setting)
+    }
+
     /// Whether there is anything typed that isn't sent.
     pub fn has_typed(&self) -> bool {
         let form = &self.form;
@@ -745,17 +751,18 @@ impl Pad {
             self.refused(No::Wrong(0), false);
             return None;
         }
-        if opened.no_date && opened.ask.is_some() {
-            self.held = Some(opened);
-            self.at = At::Date;
-            return None;
-        }
+        // Whoever comes back gets their screen, also without a date, and isn't
+        // asked for one: they may not know it (ADR 0099, rule 20, proposed).
         if opened.no_date && self.who.is_none() {
-            self.end(opened.login);
-            self.closes(texts::NEEDS_A_DATE);
+            if opened.ask.is_some() {
+                self.held = Some(opened);
+                self.at = At::Date;
+            } else {
+                self.end(opened.login);
+                self.closes(texts::NEEDS_A_DATE);
+            }
             return None;
         }
-        // Whoever comes back gets their screen, also without a date.
         Some(self.takes(opened))
     }
 
@@ -771,7 +778,10 @@ impl Pad {
         self.is_up = false;
         self.lost = false;
         self.known = Known::Ready;
-        let notices = texts::notices(&opened);
+        let mut notices = texts::notices(&opened);
+        if old.is_some() && opened.no_date && opened.ask.is_some() {
+            notices.push(String::from(texts::UNDATED));
+        }
         match old {
             None => Opens::Begins(notices),
             Some(old) => {
@@ -945,6 +955,10 @@ impl Pad {
         if self.known == Known::Restored && !matches!(self.at, At::Checking) {
             page.title(texts::RESTORED);
             page.rows(2, texts::RESTORED_SAYS);
+            if let Some(who) = &self.who {
+                page.line(8, &texts::whose(&who.name, Why::Over(Over::Restored)));
+                page.line(9, texts::RESTORED_WINDOWS);
+            }
             return page.0;
         }
         let title = match self.who {

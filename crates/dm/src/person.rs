@@ -126,6 +126,10 @@ pub struct Person {
 
 /// Instead of a name, in the bar.
 const NOBODY: &str = "Nobody is logged in";
+/// **What the bar says while the pad for a login, for a lock or after F12 in a
+/// login is there,** and never while windows are. No program can write in the bar or
+/// cover it, so a pad without this above it is a program's.
+pub const REAL: &str = "This is ASPIS's own pad";
 /// In a trial, whoever asks for one of the two.
 pub const NO_LOCK: &str = "This is a test image: there is no lock and no logout here.";
 
@@ -208,6 +212,14 @@ impl Person {
         match self.way {
             Way::LogIn => self.name(),
             Way::Trial | Way::Closed => NOBODY,
+        }
+    }
+
+    /// What the bar says of the pad below it: [`REAL`], or nothing.
+    pub fn real(&self) -> &'static str {
+        match (self.way, self.up) {
+            (Way::LogIn, Up::LogIn | Up::Locked | Up::Choices) => REAL,
+            _ => "",
         }
     }
 

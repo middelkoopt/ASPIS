@@ -419,6 +419,23 @@ fn without_a_key_the_tokens_end() {
     assert_eq!(real.me(), Ok(ada().octets()));
 }
 
+/// **The key service ends under a login, and the next command works all the same.**
+/// Its session with the window manager is gone, and nobody hears of that.
+#[test]
+fn a_new_key_service_costs_no_command() {
+    let mut real = Real::logged_in();
+    for _ in 0..3 {
+        assert_eq!(real.me(), Ok(ada().octets()));
+        real.keys.restart();
+    }
+    assert_eq!(real.me(), Ok(ada().octets()));
+    assert_eq!(real.over, []);
+    // For another key nobody has a token yet.
+    real.keys.c.key.set(0);
+    real.keys.restart();
+    assert!(real.me().is_err());
+}
+
 /// The date is changed under a login: it gets new tokens, and locks nothing.
 #[test]
 fn a_step_of_the_date_brings_new_tokens() {
@@ -482,6 +499,33 @@ fn an_administrator_sets_the_date() {
     real.wait(10);
     assert!(!real.work.date_is_new());
     assert!(real.work.has_tokens());
+}
+
+/// The date is lost while an administrator is logged in, and the screen locks. Their
+/// passphrase opens it all the same: they needn't vouch for a date, which they may
+/// not know, to get back to their work. The next login asks for it.
+#[test]
+fn a_lost_date_locks_no_administrator_out() {
+    for has_clock in [true, false] {
+        let mut real = Real::logged_in();
+        {
+            let serving = real.serving.borrow();
+            let clock = &serving.town.clock.c;
+            let date = clock.date.take().unwrap();
+            clock.hardware.set(has_clock.then_some(date));
+        }
+        let now = real.now();
+        real.pad.lock(now, Why::Idle);
+        let Some(Opens::Unlocks(notices)) = real.log_in("", ADAS) else {
+            panic!("{has_clock}: {}", picture(&real));
+        };
+        assert_eq!(notices, [texts::UNDATED]);
+        assert_eq!(real.open(), 1);
+        let now = real.now();
+        real.pad.log_out(now);
+        assert_eq!(real.log_in("ada", ADAS), None);
+        assert!(picture(&real).starts_with(texts::NO_DATE));
+    }
 }
 
 /// A date before the last one that the node had needs a second yes.

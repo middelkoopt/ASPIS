@@ -179,6 +179,9 @@ pub const RESTORED_SAYS: Rows = &[
     "At first there is one way out: set up a new trial realm.",
 ];
 
+/// Below it, if somebody's windows are behind the pad.
+pub const RESTORED_WINDOWS: &str = "The windows stay locked as long as the keys are.";
+
 // ---- The date -------------------------------------------------------------
 
 pub const CLOCK_SAYS: &str = "The machine's clock says:";
@@ -253,6 +256,10 @@ pub fn whose(name: &str, why: Why) -> String {
 }
 
 // ---- The first pad after a login --------------------------------------------
+
+/// To an administrator who comes back to a locked screen on a node without a date.
+/// It is said beside dm's line.
+pub const UNDATED: &str = "The node has no date. To set one, log out and in again.";
 
 /// What the first pad says of what happened since the last login: dm's own
 /// lines, one for each row.

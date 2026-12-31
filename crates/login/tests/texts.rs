@@ -102,8 +102,82 @@ fn notices_say_what_happened() {
     assert!(of(0, code(Some(Maker { name: None }), None)).starts_with("Somebody who is gone"));
 }
 
+/// Every picture that somebody can get to see: of each state, after each answer, for
+/// each reason to lock, and after what can't be typed.
+fn pictures() -> Vec<String> {
+    let mut all = Vec::new();
+    let mut sees = |rig: &Rig| all.push(text_of(&rig.pad.picture()));
+    for state in State::ALL {
+        sees(&Rig::at(state));
+        let mut rig = Rig::at(state);
+        if state != State::Windows {
+            rig.press();
+            sees(&rig);
+        }
+    }
+    for no in all_no() {
+        for state in [State::Checking, State::CheckingNew, State::Setting] {
+            let mut rig = Rig::at(state);
+            let asked = rig.asked();
+            rig.answer(asked, Said::No(no));
+            sees(&rig);
+        }
+        let mut rig = Rig::new();
+        rig.looks(no);
+        sees(&rig);
+    }
+    let mut rig = Rig::at(State::Checking);
+    let asked = rig.asked();
+    rig.answer(
+        asked,
+        says(Opened {
+            no_date: true,
+            ..opened(8, 1)
+        }),
+    );
+    sees(&rig);
+    for why in [Why::ByHand, Why::Idle, Why::Display] {
+        let mut rig = Rig::windows();
+        rig.pad.lock(rig.now, why);
+        sees(&rig);
+    }
+    // As the program has it: the pad hears of the end first.
+    for over in OVERS {
+        let mut rig = Rig::windows();
+        assert!(rig.pad.is_over(7, over));
+        rig.pad.lock(rig.now, Why::Over(over));
+        sees(&rig);
+    }
+    let longest = "n".repeat(63);
+    for (state, typed, enters) in [
+        (State::Secret, "\u{e9}", false),
+        (State::Name, &*longest, false),
+        (State::Secret, "short", true),
+        (State::New, CODE, true),
+        (State::Again, "x", true),
+    ] {
+        let mut rig = Rig::at(state);
+        rig.types(typed);
+        if enters {
+            rig.tap(ENTER);
+        } else {
+            rig.types("\u{e9}");
+        }
+        sees(&rig);
+    }
+    all
+}
+
+const OVERS: [Over; 5] = [
+    Over::Gone,
+    Over::TooOld,
+    Over::Replaced,
+    Over::Restored,
+    Over::NoToken,
+];
+
 /// Everything with which the pad can turn somebody away, hold them up or say why the
-/// screen is locked, each as one text.
+/// screen is locked, each as one text. **What is in no picture isn't among them.**
 fn quoted() -> BTreeSet<String> {
     let waits = [
         WaitsFor::START,
@@ -124,15 +198,8 @@ fn quoted() -> BTreeSet<String> {
         Weakness::LISTED,
         Weakness(99),
     ];
-    let over = [
-        Over::Gone,
-        Over::TooOld,
-        Over::Replaced,
-        Over::Restored,
-        Over::NoToken,
-    ];
     let mut whys = vec![Why::ByHand, Why::Idle, Why::Display];
-    whys.extend(over.map(Why::Over));
+    whys.extend(OVERS.map(Why::Over));
     let rows = [
         texts::WRONG,
         texts::NOT_CHECKED,
@@ -159,7 +226,18 @@ fn quoted() -> BTreeSet<String> {
     let rows = rows
         .chain(weak.map(texts::weak))
         .chain(whys.into_iter().map(texts::why));
-    let mut all: BTreeSet<String> = rows.map(|rows| rows.join(" ")).collect();
+    let pictures = pictures();
+    let is_seen = |rows: &texts::Rows| {
+        let has = |picture: &String| rows.iter().all(|row| picture.contains(row));
+        pictures.iter().any(has)
+    };
+    let (seen, unseen): (Vec<_>, Vec<_>) = rows.partition(is_seen);
+    // The first needs a node without memory. The page of a restored node says more
+    // than the second, and is there instead.
+    let restored = texts::why(Why::Over(Over::Restored));
+    assert_eq!(unseen, [texts::NO_MEMORY, restored]);
+    let seen = seen.into_iter().chain([texts::NO_MEMORY]);
+    let mut all: BTreeSet<String> = seen.map(|rows| rows.join(" ")).collect();
     all.insert(texts::next_try(20));
     all
 }
@@ -195,6 +273,9 @@ fn the_guide_quotes_the_pad() {
         texts::GOES_ON,
         texts::TYPED_IS_GONE,
         texts::RESTORED,
+        texts::RESTORED_WINDOWS,
+        texts::UNDATED,
+        aspis_dm::person::REAL,
         texts::BACK,
         texts::TRIAL,
         &texts::LOST.join(" "),

@@ -489,7 +489,13 @@ impl Dm {
         said: Said,
     ) {
         let was_open = self.person.is_open();
-        match self.person.answer(cx.now, number, said) {
+        let was_checking = self.person.pad().is_checking();
+        let opens = self.person.answer(cx.now, number, said);
+        if was_checking && !self.person.pad().is_checking() {
+            // Whoever waited for this begins to be idle only now.
+            self.idle.touched(cx.now);
+        }
+        match opens {
             Some(Opens::Begins(notices)) => {
                 self.root.hurry(cx.now);
                 self.idle = Idle::after(cx.now, self.locks_after);
@@ -596,12 +602,13 @@ impl Dm {
         self.idle.touched(cx.now);
     }
 
-    /// Whether the screen would lock by itself, or a pad would be shut. A trial
-    /// has no lock.
+    /// Whether the screen would lock by itself, or a pad would be shut. Whoever waits
+    /// for the check of a passphrase isn't idle, and that ends by itself
+    /// (`aspis_login::taste::CHECK`). A trial has no lock.
     fn may_be_idle(&self) -> bool {
         match self.person.up() {
             Up::Windows | Up::Choices => !self.person.is_trial(),
-            Up::LogIn | Up::Locked => self.person.is_open(),
+            Up::LogIn | Up::Locked => self.person.is_open() && !self.person.pad().is_checking(),
             Up::Trial | Up::Closed => false,
         }
     }
@@ -1695,6 +1702,7 @@ impl Dm {
         };
         let bar = root::Bar {
             place: &self.place,
+            real: self.person.real(),
             right: &right,
             hidden: &root::list(&hidden),
         };
