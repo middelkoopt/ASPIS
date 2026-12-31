@@ -39,6 +39,10 @@ name = "job"
 path = "tests/job.rs"
 
 [[test]]
+name = "steps"
+path = "tests/steps.rs"
+
+[[test]]
 name = "slab"
 path = "tests/slab.rs"
 

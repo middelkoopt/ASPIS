@@ -101,6 +101,7 @@ pub mod reader;
 pub mod share;
 pub mod slab;
 pub mod space;
+pub mod steps;
 pub mod store;
 pub mod wordwait;
 
