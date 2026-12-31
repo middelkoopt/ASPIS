@@ -432,7 +432,7 @@ impl<D: Document> Studio<D> {
     /// memory of pictures, which is taken and cleared here.
     pub fn take(&mut self, m: ToStudio, easel: &mut D::Easel) {
         match m {
-            ToStudio::Screen { size } => {
+            ToStudio::Screen { size, pointer } => {
                 easel.set_screen(size);
                 // Nothing is there until the next frame is, also if the program
                 // still has one.
@@ -442,7 +442,7 @@ impl<D: Document> Studio<D> {
                 (self.front.epoch, self.glass.epoch) = (None, None);
                 self.front.placed.clone_from(&self.glass.placed);
                 self.front_has_block = false;
-                self.person.screen(size);
+                self.person.screen(pointer);
                 self.all_of_the_root();
             }
             ToStudio::Create {

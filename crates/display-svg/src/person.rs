@@ -12,7 +12,6 @@
 //! Time is handed in. Nothing here asks a clock.
 
 use crate::{
-    document::Size,
     look::{ARROW_STAYS, BLOCK_OFF, BLOCK_ON},
     message::By,
 };
@@ -44,9 +43,9 @@ impl Person {
         self.placed = true;
     }
 
-    /// The pointer stays on a screen that gets smaller.
-    pub(crate) fn screen(&mut self, size: Size) {
-        self.pointer = self.pointer.map(|(x, y)| on_screen(size, x, y));
+    /// The screen has another size, and the pointer is at this pixel of it.
+    pub(crate) const fn screen(&mut self, pointer: Option<(i32, i32)>) {
+        self.pointer = pointer;
     }
 
     /// Where the arrow points, if it is to be there.
@@ -94,10 +93,4 @@ impl Person {
         // without it. But for one that nobody sees, nobody is woken.
         cursor.then(|| now.saturating_add(lasts - since))
     }
-}
-
-/// The nearest pixel of a screen of this size.
-fn on_screen(size: Size, x: i32, y: i32) -> (i32, i32) {
-    let last = |side: u32| i32::try_from(side.saturating_sub(1)).unwrap_or(i32::MAX);
-    (x.clamp(0, last(size.width)), y.clamp(0, last(size.height)))
 }

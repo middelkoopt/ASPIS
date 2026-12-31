@@ -166,9 +166,14 @@ impl<G: Copy + Eq> Desk<G> {
     }
 
     pub(super) fn stirred(&mut self, by: By) {
-        let pixel = |v: Fixed| v.div_euclid(PIXEL);
-        let pointer = self.pointer.map(|(x, y)| (pixel(x), pixel(y)));
+        let pointer = self.pointed();
         self.out.push(ToStudio::Stirred { by, pointer });
+    }
+
+    /// The pixel that the pointer is at, once it was moved.
+    pub(super) fn pointed(&self) -> Option<(i32, i32)> {
+        let pixel = |v: Fixed| v.div_euclid(PIXEL);
+        self.pointer.map(|(x, y)| (pixel(x), pixel(y)))
     }
 
     /// The place of the screen that is nearest to this one.

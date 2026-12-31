@@ -53,9 +53,12 @@ pub struct Question {
 /// What the desk tells the studio.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ToStudio {
-    /// The screen has this size now.
+    /// The screen has this size now, and the pointer is at this pixel of it,
+    /// once it was moved. Of several sizes the studio may hear only the last, so
+    /// it can't work that out by itself.
     Screen {
         size: Size,
+        pointer: Option<(i32, i32)>,
     },
     Create {
         surface: u64,

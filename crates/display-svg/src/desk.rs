@@ -563,7 +563,8 @@ impl<G: Copy + Eq> Desk<G> {
         if self.size != size {
             self.size = size;
             self.pointer = self.pointer.map(|(x, y)| self.on_screen(x, y));
-            self.out.push(ToStudio::Screen { size });
+            let pointer = self.pointed();
+            self.out.push(ToStudio::Screen { size, pointer });
             self.tell_manager(screen::SIZE);
         }
     }

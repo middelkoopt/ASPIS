@@ -145,6 +145,26 @@ fn the_tip_reaches_the_corners_of_a_large_screen() {
     assert_eq!(s.studio.arrow(), Some((99, 0)));
 }
 
+/// The screen has several sizes before the thread that draws looks, and hears
+/// only the last. The pointer was moved to the edge of each of them, so the
+/// arrow is where a click goes, and not at the place that is nearest to its last
+/// one on the last screen.
+#[test]
+fn the_arrow_is_where_a_click_goes_after_several_sizes() {
+    let mut s = plain(size(170, 71), Color::rgb(0x40, 0x40, 0x40));
+    s.desk.point(moved(169, 70));
+    s.talk();
+    s.studio.time(0);
+    assert_eq!(s.studio.arrow(), Some((169, 70)));
+    s.desk.set_screen(size(1, 50));
+    s.desk.set_screen(size(73, 67));
+    s.talk();
+    s.studio.time(0);
+    let (x, y) = s.desk.pointer().unwrap();
+    assert_eq!((x / PIXEL, y / PIXEL), (0, 49));
+    assert_eq!(s.studio.arrow(), Some((0, 49)));
+}
+
 /// Turns until a frame is whole, with a look before each.
 fn frame(s: &mut Stage<Watched>, mut look: impl FnMut(&mut Stage<Watched>)) {
     for _ in 0..stage::PATIENCE {

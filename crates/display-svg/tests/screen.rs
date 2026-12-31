@@ -752,7 +752,8 @@ impl Run {
                         assert_eq!(pointer, self.person.mouse);
                     }
                 }
-                ToStudio::Screen { size } => {
+                // The arrow is held to the desk's pointer below.
+                ToStudio::Screen { size, .. } => {
                     self.size = size;
                     self.glass = Paper::new(size);
                     self.busy = None;
