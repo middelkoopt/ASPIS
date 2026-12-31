@@ -925,6 +925,8 @@ pub struct Seen {
     pub frames: u32,
     pub lost: u32,
     pub gone: u32,
+    /// The client lost all, and no call of its own said so.
+    pub silent: u32,
     pub ended: u32,
     pub moves: u32,
     pub mirrors: u32,
@@ -1193,6 +1195,17 @@ fn go(
             (image, place) = (None, ((0, 0), false));
             seen.gone += 1;
         } else if b.gpu.owner().is_none() {
+            if let Some(c) = &client {
+                // The device failed while no call of the client's could say it. A
+                // claim of the same session does, and gives nothing.
+                assert!(lies, "an honest device was reset");
+                match b.gpu.claim(c.by, 0) {
+                    Err(Fail::No(Refusal::OutputGone)) => assert_eq!(b.gpu.owner(), None),
+                    Err(Fail::Over(why)) => return Err(why),
+                    other => panic!("a silent loss: {other:?}"),
+                }
+                (shown, seen.silent) = (None, seen.silent + 1);
+            }
             client = None;
             (image, place) = (None, ((0, 0), false));
         }

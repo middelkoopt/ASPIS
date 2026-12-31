@@ -175,8 +175,8 @@ interface display {
     /// leaves the session with no claim and no buffers.
     ///
     /// Or the display's device failed, and the driver has started it anew.
-    /// Then the session has no claim and no buffers either. It may claim
-    /// again.
+    /// Then the session has no claim and no buffers either. Whichever of its calls
+    /// comes next says so, a `claim` too, and after that it may claim again.
     error output_gone = 9;
 
     /// The buffer's memory couldn't be read under the damage: the client

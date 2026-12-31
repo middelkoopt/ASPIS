@@ -269,10 +269,71 @@ fn a_device_that_stays_down() {
     assert_eq!(b.world.borrow().mappings.iter().flatten().count(), 1);
 }
 
+/// The device keeps a command of the pointer's, and is started anew while no call of
+/// the client's is under way. So the client has heard nothing, and all that it does
+/// from time to time is to ask whether the output is still its own, by a claim. That
+/// one says it, and the next one is a new claim.
+#[test]
+fn a_claim_says_what_no_call_did() {
+    let by = owner(1, 1);
+    let all = || [rect(0, 0, SMALL.width, SMALL.height)];
+    let mut b = Bench::small();
+    let (_, id) = b.client(by, 7);
+    b.gpu.present(by.badge, 0, id, all()).unwrap();
+    b.gpu
+        .set_pointer(by.badge, 0, Some(&[1; 4]), (1, 1), (0, 0))
+        .unwrap();
+    b.gpu.move_pointer(by.badge, 0, (5, 5), true).unwrap();
+    b.rest().unwrap();
+    assert_eq!(b.gpu.claim(by, 0), Ok(None));
+    b.back(|d| d.lies.push((1, Lie::Never)));
+    b.gpu.move_pointer(by.badge, 0, (6, 6), true).unwrap();
+    b.gpu.device().pass(6_000);
+    b.did();
+    assert_eq!(b.gpu.look(), Ok(()));
+    assert!(b.did().contains(&Did::Reset));
+    assert_eq!(b.gpu.owner(), None);
+
+    let gone = Err(Fail::No(Refusal::OutputGone));
+    assert_eq!(b.gpu.claim(by, 0), gone);
+    assert_eq!(b.gpu.owner(), None);
+    let (_, id) = b.client(by, 8);
+    assert_eq!(b.gpu.present(by.badge, 0, id, all()), Ok(2));
+    assert_eq!(b.screen(), Some(Picture::of(SMALL, 8)));
+    assert_eq!(b.gpu.claim(by, 0), Ok(None));
+}
+
+/// Another client has had the output since. The one that lost it hears that all the
+/// same, and doesn't get the output silently.
+#[test]
+fn another_client_in_between() {
+    let (by, other) = (owner(1, 1), owner(2, 2));
+    let mut b = Bench::small();
+    let (_, id) = b.client(by, 7);
+    let all = rect(0, 0, SMALL.width, SMALL.height);
+    b.gpu.present(by.badge, 0, id, [all]).unwrap();
+    // A buffer is dropped whatever the device does, so this says nothing.
+    b.back(|d| d.lies.push((1, Lie::Never)));
+    assert_eq!(b.gpu.drop_buffer(by.badge, id), Ok(()));
+    assert_eq!(b.gpu.owner(), None);
+    b.gpu.claim(other, 0).unwrap();
+    b.gpu.settle(|badge| badge != other.badge).unwrap();
+    let gone = Err(Fail::No(Refusal::OutputGone));
+    assert_eq!(b.gpu.claim(by, 0), gone);
+    // Whoever has heard it from another call may claim at once.
+    assert_eq!(b.gpu.claim(by, 0), Ok(None));
+    b.gpu.device().pass(60_000);
+    let m = b.memory(SMALL.octets());
+    b.back(|d| d.lies.push((1, Lie::Never)));
+    let id = b.import(by, m);
+    assert_eq!(id.map(|_| ()), Err(Fail::No(Refusal::OutputGone)));
+    assert_eq!(b.gpu.claim(by, 0), Ok(None));
+}
+
 /// Any lies, in any session. `play` judges.
 #[test]
 fn seeded_lies() {
-    let seen = std::sync::Mutex::new([0u32; 3]);
+    let seen = std::sync::Mutex::new([0u32; 4]);
     each(2_000, |r| {
         let mut script = vec![0; 80 + r.below(300) as usize];
         for o in &mut script {
@@ -281,13 +342,13 @@ fn seeded_lies() {
         script[0] |= 1;
         let s = play(&script);
         let mut all = seen.lock().unwrap();
-        for (to, from) in all.iter_mut().zip([s.frames, s.gone, s.ended]) {
+        for (to, from) in all.iter_mut().zip([s.frames, s.gone, s.silent, s.ended]) {
             *to = to.saturating_add(from);
         }
     });
-    let [frames, gone, ended] = *seen.lock().unwrap();
+    let [frames, gone, silent, ended] = *seen.lock().unwrap();
     assert!(
-        frames > 1_000 && gone > 500 && ended > 200,
-        "{frames} {gone} {ended}"
+        frames > 1_000 && gone > 500 && silent > 3 && ended > 200,
+        "{frames} {gone} {silent} {ended}"
     );
 }

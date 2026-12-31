@@ -105,8 +105,17 @@ pub struct Gpu<D, O, G> {
     pointer: Pointer,
     /// None for a device without a screen: then there is no output.
     modes: Option<Modes>,
-    /// Whose claim ended because the device failed: its next call says so.
-    gone: Option<u64>,
+    gone: Option<Gone>,
+}
+
+/// The session whose claim ended because the device failed. Its next call says so.
+#[derive(Clone, Copy, Debug)]
+struct Gone {
+    badge: u64,
+    /// A call has said it. Until then a claim isn't answered as one that the session
+    /// still has: a client that only asks whether the output is its own would take
+    /// that for a yes, and wait before a screen that shows nothing of it.
+    is_told: bool,
 }
 
 impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
@@ -183,22 +192,44 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
     }
 
     /// The same, if the session with this badge has it.
-    fn claimed(&self, badge: u64, output: u32) -> Result<Modes, Refusal> {
+    fn claimed(&mut self, badge: u64, output: u32) -> Result<Modes, Refusal> {
         let modes = self.named(output)?;
         self.has_claim(badge)?;
         Ok(modes)
     }
 
-    fn has_claim(&self, badge: u64) -> Result<(), Refusal> {
-        self.claims.claimed_by(badge).map_err(|no| match self.gone {
-            Some(b) if b == badge => Refusal::OutputGone,
+    fn has_claim(&mut self, badge: u64) -> Result<(), Refusal> {
+        let claimed = self.claims.claimed_by(badge);
+        claimed.map_err(|no| match &mut self.gone {
+            Some(gone) if gone.badge == badge => {
+                gone.is_told = true;
+                Refusal::OutputGone
+            }
             _ => no,
         })
     }
 
     /// Does `f`, and then what follows if the device failed in it or just before
-    /// it: the client has nothing any more, and claims again.
+    /// it: the client has nothing any more, and claims again. The answer to its call
+    /// says so.
     fn try_to<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T, Down>) -> Result<T, Fail> {
+        self.tries(true, f)
+    }
+
+    /// For what nobody waits for, or what succeeds even if the device had to be started
+    /// anew. The client's next call says that.
+    fn quietly(&mut self, f: impl FnOnce(&mut Self) -> Result<(), Down>) -> Result<(), Ended> {
+        match self.tries(false, f) {
+            Err(Fail::Over(why)) => Err(why),
+            _ => Ok(()),
+        }
+    }
+
+    fn tries<T>(
+        &mut self,
+        is_told: bool,
+        f: impl FnOnce(&mut Self) -> Result<T, Down>,
+    ) -> Result<T, Fail> {
         let done = match self.screen.health() {
             Health::Works => f(self),
             // It failed before this.
@@ -208,21 +239,14 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
             Health::Works => done.map_err(|Down| Fail::No(Refusal::OutputGone)),
             Health::Restarted => {
                 self.pointer.is_gone();
-                self.gone = self.claims.owner().map(|o| o.badge);
+                if let Some(Owner { badge, .. }) = self.claims.owner() {
+                    self.gone = Some(Gone { badge, is_told });
+                }
                 self.claims.end(&mut self.screen);
                 self.screen.works().map_err(Fail::Over)?;
                 Err(Fail::No(Refusal::OutputGone))
             }
             Health::Over(why) => Err(Fail::Over(why)),
-        }
-    }
-
-    /// For what succeeds even if the device had to be started anew. The next
-    /// call says it.
-    fn even_so(done: Result<(), Fail>) -> Result<(), Fail> {
-        match done {
-            Err(Fail::No(Refusal::OutputGone)) => Ok(()),
-            done => done,
         }
     }
 
@@ -238,10 +262,18 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
     }
 
     /// `claim`. The console is there only if the kernel drew it until this
-    /// call.
+    /// call. A session that lost the output and hasn't heard of it hears it now, and
+    /// has a claim from its next one on.
     pub fn claim(&mut self, by: Owner<G>, output: u32) -> Result<Option<O::Console>, Fail> {
         self.screen.link().begins();
         let modes = self.named(output)?;
+        if let Some(gone) = &mut self.gone
+            && gone.badge == by.badge
+            && !gone.is_told
+        {
+            gone.is_told = true;
+            return Err(Fail::No(Refusal::OutputGone));
+        }
         let given = self.claims.claim(&mut self.screen, by);
         // It may have taken the output from another session.
         self.try_to(|g| {
@@ -252,10 +284,9 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
             Ok(())
         })?;
         given?;
-        self.gone = None;
+        self.gone = self.gone.filter(|gone| gone.badge != by.badge);
         let console = self.screen.outside.claim();
-        // The next call says it if the device fails in this.
-        Self::even_so(self.try_to(|g| g.screen.refresh()))?;
+        self.quietly(|g| g.screen.refresh()).map_err(Fail::Over)?;
         Ok(console)
     }
 
@@ -302,7 +333,7 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
     pub fn drop_buffer(&mut self, badge: u64, buffer: u32) -> Result<(), Fail> {
         self.screen.link().begins();
         self.claims.drop_buffer(&mut self.screen, badge, buffer)?;
-        Self::even_so(self.try_to(|_| Ok(())))
+        self.quietly(|_| Ok(())).map_err(Fail::Over)
     }
 
     /// `present`: shows the buffer, and returns the frame's number.
@@ -422,7 +453,7 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
     pub fn settle(&mut self, lives: impl Fn(u64) -> bool) -> Result<(), Ended> {
         self.screen.link().begins();
         // Its badge may be another session's later.
-        self.gone = self.gone.filter(|badge| lives(*badge));
+        self.gone = self.gone.filter(|gone| lives(gone.badge));
         let ended = self.claims.settle(&mut self.screen, lives);
         self.quietly(|g| match ended {
             true => g.pointer.end(&mut g.screen),
@@ -454,23 +485,17 @@ impl<D: Device<2>, O: Outside, G: Copy + Eq> Gpu<D, O, G> {
     /// the picture that is there may be private.
     pub fn darken(&mut self) -> Result<(), Ended> {
         self.screen.link().begins();
+        self.quietly(Self::blacken)
+    }
+
+    fn blacken(&mut self) -> Result<(), Down> {
         let Some(mode) = self.mode() else {
             return Ok(());
         };
-        self.quietly(|g| {
-            g.pointer.end(&mut g.screen)?;
-            match g.screen.create(Format::Bgrx, mode)? {
-                Some(new) => g.screen.blank(new, mode),
-                None => g.screen.off(),
-            }
-        })
-    }
-
-    /// Does what no client waits for.
-    fn quietly(&mut self, f: impl FnOnce(&mut Self) -> Result<(), Down>) -> Result<(), Ended> {
-        match self.try_to(f) {
-            Err(Fail::Over(why)) => Err(why),
-            _ => Ok(()),
+        self.pointer.end(&mut self.screen)?;
+        match self.screen.create(Format::Bgrx, mode)? {
+            Some(new) => self.screen.blank(new, mode),
+            None => self.screen.off(),
         }
     }
 
