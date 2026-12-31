@@ -6,6 +6,8 @@
 
 mod common;
 
+use std::collections::BTreeSet;
+
 use aspis_interfaces::aspis::login::v1::{
     errors::{Error, detail as own},
     types::{Clock, Ending, WaitsFor, Weakness, u1::Date},
@@ -14,7 +16,7 @@ use aspis_login::{
     client::no,
     said::{Maker, NewCode, No, Opened, Over, Said},
     taste::COLUMNS,
-    texts,
+    texts::{self, Why},
 };
 use common::*;
 use idl_rt::{
@@ -100,22 +102,115 @@ fn notices_say_what_happened() {
     assert!(of(0, code(Some(Maker { name: None }), None)).starts_with("Somebody who is gone"));
 }
 
-/// What the guide says that the pad says.
+/// Everything with which the pad can turn somebody away, hold them up or say why the
+/// screen is locked, each as one text.
+fn quoted() -> BTreeSet<String> {
+    let waits = [
+        WaitsFor::START,
+        WaitsFor::STORAGE,
+        WaitsFor::TREE,
+        WaitsFor::KEYS,
+        WaitsFor::RANDOM,
+        WaitsFor::TIME,
+        WaitsFor::MEMORY,
+        WaitsFor::LOGINS,
+        WaitsFor(99),
+    ];
+    let weak = [
+        Weakness::TOO_SHORT,
+        Weakness::TOO_LONG,
+        Weakness::CHARACTER,
+        Weakness::FEW_DIFFERENT,
+        Weakness::LISTED,
+        Weakness(99),
+    ];
+    let over = [
+        Over::Gone,
+        Over::TooOld,
+        Over::Replaced,
+        Over::Restored,
+        Over::NoToken,
+    ];
+    let mut whys = vec![Why::ByHand, Why::Idle, Why::Display];
+    whys.extend(over.map(Why::Over));
+    let rows = [
+        texts::WRONG,
+        texts::NOT_CHECKED,
+        texts::SUSPENDED,
+        texts::CODE_USED,
+        texts::CODE_ENDED,
+        texts::UNFINISHED,
+        texts::UNFINISHED_NEW,
+        texts::NO_ANSWER,
+        texts::NO_ANSWER_NEW,
+        texts::STOPPED_NEW,
+        texts::NO_MEMORY,
+        texts::NEEDS_A_DATE,
+        texts::NOT_ADMINISTRATOR,
+        texts::MOMENT,
+        texts::AWAY,
+        texts::NOT_TYPED,
+        texts::NAME_TOO_LONG,
+        texts::NOT_SENT,
+        texts::NOT_THE_SAME,
+        texts::LIKE_A_CODE,
+    ];
+    let rows = rows.into_iter().chain(waits.map(texts::waits));
+    let rows = rows
+        .chain(weak.map(texts::weak))
+        .chain(whys.into_iter().map(texts::why));
+    let mut all: BTreeSet<String> = rows.map(|rows| rows.join(" ")).collect();
+    all.insert(texts::next_try(20));
+    all
+}
+
+/// The guide's tables of what the pad says have each of these sentences to the
+/// letter, and no other. What it quotes elsewhere is the pad's too.
 #[test]
 fn the_guide_quotes_the_pad() {
     let guide = include_str!("../../../docs/guide/using-aspis.md");
-    assert!(guide.contains(&format!("| {} |", texts::RESTORED)));
+    let mut found = BTreeSet::new();
+    let mut lines = guide.lines();
+    while let Some(line) = lines.next() {
+        if line != "| The pad says | What it means |" {
+            continue;
+        }
+        assert_eq!(lines.next(), Some("|---|---|"));
+        for row in lines.by_ref().take_while(|l| l.starts_with('|')) {
+            let said = row.split(" | ").next().unwrap();
+            let said = said.trim_start_matches("| ").trim_end_matches(" |");
+            assert!(found.insert(said.to_string()), "twice: {said}");
+        }
+    }
+    let quoted = quoted();
+    let missing: Vec<_> = quoted.difference(&found).collect();
+    let made_up: Vec<_> = found.difference(&quoted).collect();
+    assert!(missing.is_empty(), "the guide lacks {missing:#?}");
+    assert!(made_up.is_empty(), "the pad never says {made_up:#?}");
+
+    for text in [
+        texts::PRESS_TO_LOG_IN,
+        texts::PRESS_TO_OPEN,
+        texts::CHECKING,
+        texts::GOES_ON,
+        texts::TYPED_IS_GONE,
+        texts::RESTORED,
+        texts::BACK,
+        texts::TRIAL,
+        &texts::LOST.join(" "),
+    ] {
+        assert!(guide.contains(&format!("\"{text}\"")), "{text}");
+    }
+    assert!(guide.contains(&format!("`{}`", texts::FORM)));
+    assert!(texts::NOT_BACK.starts_with("No,"));
+    assert!(texts::RESTORED_SAYS.contains(&"This pad takes no passphrase. Don't type one."));
     assert!(guide.contains("If the pad says that your code was already used"));
-    assert!(texts::CODE_USED[0].contains("code was already used"));
     assert!(guide.contains("a line to type in"));
     assert!(guide.contains("twice as long each time, up to 5 minutes"));
     let minutes = aspis_login::taste::LOCKS_AFTER / 60_000_000_000;
     assert!(guide.contains(&format!("By itself after {minutes} minutes")));
-    assert!(
-        texts::why(texts::Why::Idle)
-            .concat()
-            .contains(&format!("{minutes} minutes"))
-    );
+    let idle = texts::why(Why::Idle).concat();
+    assert!(idle.contains(&format!("{minutes} minutes")));
 }
 
 fn u() -> Unknown<'static> {

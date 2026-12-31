@@ -3,9 +3,9 @@
 
 # Using ASPIS
 
-*2026-12-24, updated 2026-12-31. How to log in, work with windows and type commands on an ASPIS node. For the person who sits down at the machine. It rests on [ADR 0011](../decisions/0011-dm-window-system.md) (the window system), [0031](../decisions/0031-abnf-is-not-a-command-language.md) (the command language isn't a protocol grammar), [0105](../decisions/0105-the-command-language.md) (the command language, proposed), [0103](../decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md) (F12 and who gets the keys, proposed), [0106](../decisions/0106-dm-pads-and-keys.md) (windows, pads and dm's keys, proposed), [0099](../decisions/0099-the-token-profile-and-login.md) (the login, proposed) and [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) (the disk's passphrase, proposed). What the login pad looks like is still to be written down.*
+*2026-12-24, updated 2026-12-31. How to log in, work with windows and type commands on an ASPIS node. For the person who sits down at the machine. It rests on [ADR 0011](../decisions/0011-dm-window-system.md) (the window system), [0031](../decisions/0031-abnf-is-not-a-command-language.md) (the command language isn't a protocol grammar), [0105](../decisions/0105-the-command-language.md) (the command language, proposed), [0103](../decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md) (F12 and who gets the keys, proposed), [0106](../decisions/0106-dm-pads-and-keys.md) (windows, pads and dm's keys, proposed), [0099](../decisions/0099-the-token-profile-and-login.md) (the login, proposed) and [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) (the disk's passphrase, proposed).*
 
-> **You can try the windows and the commands on a Mac today, but not the login:** see [Try it without a login](#try-it-without-a-login-first). That is a *test image,* a build of ASPIS for its own tests, with keys that everybody has. **ASPIS's ordinary images have no login, no windows and no commands yet.** Only four parts can be seen: [the founding of a realm](#set-up-a-realm-once-first), the start in QEMU, the rights legend among the start messages, and the question for the disk's passphrase, which a node with a store on its disk asks at each start. This guide describes what is being built, so that you can see how it will work, and so that the builders have one text to follow. Where the finished system differs, this guide gets corrected. The [status in the README](../../README.md#status) says what runs today.
+> **You can try the login, the windows and the commands on a Mac today,** with one command: [Try it](#try-it-first). It starts a trial realm in QEMU, in a *test image*. That is a build of ASPIS for its own tests, with keys that everybody has. **ASPIS's ordinary images have no login, no windows and no commands yet.** There only these parts can be seen: the start in QEMU, the rights legend among the start messages, and the question for the disk's passphrase, which a node with a store on its disk asks at each start. This guide describes what is being built, so that you can see how it will work, and so that the builders have one text to follow. Where the finished system differs, this guide gets corrected. The [status in the README](../../README.md#status) says what runs today.
 
 **The marks.** Each command, key and feature has one of these:
 
@@ -38,7 +38,29 @@ The very first time, [set up a realm](#set-up-a-realm-once-first), and keep its 
 5. Type commands, such as `ld /` or `help`.
 6. When you are done, type `lo` to log out, or `shut` to turn the node off.
 
+### Try it (first)
+
+In the Mac's Terminal, in the repository's folder, with [what you need](#what-you-need-on-the-mac) at hand:
+
+```text
+cargo xtask run --window --login
+```
+
+**Everything in this realm is public.** Its keys are the tests', and your passphrase could be read on the Mac. So use no name and no passphrase that you use elsewhere.
+
+1. **The first time it sets up a realm by itself,** which takes some minutes. Then QEMU's window opens. Click into it, so that all keys reach ASPIS.
+2. **Type nothing at the question for the disk's passphrase.** The command answers it.
+3. Wait until the pad in the middle says "Press F12 to log in." Press **F12**, on a Mac laptop with fn.
+4. Type `alice` and Enter, and then the one-time code that the Terminal shows, and Enter. Choose a passphrase, and type it twice.
+5. You have a pad. Try `help`, `ld /`, `crd /lab`, `pst` and `date`.
+6. Press F12 again, the arrow down and Enter. The screen is locked, and F12 and your passphrase open it.
+7. `lo` logs you out, and `shut` turns the node off. The realm stays for the next time.
+
+**For somebody without an administrator's rights,** log in as `bob`. The Terminal shows a code for them too. `cargo xtask run --window --login --new-realm` erases the realm and sets up another.
+
 ### Try it without a login (first)
+
+The same windows and commands, for whoever wants to see them sooner: this needs no realm of its own and no passphrase.
 
 In the Mac's Terminal, in the repository's folder, with [what you need](#what-you-need-on-the-mac) at hand:
 
@@ -87,7 +109,7 @@ The [README's status](../../README.md#status) has this list too, under "Building
 
 ### Set up a realm, once (first)
 
-Before anybody can log in, somebody creates the realm. On a Mac, a command of the build tool does it. **It exists already,** though nobody can log in afterwards yet:
+Before anybody can log in, somebody creates the realm. On a Mac, a command of the build tool does it. **It exists already,** for realms that are tried out. A realm that you found this way can't be logged in to yet: for that there is [the trial](#try-it-first).
 
 ```text
 cargo xtask found --test-build
@@ -115,14 +137,14 @@ cargo xtask run --window
 
 On a Mac with an Apple processor ASPIS then runs on that processor itself, and not in an emulated one, which is much slower. The Terminal says which it is. If you need the emulated one, add `--accel tcg`.
 
-This command exists already, but today the window shows no login, and no windows of ASPIS's either. With `--dm` it shows [windows without a login](#try-it-without-a-login-first). This is what will appear in it, in order:
+This command exists already, but its window shows no login and no windows of ASPIS's. With `--login` it does, for [the trial realm](#try-it-first), and with `--dm` it shows [windows without a login](#try-it-without-a-login-first). This is what appears then, in order:
 
 1. **Some lines of the firmware,** the program that starts the machine.
 2. **The question for the disk's passphrase.**
 3. **ASPIS's logo, the rights legend and the start messages.**
 4. **The login pad.** The start messages go away.
 
-The command as it stands here names no disk. `cargo xtask run` also has the option `--disk <file>`, which starts a disk image that exists already, and keeps what ASPIS writes to it. A realm's disk is started that way today, in the terminal and without a window: `cargo xtask found` prints the whole command at its end. **Don't rename or move that disk.** The node takes it for another machine then, and locks the realm's keys. How it will be started with a window isn't settled **(open)**.
+The command as it stands here names no disk. `cargo xtask run` also has the option `--disk <file>`, which starts a disk image that exists already, and keeps what ASPIS writes to it. A realm's disk is started that way today, in the terminal and without a window: `cargo xtask found` prints the whole command at its end. **Don't rename or move that disk.** The node takes it for another machine then, and locks the realm's keys. How a realm of your own will be started with a window isn't settled **(open)**.
 
 Closing QEMU's window is like pulling the plug. Use `shut` instead.
 
@@ -144,7 +166,7 @@ Passphrase: *********************
 
 ### The rights legend (first)
 
-ASPIS prints a rights legend twice: at the start, and at the top of your first pad after each login. The one at the start exists already, on the screen and on the serial line. Apollo's system showed one too, in the first pad after the login. ASPIS's version and a copyright line stand above it, with the holder, the years and "and contributors". Then:
+ASPIS prints a rights legend twice: at the start, and at the top of your first pad after each login. The one at the start is in every image, on the screen and on the serial line. Apollo's system showed one too, in the first pad after the login. ASPIS's version and a copyright line stand above it, with the holder, the years and "and contributors". Then:
 
 > RIGHTS LEGEND. Use, duplication, modification or disclosure of this software, by the U.S. Government or anyone else, is subject to the Mozilla Public License 2.0. For the Government it is commercial computer software, provided under its public license (DFARS 227.7202-1, FAR 12.212).
 
@@ -160,12 +182,12 @@ Why: once programs run, one of them could draw a window that looks like the logi
 
 - F12 always goes to the system. No program ever gets it, whatever else is held down.
 - When you press it, all windows disappear, with their titles and all text in the pads, and so does the [bottom row](#the-screen-first). Programs get no more keys.
-- The real login pad takes no text before F12. **So once ASPIS runs, a pad that lets you type a passphrase without F12 is a false one.**
+- The real login pad says "Press F12 to log in.", or "Press F12 to open the screen." if it is locked. It takes no text before F12. **So once ASPIS runs, a pad that lets you type a passphrase without F12 is a false one.**
 - A bar at the top of the screen says that the real pad is there. No program can draw on that bar or cover it.
 - **ASPIS never asks for your login passphrase anywhere else.** No command and no program does.
 - **The disk's passphrase is asked for only at a start, before the bar at the top has appeared.** Once you have seen the bar, a question for it is false, until the next start. If in doubt, press F12: a false one vanishes, and the real pad comes.
 
-**F12 in the middle of your work locks nothing.** dm shows your name and three choices: back to the windows, lock, and log out. The arrows choose, and Enter takes. Escape goes back at once. Going back needs no passphrase, and your programs go on all the time. If the screen was locked already, only your passphrase opens it.
+**F12 in the middle of your work locks nothing.** dm shows your name and three choices: back to the windows, lock, and log out. The arrows choose, and Enter takes. A click works too. Escape goes back at once. Going back needs no passphrase, and your programs go on all the time. If the screen was locked already, only your passphrase opens it.
 
 After F12, wait until the pad is ready. What you type before that is dropped, with no sign. Type it again. If you press F12 while you type a passphrase, it is cleared, and you begin again.
 
@@ -175,45 +197,114 @@ F12 doesn't protect you from a camera, a changed machine, or the computer that Q
 
 ![A mockup of the login pad on a black screen: at the top the bar with ASPIS's version, the words "This is ASPIS's own pad" and the date and time, and in the middle a deep yellow pad. The logo, a hoplite with shield and spear, and the word aspis stand out of the pad as if raised. Below them are the labels Username and Passphrase, each with a box to its right that looks sunk into the pad. The first box has the name alice, and the second a mark for each character of the passphrase and a red cursor](../mockups/login.svg)
 
-*A mockup: the login pad doesn't run yet, and its words may still change.* The name, the marks and the time are samples. The look alone proves nothing, since a program can draw the same pad in a window: [F12](#f12-the-attention-key-first) and the bar at the top show that it is the real one.
+*A mockup: the login pad that is built runs in test images, and doesn't look like this yet. Its words may still change.* The name, the marks and the time are samples. The look alone proves nothing, since a program can draw the same pad in a window: [F12](#f12-the-attention-key-first) and the bar at the top show that it is the real one.
 
 1. Press F12.
-2. Type your name, and then your passphrase. The passphrase shows a mark for each character, never the text. Which key leads from the name to the passphrase, and which one sends both, isn't settled **(open)**. **Check that the cursor is in the passphrase's field before you type it.**
-3. Wait. The check, and what follows it, can take some seconds in QEMU.
+2. Type your name, and press **Enter** or **Tab**. That leads to the passphrase.
+3. Type your passphrase. It shows a mark for each character, never the text. **Enter** sends both. **Check that the cursor is in the passphrase's field before you type it.** Escape clears everything, and you begin again with the name.
+4. Wait while it says "Checking. This can take some seconds." In QEMU it takes 3 to 10 seconds until your first pad is there, and longer right after a start. F12 stops it, and you begin again.
 
 Then you see your first pad, with the rights legend at the top and a line to type in. If somebody tried wrong passphrases on your name since your last login, it says how many.
 
-**The first time, you have no passphrase yet.** Type your name and your one-time code. The pad then asks for a new passphrase, twice. After that the code is used up.
+**The first time, you have no passphrase yet.** Type your name, and your one-time code in place of the passphrase. The pad then asks for a new passphrase, twice. After that the code is used up.
 
+- You can type the code with or without its hyphens.
 - The first administrator's code comes from setting up the realm. It has no end.
 - Everybody else gets a code from an administrator **(later)**. Such a code ends after 7 days.
 - **Whoever uses the code first becomes that person.** If the pad says that your code was already used, and you didn't use it, tell an administrator at once.
 
-**If the node has no date,** nobody can log in fully, because a login has an end time. If you are an administrator, the pad shows the time of the machine's clock after your passphrase, and asks you to confirm or correct it. An ordinary start in QEMU doesn't need this.
+**If the node has no date,** nobody can log in fully, because a login has an end time. If you are an administrator, the pad shows the time of the machine's clock after your passphrase. Press Enter if it is right. If not, type the right one, such as `2026-12-30 21:45`, and Enter. **All times there are UTC,** Coordinated Universal Time, and not your own.
+
+- If the date is earlier than one that the node has had already, the pad asks a second time: "Set the date back?" It offers "No" first. Say yes only if you are sure. What has ended could count again.
+- An ordinary start in QEMU doesn't need any of this, since QEMU's clock is the Mac's.
 
 ### When it doesn't let you in (first)
 
 - **A wrong name and a wrong passphrase get the same answer.** So nobody can find out which names exist.
 - **The first five wrong tries cost nothing.** After that you wait: 5 seconds, then twice as long each time, up to 5 minutes. A restart doesn't clear the count.
-- **You are never locked out for good.** A good login clears your count.
+- **You are never locked out for good.** A good login clears what your next login tells you of. The waits get shorter with time alone.
 - Check Caps Lock, and that the keyboard is read as an American one.
 
-| What the pad says, in short | What it means |
+These are all the sentences with which the pad can turn you away. A test holds them to what the pad says. Where one has a number, yours may differ.
+
+| The pad says | What it means |
 |---|---|
-| This node was restored | The disk was copied, or an older copy was put back. The realm's keys are locked, and the pad takes no passphrase. At first the only way out is to set up a new trial realm |
-| No shell is there | You are logged in, but no program takes commands in this pad at the moment. The pad says when the next one starts, or that it waits for one. See [When a program hangs](#when-a-program-hangs-first). You can always press F1 and type `lo` to log out |
+| That isn't right. Press F12 and try again. Is Caps Lock on? And the keyboard is read as an American one. | The name, the passphrase or the code is wrong. It doesn't say which |
+| There were too many wrong tries, so this wasn't checked. | It may have been right. Wait, and type it again |
+| The next try is checked in 20 seconds. | How long you wait. The field comes back by itself when it is over |
+| This account is suspended. Ask an administrator of the realm. | Your passphrase was right. Only whoever types the right one hears this |
+| That code was already used. If you didn't use it, tell an administrator at once: somebody else has your account. | A code is good once |
+| That code has ended. An administrator can make a new one. | Its 7 days are over, or the node's date was put back |
+| The login service failed before it was done. Press F12 and try again. | You aren't logged in |
+| The login service failed, and may have stored your passphrase. Press F12, and try the new passphrase first. | If the new one isn't right, use the code again |
+| The login service gave no answer. Press F12 and try again. | You aren't logged in |
+| The login service gave no answer. Press F12, and try the new passphrase first: it may be stored. | As above |
+| If you had just chosen a passphrase, try that one first: it may be stored already. | You pressed F12 while it was being stored |
+| There is no memory for that. Press F12 and try again. | dm, the program that shows the pad, has no memory left at the moment |
+| The node has no date, so nobody can log in yet. An administrator has to log in first, and confirm the date. | See [above](#your-name-and-passphrase-first) |
+| Only an administrator can confirm the date. One of them has to log in first. | The same |
+
+**While something is missing,** the pad says what. "This goes on by itself as soon as it can." stands below if nothing was typed. If something was, it says "What you typed is erased. Press F12 and try again."
+
+| The pad says | What it means |
+|---|---|
+| One moment. | The pad asks the login service whether it is ready |
+| The login service isn't there yet. | The node is still starting, or the service starts again after a failure |
+| The login service is still starting. | The same |
+| The storage server doesn't answer, or the disk is full. | Without it nobody can be checked |
+| The realm's list of people isn't there yet. | It comes from another service, a few seconds after the start |
+| The key service doesn't answer yet. | It signs what a login needs |
+| The service for random numbers doesn't answer yet. | |
+| The time service doesn't answer yet. | |
+| There is no memory free to check a passphrase with. | A check needs 64 MiB |
+| Too many logins are open. One of them has to end first. | A person can have 16, and a node 128 |
+| The login service can't do that at the moment. | It has no better word for it |
+
+**While you type:**
+
+| The pad says | What it means |
+|---|---|
+| A passphrase has no such character. It wasn't taken. | Only the letters, digits and signs of an American keyboard are |
+| A name has at most 63 characters. | |
+| A passphrase has 15 to 128 characters, so that is none. It wasn't tried. Type it again. | It cost no try |
+| That is too short. It needs at least 15 characters. | These five are about a new passphrase |
+| That is too long. It can have 128 characters at most. | |
+| That needs at least 5 different characters. | |
+| That is one of those that anybody tries first. | It is on a list of common ones |
+| That has a character that no passphrase can have. | |
+| That can't be a passphrase here. Choose another one. | |
+| The two weren't the same. Type both again. | |
+| That looks like a one-time code, so you couldn't log in with it. Choose another one. | |
+
+**If the pad's title is "This node was restored",** the disk was copied, an older copy was put back, or the disk is in another machine. The realm's keys are locked, and the pad takes no passphrase. **Don't type one.** At first the only way out is to set up a new trial realm.
+
+**If you are logged in and no command does anything,** the shell has ended, or there is none that is free. The pad says when the next one starts, or that it waits for one. See [When a program hangs](#when-a-program-hangs-first). `lo` on [dm's line](#dms-command-line-first), F1, logs you out all the same.
 
 ### Lock, log out and shut down
 
 | What | How | What happens | |
 |---|---|---|---|
 | Lock | By itself after 15 minutes without a key or the mouse | Your programs go on. Press F12 and type your passphrase to come back | **(first)** |
-| Lock now | Press F12, and choose "lock" | The same | **(first)** |
-| Log out | `lo`, or F12 and "log out" | Your pads close, **and everything in them is erased.** The login pad comes back | **(first)** |
+| Lock now | Press F12, then the arrow down and Enter | The same | **(first)** |
+| Log out | `lo`, or F12 and "Log out" | Your pads close, **and everything in them is erased.** The login pad comes back | **(first)** |
 | Shut down | `shut` | It asks once more, then stops the node in order. Only administrators may | **(first)** |
 | Start again | `shut -r` | The same, and then the node starts and asks for the disk's passphrase | **(first)** |
 
-- After 24 hours the system asks for your passphrase again, even if you were busy the whole time.
+**A locked screen shows whose it is and why, and nothing else.** Only that person's passphrase opens it, whatever happens to the node's programs meanwhile. It says one of these:
+
+| The pad says | What it means |
+|---|---|
+| You locked it. | |
+| It locked itself, since nobody used it for 15 minutes. | A program that writes doesn't count as use |
+| You typed your passphrase 24 hours ago. | It is asked for again after a day, even if you were busy the whole time |
+| The login service ended, so nobody can say who is logged in. | It starts again by itself. Your windows are still there |
+| The login service didn't renew your login in time. | The same |
+| The screen's server started again. | The same |
+| You have a new passphrase, or a code for one. | An administrator made you a code, or you changed your passphrase elsewhere |
+| The node was restored. | See [above](#when-it-doesnt-let-you-in-first) |
+
+- **If dm itself ends, your windows are gone,** and the login pad comes. It says: "dm has started again, and all windows are gone. If a command was changing something, that may or may not have happened."
+- What you typed at the pad and left there is erased after 15 minutes too.
 - How a second person logs in while the screen is locked isn't settled **(open)**.
 - **Pressing the machine's power key** shuts the node down in order, for anybody. A second press turns the power off at once, and what wasn't saved is lost. The disk stays usable ([ADR 0081](../decisions/0081-shutdown-reboot-and-power.md), rule 3). How to press this key in QEMU isn't described yet **(open)**.
 - **Shutting down takes a few seconds as a rule, and may take up to four minutes,** while the node's servers finish their work. The screen may go dark or stand still well before the end. Wait until the machine is off. Don't pull the plug, and don't press the power key again: both turn the power off at once.
@@ -221,7 +312,7 @@ Then you see your first pad, with the rights legend at the top and a line to typ
 
 ### What a trial realm means (first)
 
-**The first realms are for trying out. They may be erased later,** and the login pad says so. Don't keep anything in one that you can't lose. Nobody outside the project has checked ASPIS's security. In a trial realm, some ways back from a mistake don't exist yet.
+**The first realms are for trying out. They may be erased later.** The login pad says so: "This realm is for trying out, and may be erased later." Don't keep anything in one that you can't lose. Nobody outside the project has checked ASPIS's security. In a trial realm, some ways back from a mistake don't exist yet.
 
 ### A forgotten passphrase
 
@@ -235,7 +326,7 @@ So write both passphrases down, and keep the paper in a safe place away from the
 
 ## 2. Windows and pads
 
-> **You can try this, in a test image and without a login:** [Try it without a login](#try-it-without-a-login-first). No ordinary image of ASPIS has dm yet. The table of dm's commands and that of the function keys are compared with what is built, so that they stay true to it. What is said in words is compared with nothing.
+> **You can try all of this in [the trial](#try-it-first).** No ordinary image of ASPIS has dm yet. The table of dm's commands and that of the function keys are compared with what is built, so that they stay true to it. What is said in words is compared with nothing.
 
 **dm** is ASPIS's window system. It is named after Apollo's Display Manager, and [looks like it](#colors-and-pointer-first).
 
@@ -461,11 +552,10 @@ A program that hangs doesn't stop dm. You can always go to another window.
 
 ## 3. Commands
 
-> **You can type these commands in a test image, without a login:** [Try it without a login](#try-it-without-a-login-first). Each one that is marked **(first)** is built, in the *shell*, the program that takes what you type in a pad. No ordinary image of ASPIS has a shell yet.
+> **You can type these commands in [the trial](#try-it-first).** Each one that is marked **(first)** works there, in the *shell*, the program that takes what you type in a pad. No ordinary image of ASPIS has a shell yet.
 >
-> - **The answers there are real.** They come from ASPIS's own name service, and from its *node manager*, the server that knows what runs. Only `lusr` has nobody to ask, since the login service isn't there.
-> - **Who may do what** with the node is checked with a realm's own policies. But you are always an administrator there, so you see nobody refused. `cargo xtask boot-test shell-node` checks it for a guest too.
-> - **A test types them all.** `cargo xtask boot-test shell` types the lines of a long list and compares what comes back, to the letter. There a program stands in for dm, and the answers about the node and of `lusr` are made up.
+> - **The trial's answers are real.** They come from ASPIS's own name service, its *node manager*, which knows what runs, and its login service.
+> - **Who may do what is checked there,** with the realm's own policies. `alice` is an administrator, and `bob` isn't.
 >
 > The lines, tables, options and messages below are compared with what is built, so that they stay true to it. What is said in words, such as what an option does, is compared with nothing. The rows, names and times are made up.
 
