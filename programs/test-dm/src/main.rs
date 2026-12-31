@@ -14,8 +14,10 @@
 //!
 //! - **`person`** is that dm with the real node manager, whom it shows tokens
 //!   ([`tokens`], [`person`]). The feature `tokens` has it.
+//! - **`flood`**, **`silent`** and **`hostile`** are programs with a pad of the real
+//!   dm's, in the table `dm-clients` ([`clients`]).
 //!
-//! The name service is the real one.
+//! For the first three the name service is the real one.
 
 #![no_std]
 #![no_main]
@@ -28,6 +30,7 @@ compile_error!("test-dm is a test program: `cargo xtask boot-test` builds it");
 
 extern crate alloc;
 
+mod clients;
 mod desk;
 mod dm;
 mod errands;
@@ -122,6 +125,9 @@ fn main(start: &mut Start<'_>) -> u64 {
             worker::run_beside(start, "test-dm", tokens::SHARE, beside, person::run)
         }
         Some(b"node") => aspis_driver::with(start, "test-node", node::run),
+        Some(b"flood") => aspis_driver::with(start, "test-dm", clients::flood),
+        Some(b"silent") => aspis_driver::with(start, "test-dm", clients::silent),
+        Some(b"hostile") => aspis_driver::with(start, "test-dm", clients::hostile),
         _ => panic!("no such behavior"),
     }
 }

@@ -25,28 +25,48 @@ const PAGES: u32 = 768;
 /// The most that it may use, 4 MiB.
 const LIMIT: u32 = 1_024;
 
-/// A run that ends by itself, after `lo` or a line that couldn't be stopped, is
-/// started again, and counts. So this many logouts and such lines may come within
-/// a minute. **One more, and the shell stays stopped** until the node starts again
-/// (ADR 0082, rule 1). That is to change: the project owner decided on 2026-12-30
-/// that the shell waits longer then, and never gives up (rule 2 there).
-const RESTARTS: u32 = 8;
-const WINDOW_MS: u32 = 60_000;
-/// Before the first of them in a row, and twice as long before each more.
-const BACKOFF_MS: u32 = 100;
-
 /// It has nothing to save, and nobody waits for a line of its at a shutdown.
 const STOPS_MS: u32 = 1_000;
 const READY_WITHIN_MS: u32 = 20_000;
 
+/// How many shells a node with a screen has, and so how many pads can run
+/// something at once. **A default, to be changed here alone.** Each is an entry of
+/// its own, with 4 MiB and its share of a core, whether anybody uses it or not.
+/// The process manager (C49) ends that: it starts one for each pad.
+pub const SHELLS: usize = 4;
+
+/// The shells' names: `shell`, `shell-2` and on.
+pub fn names(count: usize) -> impl Iterator<Item = String> {
+    (1..=count).map(|n| match n {
+        1 => SHELL.into(),
+        n => format!("{SHELL}-{n}"),
+    })
+}
+
+/// So many of them, for one dm.
+pub fn shells(count: usize, dm: &str, at: &str) -> Vec<Entry> {
+    names(count).map(|name| named(&name, dm, at)).collect()
+}
+
 /// The shell, whose pads come from the entry `dm` at its endpoint `at`. It is
 /// ready before anybody has logged in.
+///
+/// **It is never given up** (ADR 0082, rule 1). After each end in a row the next
+/// run waits longer, up to a minute, and dm says so in the window. A run that ends
+/// after `lo`, or since its pad was closed, was done, and the next one comes at
+/// once. When dm ends, the shell does too, and starts again with it.
 ///
 /// What a person types goes through it, a passphrase at the wrong place too. So
 /// nobody may debug it.
 pub fn shell(dm: &str, at: &str) -> Entry {
+    named(SHELL, dm, at)
+}
+
+fn named(name: &str, dm: &str, at: &str) -> Entry {
     let thread = Thread::on(CORE).priority(FIRST.priority);
-    Entry::server(SHELL, SHELL)
+    Entry::server(name, SHELL)
+        // It needs dm alone, and no other shell.
+        .without_previous()
         .thread(thread.budget_us(shares::WHOLE_US, shares::PERIOD_US))
         .serves_on_another_thread(ENDPOINT, FIRST.priority)
         .grant(
@@ -56,9 +76,10 @@ pub fn shell(dm: &str, at: &str) -> Entry {
             None,
             vec![allows(pad::ID, pad::META.major, Some(GROUPS))],
         )
+        .restart_with()
         .route("log", Resource::LogWrite)
         .pages(PAGES, LIMIT)
-        .restart_bound(RESTARTS, WINDOW_MS, BACKOFF_MS)
+        .never_given_up()
         .ready_within_ms(READY_WITHIN_MS)
         .may_be_late()
         .never_debug()

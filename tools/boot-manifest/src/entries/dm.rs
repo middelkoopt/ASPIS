@@ -27,10 +27,10 @@ pub const DM: &str = "dm";
 /// The pages that a run has from the start, 4 MiB: its program, the heap of an
 /// empty screen, the stacks, and the rooms for long messages.
 const PAGES: u32 = 1_024;
-/// The most that it may use: both arenas ([`shares::HEAP`]), and 6 MiB for all
-/// else. Beside a full node everybody who may not be debugged has 160 MiB
+/// The most that it may use: both arenas ([`shares::HEAP`]), and 4 MiB for all
+/// else: the program, the stacks and the rooms for long messages. Beside a full node everybody who may not be debugged has 160 MiB
 /// together (`aspis_boot::check::MAX_CLEARED_PAGES`).
-const LIMIT: u32 = ((shares::HEAP[0] + shares::HEAP[1]) >> 12) as u32 + 1_536;
+const LIMIT: u32 = ((shares::HEAP[0] + shares::HEAP[1]) >> 12) as u32 + 1_024;
 
 /// It is started again this often within a minute, and then stays stopped, and
 /// the screen says so (ADR 0082, rule 1).

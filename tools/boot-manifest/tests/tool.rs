@@ -1894,7 +1894,12 @@ fn a_display_client_needs_a_driver_with_a_share_for_it() {
 /// so each comes from a device.
 #[test]
 fn the_keyboards_drivers_are_display_svgs_clients() {
-    for table in [Table::ScreenInput, Table::FullScreen, Table::Dm] {
+    for table in [
+        Table::ScreenInput,
+        Table::FullScreen,
+        Table::Dm,
+        Table::DmClients,
+    ] {
         drivers_are_display_svgs_clients(&table.manifest());
     }
 }
@@ -2035,8 +2040,14 @@ fn the_shells_row() {
         (share.core, share.budget_us, share.period_us),
         (shares::CORE, 5_000, 100_000)
     );
-    let bound = e.restart_bound.as_ref().expect("a bound");
-    assert_eq!((bound.restarts, bound.window_ms), (8, 60_000));
+    // It alone is started again for ever, and ends with dm.
+    assert!(e.never_given_up && e.restart_bound.is_none() && grant.restart_with);
+    for table in Table::ALL {
+        for other in table.manifest().entries.iter() {
+            let is_shell = &*other.executable == entries::shell::SHELL;
+            assert_eq!(other.never_given_up, is_shell, "{}", &*other.name);
+        }
+    }
     assert_eq!(e.on_late, types::OnLate::GoOn);
     // It stops before the servers whose sessions it has.
     assert_eq!(e.stops, StopPhase::Workload);
@@ -2105,6 +2116,24 @@ fn dms_table_is_one_node() {
     assert_eq!(said("tree", "REALM"), "founded");
     for name in ["tree", "pdp", "names", "node", "dm", "shell"] {
         assert_eq!(find(&m, name).fewest_cores, 4, "{name}");
+    }
+    // Several shells, which differ in their names alone.
+    let is_shell = |e: &types::Entry<'_>| &*e.executable == entries::shell::SHELL;
+    let shells: Vec<_> = m.entries.iter().filter(is_shell).collect();
+    assert_eq!(shells.len(), entries::shell::SHELLS);
+    let names: Vec<String> = shells.iter().map(|e| e.name.to_string()).collect();
+    assert_eq!(names[..3], ["shell", "shell-2", "shell-3"]);
+    for e in &shells {
+        let (mut same, first) = (e.clone(), shells[0].clone());
+        // A grant is called as its client is.
+        let grants = same.grants.iter().map(|mut g| {
+            g.label = entries::shell::SHELL.into();
+            g
+        });
+        same.grants = Seq::Owned(grants.collect());
+        same.name = first.name.clone();
+        assert_eq!(same, first);
+        assert_eq!(e.fewest_cores, 4);
     }
     assert!(m.entries.len() <= 32);
 }
@@ -2805,8 +2834,8 @@ fn the_chain_runs_on_three_cores_and_more() {
     }
     // That is this table's own choice, `login` needs one more, `node`,
     // `shell-node` and the two in which the name service checks people ask for
-    // two, and `dm` for the four of its screen. The row says nothing of cores,
-    // and with the stand-in one is enough elsewhere.
+    // two, and `dm`'s two for the four of its screen. The row says nothing of
+    // cores, and with the stand-in one is enough elsewhere.
     let choose = [
         Table::Chain,
         Table::Login,
@@ -2815,6 +2844,7 @@ fn the_chain_runs_on_three_cores_and_more() {
         Table::NamesPeople,
         Table::NamesPeopleSlow,
         Table::Dm,
+        Table::DmClients,
     ];
     for t in Table::ALL.into_iter().filter(|t| !choose.contains(t)) {
         let m = t.manifest();
@@ -2841,11 +2871,9 @@ mod first_login {
     use entries::display_svg::{DISPLAY_SVG, display_svg};
     use entries::{authz, bootfb, devices, keys, names, node, pdp, provider, shell};
 
-    /// In thousandths of a core, on this core: the window system, and a second
-    /// shell beside the one that has a row. **They are guesses**, until each has
-    /// a row. Whoever adds one takes its constant away.
+    /// In thousandths of a core, on this core: the window system. **It is a
+    /// guess**, until it has a row. Whoever adds that takes this constant away.
     const WINDOWS: (u16, u32) = (1, 100);
-    const SHELL: (u16, u32) = (1, 50);
     /// The node manager's and the name service's, in microseconds of a period:
     /// 5% of core 1 each (the project owner, 2026-12-30). Production's name
     /// service, which checks nobody, has 1% of core 2 until then.
@@ -2866,7 +2894,8 @@ mod first_login {
             let thread = Thread::on(core).priority(100);
             Entry::server(name, "server").thread(thread.budget_us(share * 100, 100_000))
         };
-        let guesses = [("dm", WINDOWS), ("shell-1", SHELL)];
+        let guesses = [("dm", WINDOWS)];
+        let shells = shell::shells(shell::SHELLS, "dm", "pads");
         let input = |name| devices::virtio_input(name, 0, DISPLAY_SVG, ENDPOINT);
         let names = Thread::on(1).priority(names::NAMES_AT);
         let names = names.budget_us(FOR_PEOPLE.0, FOR_PEOPLE.1);
@@ -2875,14 +2904,13 @@ mod first_login {
             display_svg(),
             names::stored(FOR_PEOPLE.0, FOR_PEOPLE.1).thread(names),
             node::node_manager(FOR_PEOPLE.0, FOR_PEOPLE.1),
-            shell::shell("dm", "pads"),
             keys::server_with(SIGNS_US),
             authz::server(),
             pdp::pdp(authz::AUTHZ, authz::ENDPOINT),
             provider::provider(&[test_login::PAD]),
         ];
         let inputs = ["virtio-input-0", "virtio-input-1"].map(input);
-        let all = rows.into_iter().chain(inputs);
+        let all = rows.into_iter().chain(shells).chain(inputs);
         manifest(all.chain(guesses.map(guess)).collect())
     }
 }

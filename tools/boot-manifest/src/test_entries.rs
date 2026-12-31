@@ -108,8 +108,9 @@
 //! - [`Table::Shell`]: the shell with stand-ins for dm and for the node manager,
 //!   and the name service, and [`Table::ShellNode`], the same with the real node
 //!   manager (`crate::test_shell`; C87).
-//! - [`Table::Dm`]: dm on the real screen, with a shell and all that a person's
-//!   commands ask (`crate::test_dm`; C46a).
+//! - [`Table::Dm`]: dm on the real screen, with its shells and all that a person's
+//!   commands ask (`crate::test_dm`; C46a). [`Table::DmClients`] has programs too
+//!   that flood their pad, hang and try to get out of it.
 //! - [`Table::Net`]: the IP server and its clients (`crate::test_net`).
 //! - [`Table::Nts`]: a node whose date comes from time servers alone, and
 //!   [`Table::NtsKept`], one with a hardware clock and a disk too
@@ -253,6 +254,7 @@ pub enum Table {
     FoundedAsked,
     Login,
     Dm,
+    DmClients,
 }
 
 /// The phases of a shutdown of 12 s: 3 s for the servers, 2 s for the
@@ -262,7 +264,7 @@ const SHORT: Phases = [
 ];
 
 impl Table {
-    pub const ALL: [Table; 82] = [
+    pub const ALL: [Table; 83] = [
         Table::Main,
         Table::Failures,
         Table::Hold,
@@ -345,6 +347,7 @@ impl Table {
         Table::FoundedAsked,
         Table::Login,
         Table::Dm,
+        Table::DmClients,
     ];
 
     pub fn name(self) -> &'static str {
@@ -426,6 +429,7 @@ impl Table {
             Table::ScreenInput => "screen-input",
             Table::GpuScreen => "gpu-screen",
             Table::Dm => "dm",
+            Table::DmClients => "dm-clients",
             Table::FullScreen => "full-screen",
             Table::Founding => "founding",
             Table::Founded => "founded",
@@ -499,7 +503,7 @@ impl Table {
             Table::KeysPurposes => test_keys::purposes(),
             Table::KeysWait => test_keys::waits(),
             Table::KeysRoot => test_keys::roots(),
-            Table::Full | Table::FullScreen | Table::Dm => Vec::new(),
+            Table::Full | Table::FullScreen | Table::Dm | Table::DmClients => Vec::new(),
             Table::Input => test_input::server(),
             Table::InputShow => test_input::shows(),
             Table::Authz | Table::AuthzMemory => test_authz::clients(),
@@ -669,6 +673,7 @@ impl Table {
             Table::FoundedAsked => test_ceremony::founded_asked(),
             Table::Login => test_login::table(self.whole()),
             Table::Dm => test_dm::table(),
+            Table::DmClients => test_dm::with_clients(),
             _ => self.whole().into_iter().map(|(_, e)| e).collect(),
         }
     }
@@ -752,6 +757,7 @@ impl Table {
             | Table::FoundedAsked
             | Table::FullScreen
             | Table::Dm
+            | Table::DmClients
             | Table::Login => table::phases_of(entries),
             Table::Power => servers(4_500),
             Table::Hang => servers(LONG_FAULTY_MS + 3_000),

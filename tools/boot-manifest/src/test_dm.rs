@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Nicole Roy
 // SPDX-License-Identifier: MPL-2.0
 
-//! The boot test's table `dm` (C46a, step dm 6): dm on the real screen, with a
-//! shell in its first pad, and everything that a person's commands ask: the node
+//! The boot test's table `dm` (C46a, step dm 6): dm on the real screen, with
+//! some shells for its pads, and everything that a person's commands ask: the node
 //! manager, and the name service that checks people, with its directories in the
 //! node's store. `cargo xtask run --window --dm` boots it, and so do the runs
 //! `dm` and `dm-*` of `xtask/src/boot_test.rs`.
@@ -30,6 +30,7 @@
 use aspis_devices::roles::role;
 use aspis_display_svg::shares::{ENDPOINT, FEWEST_CORES};
 use aspis_dm::shares::ENDPOINT as PADS;
+use aspis_interfaces::aspis::pad::v1 as pad;
 
 use crate::entries::{
     devices,
@@ -39,12 +40,13 @@ use crate::entries::{
     node::node_manager,
     pdp, shell, storage, time,
 };
-use crate::table::{Entry, Thread};
+use crate::table::{Entry, Resource, StopPhase, Thread, allows};
 use crate::test_input::drivers;
 use crate::test_node::SHARE;
 use crate::test_pdp::{TREE, stand_in};
 use crate::test_people::{FASTER, FOUNDER, people};
 use crate::test_screen::display_without_gpu;
+use crate::test_shell::PROGRAM;
 
 /// [`FOUNDER`] in the text form of a UUID, as the node manager reads it.
 fn founder() -> String {
@@ -70,8 +72,8 @@ fn with_screen(e: Entry) -> Entry {
     e.fewest_cores(FEWEST_CORES as u8)
 }
 
-/// The whole table.
-pub fn table() -> Vec<Entry> {
+/// The whole table, with this many shells.
+fn node(shells: usize) -> Vec<Entry> {
     let store = storage::server()
         .env("SEQUENCE", "1")
         .env("AUTHORITY", FOUNDER);
@@ -93,7 +95,47 @@ pub fn table() -> Vec<Entry> {
         with_screen(people(FASTER)),
         with_screen(node_manager(SHARE.0, SHARE.1)).env("test-node", founder()),
         dm(),
-        with_screen(shell::shell(DM, PADS).restart_with()),
     ]);
+    all.extend(shell::shells(shells, DM, PADS).into_iter().map(with_screen));
+    all
+}
+
+/// The whole table.
+pub fn table() -> Vec<Entry> {
+    node(shell::SHELLS)
+}
+
+/// The programs in [`with_clients`], in the order in which they get the pads that
+/// the shells leave.
+pub const CLIENTS: [&str; 3] = ["flood", "silent", "hostile"];
+
+/// The same node with two shells, and then three programs that no node should have
+/// (`programs/test-dm/src/clients.rs`), each with the grant of a shell. So the first
+/// two pads that a person opens have a shell, the next one floods, the one after it
+/// has a program that never answers, and the last one a hostile one.
+pub fn with_clients() -> Vec<Entry> {
+    let mut all = node(2);
+    all.extend(CLIENTS.map(|name| {
+        // Below everybody else, on the core with the most room. The one that floods
+        // has more of it than dm's worker has of its own.
+        let budget = if name == "flood" { 25_000 } else { 2_000 };
+        let thread = Thread::on(0).priority(90).budget_us(budget, 100_000);
+        with_screen(
+            Entry::server(name, PROGRAM)
+                .thread(thread)
+                .grant(
+                    "pad",
+                    DM,
+                    PADS,
+                    None,
+                    vec![allows(pad::ID, pad::META.major, None)],
+                )
+                .route("log", Resource::LogWrite)
+                .env("BEHAVIOR", name)
+                .pages(3_072, 3_584)
+                .ready_within_ms(60_000)
+                .stops(StopPhase::Workload),
+        )
+    }));
     all
 }

@@ -35,6 +35,8 @@ tokens = ["dep:aspis-test-tree", "dep:aspis-time"]
 # dm's own pads, questions and server.
 aspis-dm.workspace = true
 aspis-pad.workspace = true
+# Which keys are the system's.
+aspis-input.workspace = true
 # The environment.
 aspis-boot.workspace = true
 # The process, and the thread beside its main one.
