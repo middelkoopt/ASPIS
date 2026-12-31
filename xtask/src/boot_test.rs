@@ -8937,13 +8937,15 @@ const NAMES_PEOPLE: Run = Run {
             "started pdp run 2",
             "p-names: a new decision point knows where the directories are",
         ),
-        ("started names run 2", "names: start: found the root"),
+        // The root server writes that the second run started after it runs, so
+        // maybe later than the run's own lines. The end of the first is before.
+        ("ended names run 1: stopped", "names: start: found the root"),
         (
             "names: start: found the root",
             "p-names: a new name service has the directories, and says so",
         ),
         (
-            "started names run 2",
+            "ended names run 1: stopped",
             "trusted: has its names again after a restart",
         ),
     ],
