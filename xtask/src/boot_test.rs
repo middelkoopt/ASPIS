@@ -2750,7 +2750,9 @@ const HUNG_KERNEL: Run = Run {
     when: When::Change,
     once: &[" hasn't done "],
     script: &[
-        (ARMED, "hang kernel"),
+        (ARMED, ""),
+        // Until then the thread may be asked to do something else.
+        (IS_UP, "hang kernel"),
         ("the kernel's messages thread hangs", ""),
         ("the kernel's messages thread hasn't done Drop for 5 s", ""),
         (ARMED, ""),
