@@ -9238,11 +9238,13 @@ const DM_SHELL_ENDS: Run = Run {
         ("screen:at most 53 seconds.", "keys:2000 rest*20"),
         ("", "entries"),
         ("entry shell: run 10, ended: exit status 1", ""),
+        ("started shell run 11", ""),
         ("ready shell run 11", "line:ld /services"),
         ("screen:2 entries", "poweroff"),
     ],
-    // What dm said is so: 40 of the 53 s are gone by then.
-    soon: &[("ready shell run 11", 13)],
+    // What dm said is so: 40 of the 53 s, in which the next shell starts, are gone
+    // by then.
+    soon: &[("started shell run 11", 13)],
     look: Some(|_| dm_screens::the_waits_get_longer(&out().join("run-dm-shell-ends"), 3)),
     ..DM
 };
