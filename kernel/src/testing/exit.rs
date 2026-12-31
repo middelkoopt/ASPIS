@@ -11,9 +11,10 @@
 //!    with status 0 whatever happened: there the line is the only word.
 //!
 //! The panic handler ends a run too, so nothing here may panic, or wait for
-//! ever. The exception of the `HLT` is known by its address and by the core
-//! ([`halt_came_back`]), before anything else is done about it. Whatever else
-//! goes wrong ends in a halt, and the host has the line by then.
+//! ever: a UART that has stopped sending gets a second ([`say`]). The exception
+//! of the `HLT` is known by its address and by the core ([`halt_came_back`]),
+//! before anything else is done about it. Whatever else goes wrong ends in a
+//! halt, and the host has the line by then, if the UART took it.
 
 use crate::log::Line;
 use crate::{smp, timer, uart};
@@ -43,14 +44,8 @@ pub fn exit(code: u32) -> ! {
     {
         crate::halt()
     }
-    let mut line = Line::new();
-    let _ = writeln!(line, "test exit: {code}");
-    uart::write(line.as_str());
-    // The machine goes at once, and the line must be out: a second at most.
-    let until = timer::now().saturating_add(timer::frequency());
-    while uart::busy() && timer::now() < until {
-        core::hint::spin_loop();
-    }
+    // The machine goes at once after this, and the line must be out.
+    say(code, timer::frequency());
     let block: [u64; 2] = [0x2_0026, code as u64]; // ADP_Stopped_ApplicationExit
     // SAFETY: a semihosting call, and QEMU ends the run; or an undefined
     // instruction, whose exception goes to `halt_came_back`. The address is
@@ -71,6 +66,18 @@ pub fn exit(code: u32) -> ! {
     crate::halt()
 }
 
+/// Writes the line, and waits until the UART has sent it, for `wait` counts at
+/// most altogether.
+fn say(code: u32, wait: u64) {
+    let until = timer::now().saturating_add(wait);
+    let mut line = Line::new();
+    let _ = writeln!(line, "test exit: {code}");
+    uart::write_until(line.as_str(), until);
+    while uart::busy() && timer::now() < until {
+        core::hint::spin_loop();
+    }
+}
+
 /// Turns the machine off if the exception at `elr`, with the syndrome `esr`, is
 /// that of [`exit`]'s `HLT`: an undefined instruction, at that address, on the
 /// core that ends the run. Returns for every other one.
@@ -88,4 +95,21 @@ pub fn halt_came_back(esr: u64, elr: u64) {
     let conduit = smp::psci().map_or(Conduit::Hvc, |p| p.conduit);
     smp::psci::call(conduit, SYSTEM_OFF, 0, 0, 0);
     crate::halt()
+}
+
+mod tests {
+    use super::*;
+
+    crate::kernel_test!(a_stuck_uart_holds_no_end_up, {
+        // With no limit on the line itself this never ends, and the run is
+        // over only when the host gives up.
+        let wait = timer::frequency() / 100;
+        let start = timer::now();
+        let ((), sent) = uart::with_stuck(|| say(0, wait));
+        let took = timer::now() - start;
+        assert!(!sent);
+        assert!(took >= wait, "it gave the UART no time");
+        // One wait for the line and its end. The rest is for a slow host.
+        assert!(took < 2 * timer::frequency(), "it took {took} of the count");
+    });
 }
