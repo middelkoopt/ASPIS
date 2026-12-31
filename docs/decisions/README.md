@@ -145,3 +145,4 @@ These come from the project brief and aren't re-decided here:
 | [0105](0105-the-command-language.md) | The command language | Proposed | 2026-12-25, updated 2026-12-30 |
 | [0106](0106-dm-pads-and-keys.md) | dm's windows, keys, commands and pads | Proposed | 2026-12-26, updated 2026-12-30 |
 | [0107](0107-the-node-manager.md) | The node manager | Proposed | 2026-12-26, updated 2026-12-30 |
+| [0108](0108-virtio-gpu-and-the-screen-that-a-person-sees.md) | virtio-gpu, and the screen that a person sees | Proposed | 2026-12-31 |

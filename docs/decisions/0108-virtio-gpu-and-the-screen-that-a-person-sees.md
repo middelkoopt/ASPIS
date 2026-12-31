@@ -1,0 +1,157 @@
+<!-- SPDX-FileCopyrightText: 2026 Nicole Roy -->
+<!-- SPDX-License-Identifier: CC-BY-4.0 -->
+
+# 0108. virtio-gpu, and the screen that a person sees
+
+- **Status:** Proposed
+- **Date:** 2026-12-31
+
+## Context
+
+`bootfb` draws on the framebuffer that the firmware set up, by copying each change with the CPU (central processing unit). On QEMU, the machine emulator that ASPIS is tested on, that is the `ramfb` device's framebuffer, of 1024 × 768 pixels at most. A large change can be seen half drawn, and each movement of the pointer is a frame. [0080](0080-the-display-driver-interface-and-the-console-handoff.md) fixed one interface for `bootfb` and for hardware drivers, and left four things to the first hardware driver, C48 of the [build plan](../design/build-plan.md): mode setting, flips, which memory a driver may give to its device, and whether it retires `ramfb`.
+
+The project owner asked for graphics acceleration on 2026-12-30, after the test of dm, the window system, was very slow. This record is C48's first part, the driver of QEMU's `virtio-gpu-pci` in its 2D mode. **It draws nothing faster:** the device copies and shows pictures, and has no command that makes one. Rule 13 says what it brings, and what it doesn't.
+
+**What the device does,** from QEMU 11.1.3's sources and from boots without a window. Each point shapes a rule.
+
+- It works through its commands in order, and copies a client's pages into a picture of its own on the host (`TRANSFER_TO_HOST_2D`). After the answer it doesn't need the guest's memory for that picture.
+- **It finds the pages once,** when memory is attached to a picture (`RESOURCE_ATTACH_BACKING`), and keeps the host's addresses. If the kernel ends the mapping in the IOMMU (input/output memory management unit) later, a copy still reads the old pages.
+- It shows no picture whose memory was detached (`SET_SCANOUT` refuses it).
+- The pointer's image must have 64 × 64 pixels. Another size is ignored without an error. A reset of the device doesn't hide the pointer.
+- The size that it prefers follows the window of the person at the emulator.
+- Its 2D mode has no command that copies inside a picture. So scrolled text is transferred again.
+- **A window shows one screen of the machine at a time.** On a Mac, QEMU's window (its Cocoa display) begins with the screen of the first display device on the command line. Another one is shown only by hand (Control-Option and its number). The GTK window on Linux has a tab for each, in the same order. That was read in its sources, and nobody has seen it.
+- The firmware draws on both screens. GRUB and the boot stub find `ramfb`'s framebuffer in either order of the devices, and the passphrase's prompt is on both screens. After the firmware, virtio-gpu's screen says "Display output is not active." until a driver shows something.
+
+Claude chose what follows. None of it is the project owner's decision yet.
+
+## Decision
+
+1. **`virtio-gpu` is a display driver in user space, and the first for hardware.** It serves `aspis.display/1` with one output. Its logic is `crates/virtio-gpu`, tested on the host against a modeled device that also lies. Its program is `programs/virtio-gpu`. The rules about claims, buffers and damage are `bootfb`'s, in one piece of code for both (`crates/display/src/claims.rs`).
+2. **The window's machine has virtio-gpu before `ramfb`, and the driver shows there what the kernel draws, until somebody claims the display.** So nobody has to switch.
+   - The device reads the boot framebuffer's memory by itself, through a mapping that lets it only read ([0075](0075-the-device-manager-the-smmuv3-and-dma.md), rule 4). It copies all of it every 100 ms, while the kernel draws. The CPU copies no pixel.
+   - That needs a framebuffer in the driver's format (blue first), with nothing between its rows, of at most 3.7 MiB. Any other isn't shown, and the log says so.
+   - After the claim the last copy stays until the client's first frame. A run of the driver that starts after a claim shows black, since the kernel's text is old then.
+   - Between the firmware's end and the driver's start the window says "Display output is not active." The serial line has everything.
+   - **Only a machine whose image has the driver gets the device:** that of `cargo xtask run --window --show-screen`, and of the boot test's rows that ask for it. Any other window shows `ramfb` as before.
+3. **The boot framebuffer is claimed through this driver, and never retired on QEMU.** `ramfb` is another screen, not the same memory scanned out in another way. So the kernel can still draw a panic's report there, and `bootfb` keeps its mapping.
+4. **A frame is on the screen whole or not at all.** The driver keeps two pictures of the output's size on the host. `present` does this:
+   1. It looks whether the buffer is still mapped for the device.
+   2. The device copies into the picture that isn't on the screen what that one lacks: this frame's damage, and the last frame's. These are at most 16 rectangles. The driver waits for the answers.
+   3. **It looks at the mapping again.** Only if it is still there does the screen get the new picture, by `SET_SCANOUT` and one `RESOURCE_FLUSH`.
+   4. The frame counts as presented and its buffer as released, and `present` answers. So a buffer is never busy when the client hears back.
+   - **If the mapping has gone, the picture is destroyed,** the old one stays on the screen, and the answer is `buffer_lost`. What the emulator read may have been another process's memory by then, so it is never shown.
+   - The first frame after a claim or a new mode shows all of the buffer, whatever its damage says.
+   - The method `flip` stays `not_supported`. It would scan out the client's own memory, which this device can't in its 2D mode.
+5. **A client's memory goes back only after the device has let go of it:** the device has answered that it detached the memory, or it was reset. If it can't be reset, the driver keeps the memory, and its run ends.
+6. **Which memory it takes.** An anonymous memory object that is no clone, in the output's one format (blue first), whose rows follow each other without a gap. Anything else is `bad_buffer`.
+   - The mapping gives a page to each place that the client never wrote, at the client's cost. If the client's job hasn't the memory for them, the import is refused with `no_memory`. The kernel doesn't ask the memory server for more here, as it does for a page fault. So a client writes a word to each page before it imports the buffer, as Display SVG does.
+   - All buffers together have 12 MiB of the device's addresses, and there are at most 4: one of 1920 × 1080, or four of 1024 × 768.
+7. **The pointer is the device's own layer.** `set_pointer` gives its image, of at most 32 × 32 pixels with alpha, and `move_pointer` its place. Neither draws a frame.
+   - One place at a time is on its way to the device. Of those that come meanwhile, only the last counts.
+   - The pointer is hidden when a claim ends, at a mode change, when the driver stops, and after each reset of the device.
+   - Display SVG uses the layer where an output has one. It hides the arrow before it presents, and moves it after. Where there is no layer, it draws the arrow into its picture, as before.
+8. **The sizes come from a table of the driver's:** 1920 × 1200, 1920 × 1080, 1680 × 1050, 1600 × 900, 1440 × 900, 1280 × 1024, 1280 × 800 and 1024 × 768. No number of the device's becomes the size of a picture.
+   - The output offers those that the device's EDID (extended display identification data) names, or all of them if it has none, and always the first mode.
+   - The first mode is the one that the entry's environment names (`root.virtio-gpu.mode=1920x1080` on the kernel's command line), else the size of the firmware's framebuffer if the table has it, else 1024 × 768.
+   - The driver reads the modes once, at its start, and never follows the size of a person's window.
+   - `set_mode` answers once the screen has the new size and is black. The session's buffers have ended then. A wish for a refresh rate is left out.
+9. **A device that hangs or lies is started anew once, and then the run ends.**
+   - Each command has a number of its own that its answer must repeat. An answer of the wrong kind, length or number is a failure, as is none within 5 seconds.
+   - A call of a client's takes at most 10 seconds, and 16 with the device's new start.
+   - After a failure the driver resets the device and starts it again. The client hears `output_gone`, has no claim and no buffers, and may claim again. The second failure within 60 seconds ends the run, and the root server starts the next one ([0082](0082-supervision-of-system-servers.md)).
+10. **A panic's report is shown on this screen too, by steps that the driver leaves in the kernel** (`aspis.kernel.boot_framebuffer` 1.1, `on_panic`; [0042](0042-log-ring-and-panic-path.md), rule 7).
+    - The driver hands the kernel a list of at most 38 writes and waits, for at most 4 pages of its device's registers. The kernel checks and copies it, and knows nothing of virtio. This driver's list has 31 steps. They reset the device and start it on two small queues that lie ready in a page of their own. The commands there show the boot framebuffer and hide the pointer.
+    - **The panic path makes the steps last of all,** after the serial line, the panic region, the stop of the other cores and the framebuffer. So a list that fails loses nothing. Its waits take at most 100 ms together. If the framebuffer is retired, the report wasn't drawn, and the steps aren't made.
+    - The call is refused for a device with no IOMMU before it that the kernel drives, since such a device could write anywhere after the panic. There, and before the driver's start, the report is on the serial line and on `ramfb`, the window's second screen. `cargo xtask run` says so when it sees a panic.
+    - The list stays when the driver ends, until its next run replaces it. If the device's mappings have ended with the driver, the device shows nothing.
+11. **The driver starts in its turn, not because its device was found.** Whoever draws waits for it, on a machine without the device too. There it is ready, has no output, and `bootfb` draws.
+    - The device manager has a role for it, 8, the first virtio GPU, and starts no driver for that role.
+    - On a machine without a PCIe (Peripheral Component Interconnect Express) bridge the PCIe driver is never ready. The boot then goes on once that driver's time has passed. No machine of ASPIS's is like that today. The Raspberry Pi 4 (C63) must look at this again.
+    - It stops with the devices' drivers, within 1 second.
+12. **Display SVG chooses its driver once in each of its runs:** virtio-gpu if that has an output, else `bootfb`. It never changes between them later, because its buffer has the output's size. A driver that ends is bound again.
+    - Its heap has room for a screen of 1920 × 1200 with every limit reached. That takes about 110 MiB, instead of 75 at 1024 × 768. A table that is to allow that gives its row 138 MiB. The others stay at 96.
+13. **What it brings is said as it was measured** (below): larger screens, no frame that is seen half drawn, a pointer that costs no frame, and a cost for the driver that hardly grows with the picture. Speed comes from the hypervisor of the host's processor, with either driver, and from what Display SVG spends on drawing.
+14. **Only test images have the driver so far.** It comes into production images with Display SVG. A production kernel has the two additions, the device's mapping of the framebuffer and `on_panic`, and nobody there calls them.
+
+## The choices that were refused
+
+**Which screen a person sees:**
+
+| Choice | What a person sees | What it costs, or why not |
+|---|---|---|
+| **virtio-gpu first, with a copy of the kernel's console (rule 2)** | The firmware, a short "not active", the kernel's console, dm, and a panic's report | The kernel lets a device read one more kind of memory object. The driver copies 3 MiB ten times a second until the claim |
+| `ramfb` first | Everything up to the claim, and then a picture that stands still | Nothing to build. But a person must know which keys lead to the other screen |
+| virtio-gpu first, without the copy | "Not active" until Display SVG draws | Less code, and a start that looks broken |
+| virtio-gpu alone | No kernel console, and no panic on any screen | Breaks [0009](0009-text-as-graphics-console.md), rule 2, and [0042](0042-log-ring-and-panic-path.md), rule 7 |
+| Give `ramfb` another address or size, through QEMU's configuration device (fw_cfg) | One screen | No IOMMU stands before that device, so any memory could be shown. There is no layer for a pointer, and the host draws the whole screen at each refresh |
+
+**How a panic is seen after a claim:**
+
+| Choice | What a person sees | What it costs, or why not |
+|---|---|---|
+| **Steps that the driver leaves in the kernel (rule 10)** | The red report, in the same window | One method of the kernel's, and four pages of its addresses |
+| Only a line of `cargo xtask` that names the second screen | The last picture, which looks alive | Nothing in the kernel. The line is there now too, for what the steps can't show |
+| The kernel resets the device | "Display output is not active." | Nearly the same work, for less |
+| A driver for virtio-gpu in the kernel | The report | A driver in the kernel |
+
+**Smaller ones:**
+
+- **Three pictures instead of two** would leave the one that has just gone off the screen alone for a frame. They cost 8 MiB more on the host at 1920 × 1080, and a third frame's damage for each copy. It is one constant, `RESOURCES`. See "no vertical synchronization" below.
+- **Blob resources,** which let the host show the guest's memory with no copy, need a Linux host.
+- **virtio-gpu's 3D mode** would let the host's graphics processor draw. The QEMU that Homebrew builds for the Mac doesn't have it.
+- **A screen that follows the window's size** would need clients that can change theirs at any moment. There is none yet.
+
+## Measurements
+
+Taken on 2026-12-30 on the development Mac, which has 18 cores, by the boot test's rows `screen-times`, `gpu-times`, `gpu-times-large`, `screen-echo`, `gpu-echo` and `gpu-echo-large`. Each number comes from 5 runs of 20 changes: the middle of the runs' middle values, and then the worst of all 100 changes, in milliseconds. **The Mac was shared with other work.** Its load was 3 to 13 under emulation, and 4 to 19 on the hypervisor. Runs of one row differ by up to a factor of two, and those of a single letter under emulation by more, so only large differences mean something.
+
+Under QEMU's emulation of the processor:
+
+| | `bootfb`, 1024 × 768 | virtio-gpu, 1024 × 768 | virtio-gpu, 1920 × 1080 |
+|---|---|---|---|
+| A letter, from the key to the screen | 5.1, 79 | 4.4, 72 | 5.6, 87 |
+| The same, while another client scrolls | 58, 157 | 55, 172 | 66, 127 |
+| A letter, from the client's change on | 4.3, 53 | 4.1, 54 | 3.7, 90 |
+| A row of 128 letters | 4.8, 53 | 4.3, 52 | 3.6, 49 |
+| A window of 1024 × 700 that scrolls | 101, 132 | 78, 152 | 54, 111 |
+| The whole screen | 80, 111 | 37, 133 | 59, 176 |
+| F12, until the pad is there | 63, 109 | 36, 132 | 34, 70 |
+
+On the hypervisor of macOS, with a trial merge of this branch and the one that makes ASPIS run there, which isn't in `main` yet:
+
+| | `bootfb`, 1024 × 768 | virtio-gpu, 1024 × 768 | virtio-gpu, 1920 × 1080 |
+|---|---|---|---|
+| A letter, from the key to the screen | 1.3, 83 | 1.2, 60 | 0.7, 41 |
+| The same, while another client scrolls | 20, 150 | 7.2, 58 | 12, 71 |
+| A letter, from the client's change on | 0.4, 15 | 0.6, 88 | 0.6, 31 |
+| A row of 128 letters | 0.5, 14 | 0.6, 31 | 0.6, 30 |
+| A window of 1024 × 700 that scrolls | 2.3, 3.4 | 2.5, 5.0 | 3.1, 25 |
+| The whole screen | 1.7, 2.0 | 1.7, 27 | 2.9, 6.3 |
+| F12, until the pad is there | 1.4, 1.7 | 1.4, 28 | 2.5, 5.7 |
+
+- **The hypervisor makes the screen fast, and the driver doesn't.** At 1024 × 768, large changes are some 20 to 45 times as fast there, with either driver.
+- **On the hypervisor this driver brings no speed.** At the same size single changes take as long as with `bootfb`, or 0.1 to 0.2 ms longer, because each command leaves the virtual machine.
+- **Under emulation it brings a part:** the whole screen takes 37 ms instead of 80, and the pad 36 instead of 63. A letter stays as it was.
+- **Display SVG's own drawing is most of a large frame,** 19 to 28 ms of processor time under emulation. The driver's part is about 1 ms, where `bootfb`'s is about 3.
+- A place of the pointer takes the driver 0.4 ms of processor time under emulation.
+
+## Consequences
+
+- **What no driver can promise on this emulator.** QEMU keeps the host's addresses of a client's pages (Context). So between a client's taking its memory away and the driver's detaching it, a copy may read pages that belong to another process by now. They are read into QEMU's own memory, on the host. The second look (rule 4) keeps them off the screen, and nothing is written. A device that asks the IOMMU for each access has no such gap.
+- **There is no vertical synchronization.** `presented` says that the host has the frame, not that a person's screen shows it. On a Mac, QEMU hands a new picture to its window a little later, in another thread. Two frames within a few milliseconds could show a line of the wrong one. Nobody has seen that, and nobody has looked for it with the eye: every judgment so far is of QEMU's own pictures and its trace.
+- **Neither window has been looked at with this driver.** The boot test's rows look at each screen by its name, without a window. What a Mac's window shows comes from QEMU's sources and from pictures of its first screen.
+- **A client's memory is the first that a device reads in place** and that isn't a driver's own keep memory. [0075](0075-the-device-manager-the-smmuv3-and-dma.md) says for drivers that they keep their shared memory in their service job, because pages of a job that ended could still be read. Rules 4 and 5 are what stands in for that here.
+- **A node without an IOMMU** shows the same pictures. But its device could read and write all of memory, as every device could there, and no panic is shown on this screen.
+- **The kernel trusts the driver with one thing more:** when it panics, it writes to registers as the driver told it to. The driver could write there itself at any time, and what the device can reach is what is mapped for it. The kernel doesn't check that the registers and the device that a caller names belong together, so a driver with two devices could mislead it about which IOMMU stands before them.
+- **A shutdown takes longer when all is in use.** The root server's own work took up to 6.1 seconds in the boot test `full-screen` ([0081](0081-shutdown-reboot-and-power.md), rule 5). A screen of 1920 × 1200 with every limit reached has more memory to clear. No table of a whole node has that limit yet. Whoever brings Display SVG into production looks at both.
+- **Two interfaces wait to be published:** `aspis.display` 1.0, whose first users have now used it, and `aspis.kernel.boot_framebuffer` 1.1.
+- **Still open for C48:** drawing on the host's or the machine's graphics processor, vertical synchronization, more than one output, blob resources on a Linux host, and scanning out a client's own buffer. None has a date.
+- **Owed:** the fuzz campaign and the review of coverage of the target `virtio-gpu-answers` ([0068](0068-the-fuzzing-and-differential-testing-gate.md)).
+
+## References
+
+- [0009](0009-text-as-graphics-console.md), rules 2, 4 and 5; [0010](0010-svg-core-primitive.md), rules 6 and 10; [0042](0042-log-ring-and-panic-path.md), rules 6 and 7; [0057](0057-memory-objects-and-the-pager-protocol.md), rule 8; [0073](0073-the-root-server-and-the-boot-manifest.md), rules 3 and 5; [0075](0075-the-device-manager-the-smmuv3-and-dma.md), rules 1 and 4; [0080](0080-the-display-driver-interface-and-the-console-handoff.md), rules 1 to 7; [0082](0082-supervision-of-system-servers.md), rules 2, 7 and 8; [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md) (Proposed)
+- [Build plan](../design/build-plan.md), C48; [node view §4](../design/node-components.md#4-graphics-and-the-console); [kernel specification, the boot framebuffer](../design/kernel-specification.md#the-boot-framebuffer)
+- [VIRTIO 1.4, Committee Specification 01](https://docs.oasis-open.org/virtio/virtio/v1.4/cs01/virtio-v1.4-cs01.html) (8 April 2026), §5.7, the GPU device
+- [QEMU's documentation of virtio-gpu](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html), and the sources of QEMU 11.1.3: `hw/display/virtio-gpu.c`, `ui/cocoa.m`, `ui/gtk.c`, `ui/console.c`
