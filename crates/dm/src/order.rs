@@ -31,6 +31,15 @@
 
 use alloc::{collections::VecDeque, vec::Vec};
 
+/// What dm pulls in a pass, one after the other: the streams of these surfaces,
+/// and then the screen's (None) if `screen` says so.
+pub fn pulls(
+    surfaces: impl IntoIterator<Item = u64>,
+    screen: bool,
+) -> impl Iterator<Item = Option<u64>> {
+    surfaces.into_iter().map(Some).chain(screen.then_some(None))
+}
+
 /// What was typed before a key of dm's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Before {

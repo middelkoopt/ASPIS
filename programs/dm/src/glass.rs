@@ -23,7 +23,7 @@ use aspis_call::stream::StreamEntry;
 use aspis_display_svg::batch;
 use aspis_dm::heard::{Heard, on_screen, on_surface};
 use aspis_dm::limits::{BATCH, CALL, RETRY};
-use aspis_dm::order::{Next, Order};
+use aspis_dm::order::{Next, Order, pulls};
 use aspis_dm::screen::{Answer, Display, Kind, No};
 use aspis_dm::windows::Area;
 use aspis_driver::Calls;
@@ -277,11 +277,8 @@ impl<'p> Glass<'p> {
             .collect();
         // Whatever comes on a surface, a key of dm's may be before it.
         let screens = all || !surfaces.is_empty() || counted(&open.stream);
-        for surface in surfaces {
-            self.pull(Some(surface));
-        }
-        if screens {
-            self.pull(None);
+        for stream in pulls(surfaces, screens) {
+            self.pull(stream);
         }
         // Those that the other thread has taken out go in again, past what is read
         // of them by now.

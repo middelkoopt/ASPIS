@@ -26,7 +26,7 @@ use aspis_display_svg::{
 };
 use aspis_dm::{
     heard::{on_screen, on_surface},
-    order::{Next, Order},
+    order::{Next, Order, pulls},
     screen::{Answer, Display, Kind, No},
     windows::Area,
 };
@@ -401,8 +401,7 @@ impl Stage {
 
     // What dm hears.
 
-    /// All that waits, in the order in which it was typed: the surfaces' streams
-    /// are pulled first, and then the screen's.
+    /// All that waits, in the order in which it was typed.
     pub fn events(&mut self) -> Vec<Heard> {
         let live: BTreeSet<u64> = self.desk.surfaces().collect();
         for reader in &self.readers {
@@ -412,7 +411,7 @@ impl Stage {
         }
         self.readers
             .retain(|r| r.whose.is_none_or(|s| live.contains(&s)));
-        let streams: Vec<_> = live.into_iter().map(Some).chain([None]).collect();
+        let streams: Vec<_> = pulls(live, true).collect();
         let mut all = Vec::new();
         streams.iter().for_each(|s| self.pull(*s));
         loop {
