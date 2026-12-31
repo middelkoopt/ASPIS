@@ -19,7 +19,7 @@ use crate::log::Line;
 use crate::{smp, timer, uart};
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use ksched::smp::psci::SYSTEM_OFF;
+use ksched::smp::psci::{Conduit, SYSTEM_OFF};
 
 /// The core that ends the run, plus one; 0 while none does.
 static ENDING: AtomicUsize = AtomicUsize::new(0);
@@ -75,8 +75,9 @@ pub fn exit(code: u32) -> ! {
 /// that of [`exit`]'s `HLT`: an undefined instruction, at that address, on the
 /// core that ends the run. Returns for every other one.
 ///
-/// If the kernel knows no PSCI yet, or it doesn't do it, this core halts, and
-/// the host ends QEMU.
+/// Before the kernel has read which PSCI there is, as when it has no root
+/// server, it takes `HVC`, a hypervisor's. If nothing does it, this core halts,
+/// and the host ends QEMU at the run's time limit.
 pub fn halt_came_back(esr: u64, elr: u64) {
     let is_halt = esr >> 26 == 0
         && elr == HALT_AT.load(Ordering::Relaxed)
@@ -84,8 +85,7 @@ pub fn halt_came_back(esr: u64, elr: u64) {
     if !is_halt {
         return;
     }
-    if let Some(p) = smp::psci() {
-        smp::psci::call(p.conduit, SYSTEM_OFF, 0, 0, 0);
-    }
+    let conduit = smp::psci().map_or(Conduit::Hvc, |p| p.conduit);
+    smp::psci::call(conduit, SYSTEM_OFF, 0, 0, 0);
     crate::halt()
 }
