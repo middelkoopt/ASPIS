@@ -9044,7 +9044,9 @@ const DM: Run = Run {
         ("screen:$ frobnicate && ? (", ""),
         // The minute between two of these has nothing but the clock in it.
         ("dm: measured: in the last minute: ", ""),
-        ("dm: measured: in the last minute: ", "poweroff"),
+        // Whoever comes back finds everything as it was.
+        ("dm: measured: in the last minute: ", "line:wd"),
+        ("screen:$ wd", "poweroff"),
     ],
     script_step: WHOLE_BOOT,
     look: Some(|seen| {
@@ -9054,7 +9056,7 @@ const DM: Run = Run {
         typed::not_in_memory(&run.join("before.mem"), &after)?;
         typed::driver_says_little(seen)?;
         typed::is_said_nowhere(seen, "aspen")?;
-        dm_screens::the_first_commands(&run, seen, 10)?;
+        dm_screens::the_first_commands(&run, seen, 11)?;
         dm_screens::the_rest(seen)
     }),
     end: End::Off(OPERATOR),
@@ -9408,7 +9410,7 @@ const DM_TIMES: Run = Run {
         ("screen:Press F12.", "keys:20 f12"),
         ("screen:Do not type one. Press Enter.", "keys:20 ret"),
         ("screen:$ && Test image: nobody is logged in", "keys:20 f24"),
-        (LETTERS_SAID, "took:letter 100 4,714,700,22"),
+        (LETTERS_SAID, "took:letter 100 22,714,9,22"),
         ("measured: a letter, ", "keys:20 f24"),
         (LETTERS_SAID, "took:line 10 4,34,700,680 ld /services"),
         ("measured: the line ", "took:line 10 4,34,700,680 help"),
@@ -9425,11 +9427,12 @@ const DM_TIMES: Run = Run {
         (LETTERS_SAID, ""),
         (LETTERS_SAID, "keys:20 f2"),
         // The first letter's way beside it.
-        ("soon:pad0000", "took:letter 100 4,714,700,22"),
+        ("soon:pad0000", "took:letter 100 22,714,9,22"),
         ("measured: a letter, ", ""),
         (A_MINUTE, ""),
         ("dm: measured: heaps ", "poweroff"),
     ],
+    look: None,
     limit_s: 1_500,
     ..DM_HANG
 };
@@ -9448,7 +9451,7 @@ const DM_TIMES_SMALL: Run = Run {
         ("screen:Press F12.", "keys:20 f12"),
         ("screen:Do not type one. Press Enter.", "keys:20 ret"),
         ("screen:$ && Test image: nobody is logged in", ""),
-        ("", "took:letter 100 4,546,780,22"),
+        ("", "took:letter 100 22,546,9,22"),
         (
             "measured: a letter, ",
             "took:line 10 4,34,780,510 ld /services",

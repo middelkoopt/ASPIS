@@ -64,7 +64,7 @@ fn waits_for_a_pad(dm: &mut Dm<'_>) -> u32 {
     loop {
         match number(dm) {
             Some(number) => return number,
-            None => sleep_ms(50),
+            None => sleep_ms(250),
         }
     }
 }

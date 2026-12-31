@@ -220,9 +220,10 @@ pub fn the_first_commands(run: &Path, seen: &str, count: usize) -> Judged {
         obty,
         netstat,
         wrong,
+        back,
     ] = &all[..]
     else {
-        return Err(format!("{count} pictures, and not 10"));
+        return Err(format!("{count} pictures, and not 11"));
     };
     begins(waits, entry, first)?;
     for shown in &all {
@@ -255,11 +256,34 @@ pub fn the_first_commands(run: &Path, seen: &str, count: usize) -> Judged {
     let address = lines_of(seen, "ip-server: has the address ")
         .next()
         .ok_or("the IP server has no address")?;
-    let is = |l: &Line| l.text.contains(address) && l.text.contains("preferred");
+    let states = address_states(seen);
+    let is = |l: &Line| l.text.contains(address) && states.iter().any(|s| l.text.contains(s));
     if !netstat.lines.iter().any(is) {
-        return Err(netstat.says(format!("no {address}: {:#?}", texts(netstat))));
+        let lines = texts(netstat);
+        return Err(netstat.says(format!("no {address}, {states:?}: {lines:#?}")));
     }
-    wrong.has(&["$ frobnicate", UNKNOWN])
+    wrong.has(&["$ frobnicate", UNKNOWN])?;
+    // Two minutes later.
+    back.has(&["$ frobnicate", UNKNOWN, "$ wd", "/"])
+}
+
+/// What `netstat` may say of the node's address, by what the IP server logged last
+/// before the command and while it ran. The cable of this run leads nowhere, and
+/// the network's driver starts the card again every few seconds because of that: an
+/// address isn't its own again until nobody has objected for a second.
+fn address_states(seen: &str) -> Vec<&'static str> {
+    let shown = |command: &str| seen.find(&format!("{}{command}", lines::SHOWN));
+    let ended = shown("$ netstat").unwrap_or(seen.len());
+    let began = shown("$ obty").unwrap_or(0).min(ended);
+    let state = |line: &str| {
+        let says = line.split_once("ip-server: ")?.1;
+        let is = |words| says.starts_with(words);
+        (is("has the address ").then_some("preferred"))
+            .or(is("the link is up").then_some("tentative"))
+    };
+    let before = seen[..began].lines().rev().find_map(state);
+    let meanwhile = seen[began..ended].lines().filter_map(state);
+    before.into_iter().chain(meanwhile).collect()
 }
 
 /// How long all of dm's threads together may run in a minute in which nobody does
@@ -550,6 +574,19 @@ mod tests {
         assert_eq!(of(ROW[2].0), alarm + look::ALARM_WIDE);
         assert_eq!((of(FIRST[2]), of(FIRST[1])), (look::LARGE, look::BAR));
         assert_eq!(of(TEXT.0), look::TEXT_LEFT);
+    }
+
+    #[test]
+    fn an_address_is_in_the_state_that_was_logged() {
+        let [obty, netstat] = ["$ obty /", "$ netstat"].map(|c| format!("{}{c}\n", lines::SHOWN));
+        let up = "user:91: ip-server: the link is up, with the card\n";
+        let has = "user:91: ip-server: has the address fe80::1\n";
+        let states = |log: &[&str]| address_states(&log.concat());
+        assert_eq!(states(&[up, has, &obty, &netstat, up]), ["preferred"]);
+        assert_eq!(states(&[has, up, &obty, &netstat, has]), ["tentative"]);
+        let both = states(&[up, has, &obty, up, &netstat]);
+        assert_eq!(both, ["preferred", "tentative"]);
+        assert!(states(&[&obty, &netstat]).is_empty());
     }
 
     #[test]

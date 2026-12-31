@@ -8,7 +8,9 @@
 //!
 //! **A picture is taken as often as QEMU can,** and how often that was is said:
 //! no time is more exact than that. Only one area of the pictures is compared, so
-//! that whatever else moves on the screen isn't taken for an answer.
+//! that whatever else moves on the screen isn't taken for an answer. For a letter
+//! it is the cell where it comes to stand. The text cursor blinks there before, so
+//! the last new picture is the one with the letter, and the first may be a blink.
 
 use std::fs;
 use std::path::Path;
