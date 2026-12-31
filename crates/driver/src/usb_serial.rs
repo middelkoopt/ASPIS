@@ -7,7 +7,7 @@
 //! The controller is Synopsys's DWC2, version 2.80a, which has no public manual.
 //! Its registers and the order of its start are from TinyUSB
 //! (`src/portable/synopsys/dwc2`, MIT), which runs on this chip, and were tried
-//! on a Raspberry Pi 400 on 2026-12-29. The serial port is a "CDC ACM" device
+//! on a Raspberry Pi 400 on 2026-12-29. Only facts are from there, and no code. The serial port is a "CDC ACM" device
 //! (USB CDC 1.2 and PSTN 1.2), for which every system has a driver.
 //!
 //! **It uses no DMA.** The processor copies each word to and from the

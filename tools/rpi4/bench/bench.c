@@ -60,7 +60,7 @@ static void drain(void) {
 static uint32_t sd_wanted; // the key
 
 // The power management's reset status, whose bits 0, 2, 4, 6, 8 and 10 tell the bootloader a partition. 62 is
-// none: our bootloader's settings (tools/eeprom.sh) then start over USB, though a card is there that boots.
+// none: our bootloader's settings (README.md beside this folder) then start over USB, though a card is there that boots.
 // They stay over a reset, so what starts has to clear them.
 #define RSTS REG(0xfe100020)
 #define RSTS_PARTITION 0x555u

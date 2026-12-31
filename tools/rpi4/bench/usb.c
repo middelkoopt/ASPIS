@@ -5,7 +5,7 @@
 // bench prints goes to both, and keys come from either.
 //
 // The controller is Synopsys's DWC2, which has no public manual. Its registers, their bits and the order
-// of its start are from TinyUSB (src/portable/synopsys/dwc2, MIT), which runs on this chip. The serial
+// of its start are from TinyUSB (src/portable/synopsys/dwc2, MIT), which runs on this chip: facts alone, and no code. The serial
 // port is a "CDC ACM" device (USB CDC 1.2, PSTN 1.2), for which every system has a driver.
 //
 // The processor copies each word to and from the controller's FIFOs, and the controller's own access to

@@ -4,7 +4,7 @@
 # 0111. A shared card, and keeping a system that works
 
 - **Status:** Proposed
-- **Date:** 2026-12-30
+- **Date:** 2026-12-30, updated 2026-12-31
 
 ## Context
 
@@ -97,7 +97,7 @@ This is for the Raspberry Pi 4's table alone. It answers the part of D146 that t
   - **D146's rest:** the choice and the fallback under UEFI; how a new system reaches a node, and who may send one; the kernel interface library's support periods; realm services; and measured boot.
   - **How a node asks for the one-time start.** `aspis.watchdog`'s `start_from` knows only "usual" and "computer", and only the root server has a session of it.
   - **Whether a trial that neither works nor ends gets a deadline.**
-  - **The least version that a node takes,** against going back to an older system with a known hole.
+  - **Protection against older versions is missing.** Any system that was ever signed can be tried and kept, also one with a known hole. It has to come before the first production release on a Raspberry Pi 4, and be in that release: an older one without it would still start.
   - **A recovery system for real,** and the node asking for it after starts that went wrong in a row.
   - **How the update program finds a and b.** The reader of `crates/gpt` gives the one partition of a type, and refuses three.
   - **A partition for crash copies** ([0098](0098-encrypted-copies-of-crashed-servers.md)), which wants a place of its own.

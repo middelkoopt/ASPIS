@@ -113,6 +113,9 @@ def main():
     info = plistlib.loads(subprocess.run(["diskutil", "info", "-plist", disk], check=True, capture_output=True).stdout)
     if info.get("Internal", True) or not info.get("WholeDisk") or info.get("VirtualOrPhysical") == "Virtual":
         sys.exit(f"{disk} is no external disk")
+    # A backup drive is external and large enough too, but its medium doesn't come out.
+    if not info.get("RemovableMedia"):
+        sys.exit(f"{disk} is no card: its medium can't be taken out")
     octets = info["TotalSize"]
     sectors = octets // SECTOR
     if sectors < STORE[0] + STORE[1] + MIB:

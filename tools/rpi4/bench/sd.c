@@ -12,7 +12,7 @@
 // The controller is an "SD Host Controller" 3.0 (SD Association, Part A2), the card is started as the
 // Physical Layer Specification says (Part 1, 4.2.3). What is this chip's own, from Raspberry Pi's
 // Linux (sdhci-iproc.c): registers take 32-bit accesses alone, two writes to one register need a few
-// card clocks between them, and a card clock under 200 kHz can hang the controller.
+// card clocks between them, and a card clock under 200 kHz can hang the controller. No code is from there.
 #include "bench.h"
 
 #define SD 0xfe340000u

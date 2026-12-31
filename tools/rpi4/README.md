@@ -80,9 +80,17 @@ PARTITION=0
 - **`BOOT_UART=1`:** the bootloader logs on the header's serial port.
 - **`BOOT_ORDER=0x31`,** read from the right: the SD card, then wait on USB for Raspberry Pi's `rpiboot`.
 - **`[partition=62]`:** there is no such partition. `reboot usb` in the boot monitor, and `u` at the bench, leave that number for the bootloader, which then waits on USB though a card is in. The section comes last, since it goes on to the end.
-- **`ASPIS_PASSPHRASE=...`** in `[all]` opens the store without a person ([0110](../../docs/decisions/0110-a-console-on-a-serial-line-and-the-unlock-service.md), rule 5, proposed). Whoever has the board can read it.
+- **`ASPIS_PASSPHRASE=...`** in `[all]` opens the store without a person ([below](#a-passphrase-that-the-board-keeps)).
 
 Raspberry Pi OS shows the settings with `rpi-eeprom-config`, and changes them with `sudo rpi-eeprom-config --edit`. Keep a copy of the old ones first. Our Raspberry Pi 400 has these settings with `SIGNED_BOOT=1`, `BOOT_ORDER=0xf31` and `MAX_RESTARTS=0`, and got them with the tools of Raspberry Pi's `usbboot`.
+
+## A passphrase that the board keeps
+
+Without it a person types the passphrase at each start. A board that has it in its bootloader's settings starts alone ([0110](../../docs/decisions/0110-a-console-on-a-serial-line-and-the-unlock-service.md), rule 5, proposed). It is off unless somebody sets it.
+
+- **To set it,** add the line `ASPIS_PASSPHRASE=` with the passphrase to the settings above, in `[all]`. A new disk still asks a person, twice.
+- **To remove it,** take the line out in the same way. The next start asks again.
+- **It protects a card that is taken alone,** and nothing else. Whoever has the board can read the settings. And without `SIGNED_BOOT=1` it is enough to have the card for a while: a changed system on it can read the passphrase at its next start in the board.
 
 ## The bench
 
