@@ -670,7 +670,10 @@ const ELM: &str = "screen:$ obty /elm && elm && 3 entries && !? ( && !Press F12"
 /// Longer than dm takes to ask the provider whether the login stands
 /// (`aspis_login::taste::STANDS_EVERY`), so that a screen would be locked by then.
 const DM_HAS_ASKED: (&str, &str) = ("rests:12", "");
-const NOT_LEFT: &str = "screen:Press F12 && The login service && !$ && !willow";
+/// A try that the provider's end cut off. What the pad gives as the reason depends on
+/// how far the new provider is when dm asks it.
+const NOT_LEFT: &str =
+    "screen:Press F12 and try again. && !That isn't right. && !Checking. && !$ && !willow";
 const STAYS_LOCKED: &str =
     "screen:Press F12 to open the screen. && The login service ended && !willow";
 
@@ -1486,6 +1489,15 @@ mod tests {
         let real = aspis_dm::person::REAL;
         for r in [&FIRST_LOGIN, &HOSTILE, &RESTORED] {
             assert!(r.script.iter().any(|(when, _)| when.contains(real)));
+        }
+        let again = "Press F12 and try again.";
+        assert!(NOT_LEFT.contains(again) && texts::CHECKING.starts_with("Checking."));
+        for said in [
+            texts::TYPED_IS_GONE,
+            texts::NO_ANSWER[0],
+            texts::UNFINISHED[1],
+        ] {
+            assert!(said.ends_with(again), "{said}");
         }
         assert_eq!(PRESS, format!("screen:{}", texts::PRESS_TO_LOG_IN));
         assert_eq!(UNLOCKS, format!("screen:{}", texts::PASSPHRASE));

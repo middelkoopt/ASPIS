@@ -115,8 +115,8 @@
 # (C38a, C46a): one who logs in, locks it, opens it and logs out, one without an
 # administrator's rights, wrong tries, no date, a disk in another machine, each
 # server's end at each point of a login, a program that plays the login, a search
-# of the machine's memory, and the lock by itself, nine rows of 60 to 290 s and
-# about 26 minutes together, which CI hasn't had yet, and with a virtio GPU
+# of the machine's memory, and the lock by itself, nine rows of 75 to 335 s and
+# about 30 minutes together, which CI hasn't had yet, and with a virtio GPU
 # (C48): the driver by itself, five
 # boots of 15 to 31 s, and the display server on it, with larger screens, the
 # pointer on a layer of its own, a panic and a shutdown, eight boots of 27 to
@@ -218,14 +218,14 @@ jobs:
     # whose realm one founding makes for all of them (`Images::shard` in
     # `xtask/src/boot_test.rs`).
     #
-    # Estimated at 109, 100, 102, 90, 95, 64 to 73 and 54 min: 34 of shard 1's for
+    # Estimated at 109, 100, 102, 90, 95, 64 to 73 and 60 min: 34 of shard 1's for
     # the 26 runs of the kernel's tests, two of which took 76 and 81 s here on
     # 2026-12-24, 6 to 7 of each for the builds, and the rest for the rows.
-    # Those take 47, 57, 53, 47, 50, 32 to 37 and 26 on the development Mac, the
+    # Those take 47, 57, 53, 47, 50, 32 to 37 and 30 on the development Mac, the
     # boots of production images in shard 1's among them, and 1.4, 1.65, 1.8,
     # 1.8, 1.8, 1.8 and 1.8 times that here, by the rows that a run has shown. By
     # the older estimates, 1.6 for all of them, it is 115, 98, 94, 81, 86, 58 to
-    # 66 and 49. dm's six rows (C46a) are 22 of shard 5's, by 740 s on the Mac on
+    # 66 and 55. dm's six rows (C46a) are 22 of shard 5's, by 740 s on the Mac on
     # 2026-12-30, five minutes of which only pass. A runner of the slower kind
     # would take about 123, which leaves an eighteenth of the limit free. No run
     # has had the last three yet.
