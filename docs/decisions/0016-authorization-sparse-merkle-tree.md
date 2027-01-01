@@ -66,7 +66,7 @@ The [authorization tree design note](../design/authorization-tree.md) covers thi
 ## Consequences
 
 - **Revocation is cheap and provable.** It is one cheap operation, anyone holding the new root can verify it, and it reaches every node with the next root. That removes bearer tokens' weakness of staying valid until they expire.
-- **New critical infrastructure.** The authorization service and root distribution must be replicated. For the service that comes after the first production release, and until then the whole realm depends on one node (rule 9). Subtrees can be sharded by prefix if one writer isn't enough.
+- **New critical infrastructure.** The authorization service and root distribution must be replicated. For the service that comes later, and no release is named. One service is enough for the first production release, and until there are several the whole realm depends on one node (rule 9). Subtrees can be sharded by prefix if one writer isn't enough.
 - **Key layout sets limits.** A grant can be passed on at most twice, and to at most 65,535 others at each step ([0084](0084-the-authorization-trees-format.md), rule 7). The project owner confirmed "at most twice" on 2026-12-31. So wide sharing goes through groups.
 - **Safety over availability during a partition.** New binds wait until a fresh root arrives.
 - **POSIX mode bits** ([0012](0012-posix-compatibility-layer.md)) become a view of the object's grant branch.

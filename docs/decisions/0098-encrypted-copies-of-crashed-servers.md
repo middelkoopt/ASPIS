@@ -110,7 +110,7 @@ When a server of the node crashes, its memory is the best evidence of why. [0061
 
     If an opened copy, or a copy and what opens it, got into the wrong hands:
 
-    - **Storage server:** erase the whole disk and join again. Nothing less helps, a new passphrase least of all. On the founding node that ends the realm's records until M5.
+    - **Storage server:** erase the whole disk and join again. Nothing less helps, a new passphrase least of all. On the founding node that ends the realm, until a saved copy of its access rules can be used ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 14).
     - **Login service:** the people of the realm choose new passphrases, since a weak one can be guessed from its hash.
 
 12. **The root key's file and its recovery key also protect the disk's contents, and must be kept apart.** *This follows from the project owner's decision that the emergency way opens every copy.* Whoever has both, and a node's disk with a copy of its storage server, can read that disk without the passphrase.
