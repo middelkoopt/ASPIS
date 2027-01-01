@@ -3,7 +3,7 @@
 
 # Founding a realm
 
-*2026-12-26, updated 2026-12-31. For the person who founds a realm: how to do it, what to write down, where to keep it, and what is lost without it. It follows [0094](../decisions/0094-the-realm-ceremony-on-one-node.md), which is proposed.*
+*2026-12-26, updated 2026-12-31. For the person who founds a realm: how to do it, what to write down, where to keep it, and what is lost without it. It follows [0094](../decisions/0094-the-realm-ceremony-on-one-node.md).*
 
 **What you get is a trial realm.** It can never become a real one, because its certificates have a number that is kept for examples. The disk of such a test build isn't well protected against guessing either. Don't keep anything in it that you can't lose. Nobody outside ASPIS has reviewed how its secrets are protected.
 
@@ -61,7 +61,7 @@ If the Mac itself stops in the middle, there is no realm either, and files that 
 | The first code | On your paper | On a paper of its own. Give it to the first administrator. Whoever types it first becomes that person |
 | The passphrase of the node's disk | In your head | On paper too, away from the Mac |
 
-**Why two places:** the root key's disk and the recovery key open nothing alone. Together they are the realm. Whoever has both can make certificates that every node of the realm trusts, for as long as the realm exists. When copies of crashed servers' memory are made, they will open those too, and with them maybe the node's disk ([0098](../decisions/0098-encrypted-copies-of-crashed-servers.md), rule 12).
+**Why two places:** the root key's disk and the recovery key open nothing alone. Together they are the realm. Whoever has both can make certificates that every node of the realm trusts, for as long as the realm exists. When copies of crashed servers' memory are made, they will open those too, and with them maybe the node's disk ([0098](../decisions/0098-encrypted-copies-of-crashed-servers.md), rule 12). The key service, which holds the node's own keys, is never copied.
 
 ## Starting the node
 
@@ -69,7 +69,7 @@ If the Mac itself stops in the middle, there is no realm either, and files that 
 cargo xtask run --test-build --ask-passphrase --args test.boot --disk build/realm.img
 ```
 
-It asks for the passphrase of the disk at each start. This start can't found a realm: the program that does that isn't on the disk any more.
+It asks for the passphrase of the disk at each start. **Keep this node running** when the realm has more nodes one day: while it is off, nobody can be given access, and after 10 minutes the others let nobody in ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 9). This start can't found a realm: the program that does that isn't on the disk any more.
 
 ## What is lost without it
 
@@ -78,8 +78,8 @@ It asks for the passphrase of the disk at each start. This start can't found a r
 | The passphrase of the node's disk | **Everything on that disk, and with it the realm,** as long as no other node has a copy of its rules. See [A forgotten passphrase](a-forgotten-passphrase.md) |
 | The recovery key, or the root key's disk | The realm goes on for now. But it can never get new certificate authorities, a new key for its rules or a new list of revoked certificates. That list ends after 366 days. The emergency way in that is planned won't work either. **Found a new realm soon,** while the old one still works |
 | The recovery key **and** the root key's disk, to somebody else | That person can pose as the realm. Found a new one, and stop using the old one |
-| The first code, before it was used | Nobody can log in to this realm. An emergency way in with the root key's disk and the recovery key is planned, and not built. Found a new realm |
-| The node's disk | The realm. A copy of the disk doesn't help today, see below |
+| The first code, before it was used | Nobody can log in to this realm. An emergency way in with the root key's disk and the recovery key is planned before the first production release, and not built. Found a new realm |
+| The node's disk | The realm. A copy of the disk doesn't help today, see below. A saved copy of the realm's access rules is planned before the first production release, and isn't built ([0094](../decisions/0094-the-realm-ceremony-on-one-node.md), rule 10) |
 
 Nobody can make any of these again for you. The authors of ASPIS can't either.
 
@@ -87,7 +87,7 @@ Nobody can make any of these again for you. The authors of ASPIS can't either.
 
 - **Logging in.** See above.
 - **A copy of the node's disk as a backup.** A node that starts from a copy, or from a disk that was renamed or moved, notices it and locks the realm's keys. The way to unlock them isn't built.
-- **A new list of revoked certificates.** The realm's first one ends 366 days after the founding. The node can't make the next one yet.
+- **A new list of revoked certificates.** The realm's first one ends 366 days after the founding. The node can't make the next one yet. The certificate of the key that signs the realm's rules, and those of its two certificate authorities, end after 3 years, and can't be renewed yet either. All of this is due before the first production release.
 - **A new certificate for the node.** Its first one ends after 7 days, and nothing renews it yet. A realm with one node doesn't use it for anything.
 - **A second node.** No node can join the realm yet.
 - **A realm that isn't for trials.** Without `--test-build` the command says so and changes nothing.

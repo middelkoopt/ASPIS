@@ -3,7 +3,7 @@
 
 # Using ASPIS
 
-*2026-12-24, updated 2026-12-31. How to log in, work with windows and type commands on an ASPIS node. For the person who sits down at the machine. It rests on [ADR 0011](../decisions/0011-dm-window-system.md) (the window system), [0031](../decisions/0031-abnf-is-not-a-command-language.md) (the command language isn't a protocol grammar), [0105](../decisions/0105-the-command-language.md) (the command language, proposed), [0103](../decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md) (F12 and who gets the keys, proposed), [0106](../decisions/0106-dm-pads-and-keys.md) (windows, pads and dm's keys, proposed), [0099](../decisions/0099-the-token-profile-and-login.md) (the login, proposed) and [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) (the disk's passphrase, proposed).*
+*2026-12-24, updated 2026-12-31. How to log in, work with windows and type commands on an ASPIS node. For the person who sits down at the machine. It rests on [ADR 0011](../decisions/0011-dm-window-system.md) (the window system), [0031](../decisions/0031-abnf-is-not-a-command-language.md) (the command language isn't a protocol grammar), [0105](../decisions/0105-the-command-language.md) (the command language), [0103](../decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md) (F12 and who gets the keys), [0106](../decisions/0106-dm-pads-and-keys.md) (windows, pads and dm's keys, proposed), [0099](../decisions/0099-the-token-profile-and-login.md) (the login) and [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md) (the disk's passphrase).*
 
 > **You can try the login, the windows and the commands on a Mac today,** with one command: [Try it](#try-it-first). It starts a trial realm in QEMU, in a *test image*. That is a build of ASPIS for its own tests, with keys that everybody has. **ASPIS's ordinary images have no login, no windows and no commands yet.** There only these parts can be seen: the start in QEMU, the rights legend among the start messages, and the question for the disk's passphrase, which a node with a store on its disk asks at each start. This guide describes what is being built, so that you can see how it will work, and so that the builders have one text to follow. Where the finished system differs, this guide gets corrected. The [status in the README](../../README.md#status) says what runs today.
 
@@ -93,9 +93,11 @@ What is different from the rest of this guide:
 | Opens | Everything that the node stores | What you have rights to |
 | If it is forgotten | Everything on the disk is lost | See [below](#a-forgotten-passphrase) |
 
+- **You can't change your login passphrase yet,** but for the first one, which you choose with your code. The first prerelease, ASPIS SR β1.0, waits for a way to do it ([ADR 0101](../decisions/0101-versions-their-names-and-releases.md), rule 9). Whether it is a command or a page of the pad isn't settled **(open)**.
 - Use two different ones. ASPIS can't compare them for you, because no part of it ever has both.
 - Both follow the same rules: 15 to 128 characters, at least five of them different, and not one of the common ones that a thief tries first. Five or more random words are good.
 - Use only the letters, digits and signs of an American keyboard. ASPIS reads the keyboard as an American one at first, whatever is printed on the keys.
+- **A machine may one day keep the disk's passphrase in its own settings,** if you want that, so that it starts without you. That isn't built. Whoever takes such a machine has everything on it.
 - **Give the disk's passphrase only to people whom you trust with everything.** Whoever knows it, and can also copy the disk, can become anybody in the realm.
 
 ### What you need on the Mac
@@ -125,7 +127,9 @@ cargo xtask found --test-build
 
 You get two files. One is the node's disk. The other has the **root key's file**. Keep that one and the recovery key in two different places, neither of them the Mac. Whoever has both has the realm's most important key. Your terminal may keep what it showed, so close it afterwards.
 
-[Founding a realm](../design/founding-a-realm.md) says all of this in full: what to have ready, what to write down, where to keep it, and what is lost without it. A pad on ASPIS's own screen that does all this comes **(later)**.
+[Founding a realm](../design/founding-a-realm.md) says all of this in full: what to have ready, what to write down, where to keep it, and what is lost without it. A pad on ASPIS's own screen that does all this comes **(later)**, before the first release for real machines.
+
+**A realm's first node must stay on** once the realm has more nodes. While it is off, nobody can be given access and nobody's can be taken away, and after 10 minutes, unless the realm chose another time, the other nodes let nobody in ([ADR 0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 9).
 
 ### Start it in QEMU on a Mac (first)
 
@@ -185,6 +189,7 @@ Why: once programs run, one of them could draw a window that looks like the logi
 - The real login pad says "Press F12 to log in.", or "Press F12 to open the screen." if it is locked. It takes no text before F12. **So once ASPIS runs, a pad that lets you type a passphrase without F12 is a false one.**
 - **The bar at the very top of the screen says "This is ASPIS's own pad"** as long as the real pad is there, before F12 and after it. No program can draw on that bar or cover it, and it never says so while windows are there. A program can write the same words, but only below the bar.
 - **ASPIS never asks for your login passphrase anywhere else.** No command and no program does.
+- **A program in a pad can ask to get each key by itself,** as an editor does, and can then hide what you type. So a pad can look as if it asked for a passphrase. Only F12 leads to the real login. A mark in the window's title is planned for as long as a program gets the keys that way **(later)**.
 - **The disk's passphrase is asked for only at a start, before the bar at the top has appeared.** Once you have seen the bar, a question for it is false, until the next start. If in doubt, press F12: a false one vanishes, and the real pad comes.
 
 **F12 in the middle of your work locks nothing.** dm shows your name and three choices: back to the windows, lock, and log out. The arrows choose, and Enter takes. A click works too. Escape goes back at once. Going back needs no passphrase, and your programs go on all the time. If the screen was locked already, only your passphrase opens it.
@@ -297,7 +302,7 @@ These are all the sentences with which the pad can turn you away. A test holds t
 |---|---|
 | You locked it. | |
 | It locked itself, since nobody used it for 15 minutes. | A program that writes doesn't count as use |
-| You typed your passphrase 24 hours ago. | It is asked for again after a day, even if you were busy the whole time |
+| You typed your passphrase 24 hours ago. | It is asked for again after a day, even if you were busy the whole time. Later each realm can choose how long that is **(later)** |
 | The login service ended, so nobody can say who is logged in. | It starts again by itself. Your windows are still there |
 | The login service didn't renew your login in time. | The same |
 | The screen's server started again. | The same |
@@ -305,10 +310,15 @@ These are all the sentences with which the pad can turn you away. A test holds t
 
 - **If dm itself ends, your windows are gone,** and the login pad comes. It says: "dm has started again, and all windows are gone. If a command was changing something, that may or may not have happened."
 - What you typed at the pad and left there is erased after 15 minutes too.
-- How a second person logs in while the screen is locked isn't settled **(open)**.
+- **Nobody else can log in while the screen is locked.** Before ASPIS SR 1.0, an administrator is to be able to log in there. That ends your login and closes your windows, which they never see **(later)**.
 - **Pressing the machine's power key** shuts the node down in order, for anybody. A second press turns the power off at once, and what wasn't saved is lost. The disk stays usable ([ADR 0081](../decisions/0081-shutdown-reboot-and-power.md), rule 3). How to press this key in QEMU isn't described yet **(open)**.
 - **Shutting down takes a few seconds as a rule, and may take up to four minutes,** while the node's servers finish their work. The screen may go dark or stand still well before the end. Wait until the machine is off. Don't pull the plug, and don't press the power key again: both turn the power off at once.
 - **If a shutdown hangs,** a node with a watchdog, a part that restarts a machine that no longer answers, starts again by itself, after about five minutes at the most. It then asks for the disk's passphrase. A node without one stays as it is. Then the power key turns it off: press it, and once more a few seconds later ([ADR 0082](../decisions/0082-supervision-of-system-servers.md), rule 7).
+
+### Who learns that your node is there
+
+- **Five public time servers.** An ordinary image of ASPIS on a network with IPv6 asks them for the date, from its first minute on: `nts.netnod.se`, `ptbtime1.ptb.de`, `any.time.nl`, `time1.mbix.ca` and `ntp0.cam.ac.uk`. So their operators, and whoever runs the networks on the way, can see that a node is there. The kernel argument `root.network-time.servers=none` turns this off. Then a person has to confirm the date. The trial realm asks nobody ([ADR 0088](../decisions/0088-time-on-a-node-and-between-nodes.md), rule 11).
+- **Whoever runs a network can recognize the node** when it comes back, by the address of its network card. A made-up card address for each network is planned, before laptops move between networks **(later)** ([ADR 0089](../decisions/0089-node-networking.md), rule 4).
 
 ### What a trial realm means (first)
 
@@ -320,7 +330,7 @@ These are all the sentences with which the pad can turn you away. A test holds t
 |---|---|---|
 | The disk's | **Everything on that disk is lost.** Nobody can reset it, and the authors of ASPIS can't either. See [A forgotten passphrase](../design/a-forgotten-passphrase.md) | The same |
 | Your login passphrase, and there is another administrator | There may be no command yet that makes a new code | An administrator makes a new code for you. Your things stay as they are |
-| The only administrator's login passphrase | **The realm is lost.** Set up a new one | An emergency way in, with the root key's file, the recovery key and the first node together |
+| The only administrator's login passphrase | **The realm is lost.** Set up a new one | An emergency way in, with the root key's file, the recovery key and the first node together. It is due before ASPIS SR 1.0 |
 
 So write both passphrases down, and keep the paper in a safe place away from the machine.
 
@@ -340,7 +350,7 @@ So write both passphrases down, and keep the paper in a safe place away from the
   - **dm's messages** are on the right. A long one is shown in up to six rows until you press the next key.
 - **The console's window** has the kernel's messages. It is there only if you may read logs, and it goes away when the screen locks or you log out. The kernel is the innermost part of the system.
 
-At most 16 windows can be open. **For now, at most four pads can take commands.** One more opens all the same, and says that it waits for a shell that is free. The *shell* is the program that takes commands.
+At most 16 windows can be open. **For now, at most four pads can take commands.** One more opens all the same, and says that it waits for a shell that is free. Up to 256 of each are planned, with limits that a node's administrator can change **(later)**. The *shell* is the program that takes commands.
 
 ### Colors and pointer (first)
 

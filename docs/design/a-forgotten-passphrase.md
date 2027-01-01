@@ -3,7 +3,7 @@
 
 # A forgotten passphrase
 
-*2026-12-23. For whoever runs a node: what a forgotten passphrase means, and how to use the disk again. The prompt at a node's start names this page. It follows [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), which is proposed.*
+*2026-12-23, updated 2026-12-31. For whoever runs a node: what a forgotten passphrase means, and how to use the disk again. The prompt at a node's start names this page. It follows [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md).*
 
 **If the passphrase of a node is forgotten, everything on that node's disk is lost. Nobody can reset it. The authors of ASPIS can't either.** There is no second way in, no master key and no copy of the key anywhere else.
 
@@ -22,7 +22,7 @@
 Everything that the node stored on its disk: its objects, its settings and its keys. The disk itself isn't damaged.
 
 - **Other nodes of the realm aren't affected** by that. What they hold a copy of is still there. A node that is set up again is a new node to the realm.
-- **On a realm's first node, the realm's access rules are lost too,** as long as no other node has them. With only one node that is the whole realm. The root key's disk and the recovery key don't bring it back today. [Found a new realm](founding-a-realm.md) on a new disk. A saved copy of these rules is planned, which the root key file and its recovery key open together. It isn't built yet (chunk C36 of the [build plan](build-plan.md)). It won't open the disk.
+- **On a realm's first node, the realm's access rules are lost too,** as long as no other node has them. With only one node that is the whole realm. The root key's disk and the recovery key don't bring it back today. [Found a new realm](founding-a-realm.md) on a new disk. A saved copy of these rules is planned, which the root key file and its recovery key open together. It isn't built yet (chunk C36 of the [build plan](build-plan.md)), and is due before the first production release. It won't open the disk.
 
 ## Using the disk again
 
