@@ -4,7 +4,7 @@
 # 0020. The realm as its own certificate authority, with hybrid post-quantum certificates
 
 - **Status:** Accepted
-- **Date:** 2026-11-24, updated 2026-12-26
+- **Date:** 2026-11-24, updated 2026-12-31
 
 ## Context
 
@@ -33,8 +33,13 @@ Facts this decision relies on (details and sources in the [design note](../desig
 ## Decision
 
 1. **Each realm runs its own CA hierarchy.**
-   - **An offline root.** It signs only intermediate certificates, cross-certificates, the tree-signing key's certificate and its CRL, in a ceremony. Its key is used for nothing else, and is distinct from the realm's tree-signing and federation keys. "Offline" means that no node stores it. During a ceremony it is in the memory of the founding node's key service, and between ceremonies it is an encrypted file on removable media, which opens with a recovery key that a person keeps elsewhere ([0086](0086-key-records-and-the-key-service.md), rule 11, and [0094](0094-the-realm-ceremony-on-one-node.md), rule 4, both proposed).
-   - **The tree-signing key's certificate** can issue nothing (`cA` is false) and is good for one purpose, signing the authorization tree's roots ([0016](0016-authorization-sparse-merkle-tree.md), rule 4). So a node trusts that key through its one anchor. It reads the certificate and the root's CRL from the authorization service, and checks both itself ([0091](0091-the-authorization-service-and-signed-roots.md), rule 5, proposed).
+   - **An offline root.** It signs only intermediate certificates, cross-certificates, the tree-signing key's certificate and its CRL, in a ceremony. Its key is used for nothing else, and is distinct from the realm's tree-signing and federation keys. "Offline" means that no node stores it. During a ceremony it is in the memory of the founding node's key service, and between ceremonies it is an encrypted file on removable media, which opens with a recovery key that a person keeps elsewhere ([0086](0086-key-records-and-the-key-service.md), rule 11, and [0094](0094-the-realm-ceremony-on-one-node.md), rule 4).
+   - **The tree-signing key's certificate** can issue nothing (`cA` is false) and is good for one purpose, signing the authorization tree's roots ([0016](0016-authorization-sparse-merkle-tree.md), rule 4). So a node trusts that key through its one anchor. It reads the certificate and the root's CRL from the authorization service, and checks both itself ([0091](0091-the-authorization-service-and-signed-roots.md), rule 5).
+   - **What the root signs has to be renewed,** each time with the root's key. The project owner decided on 2026-12-31 that all of this can be renewed before the first production release: the root's CRL, the tree-signing key's certificate, and the certificates of both intermediates. *Decided, not built: no node can renew any of them yet* ([0094](0094-the-realm-ceremony-on-one-node.md), rule 10).
+     - The CRL lasts 366 days. Nodes that have accepted it go on after that, but a node that is new to the realm refuses it, and can't join (rule 7).
+     - The three certificates last 3 years ([0083](0083-the-certificate-profile-and-its-library.md), rule 8). When those of the intermediates end, calls between nodes stop.
+     - The root's own certificate lasts 20 years, and its renewal can wait.
+     - *Open:* whether an intermediate keeps its key when it is renewed, or gets a new one (rule 9). The chunk that builds the renewal settles it.
    - **One intermediate per purpose**, each with its own key:
      - the **RPC CA** certifies nodes and workloads, named by URI;
      - the **HTTPS CA** certifies servers in the realm's DNS domain, named by DNS name.
@@ -42,17 +47,17 @@ Facts this decision relies on (details and sources in the [design note](../desig
 2. **Every certificate is hybrid.**
    - Every certificate, CSR and CRL the realm issues uses `id-MLDSA65-RSA3072-PSS-SHA512` (RFC 10073). That matches [0003](0003-hybrid-post-quantum-cryptography.md) rule 2 and the token signatures of [0015](0015-jwt-tokens-and-oidc-identity.md).
    - TLS signatures use `mldsa65_rsa3072_pss_sha512` from `draft-ietf-tls-composite-mldsa`. Until IANA assigns its codepoint, ASPIS uses a private-use value and pins the draft revision.
-   - Inside the realm, key exchange is `X25519MLKEM768` (RFC 10024) and nothing else. That is TLS's, on every connection. A tunnel that carries such connections has its own key exchange, X25519 alone, and no certificate, and nothing is trusted because of it ([0102](0102-a-tunnel-to-the-realm.md), rule 1, proposed).
+   - Inside the realm, key exchange is `X25519MLKEM768` (RFC 10024) and nothing else. That is TLS's, on every connection. A tunnel that carries such connections has its own key exchange, X25519 alone, and no certificate, and nothing is trusted because of it ([0102](0102-a-tunnel-to-the-realm.md), rule 1).
    - The components of a composite key are never used on their own.
 3. **TLS 1.3 secures RPC and HTTPS.**
    - **RPC.** RPC's secure channel is TLS 1.3 (RFC 9846) over QUIC (RFC 9000, RFC 9001), which fits [0004](0004-network-transparency-and-failure.md)'s UDP transport. It has its own ALPN identifier.
-   - **Mutual authentication.** Both network servers present node certificates. Two calls are the exceptions: a node's enrollment, and its first question for the time. There only the server does ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 6, proposed).
+   - **Mutual authentication.** Both network servers present node certificates. Two calls are the exceptions: a node's enrollment, and its first question for the time. There only the server does ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 6).
    - **HTTPS** inside the realm uses the same TLS stack.
    - **Cipher suites** follow [0003](0003-hybrid-post-quantum-cryptography.md) rule 4: `TLS_CHACHA20_POLY1305_SHA256` by default, and `TLS_AES_256_GCM_SHA384` where hardware AES exists. QUIC's Initial packets and Retry tags use AES-128-GCM, and an Initial packet's header protection uses AES-128, as RFC 9001 requires and [0003](0003-hybrid-post-quantum-cryptography.md) rule 4 admits.
    - **Hashes.** TLS 1.3's key schedule keeps SHA-256 or SHA-384, and RFC 10073 pre-hashes with SHA-512. [0003](0003-hybrid-post-quantum-cryptography.md), rule 3 admits the hashes a standard protocol specifies.
    - **Certificates replace no token.** Certificates authenticate nodes and servers. Principals still authenticate with tokens when they bind ([0015](0015-jwt-tokens-and-oidc-identity.md)).
 4. **What the realm certifies.**
-   - **Nodes.** The registry enrolls a node once an administrator has approved it and it proves that it holds its genesis key ([0001](0001-object-identifiers.md); [0095](0095-admission-enrollment-and-the-rpc-ca.md), rules 1 and 2, proposed). The RPC CA then certifies an operational TLS key that the genesis key has certified, and never the genesis key itself.
+   - **Nodes.** The registry enrolls a node once an administrator has approved it and it proves that it holds its genesis key ([0001](0001-object-identifiers.md); [0095](0095-admission-enrollment-and-the-rpc-ca.md), rules 1 and 2). The RPC CA then certifies an operational TLS key that the genesis key has certified, and never the genesis key itself.
    - **The founding node** is the one exception. The RPC CA doesn't issue its initial certificate: the node signs that certificate with its own genesis key, during the realm-creation ceremony ([0029](0029-founding-node-self-signed-certificate.md)).
    - **Workloads** that need mutual TLS with parties outside ASPIS, such as RFC 8705 client authentication, get an RPC CA certificate for a key they hold.
    - **Servers.** Each HTTPS endpoint in the realm's domain gets an HTTPS CA certificate.
@@ -64,7 +69,7 @@ Facts this decision relies on (details and sources in the [design note](../desig
 6. **Issuing a certificate is an authorized call.**
    - Each CA is an object with a versioned interface ([0014](0014-versioned-object-apis.md)), and enrollment and renewal are calls on it.
    - The CA asks its node's decision point ([0019](0019-authzen-decision-protocol.md)) whether the caller may obtain a certificate for the names it requests. The rules are Cedar policies in the authorization tree ([0018](0018-cedar-policy-language.md)).
-   - Renewal authenticates with the current certificate and uses a new key. A node whose certificate has ended proves its genesis key instead ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 10, proposed).
+   - Renewal authenticates with the current certificate and uses a new key. A node whose certificate has ended proves its genesis key instead ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 10).
    - No CA issues the founding node's initial certificate, so no decision point is asked for it. Its replacement is an ordinary renewal ([0029](0029-founding-node-self-signed-certificate.md)).
 7. **Short lives, with revocation through the tree.**
    - End-entity certificates live for seven days at most. They renew automatically and carry no revocation pointers. The tree-signing key's certificate (rule 1) is the exception: it lives for years, is renewed in a ceremony, and points to the root's CRL.
@@ -76,7 +81,7 @@ Facts this decision relies on (details and sources in the [design note](../desig
      - Revoking a principal's branch or a CA's branch revokes every certificate under it.
      - A tree can't revoke the key that signs it. So the root's CRL revokes the tree-signing key's certificate, inside ASPIS too. Every reader of the tree checks that CRL when its number goes up. A CRL or a certificate that a node has accepted doesn't stop it by ending. One that it never saw is refused once it has ended.
    - **Outside ASPIS:**
-     - the root publishes a CRL, generated from the tree, covering intermediates and cross-certificates, and the tree-signing key's certificate. The first one comes from the realm's ceremony, and lasts 366 days, which is Claude's default. A later one needs the root's key again, and no node can make it yet ([0094](0094-the-realm-ceremony-on-one-node.md), rule 10, proposed);
+     - the root publishes a CRL, generated from the tree, covering intermediates and cross-certificates, and the tree-signing key's certificate. The first one comes from the realm's ceremony, and lasts 366 days, which is Claude's default. A later one needs the root's key again (rule 1), and no node can make it yet ([0094](0094-the-realm-ceremony-on-one-node.md), rule 10);
      - end-entity certificates rely on expiry;
      - there is no OCSP.
 8. **Intermediates are published as CSRs.**
@@ -88,7 +93,7 @@ Facts this decision relies on (details and sources in the [design note](../desig
      - the realm's certificate policy OID;
      - the subject key identifier and the extended key usage, so that every signer issues matching certificates;
      - for the RPC CA, its subjectAltName, `spiffe://<realm-domain>` ([0022](0022-spiffe-and-wimse-workload-identity.md), rule 3).
-   - The ceremony makes the first two and stores them with the realm's other files ([0094](0094-the-realm-ceremony-on-one-node.md), rules 2 and 4, proposed). Nothing serves them to the outside yet.
+   - The ceremony makes the first two and stores them with the realm's other files ([0094](0094-the-realm-ceremony-on-one-node.md), rules 2 and 4). Nothing serves them to the outside yet.
    - The realm publishes the CSRs over HTTPS, under its entity identifier, and in its ASPIS-native federation metadata, which the realm's federation key signs.
    - A CSR proves that the requester holds the key, not who owns it. The federation statement or the importer's own vetting supplies that.
    - The realm publishes a certificate policy in RFC 3647's framework, so that a signer can map its own policies onto the realm's.
@@ -100,7 +105,7 @@ Facts this decision relies on (details and sources in the [design note](../desig
    - The authorization service gives the root's certificate, the tree-signing key's certificate and the root's CRL to every node of the realm.
 10. **ASPIS realms cross-certify one another.**
     - Suppose realm A's policy accepts realm B for RPC through an ASPIS-native federation ([0017](0017-openid-federation-membership.md)). A's root then issues a cross-certificate for B's RPC CA, from the CSR in B's federation metadata. The cross-certificate is limited to B's trust domain, with path length 0.
-    - For every certificate of a realm, a node trusts one anchor, its own realm's root. It validates nodes from other realms through these cross-certificates. The public roots that vouch for public time servers count for those servers' names alone ([0088](0088-time-on-a-node-and-between-nodes.md), rule 11, proposed).
+    - For every certificate of a realm, a node trusts one anchor, its own realm's root. It validates nodes from other realms through these cross-certificates. The public roots that vouch for public time servers count for those servers' names alone ([0088](0088-time-on-a-node-and-between-nodes.md), rule 11).
     - When A stops trusting B, A revokes the cross-certificate. If A stops trusting B because it leaves a topology, the revocation happens in the same epoch as the branches that 0017 rule 5 revokes.
 11. **Classical certificates only at the edge.**
     - Some endpoints must be reachable by clients that can only verify classical signatures: the login page that 0017 rule 10's browser opens, external relying parties, and external enforcement points. These endpoints also hold a Web PKI certificate from a public CA, obtained with ACME (RFC 8555).
@@ -116,15 +121,15 @@ Facts this decision relies on (details and sources in the [design note](../desig
   - Each side that authenticates sends about 17 KB, roughly eight times a classical chain.
   - Under QUIC's amplification limit, a new client's first connection costs an extra round trip.
   - Long-lived connections, address-validation tokens and session resumption spread that cost between nodes.
-- **One TLS stack serves RPC and HTTPS.** It must support RFC 10024, RFC 10073 and the composite TLS draft. Choosing it is D65's ([design backlog](../design/design-backlog.md#m4-a-founding-node-with-an-identity)). Its cryptography comes from `aspis-crypto`, as [0069](0069-cryptography-libraries.md), rule 2 requires: a stack that takes a crypto provider, as rustls does, gets one built on `aspis-crypto`.
+- **One TLS stack serves RPC and HTTPS.** It must support RFC 10024, RFC 10073 and the composite TLS draft. [0093](0093-the-secure-rpc-transport.md), rule 1 chooses rustls and quinn-proto for RPC, in a version of rustls from before its release and a changed copy of quinn-proto. The project owner decided on 2026-12-31 what must happen before the first release in which nodes call each other: ASPIS uses a finished rustls, and somebody outside ASPIS has reviewed its changes to quinn-proto and how the parts are joined. HTTPS inside the realm is C52's. The stack's cryptography comes from `aspis-crypto`, as [0069](0069-cryptography-libraries.md), rule 2 requires: rustls gets a crypto provider built on `aspis-crypto`.
 - **Interoperability is limited.**
   - A PKI can import or cross-sign an intermediate only if it can process RFC 10073 keys, and its relying parties must verify composite signatures.
   - A path through a classical cross-signer is only as strong as that signer's classical signature. That matches the classical trust at the edge in [0017](0017-openid-federation-membership.md).
 - **Each partner gets a narrow grant of trust.** A signer certifies one intermediate within the realm's names. It doesn't trust the realm's root, or anyone the root cross-certifies.
 - **The CA is critical infrastructure**, alongside the provider, the authorization service and the decision points.
   - Intermediate keys need hardware protection where the board has it.
-  - The root needs an offline ceremony.
-- **Clocks matter more.** Certificate validity depends on time, as token validity does ([0015](0015-jwt-tokens-and-oidc-identity.md), rule 7). Authenticated time synchronization must not depend on a certificate that a node can't validate before its clock is set. One exception: the first node's public time servers. Everything about their certificates is checked first but the dates, and the dates against the server's own answer. Then three servers must agree ([0088](0088-time-on-a-node-and-between-nodes.md), rule 11, proposed).
+  - The root needs an offline ceremony, and again for each renewal (rule 1).
+- **Clocks matter more.** Certificate validity depends on time, as token validity does ([0015](0015-jwt-tokens-and-oidc-identity.md), rule 7). Authenticated time synchronization must not depend on a certificate that a node can't validate before its clock is set. One exception: the first node's public time servers. Everything about their certificates is checked first but the dates, and the dates against the server's own answer. Then three servers must agree ([0088](0088-time-on-a-node-and-between-nodes.md), rule 11).
 - **Partners must re-certify.** Re-keying an intermediate means every signer certifies the new key, so rotation needs coordination.
 - **Public endpoints serve two chains**, a hybrid one and a Web PKI one, until public post-quantum certificates exist.
 

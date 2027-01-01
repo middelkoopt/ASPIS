@@ -3,8 +3,8 @@
 
 # 0083. The certificate profile and its library
 
-- **Status:** Proposed
-- **Date:** 2026-12-21, updated 2026-12-26
+- **Status:** Accepted
+- **Date:** 2026-12-21, updated 2026-12-31
 
 ## Context
 
@@ -31,7 +31,7 @@ What the research and the first probes found, on 2026-12-21:
   - `certval` checks such paths, our composite included. It always brings `p256`, `p384` and `p521`, which [0069](0069-cryptography-libraries.md) keeps out of the product.
 - **Standards.** RFC 10073, RFC 9608 and RFC 10007 are current, with no updates. RFC 5280 is still the X.509 profile, updated by RFCs 6818, 9549, 9598, 9608, 9618, 9925 and 10007. Its updates 8398 and 8399 are obsolete.
 
-Claude drafted this record, and its rules are Claude's defaults. They are open until the project owner accepts it.
+Claude drafted this record, and the project owner accepted it on 2026-12-31. Its rules are Claude's defaults, but for the enterprise number (rule 9) and the time by which certificates can be renewed (rule 8), which the project owner decided.
 
 ## Decision
 
@@ -111,7 +111,7 @@ Claude drafted this record, and its rules are Claude's defaults. They are open u
 7. **The root certifies the tree-signing key.** So a stolen or replaced tree key has an answer, and nodes keep one trust anchor.
    - The certificate's subject is a name in the CAs' style, `CN=ASPIS Tree G1` under the domain, since RFC 5280, section 4.1.2.6 wants a name somewhere. It has no SAN, so it can't pass for a node or a server.
    - It isn't a CA. Its key usage is `digitalSignature` alone, and its one, critical EKU is ASPIS's own: arc `.2.1` under the enterprise number (rule 9).
-   - Its generation only grows, and a node compares it. What a node keeps, and what an expired CRL means to it, is the authorization service's record to settle.
+   - Its generation only grows, and a node compares it. What a node keeps, and what an expired CRL means to it, is in [0091](0091-the-authorization-service-and-signed-roots.md), rules 5 and 11.
    - The validator accepts it for the tree purpose only, through a function of its own, whose answer asks for the root's CRL.
 8. **Lifetimes.**
 
@@ -125,10 +125,11 @@ Claude drafted this record, and its rules are Claude's defaults. They are open u
    - A certificate's life starts 60 seconds before it is issued, for clocks that differ. The 60 seconds are part of the life, so 7 days stays the ceiling of [0020](0020-realm-certificate-authority.md), rule 7. Both ends count.
    - They are the writer's defaults. The validator holds only leaves to a fixed ceiling, 7 days.
    - The writer refuses a certificate that would outlive its issuer's. The validator doesn't compare the two: it checks the time against all three certificates (rule 1), so a leaf can't be used after its CA's certificate or its root's ends.
+   - **After 3 years the CAs' certificates and the tree-signing key's have to be renewed,** with the root's key, and the root's CRL after 366 days ([0020](0020-realm-certificate-authority.md), rule 1). The project owner decided on 2026-12-31 that all of these can be renewed before the first production release. *Decided, not built:* no program can do any of it yet ([0094](0094-the-realm-ceremony-on-one-node.md), rule 10). The root's own certificate can wait.
 9. **Policy numbers come from one enterprise number and the realm's ID.** An enterprise number is the arc under 1.3.6.1.4.1 that IANA (the Internet Assigned Numbers Authority) gives an organization, written `<PEN>` here.
    - A realm's policies are `1.3.6.1.4.1.<PEN>.1.<a>.<b>.<c>.<d>.<e>`, then `.1` for nodes and workloads or `.2` for servers. The five arcs are the first 140 bits of SHA3-256 over a tagged frame, `text("aspis.policy/1")` then `octets(realm ID)`, 28 bits each, big-endian. The frame is that of [0070](0070-the-object-id-format.md), rule 9.
    - A realm with an arc of its own may use that instead, if it has at least 3 numbers and each policy fits in 32 octets.
-   - **The project owner registers an enterprise number for ASPIS,** with a role address as its contact, as decided on 2026-12-22 (Q3 of the M4 design questions). There is no number yet. Until there is one, tests use 32473, the number RFC 5612 reserves for documentation. The library refuses it outside tests, and `cargo xtask check-production` refuses an image that holds it. So no real realm can be made before the number exists. The production build of the ceremony's program says so and changes nothing, and `cargo xtask found` refuses without `--test-build` ([0094](0094-the-realm-ceremony-on-one-node.md), rule 11, proposed).
+   - **The project owner registers an enterprise number for ASPIS,** with a role address as its contact, as decided on 2026-12-22 (Q3 of the M4 design questions). The project owner has applied for it, and it isn't there yet. Until it is, tests use 32473, the number RFC 5612 reserves for documentation. The library refuses it outside tests, and `cargo xtask check-production` refuses an image that holds it. So no real realm can be made before the number exists. The production build of the ceremony's program says so and changes nothing, and `cargo xtask found` refuses without `--test-build` ([0094](0094-the-realm-ceremony-on-one-node.md), rule 11).
    - **The tests' number is a feature of its own, `example-number`** (C35). `testing` turns it on too, but also has a path validator that takes any check of a signature, and Cargo gives a feature to every program of one build. So a test build of the programs turns on `example-number` alone. `cargo xtask` lists the manifests that may: the fuzz workspace, and what makes or checks a realm's certificates, the ceremony's program among them (`X509_EXAMPLE_USERS` in `xtask/src/main.rs`). The libraries among them may only for their own tests.
 10. **CSRs, CRLs and bundles are the smallest form that serves.**
     - **A CA's CSR** proposes what [0020](0020-realm-certificate-authority.md), rule 8 lists, and also the key identifier, the EKU and, for the RPC CA, its SAN. The root and every partner sign from the same request. Whoever signs says which realm and which policies it expects, so a request can't choose them. For a leaf, the CA takes only the key from the request.
@@ -151,12 +152,10 @@ Claude drafted this record, and its rules are Claude's defaults. They are open u
 - **The tree must list the certificates the root issues,** cross-certificates too, as [0020](0020-realm-certificate-authority.md), rule 7 has every CA record what it issues. A CA whose certificate the tree doesn't list has no valid peers. So whatever makes a realm, certifies a CA or cross-certifies a partner must write the record before the certificate is used.
 - **Old CRLs can be replayed.** The library gives out a CRL's number and dates. What a node remembers and compares comes with the authorization service.
 - **A web of trust between public sites isn't served.** Login pages and other edge endpoints need a Web PKI library, which later records choose.
-- **Accepted records change with this one.** The edits to these three are in a commit of their own, which no later one of C28 changes, so they can be refused alone. Undoing that commit conflicts only in the date lines of two design notes, the [design backlog](../design/design-backlog.md) and the [certificate authority's note](../design/realm-certificate-authority.md). This record is refused alone by removing it, its row in the index and the links to it. C28's code then has no record.
+- **Three accepted records changed with this one:**
   - [0020](0020-realm-certificate-authority.md): the Context cites the newer TLS draft. Rule 1 says what each CA excludes, and that the root also certifies the tree-signing key. Rule 7 leaves that certificate out of the seven-day limit, and lets the root's CRL revoke it inside ASPIS. Rule 8 adds the key identifier, the EKU and the RPC CA's SAN to the request.
   - [0029](0029-founding-node-self-signed-certificate.md): the Context and Consequences say what the root signs.
   - [0068](0068-the-fuzzing-and-differential-testing-gate.md), rule 2: ASPIS's own parsers forbid `unsafe`. A third-party parser is fuzzed through ASPIS's wrapper, and its `unsafe` is reviewed.
-
-  Without the edit to 0020, rules 1 and 7, rule 7 here falls, and nodes need another way to trust the tree-signing key. Without the edit to 0020, rule 8, a CA's request drops the three additions. Without the edit to 0068, rule 2 here conflicts with it, because `der` isn't free of `unsafe`.
 
 ## References
 
