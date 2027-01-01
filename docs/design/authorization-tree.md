@@ -37,7 +37,7 @@ Permissions (authorization) across the network-transparent environment are store
 
 ## 3. Key layout
 
-The layout decides which revocations are a single operation. [0084](../decisions/0084-the-authorization-trees-format.md), rules 1, 4 and 5 propose it, in place of the strawman of two trees that this note first gave.
+The layout decides which revocations are a single operation. [0084](../decisions/0084-the-authorization-trees-format.md), rules 1, 4 and 5 give it, in place of the strawman of two trees that this note first gave.
 
 **Sixteen numbered trees share one root.** A path is 33 octets: the tree's number, then a key of 32 octets.
 
@@ -173,7 +173,7 @@ The project owner decided three questions on 2026-12-22:
 
 - **The tree certificate and the root's CRL,** and what a node keeps of them (D68). The tree-signing certificate's record names the realm as its principal.
 - **Root distribution** on the service's own node (D68). Between nodes it is C30b's.
-- **The authorization service's availability,** and who may read which branches (D69). One service for a realm, until after M5. How it is replicated is open.
+- **The authorization service's availability,** and who may read which branches (D69). One service for a realm is enough for the first production release. Later it can move to another node and have several copies ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 9; 0091, rule 14). No release is named, and how the copies agree is open.
 - **Garbage collection** of expired grants and certificate records (D71).
 - **The audit log,** and the hash of it that each root holds (D72).
 

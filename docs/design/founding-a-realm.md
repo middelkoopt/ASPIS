@@ -69,7 +69,7 @@ If the Mac itself stops in the middle, there is no realm either, and files that 
 cargo xtask run --test-build --ask-passphrase --args test.boot --disk build/realm.img
 ```
 
-It asks for the passphrase of the disk at each start. **Keep this node running** when the realm has more nodes one day: while it is off, nobody can be given access, and after 10 minutes the others let nobody in ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 9). This start can't found a realm: the program that does that isn't on the disk any more.
+It asks for the passphrase of the disk at each start. **Keep this node running** when the realm has more nodes one day: while it is off, nobody can be given access, and after 10 minutes, unless the realm chose another time, the others let nobody in, and end all access that is open and their connections to each other ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rules 7 and 9). This start can't found a realm: the program that does that isn't on the disk any more.
 
 ## What is lost without it
 

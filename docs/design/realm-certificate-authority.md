@@ -215,7 +215,7 @@ Either way, the result is a CA certificate for the intermediate's name and key, 
 
 ### 6.1 Enrolling a node and renewing its certificate
 
-*The outline. [Flow 2](key-flows.md#2-first-boot-genesis-identity-and-enrollment) has the steps, as [0095](../decisions/0095-admission-enrollment-and-the-rpc-ca.md) proposes them: the node makes one call with all its proofs, and an administrator has approved it before. The registry and the CA are one program there. Both are built as a library, on the host.*
+*The outline. [Flow 2](key-flows.md#2-first-boot-genesis-identity-and-enrollment) has the steps, as [0095](../decisions/0095-admission-enrollment-and-the-rpc-ca.md) gives them: the node makes one call with all its proofs, and an administrator has approved it before. The registry and the CA are one program there. Both are built as a library, on the host.*
 
 The node mints every key in this flow after its entropy service has opened its gate. The genesis key also needs a physical entropy source and a fresh reseed ([0021](../decisions/0021-entropy-before-keys.md), rules 2 and 5). The founding node doesn't enroll this way: its first RPC CA certificate comes by renewing its self-signed initial certificate ([§4](#4-certificate-profiles); [0029](../decisions/0029-founding-node-self-signed-certificate.md), rule 5).
 

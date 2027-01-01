@@ -129,7 +129,7 @@ You get two files. One is the node's disk. The other has the **root key's file**
 
 [Founding a realm](../design/founding-a-realm.md) says all of this in full: what to have ready, what to write down, where to keep it, and what is lost without it. A pad on ASPIS's own screen that does all this comes **(later)**, before the first release for real machines.
 
-**A realm's first node must stay on** once the realm has more nodes. While it is off, nobody can be given access and nobody's can be taken away, and after 10 minutes, unless the realm chose another time, the other nodes let nobody in ([ADR 0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 9).
+**A realm's first node must stay on** once the realm has more nodes. While it is off, nobody can be given access and nobody's can be taken away, and after 10 minutes, unless the realm chose another time, the other nodes let nobody in, and end all access that is open and their connections to each other ([ADR 0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 9).
 
 ### Start it in QEMU on a Mac (first)
 

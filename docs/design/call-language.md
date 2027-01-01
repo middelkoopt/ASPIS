@@ -2609,7 +2609,7 @@ C40 builds this.
   - new binds fail closed once the root is stale;
   - revocation ends sessions, connections and every proxy derived from them, within the bound ([Sessions, badges and proxies](#sessions-badges-and-proxies));
   - local decisions continue within the staleness bound.
-- **Clock skew.** [0088](../decisions/0088-time-on-a-node-and-between-nodes.md), rule 10, proposes how a clock is made wrong: QEMU's `-rtc base=`, and a hook that only test builds have ([L38](#l38-clock-skew-injection)). The boot tests of C34a use both, on one node.
+- **Clock skew.** [0088](../decisions/0088-time-on-a-node-and-between-nodes.md), rule 10, says how a clock is made wrong: QEMU's `-rtc base=`, and a hook that only test builds have ([L38](#l38-clock-skew-injection)). The boot tests of C34a use both, on one node.
 
 ### Triage and disclosure
 

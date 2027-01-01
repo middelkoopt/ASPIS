@@ -200,7 +200,7 @@ sequenceDiagram
 - **Tokens come later.** Nodes, like other workloads, receive tokens bound to keys that they hold, and a node bootstraps its identity from its genesis key ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 2). That is C38b's, in M5.
 - **Open.**
   - How people hand the realm's domain, fingerprint, key number and address to a new node (C76). Images carry no secrets ([0021](../decisions/0021-entropy-before-keys.md), rule 11), and none of these is one.
-  - Time between nodes. Authenticated time is a requirement ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 7). [0088](../decisions/0088-time-on-a-node-and-between-nodes.md), rules 4 and 6, proposes the design: the node asks the founding node, and checks everything about its certificates before their dates. C34b has built the clock's side of it, and not the call. How a realm's first node gets the time from public servers is rule 11's. It must not depend on a certificate the node can't validate before its clock is set ([0020](../decisions/0020-realm-certificate-authority.md), Consequences).
+  - Time between nodes. Authenticated time is a requirement ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 7). [0088](../decisions/0088-time-on-a-node-and-between-nodes.md), rules 4 and 6, has the design: the node asks the founding node, and checks everything about its certificates before their dates. C34b has built the clock's side of it, and not the call. How a realm's first node gets the time from public servers is rule 11's. It must not depend on a certificate the node can't validate before its clock is set ([0020](../decisions/0020-realm-certificate-authority.md), Consequences).
   - How the node authenticates to the provider. A node bootstraps its identity from its genesis key ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 2), but that key only certifies operational keys ([0001](../decisions/0001-object-identifiers.md), rule 3), so the node authenticates with a key the genesis key has certified. The mechanism is open.
 
 ## 3. Realm-creation ceremony
@@ -406,7 +406,7 @@ sequenceDiagram
 - **Revocation.** When a new root revokes either principal or either certificate, the connection closes ([0020](../decisions/0020-realm-certificate-authority.md), rule 7). A node from another realm is validated through a cross-certificate, and checked against its own realm's signed roots ([0020](../decisions/0020-realm-certificate-authority.md), rules 7 and 10; [0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 8).
 - **Open.**
   - The location service, which is still new work, including its protocol for deploy authorities ([0027](../decisions/0027-applications-extend-the-system.md), Consequences; [0028](../decisions/0028-discovery-and-realm-catalog.md), Consequences).
-  - RPC's own ALPN identifier, for which [0093](../decisions/0093-the-secure-rpc-transport.md), rule 6 proposes `aspis-rpc/1`, and the IANA codepoint that will replace the private-use value for the composite scheme (rule 2).
+  - The IANA codepoint that will replace the private-use value for the composite scheme ([0093](../decisions/0093-the-secure-rpc-transport.md), rule 2). RPC's own ALPN identifier is settled: it is `aspis-rpc/1` (rule 6).
   - The token profile, as in flow 4.
 
 ## 6. Mapping an object and taking a page fault
@@ -645,9 +645,10 @@ sequenceDiagram
 - **Steps 15–16.** Revoking a publisher's branch withdraws all its catalog entries in one epoch ([0028](../decisions/0028-discovery-and-realm-catalog.md), rule 4).
 - **Not drawn.** Revoking a workload's branch also stops the realm issuing its Subordinate Statement, and marks its keys revoked in the realm's historical-keys endpoint ([0017](../decisions/0017-openid-federation-membership.md), rule 11).
 - **Partitions.** The PDP keeps deciding from the node's replica, within the staleness bound ([0019](../decisions/0019-authzen-decision-protocol.md), rule 3). The bound is 10 minutes by default, and each realm may choose from 2 minutes to 24 hours. The project owner decided this on 2026-12-22 ([design backlog](design-backlog.md), D68). Past the bound, managers refuse any new bind they can't confirm. At the same moment the node ends every open session, and its connections to other nodes ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 7). The project owner confirmed this on 2026-12-31. Catalog lookups keep answering, marked with their epoch ([0028](../decisions/0028-discovery-and-realm-catalog.md), rule 6).
+- **Settled** by [0091](../decisions/0091-the-authorization-service-and-signed-roots.md), accepted 2026-12-31: the write path (rules 1 to 4), an epoch for each set of changes (rule 2), and the audit log in the authorization service (rules 8 and 9).
 - **Open.**
   - How roots reach other nodes ([the authorization tree note](authorization-tree.md#6-open-questions)), with C30b.
-  - [0091](../decisions/0091-the-authorization-service-and-signed-roots.md) proposes the write path (rules 1 to 4), an epoch for each set of changes (rule 2), and the audit log in the authorization service (rules 8 and 9). It isn't accepted yet.
+  - How several copies of the service agree, later ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 9; [0091](../decisions/0091-the-authorization-service-and-signed-roots.md), rule 14; [backlog, D69](design-backlog.md)).
 
 ## 9. Deploying a change
 
