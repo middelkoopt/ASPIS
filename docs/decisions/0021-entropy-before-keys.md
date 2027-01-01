@@ -4,7 +4,7 @@
 # 0021. Entropy: no key before the generator is seeded
 
 - **Status:** Accepted
-- **Date:** 2026-11-24, updated 2026-12-26
+- **Date:** 2026-11-24, updated 2026-12-31
 
 ## Context
 
@@ -51,18 +51,18 @@ Facts this decision relies on (details and sources in the [design note](../desig
 5. **Long-lived keys need a physical source and prediction resistance.**
    - This covers genesis keys ([0001](0001-object-identifiers.md)), CA (certificate authority) keys ([0020](0020-realm-certificate-authority.md)), federation keys ([0017](0017-openid-federation-membership.md)) and the tree-signing key ([0016](0016-authorization-sparse-merkle-tree.md)). It also covers the key of an encrypted volume, which lives as long as the volume ([0077](0077-the-object-store-and-the-storage-servers.md), rule 10).
    - The emergency key of [0098](0098-encrypted-copies-of-crashed-servers.md), rule 3 is a long-lived key too. The administrator's is derived from the passphrase, and isn't minted.
-   - So is a node's tunnel key ([0102](0102-a-tunnel-to-the-realm.md), rule 7, proposed), which the tunnel server mints.
+   - So is a node's tunnel key ([0102](0102-a-tunnel-to-the-realm.md), rule 7), which the tunnel server mints.
    - They are generated only when a physical source has contributed to the DRBG's state, and immediately after a reseed that counts at least 256 bits from healthy physical sources alone. This is modeled on SP 800-90C's RBG2(P), Method 1, but ASPIS doesn't claim RBG2(P): its sources aren't validated ([0076](0076-the-entropy-service.md), rule 7).
-   - If no physical source is healthy, the request is refused at once with the eventcount to wait on, the caller's runtime waits, and the service reports what it is waiting for. **The key service is the exception:** one thread serves all its clients, so it doesn't wait in its runtime. It says in its `status` that it waits for entropy, goes on answering, and asks again within 5 seconds ([0086](0086-key-records-and-the-key-service.md), rule 8, proposed).
-   - **Every key that the key service stores is made in this way,** the node's operational key too, which isn't in the list above ([0086](0086-key-records-and-the-key-service.md), rule 8, proposed).
+   - If no physical source is healthy, the request is refused at once with the eventcount to wait on, the caller's runtime waits, and the service reports what it is waiting for. **The key service is the exception:** one thread serves all its clients, so it doesn't wait in its runtime. It says in its `status` that it waits for entropy, goes on answering, and asks again within 5 seconds ([0086](0086-key-records-and-the-key-service.md), rule 8).
+   - **Every key that the key service stores is made in this way,** the node's operational key too, which isn't in the list above ([0086](0086-key-records-and-the-key-service.md), rule 8).
    - A long-lived RSA key takes 48 octets from the root for its seed, under this rule's conditions. `aspis-crypto` expands them with rule 8's DRBG to search for primes ([0069](0069-cryptography-libraries.md), rule 3). The search can fail, and the caller then asks for a fresh seed.
    - The random values beside a volume's key aren't long-lived keys: the prefixes of its blocks' numbers and the nonce of its lock. They come from the generator as any other output does, after the gate (rule 2). The salt and the step in its lock are the boot stub's (rule 3).
    - On a first boot the key service mints the genesis key as soon as this rule allows.
    - The genesis key is stored durably before any ID under its authority is written durably, and before enrollment. A crash between minting and storing loses only a key that nothing references, and the next boot mints again.
 6. **Creating a realm is a ceremony.**
    - Creating a realm mints its CA root and intermediates, its tree-signing key, the key that signs its tokens, the one for login sessions, and its federation keys, if it needs any then. It is never an automatic step of a node's first boot.
-   - The key service has no purpose for a federation key yet ([0086](0086-key-records-and-the-key-service.md), rule 7, proposed). One that is made after the ceremony follows rule 5 like any other key, and needs no second ceremony.
-   - It is an explicit ceremony, on a node that meets rule 5. [0094](0094-the-realm-ceremony-on-one-node.md), proposed, describes it.
+   - The key service has no purpose for a federation key yet ([0086](0086-key-records-and-the-key-service.md), rule 7). One that is made after the ceremony follows rule 5 like any other key, and needs no second ceremony.
+   - It is an explicit ceremony, on a node that meets rule 5. [0094](0094-the-realm-ceremony-on-one-node.md) describes it.
    - The ceremony may mix in entropy from outside, for example from an HSM (hardware security module), but never credits it.
 7. **Each process gets a child generator.**
    - A process that needs randomness gets its own child DRBG, instantiated from the root with 384 bits of seed material. This is SP 800-90C's RBGC tree.
@@ -93,7 +93,7 @@ Facts this decision relies on (details and sources in the [design note](../desig
 - **A crash of the entropy service reboots the node.** A restarted service would have lost its generator's state and closed the gate again ([0082](0082-supervision-of-system-servers.md), rule 2).
 - **The Pi 4 needs a driver before it can enroll.** Its SoC generator's noise source isn't publicly documented, so its credit rate starts conservatively.
 - **Cloned SD (Secure Digital) cards are safe**, because images hold no keys and persisted seeds are never credited.
-- **Time is the other first-boot gate.** The Pi 4 has no battery-backed clock, so enrollment also waits for authenticated time ([0015](0015-jwt-tokens-and-oidc-identity.md), rule 7; [0020](0020-realm-certificate-authority.md)). [0088](0088-time-on-a-node-and-between-nodes.md), rule 8, proposed, lists what waits for it. The node starts without it, and refuses only what needs a date.
+- **Time is the other first-boot gate.** The Pi 4 has no battery-backed clock, so enrollment also waits for authenticated time ([0015](0015-jwt-tokens-and-oidc-identity.md), rule 7; [0020](0020-realm-certificate-authority.md)). [0088](0088-time-on-a-node-and-between-nodes.md), rule 8 lists what waits for it. The node starts without it, and refuses only what needs a date.
 - **IDs before the gate need no randomness.** Only reserved IDs are used before the gate (rule 3), and they, like the node's well-known IDs, have the random field 0 ([0070](0070-the-object-id-format.md), rule 6). Rule 5 orders storing the genesis key before any ID under its authority is written.
 - **Reproducible tests** need a seed hook in test builds that production builds can't contain.
 

@@ -4,7 +4,7 @@
 # 0001. Object identifiers: 256 bits, self-certifying, no clock
 
 - **Status:** Accepted
-- **Date:** 2026-11-24, updated 2026-12-24
+- **Date:** 2026-11-24, updated 2026-12-31
 
 ## Context
 
@@ -41,12 +41,12 @@ The authority is the globally unique part. The sequence is the indexable, determ
    - Well-known IDs rely on that new authority, not on the random field, which is 0 in them. Their numbers never come from the counter, so a restore can't reissue one for another object.
    - After a detected restore or clone, the node's well-known IDs (under its authority) change with the new authority, and reserved IDs don't. IDs already minted keep their values; the random field and the new authority keep later IDs distinct.
    - An undetected clone shares its original's well-known IDs, as it would under any rule, since those IDs stay the same across boots.
-   - How a node detects a restore or clone, and what carries over, is [0087](0087-restores-copies-and-a-nodes-new-authority.md)'s, which is proposed. A node can detect one only by a sign, such as another serial number of its disk. By default no platform of milestone M3 gives one (its rule 1).
+   - How a node detects a restore or clone, and what carries over, is [0087](0087-restores-copies-and-a-nodes-new-authority.md)'s. A node can detect one only by a sign, such as another serial number of its disk. By default no platform of milestone M3 gives one (its rule 1).
 6. **Hard uniqueness.** The realm registry refuses to enroll an authority it already knows, so authorities are unique within a federation.
 7. **Well-known system objects**, such as built-in types and interfaces, use a reserved ASPIS authority, so their IDs are identical on every node. The reserved authority is RFC 9562's Max UUID ([0070](0070-the-object-id-format.md), rule 4).
    - Node services that every node runs, such as the entropy service, the memory server and the key service, take reserved IDs too. So they can be named before the entropy gate.
-   - A reserved node-service ID always means the local node's service. The location service never resolves it off-node, and it is never a reference to another node's service. A remote node's service is reached by capability. Other nodes name it by the ID of its principal, which its node's authority made ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 4, proposed).
-   - A reserved ID is never a principal, so no identity URI or token subject is ever a reserved ID. A reserved node-service ID names a role, never the process that fills it ([0070](0070-the-object-id-format.md), rule 3). A system service that needs a name gets a principal under its node's authority ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 4, proposed).
+   - A reserved node-service ID always means the local node's service. The location service never resolves it off-node, and it is never a reference to another node's service. A remote node's service is reached by capability. Other nodes name it by the ID of its principal, which its node's authority made ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 4).
+   - A reserved ID is never a principal, so no identity URI or token subject is ever a reserved ID. A reserved node-service ID names a role, never the process that fills it ([0070](0070-the-object-id-format.md), rule 3). A system service that needs a name gets a principal under its node's authority ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 4).
 8. **IDs are names, not permissions.** See [0002](0002-capability-security-model.md).
 
 [0070](0070-the-object-id-format.md) gives the text form, the class registry, the hash encoding, the reserved authority and the well-known table.

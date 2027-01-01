@@ -4,7 +4,7 @@
 # 0035. Toolchain, image linkage and the ESP layout
 
 - **Status:** Accepted
-- **Date:** 2026-11-25, updated 2026-12-23
+- **Date:** 2026-11-25, updated 2026-12-31
 
 ## Context
 
@@ -30,7 +30,7 @@ Building M1 on 2026-11-25 showed three more facts, which rules 2 and 3 cover ([0
 
 1. **The toolchain is pinned stable Rust.**
    - `rust-toolchain.toml` pins Rust 1.100.0, with the `aarch64-unknown-uefi` and `aarch64-unknown-none` targets. Moving to a newer release is a commit of its own, which must keep the build reproducible ([0038](0038-reproducible-builds-and-provenance.md)).
-   - No nightly feature is used, with one exception, which the project owner decided on 2026-12-22: the policy decision point (C32) and the policy service (C33), and no other program, may be built with unstable Rust features. Cedar, their policy engine ([0018](0018-cedar-policy-language.md)), needs Rust's standard library, `std`, which ASPIS can't build without them (rule 5). The compiler stays the pinned stable one, and one setting, `RUSTC_BOOTSTRAP=1`, turns the features on. **It is on for the build of `std` alone,** in one child process of `cargo xtask`. The two programs link that `std`, and are compiled without the setting themselves. The build and its tests check that no other program gets either ([0090](0090-a-small-std-for-the-policy-engine.md), rules 2 and 3, proposed; C26a). The first of the two exists, without its service. No production image has one yet.
+   - No nightly feature is used, with one exception, which the project owner decided on 2026-12-22: the policy decision point (C32) and the policy service (C33), and no other program, may be built with unstable Rust features. Cedar, their policy engine ([0018](0018-cedar-policy-language.md)), needs Rust's standard library, `std`, which ASPIS can't build without them (rule 5). The compiler stays the pinned stable one, and one setting, `RUSTC_BOOTSTRAP=1`, turns the features on. **It is on for the build of `std` alone,** in one child process of `cargo xtask`. The two programs link that `std`, and are compiled without the setting themselves. The build and its tests check that no other program gets either ([0090](0090-a-small-std-for-the-policy-engine.md), rules 2 and 3; C26a). The first of the two exists, without its service. No production image has one yet.
    - If a later chunk needs an unstable feature for another program, that is a decision for that chunk. The graphics layer (C44) is expected to ask.
 2. **The stub and the kernel are built separately.**
    - The boot stub is built for `aarch64-unknown-uefi`.
@@ -46,7 +46,7 @@ Building M1 on 2026-11-25 showed three more facts, which rules 2 and 3 cover ([0
 5. **User-space programs are `no_std` until there is a std port.**
    - Servers and test programs are built for `aarch64-unknown-none`, with ASPIS's runtime crate and link settings.
    - Each program is a static position-independent executable (PIE), linked with `-pie`, `--no-dynamic-linker`, `-z text`, `-z max-page-size=4096`, `-z separate-loadable-segments` and `--build-id=none`, in the `user` profile, which turns on fat LTO. LTO compiles the prebuilt `core` with the program's relocation model, so no relocation lands in a read-only segment: the spawner maps read-only segments in place, and the stub's copy of the root server never patches a read-only page ([kernel specification, K79](../design/kernel-specification.md#k79-relocations-in-user-programs)). Each program's `build.rs` passes the flags, and the build checks every program against the load policy.
-   - A Rust standard library for ASPIS needs unstable features, until `build-std` is stable. It doesn't need a custom target: the small one of C26a, for the two programs of rule 1's exception, is Rust's own `std` with a patch, for `aarch64-unknown-none` ([0090](0090-a-small-std-for-the-policy-engine.md), rule 1, proposed). Those programs have the link settings and the profile above, too. Whether and when to port it for others is decided when the POSIX personality or applications need it.
+   - A Rust standard library for ASPIS needs unstable features, until `build-std` is stable. It doesn't need a custom target: the small one of C26a, for the two programs of rule 1's exception, is Rust's own `std` with a patch, for `aarch64-unknown-none` ([0090](0090-a-small-std-for-the-policy-engine.md), rule 1). Those programs have the link settings and the profile above, too. Whether and when to port it for others is decided when the POSIX personality or applications need it.
 6. **The disk has a GUID Partition Table (GPT), and its EFI system partition has two slots.**
 
    | Path | Contents |
@@ -71,7 +71,7 @@ Building M1 on 2026-11-25 showed three more facts, which rules 2 and 3 cover ([0
 
 ## Consequences
 
-- **Stable Rust, but for the `std` of two programs.** Upgrades are predictable for everything else. That `std` (rule 1) has to be kept in step with each Rust release: the update of the toolchain moves its patch in the same commit, and looks at every new choice that `std` makes for the target. If that can't be done at once, all of ASPIS stays on the older compiler until it is ([0090](0090-a-small-std-for-the-policy-engine.md), rule 13, proposed).
+- **Stable Rust, but for the `std` of two programs.** Upgrades are predictable for everything else. That `std` (rule 1) has to be kept in step with each Rust release: the update of the toolchain moves its patch in the same commit, and looks at every new choice that `std` makes for the target. If that can't be done at once, all of ASPIS stays on the older compiler until it is ([0090](0090-a-small-std-for-the-policy-engine.md), rule 13).
 - **The kernel keeps its own target and linker script.** The stub does the PE work, and the kernel never deals with PE relocation.
 - **The stub has more to do.** It parses an ELF, places it and applies relocations, which is about what a small loader does. In return, the stub can place the kernel anywhere, which C78's hardening needs.
 - **The stub's loader must handle every relocation.** It applies every entry of the `DT_RELA` table, including those in read-only segments. It refuses any relocation type other than `R_AARCH64_RELATIVE`, and an image that has any other kind of relocation table: `DT_REL`, `DT_RELR` or PLT relocations (`DT_JMPREL`).

@@ -4,7 +4,7 @@
 # 0019. AuthZEN for requesting and receiving authorization decisions
 
 - **Status:** Accepted
-- **Date:** 2026-11-24, updated 2026-12-25
+- **Date:** 2026-11-24, updated 2026-12-31
 
 ## Context
 
@@ -37,16 +37,16 @@ See the [design note](../design/policy-and-decisions.md).
    - The subject is a principal, identified by its object ID.
    - The resource is an object, identified by its ID and typed by its object type.
    - The action name is the interface, major version and method.
-   - The context carries verified token claims, the calling channel, and the oldest tree epoch the caller accepts ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 7, proposed).
+   - The context carries verified token claims, the calling channel, and the oldest tree epoch the caller accepts ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 7).
 5. **Attribute trust (ASPIS profile).** AuthZEN lets enforcement points supply properties without verification. In ASPIS:
    - the PDP resolves principal attributes and group memberships itself, from the principal tree;
-   - an enforcement point may supply properties only for objects it manages, and the PDP checks that it does. The role in its bind grant names the object types that it manages. Two managers of one type can't be told apart ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 3, proposed).
+   - an enforcement point may supply properties only for objects it manages, and the PDP checks that it does. The role in its bind grant names the object types that it manages. Two managers of one type can't be told apart ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 3).
 6. **Authentication.**
    - Local requests need a kernel capability to the node's PDP.
    - Remote requests travel on the post-quantum channel ([0003](0003-hybrid-post-quantum-cryptography.md)), through a session with the PDP. The enforcement point presents its workload token once, when it binds to the PDP, and its requests carry none ([0015](0015-jwt-tokens-and-oidc-identity.md), rule 1).
    - Requests over HTTPS use OAuth, as AuthZEN recommends.
 7. **Decision context (ASPIS profile).** A decision's context has one ASPIS member, `aspis`. It carries:
-   - `policies`: the policies that determined it, as authorization-tree keys taken from Cedar's diagnostics. If several grants permit, it names one ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 7, proposed);
+   - `policies`: the policies that determined it, as authorization-tree keys taken from Cedar's diagnostics. If several grants permit, it names one ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 7);
    - `depends`: the keys of everything else in the tree that it relied on: every record the PDP read for it, such as the principal, its groups, any other principal or group that the object's attributes or the context name, and the grants above a grant that was passed on;
    - `epoch`: the epoch it was evaluated at;
    - `expires`: on a permit, when the first thing it relied on expires, if anything does;
@@ -55,7 +55,7 @@ See the [design note](../design/policy-and-decisions.md).
    An enforcement point rejects a permit whose context it doesn't understand, as the spec allows. Decisions sent across nodes are signed with the node's key.
 8. **Revocation tracking.**
    - Managers tag each session and capability with `policies` and `depends` from the decision (rule 7), not with grant keys named in tokens. When a new root revokes any of those branches, the session ends. If all that it revokes of them is principals whom an attribute of the object names, such as its owner, and none of them is the session's subject or the node that it comes from, the manager asks for a new decision instead, and ends the session on a no, or if no answer comes in time (the project owner's decisions of 2026-12-24 and, for the end without an answer, of 2026-12-25). When it changes one of them in another way, or changes any realm-wide policy, the manager asks for a new decision ([0016](0016-authorization-sparse-merkle-tree.md), rule 6). It also asks when the permit's `expires` comes.
-   - A manager makes no session from a permit older than the newest root it has applied. It asks again ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 8, proposed).
+   - A manager makes no session from a permit older than the newest root it has applied. It asks again ([0085](0085-cedar-schemas-and-the-authzen-profile.md), rule 8).
    - Token scopes are an upper bound, enforced by a realm-wide Cedar `forbid` rule: no decision ever exceeds the token's scopes ([0015](0015-jwt-tokens-and-oidc-identity.md), rule 3).
 9. **Search.** Subject and action search come first, because they can be answered from an object's branch. Resource search follows once a per-principal index exists.
 
@@ -63,7 +63,7 @@ See the [design note](../design/policy-and-decisions.md).
 
 - **Standards compatibility.** Every decision in the system uses a standard protocol, and the same PDP can serve external enforcement points.
 - **JSON parsing.** Parsing JSON adds cost to each decision. That's acceptable because decisions happen at bind time, not on every call ([0015](0015-jwt-tokens-and-oidc-identity.md)).
-- **An ASPIS profile.** ASPIS needs its own AuthZEN profile covering the RPC binding, attribute trust, context keys and type and action naming. [0085](0085-cedar-schemas-and-the-authzen-profile.md) (proposed), rules 6 to 11, is that profile. It is published in this repository, so other implementations can interoperate.
+- **An ASPIS profile.** ASPIS needs its own AuthZEN profile covering the RPC binding, attribute trust, context keys and type and action naming. [0085](0085-cedar-schemas-and-the-authzen-profile.md), rules 6 to 11, is that profile. It is published in this repository, so other implementations can interoperate.
 - **New forbid policies.** A newly added `forbid` doesn't appear as a revoked branch. Managers must re-evaluate the sessions it could affect when a new root touches the relevant branches.
 
 ## References
