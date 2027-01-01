@@ -3,8 +3,8 @@
 
 # 0093. The secure RPC transport
 
-- **Status:** Proposed
-- **Date:** 2026-12-22, updated 2026-12-30
+- **Status:** Accepted
+- **Date:** 2026-12-22, updated 2026-12-31
 
 ## Context
 
@@ -14,12 +14,19 @@ Accepted records say that nodes call each other with RPC over QUIC and TLS 1.3 (
 
 Two facts shaped this record:
 
-- **A TLS library wants a signature and a verdict on a certificate at once.** Here the key is in the key service ([0086](0086-key-records-and-the-key-service.md), proposed), and the verdict needs the date and the tree. Each is another server, which may take seconds. A TLS server signs before it knows who is there. So if the engine waited, any stranger could stop every call on the node.
+- **A TLS library wants a signature and a verdict on a certificate at once.** Here the key is in the key service ([0086](0086-key-records-and-the-key-service.md)), and the verdict needs the date and the tree. Each is another server, which may take seconds. A TLS server signs before it knows who is there. So if the engine waited, any stranger could stop every call on the node.
 - **A full heap ends the process,** and with it every connection. So what others can make the node keep needs a bound.
 
-**It says of each rule whether it is built, planned or open.** What is built is two libraries, `crates/quic` (`aspis-quic`) and `crates/rpc` (`aspis-rpc`), and the program over them, `network-server` (rule 15). The cryptography that rustls needs is in a third library, `crates/tls` (`aspis-tls`), since the client for public time servers needs it too ([0088](0088-time-on-a-node-and-between-nodes.md), rule 11, proposed). **The program runs on QEMU since 2026-12-24.** In a boot test, a node and a program beside QEMU call each other's managers and pass each other sessions, with certificates of a test realm (rule 17). **Without a realm's certificates, which nobody can get before C36's registry is built, a production node opens no connection and answers none.** So there the program starts, says that it is ready, and waits.
+**It says of each rule whether it is built, planned or open.** What is built is two libraries, `crates/quic` (`aspis-quic`) and `crates/rpc` (`aspis-rpc`), and the program over them, `network-server` (rule 15). The cryptography that rustls needs is in a third library, `crates/tls` (`aspis-tls`), since the client for public time servers needs it too ([0088](0088-time-on-a-node-and-between-nodes.md), rule 11). **The program runs on QEMU since 2026-12-24.** In a boot test, a node and a program beside QEMU call each other's managers and pass each other sessions, with certificates of a test realm (rule 17). **Without a realm's certificates, which nobody can get before C36's registry is built, a production node opens no connection and answers none.** So there the program starts, says that it is ready, and waits.
 
-Claude drafted this record. **Its choices are Claude's defaults. The project owner has decided one of them,** the list of ciphers in rule 2.
+Claude drafted this record, and the project owner accepted it on 2026-12-31. **Its choices are Claude's defaults, but for these answers of the project owner's:**
+
+- The list of ciphers in rule 2 (2026-12-22).
+- A node with one core leaves the network server out (rule 12; 2026-12-22 and 2026-12-25).
+- The network server is asked whether it still takes calls, before nodes really call each other (rule 15; 2026-12-25).
+- A node that is cut off closes its connections when it ends all open access (rule 4; 2026-12-31).
+- Before the first release in which nodes call each other, ASPIS moves to a finished rustls, and somebody outside it reviews the transport (rule 1; 2026-12-31).
+- A node keeps its 8 places for peers, and how more than nine nodes share the founding node's is solved first (rule 9; 2026-12-31).
 
 ## Decision
 
@@ -27,11 +34,12 @@ Claude drafted this record. **Its choices are Claude's defaults. The project own
    - rustls is 0.24.0-dev.4, unmodified and pinned exactly. **It is a pre-release.** Its cryptography is `aspis-crypto`'s ([0069](0069-cryptography-libraries.md)), and nothing else's. `aspis-tls` joins the two: the hash, the key schedule, the hybrid group, the records and the seed. What only QUIC or a realm's certificates need, such as QUIC's packet keys and the composite signature, is in `aspis-quic`.
    - quinn-proto is 0.11.19, vendored in `third_party/quinn-proto` with changes: it runs without `std`, it takes a late answer (rule 3), and its memory has bounds (rule 9). `PATCHES.md` beside it names every change, and each later fix of upstream's that was taken or left out.
    - Neither needs `std` or an async runtime.
+   - **Before the first release in which nodes call each other,** two things have to be done, as the project owner decided on 2026-12-31. ASPIS moves to a finished release of rustls. And somebody outside ASPIS reviews its changes to quinn-proto, and how these parts are joined. *Neither is done yet.* Building goes on meanwhile.
    - QUIC sends no datagram frames, and congestion control is NewReno, the simplest.
    - quinn stretches one fresh seed from the entropy service with a generator of its own, for the gaps in packet numbers and the like. No key but a token's comes from it.
 2. **What TLS accepts is one choice of each kind.** *Built.*
    - TLS 1.3 alone. The key exchange is `X25519MLKEM768`, and the cipher ChaCha20-Poly1305 with SHA-256. QUIC itself fixes AES-128-GCM for a connection's first packets, whose keys are public.
-   - The signature is the composite of ML-DSA-65 and RSA-3072 ([0020](0020-realm-certificate-authority.md), rule 1), with the private-use number **`0xFE10`** and an empty context, as in the draft `draft-ietf-tls-composite-mldsa-01` of 21 December 2026. When the draft becomes an RFC, its number replaces ours.
+   - The signature is the composite of ML-DSA-65 and RSA-3072 ([0020](0020-realm-certificate-authority.md), rule 1), with the private-use number **`0xFE10`** and an empty context, as in the draft `draft-ietf-tls-composite-mldsa-01` of 21 December 2026. When the draft becomes an RFC, its number replaces ours. **A node with the old number and one with the new one can't connect then.** From 1.0 on, ASPIS's version promises that nodes go on understanding each other ([0101](0101-versions-their-names-and-releases.md), rules 5 and 6). So after 1.0 that change makes a new major version, 2.0. The first release in which nodes call each other doesn't wait for the final number.
    - Both ends show a certificate, but for rule 6's first call. There are no session tickets, no resumption and no early data. The server name is the fixed `node.invalid`, and isn't sent.
    - **AES-128-GCM is listed last, and nothing uses it.** The project owner decided this on 2026-12-22. rustls refuses to run over QUIC unless its list has that cipher. Nothing selects it: a server passes it over, and a client ends the handshake if a server picks it. [0069](0069-cryptography-libraries.md), rule 6 says the same.
 3. **A handshake that needs an answer is run again when the answer is there.** *Built.*
@@ -40,13 +48,14 @@ Claude drafted this record. **Its choices are Claude's defaults. The project own
    - A handshake runs at most 4 times. Its seed is as secret as its ephemeral key, and is cleared with it.
    - **Handshake messages that come across a change of keys are refused,** also when they are split over two calls (RUSTSEC-2026-0285 is about this fault).
 4. **Who a peer is.** *Built, on test certificates. The tree's side is planned.*
-   - The certificate is checked with `aspis-x509` ([0083](0083-the-certificate-profile-and-its-library.md), proposed) for the purpose of a node, against the realm's root, at the time service's date with no leeway. **Without a date there is no connection.**
+   - The certificate is checked with `aspis-x509` ([0083](0083-the-certificate-profile-and-its-library.md)) for the purpose of a node, against the realm's root, at the time service's date with no leeway. **Without a date there is no connection.**
    - Then the tree is asked about the certificate, its CA's, and the node itself. A node that is revoked, absent or not active is refused.
    - **A node that was dialed must be the one that was meant.** One that dialed us may be any node of the realm but ourselves.
-   - Only a finished handshake tells the locator where a node is ([0089](0089-node-networking.md), rule 5, proposed).
+   - Only a finished handshake tells the locator where a node is ([0089](0089-node-networking.md), rule 5).
    - **The verdict isn't for good.** The connection closes when the first of the certificates ends, when the tree revokes one of them or the node, or when the tree's last answer no longer stands. That is for as long as the realm lets a node go without a newer root. The tree is asked again when it may have changed, and at the latest when half of that time is gone. This is [0020](0020-realm-certificate-authority.md), rule 7.
+   - **A node that is cut off closes its connections at the moment at which it ends all open access:** after 10 minutes without word of a newer root, or the time that the realm chose, from 2 minutes to 24 hours ([0016](0016-authorization-sparse-merkle-tree.md), rule 7; [0099](0099-the-token-profile-and-login.md), rule 27). That holds for connections to nodes that it reaches well, too. Otherwise a removed node could stay connected to one that hasn't heard of it. The project owner decided on 2026-12-31 that it stays so.
    - **The engine takes no count of the tree's changes.** The tree's service counts from its own start, so a count that is lower may be the newer one. Whoever answers for the tree says only that something may have changed, also when that service was started again. News that comes often costs one question a second for each peer.
-   - **The date is asked for again with the tree,** and when it was corrected or the node slept. Then the end of the certificates is worked out again: a node's count stands still in sleep, and a date can be wrong ([0088](0088-time-on-a-node-and-between-nodes.md), proposed). While there is no date, the last end holds.
+   - **The date is asked for again with the tree,** and when it was corrected or the node slept. Then the end of the certificates is worked out again: a node's count stands still in sleep, and a date can be wrong ([0088](0088-time-on-a-node-and-between-nodes.md)). While there is no date, the last end holds.
    - **Planned:** C30a's library answers for the tree. Until it is joined, production has a tree that lists nobody.
 5. **One connection for each pair of nodes, with calls both ways.** *Built.*
    - **Each end says hello first:** the method `peer_hello`, alone on the end's first one-way stream, with one number. The number stands for all that the end holds of its peer. It is drawn at random when the end holds nothing, and dropped with the last connection that carried it.
@@ -57,7 +66,7 @@ Claude drafted this record. **Its choices are Claude's defaults. The project own
      3. if those are equal too, both dialed at once, and the one that the node with the lower ID opened stays, or the first of two by one node.
 
      Of two certificates, the later one has the later first date, then the later last date, then the higher serial number. So both ends agree also when the dates are equal. Neither end uses the moment at which it saw something, since the two see it seconds apart.
-   - **A connection keeps the certificates that it began with** (RFC 9001, section 4.4). So a node with a new certificate dials anew each peer that it needs, or that holds something of its, if their connection still shows an older one ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 9, proposed). It does that with rule 8's limits, two peers at a time. If both nodes do so at once, each has the old connection and the other's, and closes its own as a third. The node with the greater ID then waits half as long again as the other, so that they don't meet for ever.
+   - **A connection keeps the certificates that it began with** (RFC 9001, section 4.4). So a node with a new certificate dials anew each peer that it needs, or that holds something of its, if their connection still shows an older one ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 9). It does that with rule 8's limits, two peers at a time. If both nodes do so at once, each has the old connection and the other's, and closes its own as a third. The node with the greater ID then waits half as long again as the other, so that they don't meet for ever.
    - *Not settled:* **a node that moved to another network.** Only the end that dialed can take a connection along (RFC 9000, section 9). If the other end moves and dials anew, the rules above may keep the dead connection until its 30 seconds are over. C89 settles it, with the question whether a node dials by itself when its addresses change.
    - The other connection takes no new calls. It ends after 30 seconds without traffic, or is closed after 90.
    - **Sessions belong to the peer and not to a connection.** So they go on over the connection that takes over, and end when the last one does. A call belongs to the connection that it was sent on. If that is lost, the client hears `unreachable` when its request wasn't fully written, and `indeterminate` when it was.
@@ -66,16 +75,16 @@ Claude drafted this record. **Its choices are Claude's defaults. The project own
    - A peer has at most two connections. A third takes the place of one that is leaving, once the peer has confirmed the one that stands, or is refused.
 6. **Three ALPN names.**
    - `aspis-rpc/1` is for RPC. *Built.*
-   - `aspis-enroll/1` is for a node's first call, before it has a certificate ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 6, proposed). *Built, on the host.* Only the server shows certificates: its own, its CA's and the root's. The connection has one stream with one call, and no hello. Whatever else comes on it ends it with the code 0x13. A request has at most 32 KiB, and an answer 192 KiB.
+   - `aspis-enroll/1` is for a node's first call, before it has a certificate ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 6). *Built, on the host.* Only the server shows certificates: its own, its CA's and the root's. The connection has one stream with one call, and no hello. Whatever else comes on it ends it with the code 0x13. A request has at most 32 KiB, and an answer 192 KiB.
    - `aspis-time/1` is for the first question for the time (C34b). *Planned.*
    - **A client offers one name.** The name decides whether it is asked for a certificate, so a client that offers two is refused.
 7. **Codes that close a connection:** 0x10, another connection stays; 0x11, a certificate isn't in force; 0x12, no place; 0x13, a rule was broken. *Built.* The six codes that reset a stream are the [call-language note's](../design/call-language.md#quic-resets).
 8. **What a stranger can use up is small.** *Built.*
    - A first packet from an address without a valid token gets a Retry, and nothing is kept for it.
    - At most 6 handshakes run at once: 2 that this node dialed and 4 that came. Of those 4, one is for strangers, and 3 are for known nodes: those that the locator has at the address that the handshake comes from. One address has one handshake at a time, and begins one every 2 seconds. So does one known node, wherever it comes from. All strangers together have one, and begin one every 2 seconds.
-   - *With IPv4, planned for C89:* there an address counts together with its port, since many nodes can share one address behind a router. The totals stay ([0089](0089-node-networking.md), rule 19, proposed).
+   - *With IPv4, planned for C89:* there an address counts together with its port, since many nodes can share one address behind a router. The totals stay ([0089](0089-node-networking.md), rule 19).
    - *Several addresses of one node, planned for C89:* **they are one attempt, with one of the 2 places for dialing.** The next address is tried a second after the last try began, whatever came back, unless a handshake is finished. Up to 4 tries of an attempt run at once. If a fifth begins, a direct one ends, first one that heard nothing. The first that is finished wins. Today a try that got one packet holds its place for 60 seconds, and the next address waits.
-   - *With a tunnel, planned for C90:* **handshakes that come through it have places of their own,** 2 for each hub, and one at a time for each inner address. They take none of the 4 above, and an inner address, which anybody can work out, makes no node known. A node may have one handshake there and one directly at the same time. A first call through the tunnel (rule 6) has one of these places ([0102](0102-a-tunnel-to-the-realm.md), rules 5 and 6, proposed).
+   - *With a tunnel, planned for C90:* **handshakes that come through it have places of their own,** 2 for each hub, and one at a time for each inner address. They take none of the 4 above, and an inner address, which anybody can work out, makes no node known. A node may have one handshake there and one directly at the same time. A first call through the tunnel (rule 6) has one of these places ([0102](0102-a-tunnel-to-the-realm.md), rules 5 and 6).
    - **These places cost memory,** and rule 9's heap has little to spare. C89 and C90 measure it again, and enlarge the heap or take fewer.
    - **A place is a node's and not an address's,** so a bad node with many addresses has one place. **When the tree refuses a node that was let in, the locator no longer counts it as known.** A node whose handshake is refused keeps what it had, because anybody can show an old certificate of a good node.
    - **Over these limits the node is silent,** so the client asks again by itself.
@@ -100,6 +109,7 @@ Claude drafted this record. **Its choices are Claude's defaults. The project own
    | Pieces of streams, for a connection | 512 after neighbors are joined, and 32 KiB that only small pieces keep alive. Over it, the connection ends |
    | After an attempt to connect fails | 1 s, doubling to 60 s. With C89 an attempt fails when all addresses have, and the wait ends when the node's own addresses change or a tunnel comes up |
 
+   - **Eight peers are fewer than a realm may have.** That is 32 nodes ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 4), and every other node needs the founding node, for the date, for certificates and for news of the tree. How 31 nodes share its 8 places isn't solved, and nobody has tried it. A node that gets no place for as long as the realm lets it go without a newer root counts as cut off (rule 4). The project owner decided on 2026-12-31 that both limits stay, and that the sharing is solved first. **Until then, ASPIS promises realms of at most nine nodes.** *Open:* how they share. The work on the first realm with several nodes has to show it.
    - **The bound on pieces counts all of a connection's streams together.** quinn counts each stream alone, so that one peer could make a connection keep 5.8 MiB. Now the most that was measured is 0.5 MiB. A peer that means well makes about 55 gaps when it loses every other packet of a full window.
    - **The bound on remembered packets is ours too.** quinn bounds the octets that are on their way, and not how many packets they are in. A peer that acknowledged nothing could fill the heap, even a stranger during its handshake.
    - **The heap has 11 MiB. With every limit full at once, a quarter of it is still free.** A test runs the whole engine that way, with every call, session and long message of rules 11 and 14, and a first call that holds all it may, and counts what the allocator takes for each piece, not only what was asked for. That is 7.8 MiB. 10 MiB wouldn't do. In QEMU, one peer that means well took 0.4 MiB.
@@ -154,8 +164,8 @@ Claude drafted this record. **Its choices are Claude's defaults. The project own
     - **It says that it is ready before it has a certificate, a key, a date or an address,** and then reports that it waits for an identity. In QEMU it is ready 4 to 5 seconds after its start. It has 30.
     - It is never debugged and never dumped, because it holds every connection's keys.
     - It never borrows memory. A run has 3,840 pages, and had used 3,608 when it was ready.
-    - Its restart class is restart, and it isn't critical ([0082](0082-supervision-of-system-servers.md), rule 2). When it ends, the root server starts it again, within the bound of rule 1 there. *Planned (C29):* a liveness check, and a goodbye to its peers when it is stopped. Until then nothing notices a network server that hangs, a shutdown stops it without asking, and a peer notices its end after 30 seconds of silence.
-    - *Planned:* if it crashes, its memory is copied, encrypted ([0098](0098-encrypted-copies-of-crashed-servers.md), proposed).
+    - Its restart class is restart, and it isn't critical ([0082](0082-supervision-of-system-servers.md), rule 2). When it ends, the root server starts it again, within the bound of rule 1 there. *Decided by the project owner on 2026-12-25, not built yet:* a liveness check ([0082](0082-supervision-of-system-servers.md), rule 7), as a step of the work on the login, and in any case before nodes really call each other. *Planned (C29):* a goodbye to its peers when it is stopped. Until then nothing notices a network server that hangs, a shutdown stops it without asking, and a peer notices its end after 30 seconds of silence.
+    - *Planned:* if it crashes, its memory is copied, encrypted ([0098](0098-encrypted-copies-of-crashed-servers.md)).
     - *Planned:* a certificate and the key service's signatures in production, with C36. In a test build the asker signs with a key from the test's files. `cargo xtask check-production` refuses an image that holds any part of a test identity.
 16. **Left to C29b,** which comes before the first user of each: server streams between nodes, resumption, and page faults across nodes ([0057](0057-memory-objects-and-the-pager-protocol.md), rule 9). *Planned.* Until then a method that opens a stream, or passes a memory object, answers `capability_not_remotable`, and the network server at the manager closes the stream first. *Built.* A session that is passed on to a third node goes through the node in between. A direct way, early data and content hashes have no chunk yet. *Open.*
 17. **Tests.**

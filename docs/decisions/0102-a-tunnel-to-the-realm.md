@@ -3,20 +3,20 @@
 
 # 0102. A tunnel to the realm
 
-- **Status:** Proposed
-- **Date:** 2026-12-24
+- **Status:** Accepted
+- **Date:** 2026-12-24, updated 2026-12-31
 
 ## Context
 
 The project owner set a new tenet on 2026-12-24: "internode connections should be able to happen via a wireguard vpn to the rest of the realm. This is important for realms behind NAT/firewalls and for mobile nodes like laptops." NAT is network address translation, by which many machines share one public address and nobody outside can call them. A VPN is a virtual private network. WireGuard® is such a VPN's protocol, and the software for it. ("WireGuard" is a registered trademark of Jason A. Donenfeld.)
 
-[0004](0004-network-transparency-and-failure.md), rule 1 always assumed that nodes behind translators take part, and no record said how. Calls between nodes go over QUIC ([0093](0093-the-secure-rpc-transport.md), proposed). QUIC alone doesn't do it: a hidden node can be called only while a connection of its own stands, only the end that dialed can move to another network, and two hidden nodes never meet.
+[0004](0004-network-transparency-and-failure.md), rule 1 always assumed that nodes behind translators take part, and no record said how. Calls between nodes go over QUIC ([0093](0093-the-secure-rpc-transport.md)). QUIC alone doesn't do it: a hidden node can be called only while a connection of its own stands, only the end that dialed can move to another network, and two hidden nodes never meet.
 
 WireGuard's handshake rests on X25519 alone. [0003](0003-hybrid-post-quantum-cryptography.md) asks for a hybrid with ML-KEM-768 everywhere. So this record also has to say what may rest on the tunnel. The [design note](../design/reaching-the-realm.md) has the cases, the analysis, the sources and the options that weren't chosen.
 
 **Terms.** The **outer** packet is what the network sees, and the **inner** packet is what the tunnel carries. A **hub** is a machine that every node can reach, and that passes inner packets on.
 
-Claude drafted this record. **The project owner decided that there is a tunnel, that it is WireGuard, and that ASPIS supports IPv4.** They also made four more choices on 2026-12-24:
+Claude drafted this record, and the project owner accepted it on 2026-12-31. **They decided that there is a tunnel, that it is WireGuard, and that ASPIS supports IPv4.** They made four more choices on 2026-12-24:
 
 1. The hub may be a node of the realm, or any ordinary machine with WireGuard (rule 4).
 2. Calls go directly first, and take the tunnel only when there is no direct way (rule 5). Trying directly first shows the local network, such as a hotel's, which addresses a node looks for.
@@ -54,10 +54,10 @@ Everything else is Claude's default. **Nothing is built.**
    - **The next address is tried a second after the last try began, whatever came back,** and at most three direct tries come before the tunnel. So nobody can keep a call from the tunnel by answering a little.
    - When a node's own addresses change, its marks of failure on direct addresses go.
 6. **Inner addresses are computed, not handed out.** Each is an IPv6 address with a private prefix (RFC 4193) from the hash of the realm's name, the hub's number, and 64 bits from the hash of the node's UUID. So an authority leads to an address. It proves nothing. The registry refuses a second node with the same one.
-   - **It makes no node known.** Handshakes that come through the tunnel have places of their own at the network server, and never take those of direct ones ([0093](0093-the-secure-rpc-transport.md), rule 8, proposed).
+   - **It makes no node known.** Handshakes that come through the tunnel have places of their own at the network server, and never take those of direct ones ([0093](0093-the-secure-rpc-transport.md), rule 8).
    - A packet with an inner source counts only if the tunnel server brings it, from the hub whose number it has, and one with another source only if the IP server does.
 7. **A node's tunnel key** is an X25519 pair that the tunnel server makes after the entropy gate, as a long-lived key ([0021](0021-entropy-before-keys.md), rule 5). It is kept on the encrypted volume, and is related to no other key.
-   - The node gives the public half to the CA with its request ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 2, proposed), under the signature of the new operational key. The registry keeps it beside the node's addresses, can replace it, and shows both only to nodes of the realm. It isn't in the authorization tree.
+   - The node gives the public half to the CA with its request ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 2), under the signature of the new operational key. The registry keeps it beside the node's addresses, can replace it, and shows both only to nodes of the realm. It isn't in the authorization tree.
    - **The registry refuses a tunnel key that any other node, hub or invitation has or had.** A hub knows its peers by these keys alone, so a node that registered another's could cut that one off. A hub never moves a key from one node to another by itself.
    - A new identity brings a new tunnel key. After a restore of the machine, every session is dropped before anything is sent.
    - **The number in the handshake that must always grow is a count,** of the machine's starts and then the seconds since the start, and never the date. A node may have no date yet, and may need the tunnel to ask for one. After 90 seconds in which a hub says nothing, every second message has a number that is ahead, by 1, 2, 4 and so on up to 2^40 starts. Only a number that the hub answered is stored, for each hub by itself. So an old disk catches up in minutes, and a hub that is down moves nothing.
@@ -76,9 +76,9 @@ Everything else is Claude's default. **Nothing is built.**
 - **The hub is one place where a realm's traffic can be watched or stopped.** That is the price of reaching hidden nodes at all. Direct calls don't pay it. Theirs is another: each new try shows the local network the other node's addresses.
 - **One forged message can shut a node out of a hub:** whoever has one of the two private keys, or breaks X25519, sends the greatest number there is. Only a new tunnel key helps, which a hidden node registers through an invitation. If it is the founding node, a person sets its new key at the hub.
 - **ASPIS owns the bugs of one more protocol.** Faults that others had in 2026 were in the timers and the state, not in the cryptography.
-- **Accepted records change with this one:** [0003](0003-hybrid-post-quantum-cryptography.md), rules 1 to 6 and its Consequences; [0004](0004-network-transparency-and-failure.md), rule 1; [0012](0012-posix-compatibility-layer.md), rule 1, for IPv4; [0020](0020-realm-certificate-authority.md), Context and rules 2 and 3; [0021](0021-entropy-before-keys.md), rule 5; [0069](0069-cryptography-libraries.md), rule 2; and [0070](0070-the-object-id-format.md), rule 5, one description. Proposed ones too: [0086](0086-key-records-and-the-key-service.md), rule 1; [0088](0088-time-on-a-node-and-between-nodes.md), rule 11; [0089](0089-node-networking.md); [0093](0093-the-secure-rpc-transport.md), rules 5, 8, 9 and 10; and [0095](0095-admission-enrollment-and-the-rpc-ca.md), rules 1, 2 and 4.
-- **When the program comes,** [0073](0073-the-root-server-and-the-boot-manifest.md), [0082](0082-supervision-of-system-servers.md), rule 2 and [0098](0098-encrypted-copies-of-crashed-servers.md) (proposed) get its row, and 0070 a number if it needs an interface of its own.
-- **D170 is answered if this record is accepted.** Before the first public release the project owner asks WireGuard's owner by email about the use of the name in our documents.
+- **Accepted records change with this one:** [0003](0003-hybrid-post-quantum-cryptography.md), rules 1 to 6 and its Consequences; [0004](0004-network-transparency-and-failure.md), rule 1; [0012](0012-posix-compatibility-layer.md), rule 1, for IPv4; [0020](0020-realm-certificate-authority.md), Context and rules 2 and 3; [0021](0021-entropy-before-keys.md), rule 5; [0069](0069-cryptography-libraries.md), rule 2; and [0070](0070-the-object-id-format.md), rule 5, one description. These did too: [0086](0086-key-records-and-the-key-service.md), rule 1; [0088](0088-time-on-a-node-and-between-nodes.md), rule 11; [0089](0089-node-networking.md); [0093](0093-the-secure-rpc-transport.md), rules 5, 8, 9 and 10; and [0095](0095-admission-enrollment-and-the-rpc-ca.md), rules 1, 2 and 4.
+- **When the program comes,** [0073](0073-the-root-server-and-the-boot-manifest.md), [0082](0082-supervision-of-system-servers.md), rule 2 and [0098](0098-encrypted-copies-of-crashed-servers.md) get its row, and 0070 a number if it needs an interface of its own.
+- **D170 is answered.** Before the first public release the project owner asks WireGuard's owner by email about the use of the name in our documents.
 - **Still open:** what the design note lists in [section 18](../design/reaching-the-realm.md#18-open-questions), first of all a hub whose address changes.
 
 ## References

@@ -3,7 +3,7 @@
 
 # 0101. Versions, their names, and what makes a release
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-24, updated 2026-12-31
 
 ## Context
@@ -16,14 +16,16 @@ ASPIS has made no release. Until this record its packages said 0.1.0, and the co
 
 SR is Apollo's word for a software release, as in Domain/OS SR10.4.
 
-**Everything else in this record is Claude's default,** and open to change until the record is accepted. That covers the names of other versions, what counts as ASPIS's public interface, how a tag is written, and the ASCII form.
+**On 2026-12-31 the project owner accepted this record.** They left the promises of rules 5 to 7 as they are written, and decided what the first prerelease and several later releases wait for (rule 9).
+
+**Everything else in this record is Claude's default.** That covers the names of other versions, what counts as ASPIS's public interface, how a tag is written, and the ASCII form.
 
 Facts:
 
 - [Semantic Versioning 2.0.0](https://semver.org/) is the newest version, read on 2026-12-24. It wants a declared public interface (item 1), and a minor step for whatever in it is marked as deprecated (item 7). It orders `1.0.0-beta.1` before `1.0.0-beta.2`, and both before `1.0.0` (items 9 and 11). The contents of a released version never change (item 3).
 - Cargo takes such a version for each package, and hands it to the compiler as `CARGO_PKG_VERSION`.
 - Each ASPIS interface has a version of its own already ([0014](0014-versioned-object-apis.md), rule 3).
-- The repository has three Cargo workspaces, each with its own lock file: the product, `std-programs/` ([0090](0090-a-small-std-for-the-policy-engine.md), proposed) and `fuzz/` ([0068](0068-the-fuzzing-and-differential-testing-gate.md), rule 3).
+- The repository has three Cargo workspaces, each with its own lock file: the product, `std-programs/` ([0090](0090-a-small-std-for-the-policy-engine.md)) and `fuzz/` ([0068](0068-the-fuzzing-and-differential-testing-gate.md), rule 3).
 
 **Each rule says what is built and what is planned.**
 
@@ -72,9 +74,9 @@ Facts:
    - the published minors of ASPIS's own interfaces, whose hashes their lock files hold ([0067](0067-the-aspis-idl.md), rule 7), those of the kernel interface library among them ([0059](0059-the-kernel-interface-library.md), rule 1);
    - what a native program is loaded and started by: the library's entry table, the message layout that `aspis.kernel.endpoint` and `aspis.kernel.reply` freeze ([0059](0059-the-kernel-interface-library.md), rules 2 and 5), the executable format and the startup block ([0060](0060-processes-native-spawn-and-elf.md));
    - what a node keeps on its disk: the object store's format ([0077](0077-the-object-store-and-the-storage-servers.md), rule 10) and the records in it;
-   - what nodes and clients say to each other: the call header and the wire encoding ([0064](0064-the-call-header-and-wire-encoding.md)), and secure RPC ([0093](0093-the-secure-rpc-transport.md), proposed);
+   - what nodes and clients say to each other: the call header and the wire encoding ([0064](0064-the-call-header-and-wire-encoding.md)), and secure RPC ([0093](0093-the-secure-rpc-transport.md));
    - what an administrator sets: the kernel arguments that a production image takes ([0041](0041-boot-abi.md), rule 5) and the places of the files on the EFI system partition ([0035](0035-toolchain-image-linkage-and-esp-layout.md));
-   - later, the commands and their options, and the POSIX layer. Neither exists yet.
+   - later, the commands and their options ([0105](0105-the-command-language.md)), which only test images have so far, and the POSIX layer, which doesn't exist yet.
 
    **It doesn't include:** the raw system-call ABI, which "may change in any release" ([0059](0059-the-kernel-interface-library.md), rule 2); interfaces that aren't published; the boot information, and the boot manifest ([0073](0073-the-root-server-and-the-boot-manifest.md)), which pass between parts that are released together; the Rust interfaces of the crates, none of which is published as a crate; the words of log records and panic reports; the look of the screen; and anything that only a test build has.
 6. **Which number changes:**
@@ -88,18 +90,38 @@ Facts:
    - **An interface's version and ASPIS's version are two things.** An interface has its own major and minor, and a client binds to those ([0014](0014-versioned-object-apis.md), rules 3 and 4). No program asks for ASPIS's version to find out what it can call.
    - **They meet where an interface's major goes away.** The support period says the earliest day on which it may go ([0014](0014-versioned-object-apis.md), rule 7). This rule says in which release: a new major one. So a release of ASPIS may raise several interfaces' majors and still be a minor release, as long as the old majors are served beside them.
    - A repair that must break something, for security, is still a major step.
+   - **One such step can be seen coming.** The number that names ASPIS's kind of signature in calls between nodes is a stopgap, until a draft standard is final ([0093](0093-the-secure-rpc-transport.md), rule 2). Then it changes, and nodes with the old and the new number can't connect. After `1.0.0` that is a new major version.
    - A release reads what earlier releases with the same major have stored. The other direction isn't promised: a minor release may store what an older one can't read, and its notes have to say so.
-7. **A beta promises nothing.** What `1.0.0-beta.1` stores or offers may be gone in `1.0.0-beta.2`, and no disk has to be readable across that step. The promises of rules 5 and 6 begin with `1.0.0`. An interface that is published before then keeps its own promise, by its lock.
+7. **A beta promises nothing.** What `1.0.0-beta.1` stores or offers may be gone in `1.0.0-beta.2`, and no disk has to be readable across that step. The promises of rules 5 and 6 begin with `1.0.0`. An interface that is published before then keeps its own promise, by its lock. **So do the columns that a command always shows:** from the first beta on none is renamed, moved or taken away ([0105](0105-the-command-language.md), rule 7; the project owner, 2026-12-30).
 8. **A tag makes a release.** *Planned. Nothing is tagged or released.*
    - The tag is `v` and the version, such as `v1.0.0-beta.1`, on a commit of `main`. **The tag's version must be the tree's version.** The workflow that releases has to refuse any other.
-   - **Before the tag of any release that others can install, a beta too,** each operator of the five public time servers must have agreed, since the servers' names go into the images ([0088](0088-time-on-a-node-and-between-nodes.md), rule 11, proposed). Nobody has been asked yet, and asking is the project owner's to do.
+   - **Before the tag of any release that others can install, a beta too,** each operator of the five public time servers must have agreed, since the servers' names go into the images ([0088](0088-time-on-a-node-and-between-nodes.md), rule 11). Nobody has been asked yet, and asking is the project owner's to do.
    - A tag that is out stays where it is. A mistake in a release gets a new version.
    - What [0038](0038-reproducible-builds-and-provenance.md) asks of a release hangs on the tag: the two images are built from its commit, with the commit's time as their date (rule 1). The SBOM names each ASPIS crate with this version (rule 2), the provenance names the commit (rule 3), both are signed (rule 4), and the images' hashes are the known-good values for measured boot (rule 5).
    - After a release, the version in the tree is raised before anything else is merged, so that a later build doesn't call itself by the released name.
+9. **What a release waits for.** The project owner decided each of these, on 2026-12-31 where no other day is given. *Decided, and none of them is done.* Other rows of the [build plan](../design/build-plan.md) can hold a release up too. The record named says more.
+
+   | Release | It waits for | Record | Chunk |
+   |---|---|---|---|
+   | The first prerelease, ASPIS SR β1.0 | A login that works in production: a node that can be installed, asks for the disk's passphrase, founds a realm, lets a person log in, and has windows and a shell | [0094](0094-the-realm-ceremony-on-one-node.md), [0099](0099-the-token-profile-and-login.md), [0106](0106-dm-pads-and-keys.md) | M6, stage 1, with the chunks of M4 that it needs |
+   | The same | A way for a person to change their own login passphrase. A realm of the beta has one person | [0099](0099-the-token-profile-and-login.md), rule 17 | C38a, C46a |
+   | The same | A logout that ends all programs of that login at once, by the process manager (C49a) | [0106](0106-dm-pads-and-keys.md), rule 16 (proposed) | C49a |
+   | The first release | A review by somebody outside ASPIS: of the seal of a node's own keys (2026-12-25), of the root key's file, and of the hand-over of a ceremony's secrets | [0086](0086-key-records-and-the-key-service.md), rule 18 | No chunk ([MH](../design/build-plan.md#mh-hardware-and-hardening)) |
+   | The first in which nodes call each other | A finished release of rustls, and an outside review of ASPIS's changes to quinn-proto and of how the parts are joined | [0093](0093-the-secure-rpc-transport.md), rule 1 | No chunk (MH) |
+   | The first production release, ASPIS SR 1.0 | A way back for a realm's only administrator who forgot the passphrase, and for a first node whose disk is lost | [0099](0099-the-token-profile-and-login.md), rule 19 | C88 for the passphrase, C36 for the disk |
+   | The same | Renewal of the root's certificate revocation list (CRL), of the tree-signing key's certificate, and of both issuing certificate authorities' certificates | [0094](0094-the-realm-ceremony-on-one-node.md), rule 10 | C35 |
+   | The same | An administrator can log in at a locked screen, which ends the other person's login | [0106](0106-dm-pads-and-keys.md), rule 15 (proposed) | C46a |
+   | The same | A person can choose the size of the letters | [0106](0106-dm-pads-and-keys.md), rule 1 (proposed) | C46a |
+   | ASPIS SR 1.0 for real machines | Secure Boot, where the machine has it | [0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), Consequences | C64 |
+   | The first for real machines | A realm can be founded on the node's own screen | [0094](0094-the-realm-ceremony-on-one-node.md), rule 10 | C88 |
+   | The first for a real machine that needs it | A shorter timeout of the watchdog, by what its hardware takes | [0082](0082-supervision-of-system-servers.md), rule 7 | No chunk (MH) |
+   | The first production release on a Raspberry Pi | Protection against starting an older system (2026-12-30) | None yet | C63 |
+
+   - The first beta is what stage 1 of M6 in the build plan leads to, with the two rows that follow it here. It isn't the end of M6.
 
 **Open:**
 
-- **Which state of the work becomes the first prerelease.** The project owner hasn't decided it.
+- **Whether a beta counts as "the first release"** for the outside review of rule 9. For the operators of the time servers it does (rule 8).
 - **What a build between two releases calls itself.** For now it has the name of the release that it leads to, and only its build ID tells it apart. So a build of today says `ASPIS SR β1.0`, though that isn't released. A mark for such builds would need a third form of name.
 - **The release workflow.** None exists: nothing in the repository makes an SBOM, provenance, a signature or a published image yet (C69 in the [build plan](../design/build-plan.md#m1-first-light)). Whether tags are signed, and with which key, is open with it.
 - **How long a release gets repairs,** and how long an interface's major is supported ([design backlog, D115](../design/design-backlog.md#m7-workloads-and-discovery)).
@@ -112,7 +134,7 @@ Facts:
 - **A branch that adds a crate needs care when it is merged.** Its lock files may have the old version. The test names each such package and says what to do.
 - **A release candidate can't be named `rc`.** A further beta takes its place, or rule 2 gets another row.
 - **1.0.0 is a promise.** Before it, somebody has to look at every published interface, at the store's format and at the kernel arguments, and take back what shouldn't last.
-- **Other records count from the first release:** findings of the fuzzers are then handled in private ([0068](0068-the-fuzzing-and-differential-testing-gate.md), rule 13), but that record doesn't say whether a beta counts. The operators of the public time servers must have agreed before the first release that others can install, and there a beta counts (rule 8). [SECURITY.md](../../SECURITY.md) says that no release exists, which is still true.
+- **Other records count from the first release:** findings of the fuzzers are then handled in private ([0068](0068-the-fuzzing-and-differential-testing-gate.md), rule 13), but that record doesn't say whether a beta counts. The operators of the public time servers must have agreed before the first release that others can install, and there a beta counts (rule 8). Rule 9 has the other conditions. [SECURITY.md](../../SECURITY.md) says that no release exists, which is still true.
 
 ## References
 
@@ -120,6 +142,6 @@ Facts:
 - [0014](0014-versioned-object-apis.md), rules 3, 4, 6 and 7: versions of interfaces; [0059](0059-the-kernel-interface-library.md), rules 1, 2, 5 and 6; [0067](0067-the-aspis-idl.md), rules 6 and 7; [0065](0065-typed-errors-and-minor-versions-on-the-wire.md), rules 10 and 13: what a minor may add.
 - [0023](0023-copyright-notices.md) and [0033](0033-contributions-docs-license-and-notice-years.md): notices and their years; [0008](0008-mpl-2.0-license.md): the license that the legend names.
 - [0038](0038-reproducible-builds-and-provenance.md): reproducible builds, SBOMs and provenance; [0042](0042-log-ring-and-panic-path.md): the log and the panic path.
-- [0088](0088-time-on-a-node-and-between-nodes.md), rule 11 (proposed): the public time servers, and what their operators have to agree to.
+- [0088](0088-time-on-a-node-and-between-nodes.md), rule 11: the public time servers, and what their operators have to agree to.
 - `crates/version`, and `versions.rs`, `years.rs` and `notice.rs` in `xtask/src`.
 - [Research notes on Domain/OS](../research/aegis-domain-os.md): the names SR10 to SR10.4.
