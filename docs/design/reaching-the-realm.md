@@ -3,7 +3,7 @@
 
 # Reaching the realm from behind a router
 
-*2026-12-24. How a node that nobody can reach from outside, or that moves from network to network, takes part in its realm: a tunnel to a hub. It led to [0102](../decisions/0102-a-tunnel-to-the-realm.md), proposed. Nothing here is built. The other half of the work, IPv4, is in [its own note](ipv4.md).*
+*2026-12-24, updated 2026-12-31. How a node that nobody can reach from outside, or that moves from network to network, takes part in its realm: a tunnel to a hub. It led to [0102](../decisions/0102-a-tunnel-to-the-realm.md). Nothing here is built. The other half of the work, IPv4, is in [its own note](ipv4.md).*
 
 The project owner's words, of 2026-12-24: "internode connections should be able to happen via a wireguard vpn to the rest of the realm. This is important for realms behind NAT/firewalls and for mobile nodes like laptops." And in the same hour: "ASPIS will need to also support IPv4."
 
@@ -42,7 +42,7 @@ The project owner's words, of 2026-12-24: "internode connections should be able 
 
 ## 2. What QUIC does alone, and where it stops
 
-Calls between nodes go over QUIC ([0093](../decisions/0093-the-secure-rpc-transport.md), proposed), and QUIC was made for clients that move. That takes ASPIS some of the way:
+Calls between nodes go over QUIC ([0093](../decisions/0093-the-secure-rpc-transport.md)), and QUIC was made for clients that move. That takes ASPIS some of the way:
 
 - **A hidden node can call a reachable one,** and since a connection carries calls both ways, it can then be called too. This needs no tunnel.
 - **But only while the connection stands.** It ends after 30 seconds without traffic, and is kept alive only while something is held of the peer (0093, rule 9). After that the router forgets the way back, and nobody can call the node.
@@ -223,7 +223,7 @@ Private IPv4 addresses inside would clash with those of the networks that nodes 
 | **A new key for a node that is locked out** | If it has a direct way to the registry, as above. If not, an administrator makes an invitation for it, as for a new node ([section 9](#9-joining-from-outside)). It calls the registry through that, with certificates at both ends, and gives the new key |
 | **A lost laptop** | Somebody removes the node. Its certificate is refused from then on, and its connections close (0020, rule 7). A hub that is a node drops the tunnel when it hears of it. At an ordinary hub a person deletes the entry |
 
-A thief of a laptop that is off gets no key: the disk is sealed under a passphrase ([0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), proposed). With a running laptop they have what the node has, until somebody removes it.
+A thief of a laptop that is off gets no key: the disk is sealed under a passphrase ([0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md)). With a running laptop they have what the node has, until somebody removes it.
 
 There is no change of keys by the calendar. An old tunnel key opens no old session, and what it opens later is only the way in to the inner network.
 

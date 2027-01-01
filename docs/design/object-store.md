@@ -3,7 +3,7 @@
 
 # The object store
 
-*2026-12-22, updated 2026-12-26. How an ASPIS volume is laid out on a disk, how the store changes it without ever losing a commit, and what the storage server owes the library that does so. It gives the mechanism behind [0077](../decisions/0077-the-object-store-and-the-storage-servers.md), and records what C22 has built so far, the encryption of the whole volume included. It led to edits of [0077](../decisions/0077-the-object-store-and-the-storage-servers.md), [0035](../decisions/0035-toolchain-image-linkage-and-esp-layout.md), rule 6, [0003](../decisions/0003-hybrid-post-quantum-cryptography.md), rule 6, [0069](../decisions/0069-cryptography-libraries.md), rules 2, 3, 5 and 7, [0021](../decisions/0021-entropy-before-keys.md), rule 5 and [0076](../decisions/0076-the-entropy-service.md), rule 7. How a node gets the key at its start is [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md)'s.*
+*2026-12-22, updated 2026-12-31. How an ASPIS volume is laid out on a disk, how the store changes it without ever losing a commit, and what the storage server owes the library that does so. It gives the mechanism behind [0077](../decisions/0077-the-object-store-and-the-storage-servers.md), and records what C22 has built so far, the encryption of the whole volume included. It led to edits of [0077](../decisions/0077-the-object-store-and-the-storage-servers.md), [0035](../decisions/0035-toolchain-image-linkage-and-esp-layout.md), rule 6, [0003](../decisions/0003-hybrid-post-quantum-cryptography.md), rule 6, [0069](../decisions/0069-cryptography-libraries.md), rules 2, 3, 5 and 7, [0021](../decisions/0021-entropy-before-keys.md), rule 5 and [0076](../decisions/0076-the-entropy-service.md), rule 7. How a node gets the key at its start is [0097](../decisions/0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md)'s.*
 
 1. [What is built](#1-what-is-built)
 2. [The disk](#2-the-disk)
@@ -266,7 +266,7 @@ A root record takes 16,384 octets, four blocks. The record of generation g goes 
 | 16336–16351 | Its tag |
 | 16352–16383 | SHA3-256 of octets 0 to 16,351, as they are on the disk |
 
-**Octets 112 to 1,839 are encrypted:** where the tree and the log are, the counters and the seed. The rest is open. What is bound to them is the hash of octets 0 to 111 and then 1,840 to 16,319, the open ones. **The store doesn't encrypt the genesis record. Its owner does:** the key service seals it under a key of its own, which comes from the same passphrase and which the storage server never has ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 6, proposed). So whoever has only the disk has no key of the node. The lock is open too, since it is read before there is a key.
+**Octets 112 to 1,839 are encrypted:** where the tree and the log are, the counters and the seed. The rest is open. What is bound to them is the hash of octets 0 to 111 and then 1,840 to 16,319, the open ones. **The store doesn't encrypt the genesis record. Its owner does:** the key service seals it under a key of its own, which comes from the same passphrase and which the storage server never has ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 6). So whoever has only the disk has no key of the node. The lock is open too, since it is read before there is a key.
 
 **A record is checked twice.**
 
@@ -334,7 +334,7 @@ A log has at most 64 blocks. A transaction of 16 blocks has room for the pointer
 
 - that this is an ASPIS volume, its version, UUID and size, and, from the lock, what a guess of the passphrase costs;
 - how many checkpoints were made;
-- of the sealed genesis record its length, and so roughly how many keys and former identities the node has, and the emergency public key, which is the same on the nodes of one realm ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 6, proposed);
+- of the sealed genesis record its length, and so roughly how many keys and former identities the node has, and the emergency public key, which is the same on the nodes of one realm ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 6);
 - how much of the partition was ever used. The store fills it from front to back before it uses a block again, so a block's place also hints at when it was written;
 - from two copies of one disk, which blocks changed in between, and so how busy the node was.
 
@@ -805,7 +805,7 @@ So in the build that ships, encryption takes less than a third of the checksum's
 | When are checkpoints taken? | Every 5 seconds, or sooner when the log or free space is short | A constant in the server |
 | How large is a sequence block? | As asked, up to 65,536 | None while the interface is unpublished |
 | What happens to counters at a mount? | Each mark goes up by 2^24, in both root records | A constant |
-| How large is the genesis slot? | 8,192 octets. C25's record takes no more ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 2, proposed) | A format change, once volumes exist |
+| How large is the genesis slot? | 8,192 octets. C25's record takes no more ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 2) | A format change, once volumes exist |
 | Who may open an object? | The manager that created it | A header field |
 | How does an object grow in a memory object of fixed size? | Up to the `maximum` it was opened with. A fault past the object's size Fails with `past_end` | None while the interface is unpublished |
 | Does the format have ABNF? | No. [0013](../decisions/0013-abnf-for-protocols-and-calls.md) covers calls and text formats. The tables and golden images are normative | Writing a grammar |
@@ -855,5 +855,5 @@ So in the build that ships, encryption takes less than a third of the checksum's
 - **An older state at the first mount after a start** ([section 4](#what-encryption-protects-and-what-it-doesnt)). The boot stub reads a root record for the lock, before any driver of ASPIS runs. But nothing is planned that compares what it saw with what the driver shows the storage server later. The stub could write it into the witness. A volume whose newest tree is damaged would then need a rule of its own, since a mount with a witness never goes back.
 - **A new key for a volume** that keeps its data ([D173](design-backlog.md#mh-hardware-and-hardening)), **and a repair tool** ([D174](design-backlog.md#mh-hardware-and-hardening)), which the build plan proposes as C84.
 - **Time on the Raspberry Pi 4,** of a page's encryption and of a mount, is unmeasured (C63).
-- **Publishing `aspis.store.genesis`,** the genesis record's interface, which is built on both sides ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 12, proposed). It waits for C36. How deep the storage server's calls go with a piece of the record on the stack wasn't measured. It clears 128 KiB.
+- **Publishing `aspis.store.genesis`,** the genesis record's interface, which is built on both sides ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 12). It waits for C36. How deep the storage server's calls go with a piece of the record on the stack wasn't measured. It clears 128 KiB.
 - **Later tools and features:** growing a volume to fill its card (C76), a space map on the disk, snapshots, several volumes, compression and replication.

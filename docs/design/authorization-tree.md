@@ -3,7 +3,7 @@
 
 # Authorization tree: permissions and revocation with a sparse Merkle tree
 
-*2026-11-24, updated 2026-12-26. Input to the design session. The decisions it led to are recorded in [ADR 0016](../decisions/0016-authorization-sparse-merkle-tree.md). The format is in [ADR 0084](../decisions/0084-the-authorization-trees-format.md), which is **Proposed**: its choices are Claude's defaults, and C27 built the library `crates/tree` on them. Where this note states the format, it restates that record.*
+*2026-11-24, updated 2026-12-31. Input to the design session. The decisions it led to are recorded in [ADR 0016](../decisions/0016-authorization-sparse-merkle-tree.md). The format is in [ADR 0084](../decisions/0084-the-authorization-trees-format.md), accepted on 2026-12-31. C27 built the library `crates/tree` on them. Where this note states the format, it restates that record.*
 
 1. [The tenet](#1-the-tenet)
 2. [Sparse Merkle trees in brief](#2-sparse-merkle-trees-in-brief)
@@ -24,7 +24,7 @@ Permissions (authorization) across the network-transparent environment are store
 - One root hash commits to the whole map.
 - A proof that a key is present, or absent, lists the sibling hashes along its path.
 
-**ASPIS's tree is path-compressed.** It has a node only where two parts with contents meet, and each branch's hash commits to its bit number and its whole prefix ([0084](../decisions/0084-the-authorization-trees-format.md), rule 3, proposed). So there are no hashes for empty subtrees, and a tree of *n* items has 2*n* − 1 nodes.
+**ASPIS's tree is path-compressed.** It has a node only where two parts with contents meet, and each branch's hash commits to its bit number and its whole prefix ([0084](../decisions/0084-the-authorization-trees-format.md), rule 3). So there are no hashes for empty subtrees, and a tree of *n* items has 2*n* − 1 nodes.
 
 **Proof size.** A proof has one step for each branch on the path: a bit number and the sibling's hash, 34 octets ([0084](../decisions/0084-the-authorization-trees-format.md), rule 8). With *n* items spread evenly, that is about log2(*n*) steps. For a million it is about 20 steps, some 700 octets. An earlier version of this note expected a bitmap of 32 octets in every proof. The list of steps is shorter up to 15 steps, and 9 octets longer at 20. A path has at most 260 branches, so no proof is over 8,876 octets.
 
@@ -119,7 +119,7 @@ A manager checks the following against its replica at its current epoch. It veri
 
 1. The access token is valid: signature, `iss`, `aud`, `exp` and `cnf` ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md)).
 2. A grant that applies is present in the grant tree, with no revoked marker on any prefix of it, and it names the object's full ID, as the object's head does ([0084](../decisions/0084-the-authorization-trees-format.md), rule 6). Cedar finds it itself, so tokens don't name grant keys ([0019](../decisions/0019-authzen-decision-protocol.md), rule 8).
-3. The token's `sub` is present in the principal tree and not under a revoked marker, and its record says it is active. There is one exception: a node that is only approved may ask for its first certificate ([0095](../decisions/0095-admission-enrollment-and-the-rpc-ca.md), rule 5, proposed).
+3. The token's `sub` is present in the principal tree and not under a revoked marker, and its record says it is active. There is one exception: a node that is only approved may ask for its first certificate ([0095](../decisions/0095-admission-enrollment-and-the-rpc-ca.md), rule 5).
 4. The grant's template covers the requested interface, version and methods ([0014](../decisions/0014-versioned-object-apis.md)), and no `forbid` policy applies ([0018](../decisions/0018-cedar-policy-language.md), rule 6), such as the realm rule that caps every decision at the token's scopes ([0019](../decisions/0019-authzen-decision-protocol.md), rule 8).
 
 If all four pass, the manager issues a capability or session tagged with the determining policies and everything else the decision relied on, such as the principal and its groups ([0019](../decisions/0019-authzen-decision-protocol.md), rule 8).
@@ -140,15 +140,15 @@ Revocation replaces the subtree at a prefix with a marker node:
   - The signed part is a body of 193 or 205 octets: the realm, the signing key's generation and ID, the epoch, the hash of the previous root's body, the tree's root, the audit log's hash and, if known, the date ([0084](../decisions/0084-the-authorization-trees-format.md), rule 11).
   - A newer generation of the signing key comes first, then the epoch. So a thief of an old key can't outrun its replacement by signing high epochs (rule 12).
   - Two bodies for one epoch are a fork, and so is a second key under one generation. A node compares each root with the last one it took, also a root that comes one epoch late. If it sees a fork, it takes no more roots of that key generation, and its tree goes stale.
-- **What the service does around that,** in which order it stores and signs, and how it keeps the audit log, is [0091](../decisions/0091-the-authorization-service-and-signed-roots.md)'s, which is Proposed, with a sequence diagram of one set.
-- **Distribution.** Nodes subscribe to new roots and fetch what each epoch changed, over ASPIS RPC (C30b). On the service's own node a replica asks for the newest root every 30 s, and at once when the service's eventcount advances ([0091](../decisions/0091-the-authorization-service-and-signed-roots.md), rule 11, proposed).
-- **Staleness.** Each node counts how long ago its newest root was last confirmed as the newest. A root's date is optional and plays no part, so a revocation never waits for a clock. Past the bound in the realm's record, its managers refuse new binds they can't confirm (fail closed). Existing sessions end no later than their tokens.
+- **What the service does around that,** in which order it stores and signs, and how it keeps the audit log, is [0091](../decisions/0091-the-authorization-service-and-signed-roots.md)'s, with a sequence diagram of one set.
+- **Distribution.** Nodes subscribe to new roots and fetch what each epoch changed, over ASPIS RPC (C30b). On the service's own node a replica asks for the newest root every 30 s, and at once when the service's eventcount advances ([0091](../decisions/0091-the-authorization-service-and-signed-roots.md), rule 11).
+- **Staleness.** Each node counts how long ago its newest root was last confirmed as the newest. A root's date is optional and plays no part, so a revocation never waits for a clock. Past the bound in the realm's record, its managers refuse new binds they can't confirm (fail closed). At the bound the node also ends its open sessions and its connections to other nodes ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 7).
 - **Scaling.** If one writer isn't enough, subtrees can be sharded by prefix and their roots combined.
 
 ## 5. How it fits the rest of ASPIS
 
 - **Tokens** ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md)): access tokens name the epoch they were issued at, but not the grant keys they rely on: Cedar finds the applicable policies itself, and token scopes are an upper bound ([0019](../decisions/0019-authzen-decision-protocol.md), rule 8). A client can attach a proof and a signed root, much as OCSP stapling attaches certificate status.
-- **Capabilities** ([0002](../decisions/0002-capability-security-model.md)): managers tag each session and capability with the determining policies from its decision and everything else the decision relied on ([0019](../decisions/0019-authzen-decision-protocol.md), rule 8). When a new root revokes a branch, they end the matching sessions and revoke the matching kernel capabilities. If all that was revoked is principals whom only an attribute of the object names, such as its owner, they ask again first about the sessions of others, and end them on a no. The revoked principal's own sessions end at once ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 6). A permit decided from an older root than the newest one the manager has applied makes no session ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 8, proposed).
+- **Capabilities** ([0002](../decisions/0002-capability-security-model.md)): managers tag each session and capability with the determining policies from its decision and everything else the decision relied on ([0019](../decisions/0019-authzen-decision-protocol.md), rule 8). When a new root revokes a branch, they end the matching sessions and revoke the matching kernel capabilities. If all that was revoked is principals whom only an attribute of the object names, such as its owner, they ask again first about the sessions of others, and end them on a no. The revoked principal's own sessions end at once ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 6). A permit decided from an older root than the newest one the manager has applied makes no session ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 8).
 - **POSIX** ([0012](../decisions/0012-posix-compatibility-layer.md)): mode bits become a view of the object's grant branch, and `chmod` writes grants.
 - **Federation:** each realm has its own trees. A grant from another realm is checked against that realm's signed roots, whose keys are trusted through OpenID Federation.
 - **Certificates** ([0020](../decisions/0020-realm-certificate-authority.md)):
@@ -158,7 +158,7 @@ Revocation replaces the subtree at a prefix with a marker node:
 
 ## 6. Open questions
 
-[0084](../decisions/0084-the-authorization-trees-format.md) answers the questions this note first had about the key layout, the depth and fan-out, the object's authority as a raw prefix, and the records. It is Proposed, so they are settled only when it is accepted ([design backlog](design-backlog.md), D61 and D62). Still open:
+[0084](../decisions/0084-the-authorization-trees-format.md) answers the questions this note first had about the key layout, the depth and fan-out, the object's authority as a raw prefix, and the records. It was accepted on 2026-12-31, so they are settled ([design backlog](design-backlog.md), D61 and D62). Still open:
 
 - **The catalog's keys** in tree 5 (C51).
 - **The principal in an HTTPS server's certificate record** (C36, C52).
@@ -169,7 +169,7 @@ The project owner decided three questions on 2026-12-22:
 - **What a node may hold** (D69). Every node may hold the whole tree for now. This is to be looked at again before nodes stand in places that the realm doesn't control.
 - **The old tree after a restore** (D69). It isn't used until somebody with the root key's file and its recovery key has looked through it. Until then the realm grants no new access.
 
-[0091](../decisions/0091-the-authorization-service-and-signed-roots.md) answers the rest. It is Proposed, so they aren't settled, and C30a is built on it. The [design backlog](design-backlog.md) has them under D68 to D72:
+[0091](../decisions/0091-the-authorization-service-and-signed-roots.md) answers the rest, and C30a is built on it. The [design backlog](design-backlog.md) has what is left under D68 to D72:
 
 - **The tree certificate and the root's CRL,** and what a node keeps of them (D68). The tree-signing certificate's record names the realm as its principal.
 - **Root distribution** on the service's own node (D68). Between nodes it is C30b's.

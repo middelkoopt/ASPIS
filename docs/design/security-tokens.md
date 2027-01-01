@@ -3,7 +3,7 @@
 
 # Security tokens and identity on ASPIS
 
-*2026-11-24, updated 2026-12-30. Input to the design session; the decisions it led to are recorded in [ADR 0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), and proposed in [0099](../decisions/0099-the-token-profile-and-login.md): the token profile and login.*
+*2026-11-24, updated 2026-12-31. Input to the design session; the decisions it led to are recorded in [ADR 0015](../decisions/0015-jwt-tokens-and-oidc-identity.md) and [0099](../decisions/0099-the-token-profile-and-login.md): the token profile and login.*
 
 1. [The tenet](#1-the-tenet)
 2. [Standards status](#2-standards-status-november-2026)
@@ -82,7 +82,7 @@ The JWTs sit at the level of the native object APIs ([0014](../decisions/0014-ve
 2. The provider returns an ID token to dm and a refresh token for the session.
 3. dm and the programs it starts obtain access tokens for specific objects and interfaces as they need them.
 
-Proposed since, and built for one node, in test images (C38a, C46a; [0099](../decisions/0099-the-token-profile-and-login.md), rules 6, 10 and 15 to 23). It differs from the steps above, and [the key flows](key-flows.md#7-logging-in-at-dm) draw it:
+Decided since, and built for one node, in test images (C38a, C46a; [0099](../decisions/0099-the-token-profile-and-login.md), rules 6, 10 and 15 to 23). It differs from the steps above, and [the key flows](key-flows.md#7-logging-in-at-dm) draw it:
 
 - There is no ID token and no refresh token. The provider keeps the login as a session in its memory, for 24 hours at most, and dm asks it for each token.
 - An access token names the realm and holds scopes, not an object. The proof that goes with a bind names the object and the interface.
@@ -114,7 +114,7 @@ sequenceDiagram
 
 The manager is the enforcement point. Its node's policy decision point (PDP) decides, against the node's replica of the authorization tree ([0019](../decisions/0019-authzen-decision-protocol.md), rules 1 and 3).
 
-Proposed since, and built for one node (C39a; [0099](../decisions/0099-the-token-profile-and-login.md), rules 6 and 24 to 28):
+Decided since, and built for one node (C39a; [0099](../decisions/0099-the-token-profile-and-login.md), rules 6 and 24 to 28):
 
 - The client shows two tokens and a proof: the access token, the program's WIT, and a proof that is made for this one bind. It covers the action groups and the label too.
 - Before that the client asks the manager for its word, random octets that are new at each start. A proof holds for one word, so none can be used again after the manager has started anew.
@@ -139,11 +139,11 @@ External identity providers sit at the edge, as in conflict 5.
 
 ## 5. Open questions
 
-- The schema for authorization claims (objects, interfaces, versions, methods) and its ABNF. Proposed: scopes are action strings, and a proof names the object, the interface and the version, and holds a hash of the rest of the request ([0099](../decisions/0099-the-token-profile-and-login.md), rules 4, 6 and 10; `grammars/token.abnf`).
-- Token lifetimes, clock-skew tolerance and refresh policy. Proposed: 600 seconds for an access token, 3,600 for a WIT and 60 for a proof, with a leeway of 5 to 60 seconds, and no refresh token ([0099](../decisions/0099-the-token-profile-and-login.md), rules 7 and 21).
+- The schema for authorization claims (objects, interfaces, versions, methods) and its ABNF. Decided: scopes are action strings, and a proof names the object, the interface and the version, and holds a hash of the rest of the request ([0099](../decisions/0099-the-token-profile-and-login.md), rules 4, 6 and 10; `grammars/token.abnf`).
+- Token lifetimes, clock-skew tolerance and refresh policy. Decided: 600 seconds for an access token, 3,600 for a WIT and 60 for a proof, with a leeway of 5 to 60 seconds, and no refresh token ([0099](../decisions/0099-the-token-profile-and-login.md), rules 7 and 21).
 - How to authenticate time synchronization with post-quantum security, without depending on certificates a node can't validate before its clock is set ([0020](../decisions/0020-realm-certificate-authority.md)).
 - How signed authorization-tree roots are distributed ([0016](../decisions/0016-authorization-sparse-merkle-tree.md)).
-- Where the provider and dm keep their keys. Proposed: in the key service, which has a purpose for the realm's tokens and one for the proofs of login sessions, each with a key of its own ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 7). Both sign with the empty context, so what separates them is the key. Built, in test images.
+- Where the provider and dm keep their keys. Decided: in the key service, which has a purpose for the realm's tokens and one for the proofs of login sessions, each with a key of its own ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 7). Both sign with the empty context, so what separates them is the key. Built, in test images.
 - Where workloads keep their keys (TPM, TrustZone, or memory only). The direction is that the key service makes and holds them, and signs for each workload ([D58](design-backlog.md#m4-a-founding-node-with-an-identity)).
 - How POSIX credentials ([0012](../decisions/0012-posix-compatibility-layer.md)'s uid mapping) derive from tokens.
 

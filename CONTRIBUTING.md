@@ -83,7 +83,7 @@ On a Mac with an Apple processor, `run`, `test`, `boot-test` and `matrix` let AS
 
 ### Which keys reach ASPIS on a Mac
 
-macOS keeps some keys for itself, QEMU takes others, and only then does ASPIS get what is left. F12 matters most: it is to be the key that always leads to the real login ([0100](docs/decisions/0100-input-from-keyboards-and-pointers.md), rule 7, proposed). What arrived on one Mac on 2026-12-25, with macOS 27.3 and QEMU 11.1.3:
+macOS keeps some keys for itself, QEMU takes others, and only then does ASPIS get what is left. F12 matters most: it is to be the key that always leads to the real login ([0100](docs/decisions/0100-input-from-keyboards-and-pointers.md), rule 7). What arrived on one Mac on 2026-12-25, with macOS 27.3 and QEMU 11.1.3:
 
 - **F1 to F12 alone, and with Shift:** always.
 - **F1 to F12 with Control or Option:** all of them, but only while QEMU has captured the mouse. Otherwise Control gave F2 to F7 at most, and Option none.
@@ -121,13 +121,13 @@ Some keys are expected not to arrive:
 
 ### What the display server draws
 
-Display SVG, the server that has the screen, is in test images only so far ([0103](docs/decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md), proposed). To look at it, and to type and point at it:
+Display SVG, the server that has the screen, is in test images only so far ([0103](docs/decisions/0103-display-svgs-surfaces-the-focus-and-the-pad.md)). To look at it, and to type and point at it:
 
 ```text
 cargo xtask run --window --show-screen
 ```
 
-The machine has a virtio GPU, whose driver is in this image alone and in those of the boot test ([0108](docs/decisions/0108-virtio-gpu-and-the-screen-that-a-person-sees.md), proposed). Two more options are for it:
+The machine has a virtio GPU, whose driver is in this image alone and in those of the boot test ([0108](docs/decisions/0108-virtio-gpu-and-the-screen-that-a-person-sees.md)). Two more options are for it:
 
 - `--resolution 1920x1080` gives it that size. Without this option it has 1024x768. The others are 1920x1200, 1680x1050, 1600x900, 1440x900, 1280x1024 and 1280x800. Pulling the window larger doesn't change the size.
 - `--no-gpu` leaves the device out, so that you can compare. Everything is then drawn on the firmware's framebuffer, `ramfb`, of 1024x768.

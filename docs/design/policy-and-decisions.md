@@ -3,7 +3,7 @@
 
 # Policy and decisions: Cedar and AuthZEN
 
-*2026-11-24, updated 2026-12-26. Input to the design session. The decisions it led to are recorded in [ADR 0018](../decisions/0018-cedar-policy-language.md) and [ADR 0019](../decisions/0019-authzen-decision-protocol.md). The bind's shape is in [0072](../decisions/0072-the-bind-interface-and-bootstrap-binding.md). The Cedar schema and the ASPIS AuthZEN profile are in [0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), which is proposed, not accepted.*
+*2026-11-24, updated 2026-12-31. Input to the design session. The decisions it led to are recorded in [ADR 0018](../decisions/0018-cedar-policy-language.md) and [ADR 0019](../decisions/0019-authzen-decision-protocol.md). The bind's shape is in [0072](../decisions/0072-the-bind-interface-and-bootstrap-binding.md). The Cedar schema and the ASPIS AuthZEN profile are in [0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md).*
 
 1. [The tenet](#1-the-tenet)
 2. [Where things stand](#2-where-things-stand)
@@ -97,7 +97,7 @@ flowchart LR
 | Everything else the decision relied on | (none: the PDP works it out) | `context.aspis.depends` in the decision |
 | When a grant it relied on expires | (none) | `context.aspis.expires` in a permit |
 
-Illustrative policies. The second is the ceiling as [0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 9 (proposed) has it, and `fuzz/cedar` checks it with Cedar. The names in the others are placeholders: no interface declares `aspis.io` yet, and principals have no `trust_marks` attribute. The template says `in ?principal`, which holds for a principal itself and for the members of a group, as [0092](../decisions/0092-the-node-pdp-and-the-policy-service.md), rule 8 (proposed) wants it.
+Illustrative policies. The second is the ceiling as [0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 9 has it, and `fuzz/cedar` checks it with Cedar. The names in the others are placeholders: no interface declares `aspis.io` yet, and principals have no `trust_marks` attribute. The template says `in ?principal`, which holds for a principal itself and for the members of a group, as [0092](../decisions/0092-the-node-pdp-and-the-policy-service.md), rule 8 wants it.
 
 ```cedar
 // Grant template: the read group of version 1 of the io interface.
@@ -127,7 +127,7 @@ unless { principal.trust_marks.contains("https://federation.example/marks/incide
 
 The ceiling tests for the token first. Without a token, the shorter form errors, and Cedar skips a `forbid` that errors, so the ceiling would fail open. Only a node may go without one, to ask for its certificate ([0095](../decisions/0095-admission-enrollment-and-the-rpc-ca.md)).
 
-An AuthZEN exchange, in the profile of [0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md) (proposed), rules 6 to 8. A manager asks:
+An AuthZEN exchange, in the profile of [0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rules 6 to 8. A manager asks:
 
 ```json
 {
@@ -155,7 +155,7 @@ The PDP answers:
 ```
 
 - **One member, `aspis`,** holds everything of ASPIS's in either context.
-- **A tree path** is a tree's number and a key in the authorization tree, as 66 hex digits. The proposed record 0084, the authorization tree's format, defines both.
+- **A tree path** is a tree's number and a key in the authorization tree, as 66 hex digits. Record 0084, the authorization tree's format, defines both.
 - **64-bit integers are strings of digits,** because I-JSON can't hold them all as numbers.
 - **A permit** may add `expires`, in seconds since 1970, when something it rests on ends by itself.
 - **A denial** may add `step_up`, with `acr_values` and `max_age`, and over HTTPS `reason`, for a tree that is too old.
@@ -168,25 +168,25 @@ The PDP answers:
 
 ### 5.1 Binding to an object
 
-1. The manager checks what the client's bind grant allows, and then the client's tokens, with the proof ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md); [0099](../decisions/0099-the-token-profile-and-login.md), rule 25, proposed).
+1. The manager checks what the client's bind grant allows, and then the client's tokens, with the proof ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md); [0099](../decisions/0099-the-token-profile-and-login.md), rule 25).
 2. It sends one batch evaluation to the node's decision point, covering every method the bind asks for, with `deny_on_first_deny`. A bind of more than 63 methods takes several ([0072](../decisions/0072-the-bind-interface-and-bootstrap-binding.md), rule 3).
-3. The decision point loads the principal's entity from the principal tree, and those of every other principal and group that the attributes or the context name. It takes the resource's attributes from the manager, after checking that this manager manages the object. It then asks Cedar about the policies in the node's replica: first the realm-wide ones, and if they don't decide, the grants. It denies if it has no record of one of those principals or groups, or if a realm-wide policy errors ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 13, proposed). An owner that was revoked or is suspended is an exception, as the project owner decided on 2026-12-24: whoever else had access keeps it. A revoked one counts as `revoked` and in no group. A suspended one counts as what its record says, groups included. A grant that errors gives nothing. If the question takes too long, or its caller asks too much, the answer is an error, which the manager takes as no ([0092](../decisions/0092-the-node-pdp-and-the-policy-service.md), rules 5 and 12, proposed).
-4. If the permit is from an older root than the newest one the manager has applied, the manager asks again: a revocation may have come in between ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 8, proposed). Otherwise, on permit, it issues a capability or session tagged with the determining policies and everything else the decision relied on ([0019](../decisions/0019-authzen-decision-protocol.md), rule 8).
+3. The decision point loads the principal's entity from the principal tree, and those of every other principal and group that the attributes or the context name. It takes the resource's attributes from the manager, after checking that this manager manages the object. It then asks Cedar about the policies in the node's replica: first the realm-wide ones, and if they don't decide, the grants. It denies if it has no record of one of those principals or groups, or if a realm-wide policy errors ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 13). An owner that was revoked or is suspended is an exception, as the project owner decided on 2026-12-24: whoever else had access keeps it. A revoked one counts as `revoked` and in no group. A suspended one counts as what its record says, groups included. A grant that errors gives nothing. If the question takes too long, or its caller asks too much, the answer is an error, which the manager takes as no ([0092](../decisions/0092-the-node-pdp-and-the-policy-service.md), rules 5 and 12).
+4. If the permit is from an older root than the newest one the manager has applied, the manager asks again: a revocation may have come in between ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 8). Otherwise, on permit, it issues a capability or session tagged with the determining policies and everything else the decision relied on ([0019](../decisions/0019-authzen-decision-protocol.md), rule 8).
 
 Decided: [0072](../decisions/0072-the-bind-interface-and-bootstrap-binding.md). A bind is a call of `aspis.bind/1` on a badged bind capability (rule 1). It asks for action groups, or all of them, and the manager evaluates the methods they cover in one AuthZEN batch, all or nothing, and records the granted set with the session (rule 3). Before the node's first PDP (policy decision point) runs, there is no step 2: the root server hands each client one bind grant per manager its boot manifest allows, the client binds with no credentials, and the manager authorizes by the grant's badge ([0072](../decisions/0072-the-bind-interface-and-bootstrap-binding.md), rule 4; [0018](../decisions/0018-cedar-policy-language.md), rule 5).
 
-Built (C39a): `crates/enforce` does this for a manager. The node manager and the name service use it, in test images so far ([0107](../decisions/0107-the-node-manager.md), proposed; [0078](../decisions/0078-the-realm-namespace-and-path-resolution.md), rule 6).
+Built (C39a): `crates/enforce` does this for a manager. The node manager and the name service use it, in test images so far ([0107](../decisions/0107-the-node-manager.md); [0078](../decisions/0078-the-realm-namespace-and-path-resolution.md), rule 6).
 
 ### 5.2 Revocation
 
 1. A new signed root arrives with a revoked branch.
-2. Each manager ends the sessions tagged with anything under that branch: a policy, a group, a principal, or a grant above one that was passed on. **One exception,** as the project owner decided on 2026-12-24: if all that was revoked of what the session rests on is principals whom only an attribute of the object names, such as its owner, the manager asks again and ends the session on a no ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 8, proposed). The removed person's own sessions end at once.
+2. Each manager ends the sessions tagged with anything under that branch: a policy, a group, a principal, or a grant above one that was passed on. **One exception,** as the project owner decided on 2026-12-24: if all that was revoked of what the session rests on is principals whom only an attribute of the object names, such as its owner, the manager asks again and ends the session on a no ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 8). The removed person's own sessions end at once.
 3. If the root changed one of those without revoking it, or changed any realm-wide policy, a new `forbid` included, the manager asks for a new decision ([0016](../decisions/0016-authorization-sparse-merkle-tree.md), rule 6). A suspension is such a change: it ends the suspended person's own sessions, and leaves the others theirs.
-4. While a manager asks again, the session does nothing new. If no answer comes in time, the session ends: after 60 seconds, or after 10 if its permit ended by itself ([0099](../decisions/0099-the-token-profile-and-login.md), rule 27, proposed).
+4. While a manager asks again, the session does nothing new. If no answer comes in time, the session ends: after 60 seconds, or after 10 if its permit ended by itself ([0099](../decisions/0099-the-token-profile-and-login.md), rule 27).
 
-The manager learns of the root from the policy decision point, by an eventcount, and asks it what became of each path ([0092](../decisions/0092-the-node-pdp-and-the-policy-service.md), rule 14, proposed).
+The manager learns of the root from the policy decision point, by an eventcount, and asks it what became of each path ([0092](../decisions/0092-the-node-pdp-and-the-policy-service.md), rule 14).
 
-A grant that expires changes no root. The permit says when, and the manager asks again then ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 8, proposed).
+A grant that expires changes no root. The permit says when, and the manager asks again then ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 8).
 
 ### 5.3 POSIX permissions
 
@@ -211,20 +211,20 @@ A service in a joined federation ([0017](../decisions/0017-openid-federation-mem
 
 1. **HTTPS and JSON versus ASPIS RPC.** AuthZEN permits other bindings as profiles. ASPIS defines an RPC binding that carries the same JSON over IPC and RPC. JSON's grammar is ABNF (RFC 8259), which satisfies [0013](../decisions/0013-abnf-for-protocols-and-calls.md). The HTTPS binding remains for callers outside ASPIS.
 2. **Trusting enforcement-point attributes.** The spec leaves this open. ASPIS's decision point resolves principal attributes itself. Managers may supply attributes only for objects they manage.
-3. **Reasons and obligations are unspecified.** The ASPIS profile defines them, in one context member, `aspis` ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 7, proposed): the determining policies, what else the decision relied on, the epoch, when a permit expires, and step-up hints on a denial.
+3. **Reasons and obligations are unspecified.** The ASPIS profile defines them, in one context member, `aspis` ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 7): the determining policies, what else the decision relied on, the epoch, when a permit expires, and step-up hints on a denial.
 4. **Templates can't take an action slot.** Each grant template fixes a set of actions, and the IDL declares the action groups templates use.
 5. **Grant keys in tokens versus Cedar's own selection.** Cedar finds the applicable policies itself, so tokens no longer name grant keys ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md) rule 3). Sessions track the determining policies, and what else the decision relied on, instead ([0016](../decisions/0016-authorization-sparse-merkle-tree.md) rule 6). Scopes become an upper bound enforced by a realm `forbid` rule.
-6. **Revoking a permit isn't a deny.** If another `permit` still applies, access continues. A denial that must win uses `forbid`, or a revoked principal leaf. A `forbid` about the group of an object's owner stops holding when that owner is removed, unless it names `revoked` too. While the owner is only suspended, it goes on ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 13, proposed).
+6. **Revoking a permit isn't a deny.** If another `permit` still applies, access continues. A denial that must win uses `forbid`, or a revoked principal leaf. A `forbid` about the group of an object's owner stops holding when that owner is removed, unless it names `revoked` too. While the owner is only suspended, it goes on ([0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 13).
 7. **Bootstrap.** Before the first decision point runs, authority comes only from capabilities the root server hands out.
 8. **Naming collision.** Cedar's policy analysis is built on SMT solvers (satisfiability modulo theories). In ASPIS documents, "the authorization tree" means the sparse Merkle tree; avoid the abbreviation SMT for the tree.
 
 ## 7. Open questions
 
-- The Cedar schema generated from the IDL. Settled by proposed [0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rules 1 to 5. A group that gains a method in a minor widens the grants that name it, as the project owner decided on 2026-12-22 ([call-language L11](call-language.md#l11-groups-that-grow-in-a-minor)).
-- The ASPIS AuthZEN profile. Settled by proposed [0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rules 6 to 11 and 13.
-- What re-evaluation for new `forbid` policies costs. Proposed [0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 8 says when: a change to any realm-wide policy makes every manager ask again about every session. Measured in a boot test on QEMU, on 2026-12-26: about 25 to 40 ms for a session, by a manager with 7 % of a core ([0099](../decisions/0099-the-token-profile-and-login.md), Consequences).
+- The Cedar schema generated from the IDL. Settled by [0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rules 1 to 5. A group that gains a method in a minor widens the grants that name it, as the project owner decided on 2026-12-22 ([call-language L11](call-language.md#l11-groups-that-grow-in-a-minor)).
+- The ASPIS AuthZEN profile. Settled by [0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rules 6 to 11 and 13.
+- What re-evaluation for new `forbid` policies costs. [0085](../decisions/0085-cedar-schemas-and-the-authzen-profile.md), rule 8 says when: a change to any realm-wide policy makes every manager ask again about every session. Measured in a boot test on QEMU, on 2026-12-26: about 25 to 40 ms for a session, by a manager with 7 % of a core ([0099](../decisions/0099-the-token-profile-and-login.md), Consequences).
 - A per-principal index for resource search. Decided: [0028](../decisions/0028-discovery-and-realm-catalog.md), rule 8. The catalog's index of published objects is that index.
-- Which realm invariants the policy service enforces at write time, and whether Cedar's analysis tools can check them automatically. Answered by proposed [0092](../decisions/0092-the-node-pdp-and-the-policy-service.md): thirteen refusals (rule 8), and checks of a policy's form in the place of the analysis tools (rule 11).
+- Which realm invariants the policy service enforces at write time, and whether Cedar's analysis tools can check them automatically. Answered by [0092](../decisions/0092-the-node-pdp-and-the-policy-service.md): thirteen refusals (rule 8), and checks of a policy's form in the place of the analysis tools (rule 11).
 - Whether to sign every decision or only decisions sent across nodes.
 
 ## Sources

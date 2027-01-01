@@ -3,7 +3,7 @@
 
 # The realm as its own certificate authority
 
-*2026-11-24, updated 2026-12-26. Input to the design session. The decisions it led to are recorded in [ADR 0020](../decisions/0020-realm-certificate-authority.md). The exact certificate profile is ADR 0083's, which is Proposed.*
+*2026-11-24, updated 2026-12-31. Input to the design session. The decisions it led to are recorded in [ADR 0020](../decisions/0020-realm-certificate-authority.md). The exact certificate profile is ADR 0083's.*
 
 1. [The tenet](#1-the-tenet)
 2. [Standards status](#2-standards-status-december-2026)
@@ -136,7 +136,7 @@ Dotted arrows are cross-certificates.
 Every certificate:
 
 - uses `id-MLDSA65-RSA3072-PSS-SHA512`;
-- has a serial number of exactly 16 octets, 126 bits of them random and the top two `01`, so that it is positive and always the same length. Proposed: [0083](../decisions/0083-the-certificate-profile-and-its-library.md), rule 4 sets it, and [0084](../decisions/0084-the-authorization-trees-format.md), rule 4 gives a serial number of more than 16 octets no key in the authorization tree. RFC 5280 allows up to 20.
+- has a serial number of exactly 16 octets, 126 bits of them random and the top two `01`, so that it is positive and always the same length. [0083](../decisions/0083-the-certificate-profile-and-its-library.md), rule 4 sets it, and [0084](../decisions/0084-the-authorization-trees-format.md), rule 4 gives a serial number of more than 16 octets no key in the authorization tree. RFC 5280 allows up to 20.
 
 Some extensions depend on the certificate:
 
@@ -311,7 +311,7 @@ sequenceDiagram
 9. **Clocks.**
    - Certificate validity depends on time, as token validity does ([0015](../decisions/0015-jwt-tokens-and-oidc-identity.md), rule 7).
    - Authenticated time protocols such as NTS (RFC 8915) themselves use TLS. A node whose clock is wrong may be unable to validate the certificates it needs to correct its clock.
-   - **Resolution:** the time-synchronization design needs a bootstrap that doesn't depend on certificate validity. Proposed: [0088](../decisions/0088-time-on-a-node-and-between-nodes.md), rule 4. The node checks everything but the dates, gets the time, and checks the dates last. A realm's first node does the same with public time servers (rule 11).
+   - **Resolution:** the time-synchronization design needs a bootstrap that doesn't depend on certificate validity. Decided: [0088](../decisions/0088-time-on-a-node-and-between-nodes.md), rule 4. The node checks everything but the dates, gets the time, and checks the dates last. A realm's first node does the same with public time servers (rule 11).
 10. **Composite support in other PKIs.**
     - A partner's CA software must accept a CSR with an RFC 10073 key, and its relying parties must verify composite signatures. RFC 10073 was published this month.
     - **Resolution:**
@@ -321,16 +321,16 @@ sequenceDiagram
 
 ## 8. Open questions
 
-- **Lifetimes:** the root's, the intermediates', the actual end-entity lifetime under the seven-day ceiling, and when renewal starts. [0083](../decisions/0083-the-certificate-profile-and-its-library.md), rule 8, which is Proposed, gives the lifetimes. A node's certificate is renewed from 40% to 50% of the way through its life, by [0095](../decisions/0095-admission-enrollment-and-the-rpc-ca.md), rule 8, which is Proposed too.
+- **Lifetimes:** the root's, the intermediates', the actual end-entity lifetime under the seven-day ceiling, and when renewal starts. [0083](../decisions/0083-the-certificate-profile-and-its-library.md), rule 8 gives the lifetimes. A node's certificate is renewed from 40% to 50% of the way through its life, by [0095](../decisions/0095-admission-enrollment-and-the-rpc-ca.md), rule 8.
 - **The root's algorithm.** Either `id-MLDSA65-RSA3072-PSS-SHA512` everywhere, or `id-MLDSA87-Ed448-SHAKE256` for the root. The root's signature sits in every intermediate certificate, so the stronger option would add about 1.0 KB to every handshake. Decided: [0020](../decisions/0020-realm-certificate-authority.md), rule 2: `id-MLDSA65-RSA3072-PSS-SHA512` everywhere, the root included.
-- **Key custody:** how intermediates' keys are protected on boards without a TPM. Decided for the root by the project owner, 2026-12-22: its key is kept as an encrypted file on removable media, with a long random recovery key that is shown once. The ceremony itself is proposed in [0094](../decisions/0094-the-realm-ceremony-on-one-node.md), as Claude's defaults, and built in test builds. How the key comes back to a node for a new CRL isn't built ([design backlog](design-backlog.md#m4-a-founding-node-with-an-identity), D79).
-- **Certificate records in the tree:** their layout. Proposed: [0084](../decisions/0084-the-authorization-trees-format.md), rules 4 and 9. A certificate's key is a part of a hash of its issuer's ID, the week it expires in and its serial number, and its record holds what a peer checks in a handshake. The profiles are numbered in [0083](../decisions/0083-the-certificate-profile-and-its-library.md), and a replica judges them.
+- **Key custody:** how intermediates' keys are protected on boards without a TPM. Decided for the root by the project owner, 2026-12-22: its key is kept as an encrypted file on removable media, with a long random recovery key that is shown once. The ceremony itself is in [0094](../decisions/0094-the-realm-ceremony-on-one-node.md), as Claude's defaults, and built in test builds. How the key comes back to a node for a new CRL isn't built ([design backlog](design-backlog.md#m4-a-founding-node-with-an-identity), D79).
+- **Certificate records in the tree:** their layout. Decided: [0084](../decisions/0084-the-authorization-trees-format.md), rules 4 and 9. A certificate's key is a part of a hash of its issuer's ID, the week it expires in and its serial number, and its record holds what a peer checks in a handshake. The profiles are numbered in [0083](../decisions/0083-the-certificate-profile-and-its-library.md), and a replica judges them.
 - **Identity URIs:** the path layout, and which WIMSE revision to pin. [0022](../decisions/0022-spiffe-and-wimse-workload-identity.md) settled the scheme as `spiffe`. Decided for the path layout: [0022](../decisions/0022-spiffe-and-wimse-workload-identity.md), rule 2: `spiffe://<realm-domain>/<object-id-text>`. Which revision to pin is still open.
 - **Hosts that aren't ASPIS nodes** but serve names in the realm's domain: how they obtain certificates, whether through ACME (RFC 8555) or EST (RFC 7030).
 - **Cross-certifying other realms:** a root ceremony for each partner, or an online cross-certification CA. Decided: [0020](../decisions/0020-realm-certificate-authority.md), rules 1 and 10: the root issues each cross-certificate, in a ceremony.
 - **Intermediate CRLs:** whether intermediates also publish CRLs for end-entity certificates, if a cross-signer's policy demands them.
-- **The certificate policy:** its OIDs, assurance levels, and what partners may expect by way of audit. [0083](../decisions/0083-the-certificate-profile-and-its-library.md), rule 9, which is Proposed, derives the OIDs from an enterprise number. Whether ASPIS registers one is open.
-- **The ALPN identifier** for ASPIS RPC. Proposed: `aspis-rpc/1`, and `aspis-enroll/1` for a node's first call ([0093](../decisions/0093-the-secure-rpc-transport.md), rule 6).
+- **The certificate policy:** its OIDs, assurance levels, and what partners may expect by way of audit. [0083](../decisions/0083-the-certificate-profile-and-its-library.md), rule 9 derives the OIDs from an enterprise number. The project owner decided on 2026-12-22 that ASPIS registers one of its own, and has applied for it.
+- **The ALPN identifier** for ASPIS RPC. Decided: `aspis-rpc/1`, and `aspis-enroll/1` for a node's first call ([0093](../decisions/0093-the-secure-rpc-transport.md), rule 6).
 - **A time-synchronization bootstrap** that doesn't depend on certificate validity.
 - **When the edge adopts Merkle Tree Certificates.**
 
