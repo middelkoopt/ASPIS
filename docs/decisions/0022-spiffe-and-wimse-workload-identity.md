@@ -4,7 +4,7 @@
 # 0022. Workload identity that conforms to SPIFFE and WIMSE
 
 - **Status:** Accepted
-- **Date:** 2026-11-24, updated 2026-12-30
+- **Date:** 2026-11-24, updated 2026-12-31
 
 ## Context
 
@@ -36,7 +36,7 @@ The analysis finds the two compatible with ASPIS, given the rules below.
    - The workload tokens of [0015](0015-jwt-tokens-and-oidc-identity.md) take the WIMSE WIT form:
      - `typ` is `wit+jwt`;
      - `sub` is the identity URI;
-     - `cnf` holds the process's key.
+     - `cnf` holds the process's public key. The private half is in the key service, which signs for the process ([0086](0086-key-records-and-the-key-service.md), rule 17; the project owner, 2026-12-22. For people's and apps' programs it isn't built).
    - Proofs of possession at bind time take the WPT form. ASPIS defines an RPC binding for them, in which `aud` names the object, interface and version being bound ([0014](0014-versioned-object-apis.md)).
    - Access tokens keep the object ID as their `sub` ([0015](0015-jwt-tokens-and-oidc-identity.md), rule 2).
 5. **Signatures.**
@@ -49,8 +49,8 @@ The analysis finds the two compatible with ASPIS, given the rules below.
 7. **The process manager attests workloads.**
    - A workload's identity is assigned when the process manager starts it, from the capabilities involved: the program object and the service principal. It is never derived from a process ID.
    - Cedar policy decides which principal may hold which identity URI ([0020](0020-realm-certificate-authority.md), rule 6).
-   - System services start before the process manager can ask anybody. Their node names them: such a service's principal is made under its node's authority ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 4, proposed).
-   - **Until the process manager runs (C49), the root server attests the programs of the boot manifest,** by the grants that it gives them. It started each one from an image that the boot had checked, so whoever holds a grant with a certain role is the program that the manifest names for it. The provider has a list of these roles, with a principal for each. It gives a WIT for the caller's own principal and for no other, and only while the authorization tree has that principal as one that may act ([0099](0099-the-token-profile-and-login.md), rule 21, proposed).
+   - System services start before the process manager can ask anybody. Their node names them: such a service's principal is made under its node's authority ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 4).
+   - **Until the process manager runs (C49), the root server attests the programs of the boot manifest,** by the grants that it gives them. It started each one from an image that the boot had checked, so whoever holds a grant with a certain role is the program that the manifest names for it. The provider has a list of these roles, with a principal for each. It gives a WIT for the caller's own principal and for no other, and only while the authorization tree has that principal as one that may act ([0099](0099-the-token-profile-and-login.md), rule 21).
 8. **The POSIX personality serves the SPIFFE Workload API.**
    - For unmodified software, the POSIX personality ([0012](0012-posix-compatibility-layer.md)) serves the SPIFFE Workload Endpoint: gRPC on a Unix socket named by `SPIFFE_ENDPOINT_SOCKET`.
    - Native interfaces back it, and it identifies each caller through the POSIX process server.
@@ -61,7 +61,7 @@ The analysis finds the two compatible with ASPIS, given the rules below.
    - ASPIS realms still trust one another through OpenID Federation and cross-certification ([0017](0017-openid-federation-membership.md), [0020](0020-realm-certificate-authority.md)).
 10. **WIMSE drafts are pinned,** by revision: the identifier draft at -04 (2026-10-23), the credentials draft at -03 (2026-10-30) and the proof-token draft at -02 (2026-08-27). ASPIS departs from them in three points. Such WITs and proofs never leave the realm or an ASPIS-native federation.
     - **How a WIT names its key's algorithm.** A WIT's `cnf.jwk.alg`, and so its WPT's `alg`, is the private name of [0015](0015-jwt-tokens-and-oidc-identity.md), rule 3, where the credentials draft allows only names registered with IANA (section 5.1, at `cnf`).
-    - **A claim that nobody knows is refused.** Both the credentials draft (section 5.1.2) and the proof-token draft (section 2.3) say that a recipient must ignore it. In ASPIS a token has one exact text ([0099](0099-the-token-profile-and-login.md), rules 2 and 13, proposed).
+    - **A claim that nobody knows is refused.** Both the credentials draft (section 5.1.2) and the proof-token draft (section 2.3) say that a recipient must ignore it. In ASPIS a token has one exact text ([0099](0099-the-token-profile-and-login.md), rules 2 and 13).
     - **`typ` is compared as an exact string,** `wit+jwt` or `wpt+jwt`. The drafts ask that it conveys that media type (credentials, section 5.1.3; proof token, section 2), which `application/wit+jwt` does too.
 
 ## Consequences

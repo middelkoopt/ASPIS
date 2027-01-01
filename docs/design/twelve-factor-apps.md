@@ -3,7 +3,7 @@
 
 # Twelve-factor apps, and the realm as their cloud
 
-*2026-11-24, updated 2026-12-20. Input to the design session. The decisions it led to are recorded in [ADR 0025](../decisions/0025-twelve-factor-app-contract.md) and [ADR 0026](../decisions/0026-realm-as-cloud-provider.md).*
+*2026-11-24, updated 2026-12-31. Input to the design session. The decisions it led to are recorded in [ADR 0025](../decisions/0025-twelve-factor-app-contract.md) and [ADR 0026](../decisions/0026-realm-as-cloud-provider.md).*
 
 1. [The tenet](#1-the-tenet)
 2. [Twelve-factor today](#2-twelve-factor-today)
@@ -334,7 +334,7 @@ An app written only to the POSIX column runs on ASPIS and on other twelve-factor
   - The authorization tree revokes by branch ([0016](../decisions/0016-authorization-sparse-merkle-tree.md)). The proposal doesn't cover revocation.
 - **Proposal:**
   - **Each deploy is a branch of principals.** A deploy gets its own minting authority, as each external issuer does ([0017](../decisions/0017-openid-federation-membership.md), rule 5). Its principals, one per process type, are minted under that authority. Destroying or quarantining a deploy is then a single branch revocation in the principal tree.
-  - **Instances share an identity URI** and each hold their own key, as SPIFFE workloads do ([0022](../decisions/0022-spiffe-and-wimse-workload-identity.md)).
+  - **Instances share an identity URI** and each have their own key, as SPIFFE workloads do ([0022](../decisions/0022-spiffe-and-wimse-workload-identity.md)). The key service keeps it for them ([0086](../decisions/0086-key-records-and-the-key-service.md), rule 17).
   - **No metadata endpoint.** Identity reaches a process through its capabilities, never through a link-local HTTP endpoint, so there is no metadata service for request forgery to reach [IMDSV2].
 
 ## 5. The realm as a cloud provider

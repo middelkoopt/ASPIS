@@ -4,7 +4,7 @@
 # 0026. The realm as a virtual cloud provider for twelve-factor apps
 
 - **Status:** Accepted
-- **Date:** 2026-11-24, updated 2026-12-01
+- **Date:** 2026-11-24, updated 2026-12-31
 
 ## Context
 
@@ -128,7 +128,7 @@ Much of what a cloud provider runs, a realm already runs:
     - A deploy's principals are minted under an authority of its own, as each external issuer's are ([0017](0017-openid-federation-membership.md), rule 5). There is one principal per process type.
     - Revoking a deploy is then a single branch revocation in the principal tree.
     - The authority derives from the deploy object's ID, so a recreated deploy gets a new one ([0070](0070-the-object-id-format.md), rule 9).
-    - An instance uses its process type's identity URI and holds its own key ([0022](0022-spiffe-and-wimse-workload-identity.md)).
+    - An instance uses its process type's identity URI and has its own key ([0022](0022-spiffe-and-wimse-workload-identity.md)). The key service keeps it and signs with it for the instance ([0086](0086-key-records-and-the-key-service.md), rule 17).
 12. **The App API.**
     - The API is resource-oriented, with two bindings, as AuthZEN has ([0019](0019-authzen-decision-protocol.md), rule 2):
       - ASPIS RPC, from the IDL;

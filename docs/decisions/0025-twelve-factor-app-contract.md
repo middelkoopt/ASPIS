@@ -4,7 +4,7 @@
 # 0025. Twelve-factor apps: the app's contract as native APIs
 
 - **Status:** Accepted
-- **Date:** 2026-11-24, updated 2026-11-25
+- **Date:** 2026-11-24, updated 2026-12-31
 
 ## Context
 
@@ -109,7 +109,7 @@ What ASPIS already has, and where it conflicts:
     - It never opens log files and never routes its logs.
     - The process manager holds the other end of both streams.
 11. **Identity is part of the contract.** ASPIS adopts the proposed Identity factor now, because [0015](0015-jwt-tokens-and-oidc-identity.md) and [0022](0022-spiffe-and-wimse-workload-identity.md) already provide it.
-    - Each instance receives a workload identity from the process manager ([0022](0022-spiffe-and-wimse-workload-identity.md), rule 7): its process type's principal, a key the instance holds, and a WIT bound to that key.
+    - Each instance receives a workload identity from the process manager ([0022](0022-spiffe-and-wimse-workload-identity.md), rule 7): its process type's principal, a key of the instance's own, and a WIT bound to that key. The key service makes and keeps that key and signs with it for the instance ([0086](0086-key-records-and-the-key-service.md), rule 17; the project owner, 2026-12-22). None of it is built (C49).
     - The credentials are short-lived, and they rotate without a restart.
     - Identity reaches the process through its capabilities. There is no metadata endpoint on the network.
 12. **The kernel provides jobs and budgets.**
