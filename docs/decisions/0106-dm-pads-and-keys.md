@@ -10,7 +10,7 @@
 
 [0011](0011-dm-window-system.md) makes dm, the display manager, the one client of Display SVG that places windows and routes the focus. Its rule 6 leaves the rest to the design session: the command language, the keys, the kinds of pads and what happens to windows. The backlog has that as [D103](../design/design-backlog.md#m6-a-console-you-can-log-in-to).
 
-Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) says how a key reaches the server, [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md) how the attention key, the focus and the surfaces work, [0104](0104-the-svg-profile-and-the-documents-tree.md) what a surface can show, and [0105](0105-the-command-language.md) how a line is read. All four are Proposed.
+Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) says how a key reaches the server, [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md) how the attention key, the focus and the surfaces work, [0104](0104-the-svg-profile-and-the-documents-tree.md) what a surface can show, and [0105](0105-the-command-language.md) how a line is read. All four are accepted. This record isn't yet (rule 14).
 
 **What the project owner decided on 2026-12-24:**
 
@@ -22,9 +22,11 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 - **Commands are short, as on Apollo.**
 - **The version's name** stands in dm's bar, and in each pad when it is opened ([0101](0101-versions-their-names-and-releases.md)).
 
-**Everything else here is Claude's default,** and open to change: which command is on which key, every name that isn't Apollo's, every number, every message, where windows go, and what F12 offers in the middle of work. Claude drafted this record. In the rules, *owner* marks what is the project owner's.
+**Everything else here is Claude's default,** and open to change: every name that isn't Apollo's, every number, every message, where windows go, and what F12 offers in the middle of work. Claude drafted this record. In the rules, *owner* marks what is the project owner's, with its date if that isn't 2026-12-24.
 
 **What is built.** The logic is `crates/dm` (`aspis-dm`), over `crates/pad` (a pad's text and its editing), `crates/words` (the reading of a line) and `crates/login` (the login pad and the lock). It is tested on the host against the real logic of Display SVG, for a part of the tests with its real pictures. **The program is `programs/dm`, in test images alone** ([0036](0036-qemu-configuration-and-test-builds.md), rule 5). In the boot tests `login-window` people log in on the screen of a node whose realm was founded, and in those named `dm` a trial has nobody to log in. All of them type and click on the real screen, and read what it shows. A person can try the first with `cargo xtask run --window --login`, and the other with `--dm`. No production image has dm yet, and none of this has been on hardware. How fast it is in QEMU stands in the Consequences.
+
+**Why this record is still Proposed.** The project owner found its 16 windows and four shells far too few on 2026-12-31. There are to be up to 256 of each at a time, to begin with, and a node's administrator must be able to change these limits. The record is accepted once it has a design for that (rule 14).
 
 **Terms.** A **pad** is a window's text: the transcript above and the input line below. A **surface** is Display SVG's, a rectangle with a document of its own. **dm's line** is the command line at the bottom of the screen. **The focus** is where typing goes. The **root document** is what dm draws around the windows.
 
@@ -48,6 +50,8 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
    - **At the bottom are three small windows in one row,** as on Apollo: dm's line, the alarm and dm's messages.
    - Display SVG draws the pointer and the text cursor ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 16).
    - **There is one look.** [0011](0011-dm-window-system.md), rule 1 wants themes with CSS. Nothing of that is built, and all colors and sizes are in one file, `crates/dm/src/look.rs`.
+     - **Before the first production release, ASPIS SR 1.0, a person can choose the size of the letters.** *Owner, 2026-12-31. Decided, not built.* Where they choose it, and which sizes there are, is open.
+     - **Themes stay a goal without a date.** *Owner, 2026-12-31.*
 2. **What dm says can be told from what a program says.**
    - In a pad, dm's own lines are white on the pair's dark color. The first line is dm's, with the version's name. No meaning that a program can give to its text looks like that.
    - **Colors prove nothing** all the same: a pad can have the blue pair, which the bar and the login have too. Place does. No window covers the bar, and F12 leads to the real login.
@@ -101,7 +105,9 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
     - **A program writes lines, and says what each part of one means:** a heading, a warning, a path, an object and a few more. It chooses no color, and moves no cursor. A control character is shown as a mark, so an escape sequence does nothing ([0011](0011-dm-window-system.md), rule 3).
     - A program can name what a part stands for. If a person clicks it, the name goes into the input line, and nothing runs.
     - It can replace its own last lines, for progress. It never reaches what a person entered, what dm wrote or what another run did.
-    - **A pad has two modes:** `line`, where dm edits what is typed and hands over whole lines, and `keys`, where the program gets each key. It never gets a function key. **None hides what is typed,** so no program has a way to ask for a passphrase. Pads for terminals come later ([0011](0011-dm-window-system.md), rule 3).
+    - **A pad has two modes:** `line`, where dm edits what is typed and hands over whole lines, and `keys`, where the program gets each key. It never gets a function key. Only a program of the tests uses `keys` so far. Pads for terminals come later ([0011](0011-dm-window-system.md), rule 3).
+    - **A program that gets each key can hide what is typed.** In `line`, dm always shows it. In `keys`, dm shows nothing of it, and the program decides what appears, so it could imitate a prompt for a passphrase. **Only F12 leads to a real login** (rule 15).
+    - **dm shows a mark in the title while a program gets each key.** *Owner, 2026-12-31. Decided, not built.* So editors stay possible, and a person can see it. How the mark looks is open.
     - **Drawings between the lines** ([0011](0011-dm-window-system.md), rule 3) come in a later minor. The type `entry` has room for them.
 11. **A shell has more: the group `shell`.**
     - `session` asks dm for a session with an object's manager, for the person who is logged in. dm binds as that person on a second thread, and answers `later` until it is there, so a manager that hangs holds up no window. A program has at most four such sessions at once. For a fifth, dm closes the oldest that isn't over. When the program ends, however it ends, dm closes those that it had. It does so too as soon as the program's pad is closed, whether the program ends then or not, since what a shell may do without a window nobody sees. *Open:* a session that a shell opens itself, for a listing, stays with the manager if the shell crashes in the middle of it, until dm's next run.
@@ -111,7 +117,7 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
     - `log_out` ends the login. Only a shell with a pad can do that, so that one left from an earlier login can't end somebody else's.
 12. **A pad outlives its shell.** dm says "The shell has ended." The next shell gets the same pad with all that is written there. Lines that were typed ahead aren't given to it: they go into the transcript, marked as not run, because what was right before may do harm after a command that failed. dm can't say this of lines that the shell had taken already, those before the answer to a question. If the shell ends then, they are lost without a word.
     - **A shell that ends too often starts later each time,** and is never given up (*Owner, 2026-12-30;* [0082](0082-supervision-of-system-servers.md), rule 1). After "The shell has ended." the pad says "The next shell starts in at most 8 seconds.", with the time that it is: up to a minute, and a second for the start. If another shell is free, it takes the pad at once and dm says no time. Of several pads that wait, only the one that has waited longest says it, since it gets the next shell.
-    - **There are four shells for now,** a number that is fixed when the image is built. A pad for which none is free stays open, and dm says that it waits for one. C49's process manager is to start them as they are needed.
+    - **There are four shells for now,** a number that is fixed when the image is built. A pad for which none is free stays open, and dm says that it waits for one. C49's process manager is to start them as they are needed. There are to be up to 256 (rule 14).
 13. **All text can be marked, copied and searched,** also in a pad whose program has ended. Only the input line can be edited. **The console is the exception:** its text is Display SVG's own, so dm can't copy from it, and [0011](0011-dm-window-system.md), rule 4 isn't met there.
 14. **Everything has a limit,** in `crates/dm/src/limits.rs` and in `aspis_pad::limits`. The main ones:
 
@@ -126,21 +132,28 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 
     So a program that floods its pad costs a bounded amount, and the other pads are drawn in turn.
 
+    **16 windows and four shells are what is built. Decided are up to 256 windows and 256 shells at a time, to begin with, and a node's administrator can change these limits.** *Owner, 2026-12-31. Not built, and the design is open.* It has to say:
+    - what so many windows and shells may cost in memory, on a small node too. With today's sizes, 256 transcripts of 1 MiB would take 256 MiB, and 256 shells might take 4 MiB each, which is 1 GiB (reckoned, not measured);
+    - how Display SVG's 32 surfaces and its pixels for all windows grow with it ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rule 7), and what else counts windows;
+    - how shells are started when they are needed, and not all at the node's start;
+    - where an administrator changes the limits, within which bounds, and what happens if the node hasn't the memory for them.
+
 ### The person
 
 15. **F12 leads to a pad that no program can draw,** and hides every window ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), rules 9 and 10). *Owner: that F12 is that key.*
     - Nobody is logged in: the login. The screen is locked: the lock's pad. One press is good for one passphrase, and a wrong one needs another press. What the two pads ask and check is in [0099](0099-the-token-profile-and-login.md), rules 15 to 21.
     - **A locked screen shows whose it is and why it is locked,** and nothing of the windows. Only that person's passphrase opens it.
-    - **dm locks by itself after 15 minutes without a key or the mouse.** What a program writes doesn't count. The check of a passphrase does: whoever waits for it isn't idle, and the time begins anew with the answer. A half-typed pad is shut after the same time. It locks too when the login service, or Display SVG, ends, and 24 hours after the passphrase was typed.
+    - **An administrator can end somebody else's login at the lock.** *Owner, 2026-12-31. Decided, not built.* It comes before the first production release, ASPIS SR 1.0. An administrator logs in there, and that ends the other's login. They never see its windows. Those and all unsaved work are lost, but the node goes on. The log says that it happened. Until then nobody else can log in at a locked screen: whoever locked it comes back, or the node is shut down. How the lock's pad offers it is open.
+    - **dm locks by itself after 15 minutes without a key or the mouse.** What a program writes doesn't count. The check of a passphrase does: whoever waits for it isn't idle, and the time begins anew with the answer. A half-typed pad is shut after the same time. It locks too when the login service, or Display SVG, ends (*owner, 2026-12-31*), and 24 hours after the passphrase was typed. Nobody tells dm of the login service's end, so it asks every 10 seconds whether the login still stands.
+    - **Each realm is to choose how long a login lasts,** within limits, and begins with the 24 hours ([0099](0099-the-token-profile-and-login.md)). *Owner, 2026-12-31. Decided, not built.* Whether the 15 minutes become a setting too is open.
     - **In the middle of work it locks nothing.** *Owner, 2026-12-26.* dm offers to go back, to lock and to log out. Escape goes back.
     - What stood on dm's line, an open question and a window that was being moved are given up. The windows and their input lines stay.
     - **One test image has a trial in place of the login** (C46a), for the boot tests named `dm`. F12's pad says that this is a test image, that nobody is logged in, and that nobody should type a passphrase. Enter opens the windows. Whoever sits there acts as an administrator of a realm whose keys everybody has, and may see the log. There is no lock and no logout: F12 says so, and `lo` closes its own pad alone. The trial is a build of its own, for tests alone, and its marker may be in no production image ([0036](0036-qemu-configuration-and-test-builds.md), rule 8).
-    - **When dm itself ends, all windows are gone.** Its next run begins at the login's pad, or at the trial's, and says there that a change under way may or may not have happened ([0082](0082-supervision-of-system-servers.md), rule 2).
-16. **The logout closes every pad.** dm wipes what was typed and written, forgets what was copied, and undoes what `kd` changed. It closes the sessions that it got for the shells, and with that each copy of them that a shell holds. What can outlast the login is only a session that a shell opened itself, for a listing (rule 11). The shell that is built ends as soon as its pad is closed, and closes that one before. One that hangs doesn't. **Its sessions end with their tokens then, after 10 minutes at the longest,** since dm renews nothing of a login that is over. *Open:* that the end of a login ends its shells at once. What dm asks for itself, such as the date, goes on.
+    - **When dm itself ends, all windows are gone.** *Owner, 2026-12-31.* Its next run begins at the login's pad, or at the trial's, and says there that a change under way may or may not have happened ([0082](0082-supervision-of-system-servers.md), rule 2).
+16. **The logout closes every pad.** dm wipes what was typed and written, forgets what was copied, and undoes what `kd` changed. It closes the sessions that it got for the shells, and with that each copy of them that a shell holds. What can outlast the login is only a session that a shell opened itself, for a listing (rule 11). The shell that is built ends as soon as its pad is closed, and closes that one before. One that hangs doesn't. **Its sessions end with their tokens then, after 10 minutes at the longest,** since dm renews nothing of a login that is over. **Before the first prerelease, ASPIS SR β1.0, a logout ends all of that login's programs at once,** and the process manager does it (C49a). *Owner, 2026-12-31. Decided, not built.* What dm asks for itself, such as the date, goes on.
 
 **Open:**
 
-- **How a second person logs in while the screen is locked.** Today they can't: whoever locked it has to come back, or the node is shut down.
 - The pointer over the console's window keeps no screen open ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), Open).
 - Themes, and a sound for the alarm.
 - Whether a pad's transcript can be kept or searched after the logout, and how a text is copied between ASPIS and another machine.
@@ -152,6 +165,7 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 - **People who knew Apollo have to look for the keys,** which stood in blocks beside the letters there. The pairs on F1, F4, F6, F7, F9 and F10 are the same as on its keyboard. Everybody has `help`, which is on Shift-F9, and the guide.
 - **A Mac laptop needs fn** for these keys, unless its setting is changed.
 - **A person who looks away can miss where the focus is,** since the frame doesn't show it. The input line of the window with the focus can still be covered by what comes later: another window that is moved over it, or `wp -b`. F3 shows it then.
+- **A copy of a crashed dm or shell can hold the text of windows.** Both may be copied, encrypted, but not while they hold a passphrase (the project owner, 2026-12-31; [0098](0098-encrypted-copies-of-crashed-servers.md)). So such text can outlast the logout, for as long as a copy is kept. *Decided, not built:* no node makes copies yet, and how that moment is marked is C85's to design, on the safe side.
 - **All pads take up to 16 MiB for their transcripts.** With all of them full, a fifth of dm's heap of 22 MiB is free. The goal was a third, and is missed. The Raspberry Pi 4 has to show whether that is too much.
 - **How fast it is,** measured on QEMU with 4 cores on a developer's Mac (Apple M5 Max) that had other work too, on 2026-12-30 and 31, with a screen of 1024 by 768 (the boot test `dm-times`). In milliseconds: the middle value of each of three runs, from the lowest to the highest, and the worst of all three. **One run can be three times as fast as the next,** so none of them alone says much:
 
@@ -166,10 +180,11 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
   - **Beside a shell that loops and a program that floods its pad,** dm answers F12 within 180 ms of the press, and says within 58 that a program is told to stop (goal: 1,000). Both are upper bounds, since a picture is taken only every 160 ms or so, and the first one after the keys are up. A letter took 862 ms once, on the hypervisor, and 231 at worst in the other runs. Why isn't known.
   - Most of a letter's time in emulation goes into asking Display SVG whether more has come, some 28 ms. One call that reads all of a window manager's streams would save about 20 of them ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md)). It isn't built.
   - dm's threads may use 30% of a core together there, and 25% in the build with the login, which signs no tokens itself. At rest they use about a tenth of a percent, while somebody types up to 4, and beside a flood up to 16.
-  - The largest screen that was measured is this one, since the firmware offers no larger one in QEMU. At 1920 by 1080 a page would take 2.6 times as long, if all of its time grows with the screen's pixels.
+  - The largest screen that dm was measured on is this one. The virtio GPU's driver has larger ones ([0108](0108-virtio-gpu-and-the-screen-that-a-person-sees.md), rule 8). At 1920 by 1080 a page would take 2.6 times as long, if all of its time grows with the screen's pixels.
 - **Which core dm gets in production is open.** In the test images it is on core 2, with 25%. With everything that a first login needs, core 2 would have 113% in production, and 97% without the network server. Core 0 or core 3 has room for it. A test of `tools/boot-manifest` has the sums ([the cores](../design/node-components.md#5-the-cores)).
-- **dm and its shells are too large for a full node.** A shutdown may have to clear 160 MiB at most ([0081](0081-shutdown-reboot-and-power.md)). dm may hold 27 MiB of that, the four shells 16 and the node manager 3, and 23.2 MiB are left for them. So 22.8 MiB are missing, before the login has anything. The test images have fewer other servers, so all fits there. *Open, and to be settled before production has dm:* a higher limit, after the time to clear it was measured again, fewer shells, or fewer pads.
-- **A window can be without a picture.** All windows together may have 6,291,456 pixels, which is Display SVG's limit. dm gives them to the windows that can be seen, from the front. One for which none are left keeps its text and is empty until there is room.
+- **dm and its shells are too large for a full node today.** A shutdown may have to clear 160 MiB at most ([0081](0081-shutdown-reboot-and-power.md)). dm may hold 27 MiB of that, the four shells 16 and the node manager 3, and 23.2 MiB are left for them. So 22.8 MiB are missing, before the login has anything. The test images have fewer other servers, so all fits there. **Settled by the project owner on 2026-12-31:** once production has the login, a shutdown may have to clear 288 MiB, and the root server has 40 s for its own work, after a measurement with every server at its full size. Until then the 160 MiB and 20 s stay. *Not built.* The 288 count Display SVG with 96 MiB, which is right for a screen of 1024 by 768, and four shells. So they have room neither for a larger screen nor for more shells.
+- **Production is to have screens of up to 5120 by 2880 pixels,** which is 5K (the project owner, 2026-12-31). *Decided, not built.* What that asks of Display SVG and of a shutdown is in [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), Consequences. dm's largest window, 2560 by 1440, would be a quarter of such a screen, for `wfull` too. The choice of the letters' size (rule 1) has to come with it.
+- **A window can be without a picture.** All windows together may have 6,291,456 pixels, which is Display SVG's limit. dm gives them to the windows that can be seen, from the front. One for which none are left keeps its text and is empty until there is room. That number has to grow with more windows and larger screens.
 - **`aspis.pad/1` can still change.** dm's own program serves it to the shell, in test images. It is published before production has dm ([0067](0067-the-aspis-idl.md), rule 7).
 
 ## References
@@ -177,7 +192,8 @@ Much is settled around it. [0100](0100-input-from-keyboards-and-pointers.md) say
 - [0011, dm](0011-dm-window-system.md)
 - [0065, typed errors and minor versions on the wire](0065-typed-errors-and-minor-versions-on-the-wire.md)
 - [0070, the object ID format](0070-the-object-id-format.md)
-- [0100, input from keyboards and pointers](0100-input-from-keyboards-and-pointers.md), [0103, Display SVG's surfaces](0103-display-svgs-surfaces-the-focus-and-the-pad.md), [0104, the SVG profile](0104-the-svg-profile-and-the-documents-tree.md) and [0105, the command language](0105-the-command-language.md), all Proposed
+- [0100, input from keyboards and pointers](0100-input-from-keyboards-and-pointers.md), [0103, Display SVG's surfaces](0103-display-svgs-surfaces-the-focus-and-the-pad.md), [0104, the SVG profile](0104-the-svg-profile-and-the-documents-tree.md) and [0105, the command language](0105-the-command-language.md)
+- [0098, encrypted copies of crashed servers](0098-encrypted-copies-of-crashed-servers.md) and [0099, the token profile and login](0099-the-token-profile-and-login.md)
 - [Using ASPIS](../guide/using-aspis.md), part 2
 - `interfaces/aspis/pad/v1.idl`, `crates/dm`, `crates/pad`
 - [AEGIS and Domain/OS](../research/aegis-domain-os.md), section 2.9

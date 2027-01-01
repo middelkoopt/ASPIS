@@ -3,7 +3,7 @@
 
 # 0108. virtio-gpu, and the screen that a person sees
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-31
 
 ## Context
@@ -23,7 +23,7 @@ The project owner asked for graphics acceleration on 2026-12-30, after the test 
 - **A window shows one screen of the machine at a time.** On a Mac, QEMU's window (its Cocoa display) begins with the screen of the first display device on the command line. Another one is shown only by hand (Control-Option and its number). The GTK window on Linux has a tab for each, in the same order. That was read in its sources, and nobody has seen it.
 - The firmware draws on both screens. GRUB and the boot stub find `ramfb`'s framebuffer in either order of the devices, and the passphrase's prompt is on both screens. After the firmware, virtio-gpu's screen says "Display output is not active." until a driver shows something.
 
-Claude chose what follows. None of it is the project owner's decision yet.
+Claude chose what follows, but for what the project owner decided on 2026-12-31: the card may read the boot framebuffer's memory, and its driver starts in its turn (rules 2 and 11); the kernel keeps a driver's list of steps for the report of a crash (rule 10); and production is to have screens of up to 5120 × 2880 (rule 8). They accepted the record the same day.
 
 ## Decision
 
@@ -57,6 +57,7 @@ Claude chose what follows. None of it is the project owner's decision yet.
    - The first mode is the one that the entry's environment names (`root.virtio-gpu.mode=1920x1080` on the kernel's command line), else the size of the firmware's framebuffer if the table has it, else 1024 × 768.
    - The driver reads the modes once, at its start, and never follows the size of a person's window.
    - `set_mode` answers once the screen has the new size and is black. The session's buffers have ended then. A wish for a refresh rate is left out.
+   - **Production is to have screens of up to 5120 × 2880,** which is 5K (the project owner, 2026-12-31). *Decided, and nothing of it is built.* The table has to grow, and so has the room for buffers (rule 6): one buffer of that size takes 56.25 MiB, and all of them together have 12. What Display SVG and a shutdown need for it is in [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), Consequences. Which sizes between 1920 × 1200 and that one come into the table is open.
 9. **A device that hangs or lies is started anew once, and then the run ends.**
    - Each command has a number of its own that its answer must repeat. An answer of the wrong kind, length or number is a failure, as is none within 5 seconds.
    - A call of a client's takes at most 10 seconds, and 16 with the device's new start.
@@ -162,14 +163,14 @@ So the drawing brought more there than the driver. What follows compares the two
 - **A client's memory is the first that a device reads in place** and that isn't a driver's own keep memory. [0075](0075-the-device-manager-the-smmuv3-and-dma.md) says for drivers that they keep their shared memory in their service job, because pages of a job that ended could still be read. Rules 4 and 5 are what stands in for that here.
 - **A node without an IOMMU** shows the same pictures. But its device could read and write all of memory, as every device could there, and no panic is shown on this screen.
 - **The kernel trusts the driver with one thing more:** when it panics, it writes to registers as the driver told it to. The driver could write there itself at any time, and what the device can reach is what is mapped for it. The kernel doesn't check that the registers and the device that a caller names belong together, so a driver with two devices could mislead it about which IOMMU stands before them.
-- **A shutdown takes longer when all is in use.** The root server's own work took up to 6.1 seconds in the boot test `full-screen` ([0081](0081-shutdown-reboot-and-power.md), rule 5). A screen of 1920 × 1200 with every limit reached has more memory to clear. No table of a whole node has that limit yet. Whoever brings Display SVG into production looks at both.
-- **Two interfaces wait to be published:** `aspis.display` 1.0, until the login has used it ([0080](0080-the-display-driver-interface-and-the-console-handoff.md), rule 1), and `aspis.kernel.boot_framebuffer` 1.1, until this record is accepted.
+- **A shutdown takes longer when all is in use.** The root server's own work took up to 6.1 seconds in the boot test `full-screen` ([0081](0081-shutdown-reboot-and-power.md), rule 5). A screen of 1920 × 1200 with every limit reached has more memory to clear. No table of a whole node has that limit yet. Whoever brings Display SVG into production looks at both, and at 5K, which takes far more (rule 8).
+- **Two interfaces wait to be published:** `aspis.display` 1.0, until the login has used it ([0080](0080-the-display-driver-interface-and-the-console-handoff.md), rule 1), and `aspis.kernel.boot_framebuffer` 1.1, which waited for this record to be accepted. It can be published now.
 - **Still open for C48:** drawing on the host's or the machine's graphics processor, vertical synchronization, more than one output, blob resources on a Linux host, and scanning out a client's own buffer. None has a date.
 - **Owed:** the fuzz campaign and the review of coverage of the target `virtio-gpu-answers` ([0068](0068-the-fuzzing-and-differential-testing-gate.md)).
 
 ## References
 
-- [0009](0009-text-as-graphics-console.md), rules 2, 4 and 5; [0010](0010-svg-core-primitive.md), rules 6 and 10; [0042](0042-log-ring-and-panic-path.md), rules 6 and 7; [0057](0057-memory-objects-and-the-pager-protocol.md), rule 8; [0073](0073-the-root-server-and-the-boot-manifest.md), rules 3 and 5; [0075](0075-the-device-manager-the-smmuv3-and-dma.md), rules 1 and 4; [0080](0080-the-display-driver-interface-and-the-console-handoff.md), rules 1 to 7; [0082](0082-supervision-of-system-servers.md), rules 2, 7 and 8; [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md) (Proposed)
+- [0009](0009-text-as-graphics-console.md), rules 2, 4 and 5; [0010](0010-svg-core-primitive.md), rules 6 and 10; [0042](0042-log-ring-and-panic-path.md), rules 6 and 7; [0057](0057-memory-objects-and-the-pager-protocol.md), rule 8; [0073](0073-the-root-server-and-the-boot-manifest.md), rules 3 and 5; [0075](0075-the-device-manager-the-smmuv3-and-dma.md), rules 1 and 4; [0080](0080-the-display-driver-interface-and-the-console-handoff.md), rules 1 to 7; [0082](0082-supervision-of-system-servers.md), rules 2, 7 and 8; [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md)
 - [Build plan](../design/build-plan.md), C48; [node view §4](../design/node-components.md#4-graphics-and-the-console); [kernel specification, the boot framebuffer](../design/kernel-specification.md#the-boot-framebuffer)
 - [VIRTIO 1.4, Committee Specification 01](https://docs.oasis-open.org/virtio/virtio/v1.4/cs01/virtio-v1.4-cs01.html) (8 April 2026), §5.7, the GPU device
 - [QEMU's documentation of virtio-gpu](https://www.qemu.org/docs/master/system/devices/virtio/virtio-gpu.html), and the sources of QEMU 11.1.3: `hw/display/virtio-gpu.c`, `ui/cocoa.m`, `ui/gtk.c`, `ui/console.c`

@@ -3,8 +3,8 @@
 
 # 0100. Input from keyboards and pointers
 
-- **Status:** Proposed
-- **Date:** 2026-12-24, updated 2026-12-26
+- **Status:** Accepted
+- **Date:** 2026-12-24, updated 2026-12-31
 
 ## Context
 
@@ -16,16 +16,16 @@ Three things make input harder than it looks:
 - **What is typed is secret.** Two passphrases are typed on this path, one for the disk and one for the person.
 - **A program must not be able to imitate the login.** So one key has to belong to the system, whatever a program does.
 
-**The project owner decided on 2026-12-24 which keys are the system's:** "F12, and function keys for windows" (rule 7). **Everything else here is Claude's default,** and Claude drafted this record.
+**The project owner decided on 2026-12-24 which keys are the system's:** "F12, and function keys for windows" (rule 7). **Everything else here is Claude's default,** and Claude drafted this record. The project owner accepted it on 2026-12-31, and decided then that other layouts than the American one come later (rule 6).
 
 **This record says of each rule whether it is built.**
 
 - **The logic** is built and tested on the host: `crates/input` (`aspis-input`), with the server's side of the interface `aspis.input.source`.
 - **The driver** is built (C86): `programs/virtio-input`, whose logic is `crates/driver/src/input.rs`. The boot test runs it on QEMU's virtio keyboard and tablet, with a server that exists for tests alone, `programs/test-input`.
-- **The server is Display SVG** (C45a), whose program takes the driver's events and joins them with the focus ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), proposed). That runs in test images. There QEMU types and points in the boot tests, and a person can too, in a window ([CONTRIBUTING.md](../../CONTRIBUTING.md#what-the-display-server-draws)).
+- **The server is Display SVG** (C45a), whose program takes the driver's events and joins them with the focus ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md)). That runs in test images. There QEMU types and points in the boot tests, and a person can too, in a window ([CONTRIBUTING.md](../../CONTRIBUTING.md#what-the-display-server-draws)).
 - **Production starts no input driver yet,** since it doesn't have Display SVG before dm is there. Its two entries for the driver, behind Display SVG's own, come then. They stop in the phase of the servers, as Display SVG does: a client must not outlive its server ([0081](0081-shutdown-reboot-and-power.md), rule 4).
 
-**Terms.** A **source** is one device: a keyboard, a mouse, a tablet. The **focus** is the surface that gets the keys. **dm** is the display manager ([0011](0011-dm-window-system.md)), and **Display SVG** the server that has the screen ([0010](0010-svg-core-primitive.md)). Who gets the keys there is in [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), proposed. HID is the USB forum's Human Interface Device standard.
+**Terms.** A **source** is one device: a keyboard, a mouse, a tablet. The **focus** is the surface that gets the keys. **dm** is the display manager ([0011](0011-dm-window-system.md)), and **Display SVG** the server that has the screen ([0010](0010-svg-core-primitive.md)). Who gets the keys there is in [0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md). HID is the USB forum's Human Interface Device standard.
 
 ## Decision
 
@@ -55,7 +55,7 @@ Three things make input harder than it looks:
    - **A release that nobody saw missing** ends too. A second press after 2 seconds without a sign of the key is a new one. A source that says nothing for 30 seconds holds nothing. And a keyboard holds at most 16 keys beside the modifiers: one more lifts the oldest.
    - Whoever holds a key for 30 seconds without the device saying so has to press it again. That is the price.
 5. **Keys repeat by the server's clock.** *Built.* The last key pressed repeats after 500 ms, 30 times a second. The host's or the device's own repeats are dropped. No second repeat is made before the first was taken, so a slow program never gets a backlog.
-6. **What a key types comes from a layout,** a table from usages to signs, with dead keys in its form. *Built, with the American layout alone.* A client gets the usage, the modifiers that count for it, and the text. Text never has a control character in it: Enter, Tab and Backspace are usages. A key pressed with Control, Alt or the GUI key types nothing. A third sign on a key, which many European layouts need, isn't in the form yet.
+6. **What a key types comes from a layout,** a table from usages to signs, with dead keys in its form. *Built, with the American layout alone.* The first prerelease, ASPIS SR β1.0, has no other, and others come later (the project owner, 2026-12-31). A client gets the usage, the modifiers that count for it, and the text. Text never has a control character in it: Enter, Tab and Backspace are usages. A key pressed with Control, Alt or the GUI key types nothing. A third sign on a key, which many European layouts need, isn't in the form yet.
 7. **The system's keys are in one table,** `aspis_input::system::KEYS`, and no program gets any of them. *Decided by the project owner on 2026-12-24. Built.*
    - **F12 is the attention key.** It always leads to the real login. All keys go up first, dm hears of it, and what is typed behind it, even in the same batch, comes after that.
    - **F1 to F11 and F13 to F24 are dm's,** for commands on windows.
@@ -71,6 +71,7 @@ Three things make input harder than it looks:
     - **A key that was just typed is in memory for a short time still,** some tens of milliseconds by estimate, until the driver has had its turn on the processor. The boot test `input-memory` writes the machine's memory down while a key is held and after its driver was ended, and finds nothing that was typed. `screen-secret` does the same with Display SVG as the server, for a secret in a pad.
     - **The server's reply cache keeps nothing of `submit` and `lost`.** Their number makes them idempotent, and the interface says so. Otherwise the cache would keep a digest of what was typed, against which somebody could try keys, and what else the call left on the stack.
     - **A driver that gives up on its device** resets it once more and overwrites its events, since that memory outlasts the driver. One that is ended from outside leaves them to its next run.
+   - **A driver that crashes may be copied, but not while it holds a passphrase** (the project owner, 2026-12-31; [0098](0098-encrypted-copies-of-crashed-servers.md)). *Decided, not built:* no node makes copies yet. The driver can't tell a passphrase from other keys. So who marks that moment for it is open, and C85 has to design it on the safe side.
    - Whether a key went to dm can be seen in a debug output. Which one it was can't.
 10. **A driver that floods costs little.** *Built.*
     - At most 8 sources, one for each grant.
@@ -117,7 +118,7 @@ sequenceDiagram
 - **Whoever runs a driver sees what is typed on its device.** A driver has no other secret, and can't see another's device.
 - **A refused call still costs its answer.** The rate bounds what is done with calls, not how many a driver may make. The server's thread and its priority have to bound that.
 
-**Open:** which function keys macOS hands on, and which rate its repeat has; layouts beside the American one, and who chooses them; the third sign on a key; joysticks and touch.
+**Open:** which function keys another Mac hands on, and how fast it repeats a held one; which layouts come beside the American one, when, and who chooses them; the third sign on a key; joysticks and touch.
 
 ## References
 

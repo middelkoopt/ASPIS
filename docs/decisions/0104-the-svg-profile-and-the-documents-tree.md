@@ -3,7 +3,7 @@
 
 # 0104. The SVG profile, the document's tree and how it is drawn
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-24, updated 2026-12-31
 
 ## Context
@@ -18,9 +18,9 @@ Three things shaped it:
 - **The display must stay responsive.** A dear picture must not hold up a click, so a drawing has to stop and go on.
 - **A repair is easy to get wrong.** A picture that is mended piece by piece must be the one that is drawn from nothing. With whole numbers that can be tested exactly.
 
-**Everything here is Claude's default,** and Claude drafted this record. That ASPIS has a renderer of its own is the project owner's answer of 2026-12-24.
+**Everything here is Claude's default,** and Claude drafted this record. That ASPIS has a renderer of its own is the project owner's answer of 2026-12-24. They accepted the record on 2026-12-31.
 
-**What is built.** Rules 1 to 13, but for what they say is to come. A boot test draws a test picture with them on QEMU's screen (rule 14). Display SVG keeps every client's document with them ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), proposed), and draws in other boot tests. **No production image has them,** since that program (C45) isn't in one yet.
+**What is built.** Rules 1 to 13, but for what they say is to come. A boot test draws a test picture with them on QEMU's screen (rule 14). Display SVG keeps every client's document with them ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md)), and draws in other boot tests. **No production image has them,** since that program (C45) isn't in one yet.
 
 ## Decision
 
@@ -138,6 +138,8 @@ Three things shaped it:
     - **All other strokes** (its fourth step), with joins, caps and dashes; gradients, and `clipPath` and `opacity` on a group.
     - **Reading and writing files** (its fifth step): XML, and the text forms of CSS, paths and colors, with `style`, `defs` and `use`. An element that a file has and the profile doesn't is then left out, and the reader says so.
     - **The rest of [0010](0010-svg-core-primitive.md), rules 1 to 4 and 11** (C44b): pictures, patterns, masks, blending and filters; documents and fonts as objects; isolated decoders; and the render service.
+    - **A choice of the letters' size** ([0106](0106-dm-pads-and-keys.md), rule 1, proposed). A person gets it before the first production release, ASPIS SR 1.0 (the project owner, 2026-12-31). It comes after the text stack, since the console's letters have three sizes alone.
+    - **A screen of 5120 × 2880,** which production is to have ([0103](0103-display-svgs-surfaces-the-focus-and-the-pad.md), Consequences). Nobody has looked yet at whether the limits of rule 9 are enough for it.
 
 ## Consequences
 

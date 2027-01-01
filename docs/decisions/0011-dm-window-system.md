@@ -4,7 +4,7 @@
 # 0011. dm: the window system, built on Display SVG
 
 - **Status:** Accepted
-- **Date:** 2026-11-24
+- **Date:** 2026-11-24, updated 2026-12-31
 
 ## Context
 
@@ -26,15 +26,15 @@ Its pads were not terminals.
    - owns the screen's root document;
    - places windows and routes focus;
    - grants capabilities to create surfaces;
-   - draws window decorations as SVG, themed with CSS.
+   - draws window decorations as SVG, themed with CSS (Cascading Style Sheets). *Not built.* **Themes stay a goal without a date** (the project owner, 2026-12-31). So far there is one look, Apollo's. The size of the letters comes first ([0106](0106-dm-pads-and-keys.md), rule 1, proposed).
 2. **Windows** are SVG surfaces composed into the root document.
 3. **Pads replace character terminals.**
    - A program's standard streams connect to a pad, which renders them as SVG text and keeps a transcript from process birth.
    - Programs can also write SVG fragments to a pad, so text and graphics mix in one transcript, as Apollo pads mixed text and GPR graphics.
    - As on Apollo, pads are not terminals. Programs that need a terminal get one from a terminal-emulator pad mode provided by the POSIX layer.
-4. **Universal editing.** All on-screen text is real text, so dm offers selection, copy and search in every window, and editing wherever the window's owner allows it.
+4. **Universal editing.** All on-screen text is real text, so dm offers selection, copy and search in every window, and editing wherever the window's owner allows it. What is built doesn't meet this in the console's window, whose text is Display SVG's own ([0106](0106-dm-pads-and-keys.md), rule 13, proposed).
 5. **dm is the console.** When dm starts, it adopts the console surface from [0009](0009-text-as-graphics-console.md). Login happens in a dm pad.
-6. **Detailed design is design-session work:** the command language, key bindings, pad types and window policies.
+6. **Detailed design is design-session work:** the command language, key bindings, pad types and window policies. The command language is in [0105](0105-the-command-language.md), and the rest in [0106](0106-dm-pads-and-keys.md), proposed.
 
 ## Consequences
 

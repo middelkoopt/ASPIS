@@ -3,7 +3,7 @@
 
 # 0105. The command language
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-25, updated 2026-12-31
 
 ## Context
@@ -28,9 +28,9 @@ And on 2026-12-25, of what Claude had built:
 - **`??` says that a call had no answer,** so that nobody knows whether it happened.
 - **Characters that nobody sees are refused** in a typed line, for now.
 
-The record stays Proposed until the project owner has tried the commands.
+The project owner accepted the record on 2026-12-31, after they had tried the commands.
 
-**Everything else in this record is Claude's default,** and open to change. That includes each name that isn't Apollo's, every character's meaning, every number and every message.
+**Everything else in this record is Claude's default.** That includes each name that isn't Apollo's, every character's meaning, every number and every message.
 
 The ways that were compared:
 
@@ -93,7 +93,7 @@ For the default that shapes the most others, how text passes through a pipe:
 7. **Text goes through a pipe as lines of columns.**
    - Each row is one line, with one tab between two fields, no header and no total. Dates are written in full, in UTC. A field without a value is `-`.
    - **A field is written in one form,** the one it has in `"…"`: `@@`, `@"`, `@^`, and `@:0a` for what can't be typed. The filters look at what it stands for.
-   - **The columns that always show never change:** none is added, taken away, renamed or moved. `-a` adds more behind them, and new ones come only at its end or by name. `crates/words/columns.lock` holds them, and a test compares it. It binds from the first prerelease on, ASPIS SR β1.0 (the project owner, 2026-12-30). Until then a name and the order may still change.
+   - **The columns that always show never change:** none is added, taken away, renamed or moved. `-a` adds more behind them, and new ones come only at its end or by name. `crates/words/columns.lock` holds them, and a test compares it. It binds from the first prerelease on, ASPIS SR β1.0 (the project owner, 2026-12-30). Until then a name and the order may still change, by an edit of this record. It is more than ASPIS promises for a beta otherwise ([0101](0101-versions-their-names-and-releases.md), rule 7).
    - **`-col name,name` takes columns by name, in that order.** A name that the table doesn't have is an error, and nothing runs. The guide tells people to use it in every line they keep. This is what is done about the known price of plain text.
    - **A list that is shown again and again, with `-r`, may go into a pipe,** as in `pst -r 5 | fpat -x running`. It has no end, so a filter that shows nothing before the end can't stand behind it: `srf`, `flen` and `fpat -c`. Such a line is an error, and nothing runs.
    - Only filters stand after a `|`: `fpat`, `srf` and `flen`. A command that changes something stands alone on its line, so no list of names is ever fed to one.
@@ -142,14 +142,14 @@ For the default that shapes the most others, how text passes through a pipe:
 - **All 21 commands are built, and can be typed in test images alone,** with `cargo xtask run --window --login`, and without a login with `--dm`. No production image has a shell yet. `crates/words` holds the reading and checking of a line, the pipe's text, the filters, the screen's tables, the endings, Tab and the help, tested on the host and by a fuzz target. `crates/commands` has the commands that ask a server, and `crates/shell` the shell. dm's table and its line are in `crates/dm`.
   - **The boot test `shell`** ([0036](0036-qemu-configuration-and-test-builds.md), rule 5) compares every line's answer. A test program stands in for dm, without a screen, and types `crates/commands/tests/typed.txt`, a list of lines with exactly what has to come of each. The host's tests type the same list.
   - The commands about names ask the name service there. Those about the node, and `lusr`, get fixed answers from a stand-in, so that each line and each failure can be compared to the letter.
-  - **The boot test `shell-node` has the real node manager** ([0107](0107-the-node-manager.md), proposed), and the shipped policies say who may do what. The stand-in for dm signs the tokens itself, for a guest and for an administrator. That boot doesn't have the login service, so nobody answers `lusr` there, and nobody is really logged in. **In `login-window` and `login-window-guest` people log in and type at the screen,** an administrator and somebody without rights, and every server is the real one.
+  - **The boot test `shell-node` has the real node manager** ([0107](0107-the-node-manager.md)), and the shipped policies say who may do what. The stand-in for dm signs the tokens itself, for a guest and for an administrator. That boot doesn't have the login service, so nobody answers `lusr` there, and nobody is really logged in. **In `login-window` and `login-window-guest` people log in and type at the screen,** an administrator and somebody without rights, and every server is the real one.
   - **The boot tests of dm** have dm itself, the screen, the real node manager and the policy decision point (C46a; [0106](0106-dm-pads-and-keys.md), proposed). There a person types a few of the commands. Nobody is logged in: whoever sits at the screen acts as an administrator of a realm whose keys everybody has. Nobody answers `lusr` there, since the login service isn't in those images.
 - **A change that takes longer than 10 seconds ends in `??`,** though it may still happen. The name service can take up to 50 seconds for a change of a stored directory when the disk is slow.
 - **People have to learn the names.** Nobody guesses `ld` or `chn`.
 - **A changed column can still break a kept line** that doesn't use `-col`. Rule 7 makes such a change a deliberate one.
 - **No line can use files, variables, patterns or several commands.** Each can come later without changing what an old line does, since all of them are errors today.
 - **Names from other systems can need escapes** (rule 3).
-- Six commands go through the node manager ([0107](0107-the-node-manager.md), proposed), whose interface gives their help.
+- Six commands go through the node manager ([0107](0107-the-node-manager.md)), whose interface gives their help.
 - The interpreter takes two more libraries, `unicode-segmentation` and `unicode-width`, both MIT or Apache-2.0, without unsafe code and without libraries of their own. They say what a person sees as one character, and how wide it is.
 - **Still open:**
   - A command that calls any method of any object (L33 in the backlog).
