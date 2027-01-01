@@ -3,8 +3,8 @@
 
 # 0107. The node manager
 
-- **Status:** Proposed
-- **Date:** 2026-12-26, updated 2026-12-30
+- **Status:** Accepted
+- **Date:** 2026-12-26, updated 2026-12-31
 
 ## Context
 
@@ -25,7 +25,13 @@ The ways that were compared:
 - **The shell holds the sessions.** Then every person who has a shell has them.
 - **One server holds them, and checks each person** (chosen). It is one more program that must be trusted, and the only one that joins people with these rights.
 
-**Everything in this record is Claude's default,** and open to change. The project owner has decided none of it yet.
+The project owner accepted this record on 2026-12-31. **What they decided in it:**
+
+- The node manager checks whether a person may turn a node off, and the root server asks no policy decision point (rules 4 and 7; 2026-12-30).
+- Its share in production is 5% of core 1 (Consequences; 2026-12-30).
+- It may read the system log, to show it to people who may see it (rules 5 and 9; 2026-12-31).
+
+**Everything else in this record is Claude's default.**
 
 ## Decision
 
@@ -46,9 +52,9 @@ The ways that were compared:
    In a new realm, administrators have all of them on each node, and every person whom the realm knows has `time`, `network` and `servers` ([0092](0092-the-node-pdp-and-the-policy-service.md), rule 11).
 5. **What it holds comes from the boot manifest:** grants on the policy decision point (role 6), the time service (`read`), its control (`confirm`), the IP server (`observe`) and the entropy service (`draw`), and the routes `root`, `status`, `log_read` and `log` ([0073](0073-the-root-server-and-the-boot-manifest.md), rules 5 and 8). It is `never_debug`, since a debugger would have all of this.
 6. **Setting the clock back takes a second question.** A time before the clock's floor is refused with `before_floor`, which names that floor, unless the request has `go_back`. The shell sends `go_back` only after the person has answered a question that names the floor. Once the clock is set, the node manager asks for the date anew at once, since tokens are judged by it.
-   - **It can't give a node its first date.** Without a date no token can be checked, so nobody gets in. The ceremony asks for the first date, and later the login pad.
+   - **It can't give a node its first date.** Without a date no token can be checked, so nobody gets in. The ceremony asks for the first date. On a node that has lost its date, the login pad asks an administrator ([0099](0099-the-token-profile-and-login.md), rule 20). *Both are built, in test images.*
 7. **A shutdown by a person has the reason `operator`.** `aspis.root/1` has no field for a person.
-8. **The node manager's log says who** turned the node off or set its clock, by object ID. It knows no names.
+8. **The node manager's log says who** turned the node off or set its clock, by object ID. It knows no names. That line is lost when the node goes off, until the log is kept on the disk (rule 9).
 9. **A search of the log reads the kernel's ring** and keeps nothing between two answers. The caller sends back the place to go on from.
    - It gives at most 10,000 lines in all, 32 in an answer, and says how many were overwritten while it ran.
    - Characters that would act on a screen are taken out of every line.
@@ -57,7 +63,7 @@ The ways that were compared:
 10. **One thread serves everybody,** so no caller may hold it for long.
     - Each call to another server has 3 s, and all that one request makes have 10 s together. After that the answer is `no_answer`, which says that what was asked may have been done. The node manager never repeats a change by itself. `servers` answers with the entries that it has by then, and the caller asks for the rest.
     - It has 2 grants and 16 sessions at most, and 4 buffers for long answers.
-    - **One person has at most 6 of the sessions.** The next one ends that person's session that was used least recently ([0099](0099-the-token-profile-and-login.md), rule 28, proposed).
+    - **One person has at most 6 of the sessions.** The next one ends that person's session that was used least recently ([0099](0099-the-token-profile-and-login.md), rule 28).
 11. **A node goes on without it.** It is restarted when it ends, it isn't critical, and a boot doesn't wait for it ([0082](0082-supervision-of-system-servers.md), rule 2). The power key and the boot monitor still turn the node off.
 12. **`aspis.node/1` can be called on the same node alone** (`[local]`), since its times are values of the node's count. It stays unpublished until the shell's commands have used it.
 
@@ -69,12 +75,13 @@ The ways that were compared:
 - **It used 480,128 of its 1,048,576 octets of heap and 464,232 of its 786,432 octets of stack** in the boot test.
 - **Its longest turn is 18 s,** by its limits and not by a measurement: a question about the session to a policy decision point that hangs, the date, and then 10 s for its own calls to the other servers. A bind takes up to 16 s. So the root server waits 60 s for its answer that it still takes calls.
 - **Every other manager notices a clock that was set up to 5 s later** ([0099](0099-the-token-profile-and-login.md)). A person who binds something else just then may be refused, and a second try works.
-- **Records that change with this one,** each by a proposed edit: 0036, rule 5; 0070, rule 5; 0073, rules 2, 5, 6 and 8; 0081, rule 3; 0082, rules 2 and 7; 0085, rule 9; 0088, rule 3; 0092, rules 2 to 4 and 11; 0096, rule 11; and 0099, rule 27.
+- **Records that changed with this one:** 0036, rule 5; 0070, rule 5; 0073, rules 2, 5, 6 and 8; 0081, rule 3; 0082, rules 2 and 7; 0085, rule 9; 0088, rule 3; 0092, rules 2 to 4 and 11; 0096, rule 11; and 0099, rule 27.
 - **Still open:**
-  - its share, its core and its priority in production;
+  - its priority in production;
   - whether a shutdown's record should name the person, which takes a field in `aspis.root/1`;
   - commands for a node from another node of the realm (C29's calls carry no person's tokens yet);
-  - when people's own programs show in `pst`, which waits for the process manager.
+  - when people's own programs show in `pst`, which waits for the process manager;
+  - how a node's administrator changes the limits on windows and shells, which the project owner decided on 2026-12-31 that they can ([0106](0106-dm-pads-and-keys.md), rule 14, proposed; not built), and whether this server takes part in it.
 
 ## References
 

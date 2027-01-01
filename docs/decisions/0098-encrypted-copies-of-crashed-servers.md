@@ -3,35 +3,40 @@
 
 # 0098. Encrypted copies of crashed servers' memory
 
-- **Status:** Proposed
-- **Date:** 2026-12-23, updated 2026-12-26
+- **Status:** Accepted
+- **Date:** 2026-12-23, updated 2026-12-31
 
 ## Context
 
 When a server of the node crashes, its memory is the best evidence of why. [0061](0061-debugging.md), rule 5 describes crash dumps of user processes: a policy decision allows one, and it is stored as an object. Neither works for the node's own servers. The policy decision point or the storage server may be what crashed. And a server's memory holds secrets, so its copy must not lie on a disk in plain form.
 
-**The project owner decided on 2026-12-22:**
+**What the project owner decided,** on 2026-12-22 where no other day is given:
 
 - Production nodes save these copies in M4.
 - They are encrypted, and can be opened in the administrator's way and in the emergency way.
-- All servers are copied, the key, entropy, root and network servers too.
+- All servers are copied, the entropy, root and network servers too, **but never the key service** (2026-12-26, and again on 2026-12-31).
+- **The programs through which people's passphrases go are copied, but not while they hold one** (2026-12-31): the keyboard's driver, Display SVG, which draws the screen, dm, the window manager, the shell and the login service. The text in windows may be in a copy, which the project owner was told.
 - A copy of the storage server is made like the others and opens in both ways, although it may open the whole disk.
-- A copy is erased after 30 days.
+- A copy is erased after 30 days, and a person can erase it sooner. **30 days are the start value, and a realm's administrators can raise it** (2026-12-31).
 
-**Everything else here is Claude's default,** and Claude drafted this record.
+**Everything else here is Claude's default.** Claude drafted this record, and the project owner accepted it on 2026-12-31.
 
-**This record says of each rule whether it is built, planned or open.** What is built runs on the host: the format, `crates/crash-copy` (`aspis-crash-copy`), and a tool that lists, opens and erases copies. Test images also make the emergency key on a node, when a realm is founded there ([0094](0094-the-realm-ceremony-on-one-node.md), proposed). **No node makes a copy yet.** Two questions that rules 9 and 10 rest on were put to the test kernel in QEMU, and answered.
+**This record says of each rule whether it is built, planned or open.** What is built runs on the host: the format, `crates/crash-copy` (`aspis-crash-copy`), and a tool that lists, opens and erases copies. Test images also make the emergency key on a node, when a realm is founded there ([0094](0094-the-realm-ceremony-on-one-node.md)). **No node makes a copy yet.** Two questions that rules 9 and 10 rest on were put to the test kernel in QEMU, and answered.
 
-**The store on the disk is encrypted** ([0077](0077-the-object-store-and-the-storage-servers.md), rule 10), under a key that the same passphrase opens. The boot stub asks for it at each start of a node with a storage server ([0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), proposed). `cargo xtask erase-node` erases what a node stored.
+**The store on the disk is encrypted** ([0077](0077-the-object-store-and-the-storage-servers.md), rule 10), under a key that the same passphrase opens. The boot stub asks for it at each start of a node with a storage server ([0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md)). `cargo xtask erase-node` erases what a node stored.
 
-**Terms.** A **copy** is what other systems call a core dump. The **copier** is the program that makes copies. A **place** is the room for one copy. The **unlock key** is what Argon2id makes from the node's passphrase and a salt. The **root key's file** and its **recovery key** are what a realm's founder keeps ([0086](0086-key-records-and-the-key-service.md), rule 11, proposed). ELF is the Executable and Linkable Format, the form of programs and core files. GPT is the GUID partition table. A KEM, a key encapsulation mechanism, sends a fresh key to the holder of a private key.
+**Terms.** A **copy** is what other systems call a core dump. The **copier** is the program that makes copies. A **place** is the room for one copy. The **unlock key** is what Argon2id makes from the node's passphrase and a salt. The **root key's file** and its **recovery key** are what a realm's founder keeps ([0086](0086-key-records-and-the-key-service.md), rule 11). ELF is the Executable and Linkable Format, the form of programs and core files. GPT is the GUID partition table. A KEM, a key encapsulation mechanism, sends a fresh key to the holder of a private key.
 
 ## Decision
 
 1. **Which crashes are copied.** *Planned.*
    - The root server asks for a copy when a server ends in a way that counts against it ([0082](0082-supervision-of-system-servers.md), rule 1): a fault, a hang, an exit that wasn't wished, or a start that never got ready. A wished stop, a shutdown, and a client that ends with its manager make none. Nobody has to switch it on.
    - A server is copied twice in one boot at most.
-   - **The realm's root key is the one exception, and it is a default, not the project owner's decision.** The key service isn't copied while a root key's session is open. The ceremony program and the driver of the ceremony's disk are never copied, since they hold the root key's file and its recovery key. *Built:* the boot manifest marks both `never_debug`. The log says so each time.
+   - **The key service is never copied** (the project owner). It can hold the node's private keys, the key of the genesis slot and, during a session, the realm's root key.
+   - **The keyboard's driver, Display SVG, dm, the shell and the login service aren't copied while they hold a passphrase** (the project owner). Otherwise they are, with the text in the windows. *Decided, neither designed nor built.* Each of them has to mark that moment, and C85 designs how, before the first copy on any node. A crash can come with a wrong mark. So it has to be on the safe side: where it isn't certain that no passphrase is held, no copy is made.
+   - **The ceremony program and the driver of the ceremony's disk are never copied either,** since they hold the root key's file and its recovery key. That is Claude's default.
+   - The log says each time that no copy was made for one of these reasons.
+   - **The boot manifest's mark `never_debug` doesn't decide who is copied.** It forbids a debugger and a dump in the open, and clears an entry's memory at a shutdown. Servers that are to be copied have it too ([0073](0073-the-root-server-and-the-boot-manifest.md), rule 2). *Built:* the ceremony's two entries and the key service have it. *Open, for C85:* how the root server is told which entries are never copied.
 2. **A program of its own makes them.** *Planned.*
    - The copier starts early, serves nobody, and borrows no memory while it copies. So it works when the memory server, the entropy service or storage is what crashed.
    - The root server keeps the ended server's job, and gives the copier read-only capabilities to its address space and threads. The copier can't write, resume, map or debug anything with them. No policy decision is asked for.
@@ -40,9 +45,9 @@ When a server of the node crashes, its memory is the best evidence of why. [0061
    - **The administrator's.** *Built, as a library.* Its private key is SHA3-256 of the label `aspis-crash1-adm` and the unlock key. `aspis-seal` derives it. A copy carries the salt and the cost, so whoever knows the passphrase can work the key out again. *Planned:* the boot stub makes the public key at each start and hands it to the copier alone, since a reader could test guesses of the passphrase with it.
    - **The emergency key.** *Built* (`crates/keys`, `crates/ceremony`), on the host and in test images. Its private key is 32 random octets of its own, drawn with the root key from fresh physical entropy, and kept in the root key's file: one plaintext with the root key, under the same recovery key and one tag. The root key itself is used for nothing here ([0020](0020-realm-certificate-authority.md), rule 1).
      - *Its way to the node.* The key service puts the public key into the node's genesis slot, in the same write as the realm, when the ceremony has it certify the node ([0086](0086-key-records-and-the-key-service.md), rule 10). Before the realm's first write, the ceremony compares the SHA3-256 of the key in the slot with that of the key that it saved. If they differ, there is no realm. A new identity keeps the key ([0087](0087-restores-copies-and-a-nodes-new-authority.md), rule 5), but not in another realm: that realm's crash copies must not open for the first one's founder.
-     - *A node that joins a realm* takes the key from the realm's record in the authorization tree, after it has checked the proof of that record, and compares the two at each start ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 13, proposed). The ceremony's side is built in test images, and the other one on the host. The ceremony writes the key into the record, after it has compared it with the digest that the key service gave.
+     - *A node that joins a realm* takes the key from the realm's record in the authorization tree, after it has checked the proof of that record, and compares the two at each start ([0095](0095-admission-enrollment-and-the-rpc-ca.md), rule 13). The ceremony's side is built in test images, and the other one on the host. The ceremony writes the key into the record, after it has compared it with the digest that the key service gave.
      - *Planned:* the boot stub hands it to the copier at each start. So it counts from the node's next start, and the ceremony's last line says so. A node that is never started again after its founding has copies for the passphrase alone.
-     - **What protects the key in the slot is the tag of the store's root record,** which covers the slot under the disk's key ([object store, The root record](../design/object-store.md#the-root-record)). So somebody who writes the raw disk can't put a public key of their own there and read later copies. The slot's own seal covers the key too ([0086](0086-key-records-and-the-key-service.md), rule 6, proposed), but the stub never opens the slot, so it can't go by that. Everybody who has the disk can read the key, and it is public. *Planned:* the stub reads it only from a root record whose tag it has checked with the disk's key. That must come before a node hands the key to a copier.
+     - **What protects the key in the slot is the tag of the store's root record,** which covers the slot under the disk's key ([object store, The root record](../design/object-store.md#the-root-record)). So somebody who writes the raw disk can't put a public key of their own there and read later copies. The slot's own seal covers the key too ([0086](0086-key-records-and-the-key-service.md), rule 6), but the stub never opens the slot, so it can't go by that. Everybody who has the disk can read the key, and it is public. *Planned:* the stub reads it only from a root record whose tag it has checked with the disk's key. That must come before a node hands the key to a copier.
    - **A copy opens with the passphrase that was in force when it was made.** A new passphrase doesn't protect an old copy.
 4. **How a copy is encrypted.** *Built.*
    - Each public key gets the copy's key by X-Wing, a KEM of ML-KEM-768 and X25519 ([0003](0003-hybrid-post-quantum-cryptography.md), rule 1; [0069](0069-cryptography-libraries.md), rule 2). **X-Wing isn't a standard.** It is an Internet-Draft, `draft-connolly-cfrg-xwing-kem-11` of 23 September 2026. The head names the method, so another can come beside it.
@@ -66,12 +71,16 @@ When a server of the node crashes, its memory is the best evidence of why. [0061
    - **Which copy is older is told by a number that the disk gives,** when a copy is written to it: one more than the newest copy's there. All copies go through the region, one after the other, so they are written in the order of their age. The copy's own sequence number, in the head, can't tell it: a copy that was made while the disk was away has the number 1. It only goes into the copy's keys.
    - The numbers go around: after 2^64 - 1 comes 0, and the newest copy is the one with the widest gap behind it. So whoever writes to the disk once, with whatever numbers, can't make each new copy take the place of the last one for good.
    - The place's old head is cleared first, then the body is written, and the head comes last. A cut at any moment leaves no head on a body that isn't whole.
-   - A copy is erased, with zeros over its whole place, when it is 30 days old by a trusted clock. **Kept for longer** are a copy without a time, one with a time in the future, and one of a later format, whose time an older system can't read. They go when another copy takes their place, or when a person erases them.
+   - A copy is erased, with zeros over its whole place, when it is 30 days old by a trusted clock. *Built as a constant.*
+   - **A realm's administrators can raise the 30 days** (the project owner, 2026-12-31). *Decided, not built, and no release is named.*
+     - **More time brings no more room.** The partition has 16 places, and one server has two of them at most. So an old copy still makes way for a new one, as above, however long it was to be kept. The time is the longest, and no promise.
+     - *Open, with the design of the setting:* whether a longer time gets more places, and what an administrator is told when it doesn't fit; the longest time that can be set; where the setting is kept, and how it reaches what erases the copies. The time for logs, crash records and boot records ([0096](0096-logs-crash-records-and-health-on-one-node.md), rule 6), the length of a login ([0099](0099-the-token-profile-and-login.md), rule 21) and the limits on windows and shells ([0106](0106-dm-pads-and-keys.md), rule 14, proposed) are to be settings too. Claude proposes one mechanism for all of them. No record has it yet.
+   - **Kept for longer than the time that is set** are a copy without a time, one with a time in the future, and one of a later format, whose time an older system can't read. They go when another copy takes their place, or when a person erases them.
    - A copy with a damaged head is erased at the same check, whatever its age, which can't be read. The tool can't open it, but somebody could put a wrong bit right by hand, and the key and the body are still there.
    - **`cargo xtask erase-node` writes zeros over the whole partition too,** and reads them back, before it says that it is done. *Built.* An old copy of the storage server may open what is left of an erased disk.
 8. **Opening a copy.** *Built, both ways.*
-   - It takes another computer with the ASPIS tools, and the disk or an image of it. Nobody can log in on a node before M6. `cargo xtask crash-copies` has `list`, `open` and `erase`.
-   - **In the administrator's way,** `open` asks for the passphrase. **In the emergency way,** `open ... --root-key <file>` takes the root key's file and asks for its recovery key, as 64 hexadecimal digits, among which spaces and hyphens don't count. `cargo xtask found` shows it in that form, in 8 groups ([0094](0094-the-realm-ceremony-on-one-node.md), rule 8, proposed). This way needs neither the encrypted store, nor the slot, nor the passphrase. The root key is cleared at once, and never used. A wrong recovery key and a file whose contents were changed give one answer. What can't be a root key's file, or is only a part of one, is told before the recovery key is asked for.
+   - It takes another computer with the ASPIS tools, and the disk or an image of it. No node can open a copy, since none has a private key for it (rule 3). `cargo xtask crash-copies` has `list`, `open` and `erase`.
+   - **In the administrator's way,** `open` asks for the passphrase. **In the emergency way,** `open ... --root-key <file>` takes the root key's file and asks for its recovery key, as 64 hexadecimal digits, among which spaces and hyphens don't count. `cargo xtask found` shows it in that form, in 8 groups ([0094](0094-the-realm-ceremony-on-one-node.md), rule 8). This way needs neither the encrypted store, nor the slot, nor the passphrase. The root key is cleared at once, and never used. A wrong recovery key and a file whose contents were changed give one answer. What can't be a root key's file, or is only a part of one, is told before the recovery key is asked for.
    - `open` judges the cost that the copy asks for before it sets memory aside, checks every piece, and only then writes the file. It never writes over a file, and only the file's owner may read it. On a Mac that also holds in a folder whose access control list gives new files to others.
    - What is typed as the passphrase or the recovery key isn't shown, from before the tool asks for it. Nothing of it is left in the terminal for the shell, also after a wrong key or Control-C. What was typed before the tool started can't be hidden.
    - **A copy proves nothing about who made it.** Its keys are public ones, so anybody who can write the disk can make one.
@@ -85,20 +94,27 @@ When a server of the node crashes, its memory is the best evidence of why. [0061
 
     | Copy of | Whoever opens it can |
     |---|---|
-    | Key service | Pose as this node for good. **And open each later genesis slot of this disk, if they have it, until its passphrase is changed,** so a new identity's too ([0086](0086-key-records-and-the-key-service.md), rule 6, proposed). On the founding node, also issue certificates and sign the authorization tree, until those keys are replaced |
     | Storage server | **Read and change the whole disk, if they have it, until that disk is erased.** The disk's key never changes ([0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), Consequences). They also see the pages that were in memory. **But they don't get the node's identity:** the genesis slot is sealed under another key, which this server never has |
     | Network server | Read the traffic of the sessions that were open, and use tokens that hadn't run out |
     | Policy decision point, authorization service | See who may do what in the realm |
     | Entropy service | Do little. Its last answer may still be in its message buffer, and could be the seed of a key |
     | Memory server, drivers, name service, root server | See names, tables and buffers |
+    | Login service | See the people of the realm, and test guesses of their passphrases against the stored hashes. The realm's key for tokens isn't in it: the key service has that |
+    | dm | Read the text in all windows |
+    | Display SVG | See what was on the screen |
+    | Shell | Read the commands that were typed there, and their answers |
+    | Keyboard's driver | See the last keys, if they weren't overwritten yet |
+    | Node manager | See what it was asked, and lines of the log |
+
+    The rows from the login service on follow from what each program works with. Nobody has looked into a copy of one yet. **The key service has no row,** since it is never copied. Whoever had its memory could pose as the node for good, and could open each later genesis slot of that disk until its passphrase is changed.
 
     If an opened copy, or a copy and what opens it, got into the wrong hands:
 
-    - **Key service:** first a new passphrase, and only then a new identity for the node and, on the founding node, new working keys for the realm. The other way around, the copy opens the new identity's slot. **Nothing can change a passphrase yet** ([0097](0097-a-nodes-keys-and-disk-are-sealed-under-a-passphrase.md), "What isn't built"). Until then, erase the disk and join again. On the founding node that ends the realm's records until M5.
     - **Storage server:** erase the whole disk and join again. Nothing less helps, a new passphrase least of all. On the founding node that ends the realm's records until M5.
+    - **Login service:** the people of the realm choose new passphrases, since a weak one can be guessed from its hash.
 
 12. **The root key's file and its recovery key also protect the disk's contents, and must be kept apart.** *This follows from the project owner's decision that the emergency way opens every copy.* Whoever has both, and a node's disk with a copy of its storage server, can read that disk without the passphrase.
-    - They also open every other copy of the realm's servers' memory that was encrypted to that key, the key service's among them.
+    - They also open every other copy of the realm's servers' memory that was encrypted to that key.
     - **Keep them in two places,** neither of them with the node. One of the two alone opens nothing. `cargo xtask found` says so, and [Founding a realm](../design/founding-a-realm.md) has a table of what belongs where.
     - An old file goes on opening the copies that were made for it, also after the node has a newer emergency key.
 
@@ -143,20 +159,22 @@ These leave no copy in M4, only their line in the log or the kernel's panic repo
 - a root server that hangs instead of crashing;
 - a root server's crash without an armed watchdog, or while another copy is being made and doesn't end in time;
 - a server's third crash in one boot;
-- what rule 1 excepts for the root key.
+- a crash of the key service, of the ceremony program or of the driver of its disk (rule 1);
+- a crash of a program that holds a passphrase, or may hold one (rule 1).
 
 ## Consequences
 
-- **Nobody on the node can read a copy, and no thief of the disk alone.** A copy is as strong as the passphrase of its time, and may outlive it by 30 days.
+- **Nobody on the node can read a copy, and no thief of the disk alone.** A copy is as strong as the passphrase of its time, and may outlive it by as long as copies are kept: 30 days, or what the realm's administrators set.
 - **A forgotten passphrase has a second way in by accident.** If storage has crashed at least once, the root key's file, its recovery key and that disk open the encrypted store.
 - **A crashed server comes back later,** by the time its copy takes. How long that is on a node isn't measured.
 - **Each release's unstripped server programs must be kept,** or a production copy shows bare addresses. Keeping them isn't arranged yet.
 - **The passphrase is typed into another computer.** It must be one that is trusted as the node is.
 - **Accepted records need edits when the rest is built:** 0003 (rule 6), 0021, 0036, 0041, 0061 (rule 4), 0073, 0075 to 0077, 0081 and 0082. Until then they stand as they are.
 - **People's and apps' programs aren't covered.** [0061](0061-debugging.md), rule 5 has them, from M7. They can use this format.
-- **Nobody outside has reviewed how a copy's secrets are derived.** It is made of standard parts.
+- **Nobody outside has reviewed how a copy's secrets are derived.** It is made of standard parts. The outside review before the first release covers the key service's seal, the root key's file and a ceremony's hand-over ([0086](0086-key-records-and-the-key-service.md), rule 18). It doesn't name the copies, and whether they join it is open, for the project owner.
+- **A crash of a program that people type into may stay unexplained,** if a passphrase was in it or may have been.
 
-**Open:** how long a copy takes on a node; whether 8 MiB of RAM survive a reset by the watchdog, and one on real hardware; who keeps the servers' unstripped programs.
+**Open:** how a program marks that it holds a passphrase, and how the root server knows who is never copied (rule 1); the setting for how long copies are kept (rule 7); how long a copy takes on a node; whether 8 MiB of RAM survive a reset by the watchdog, and one on real hardware; who keeps the servers' unstripped programs.
 
 ## References
 
